@@ -276,7 +276,8 @@ where
   }
 }
 
-/// A language that can't read its files: no document, and an error at the file's start.
+/// A language that can't read its files: no document, and two errors out of source order, at byte
+/// 4 and then at the file's start.
 #[derive(Debug)]
 pub struct Unreadable;
 
@@ -286,7 +287,9 @@ impl Language for Unreadable {
   }
 
   fn read(&self, _sources: &SourceMap, file: SourceId, _registry: &Registry) -> (Option<Document>, Diagnostics) {
-    (None, read_error(file))
+    let mut diagnostics: Diagnostics = Diagnostic::error(Span::new(file, 4, 4), "expected `>`").into();
+    diagnostics.extend(read_error(file));
+    (None, diagnostics)
   }
 
   fn crates(&self) -> Vec<&str> {
@@ -516,7 +519,7 @@ mod tests {
 
     let (document, diagnostics) = Unreadable.read(&sources, file, &registry);
     assert!(document.is_none());
-    assert_eq!(reported(&diagnostics), [at("expected an element", 0)]);
+    assert_eq!(reported(&diagnostics), [at("expected `>`", 4), at("expected an element", 0)]);
     assert_eq!((Unreadable.extension(), Unreadable.crates()), ("view", vec!["test_ui"]));
 
     let (document, diagnostics) = Silent.read(&sources, file, &registry);

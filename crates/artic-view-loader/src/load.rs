@@ -17,10 +17,10 @@ use artic_view::{CheckedContent, CheckedElement, CheckedView, Language, conversi
 ///
 /// # Errors
 ///
-/// Returns the language's errors if it can't read the file as a document. Otherwise returns every
-/// problem found, in source order: every unknown type or property, every value its type refuses,
-/// with the compiler's message, and a view with a code type, which loads with #59. `tree` then
-/// holds no node this call created.
+/// Returns the problems found, in source order: the language's errors alone if it can't read the
+/// file as a document, otherwise every problem: every unknown type or property, every value its
+/// type refuses, with the compiler's message, and a view with a code type, which loads with #59.
+/// `tree` then holds no node this call created.
 pub fn load(
   tree: &mut UiTree,
   sources: &SourceMap,
@@ -30,6 +30,7 @@ pub fn load(
 ) -> Result<NodeId, Diagnostics> {
   let (document, mut diagnostics) = language.read(sources, file, registry);
   let Some(document) = document else {
+    diagnostics.sort_by_start();
     return Err(diagnostics);
   };
   let (view, checked) = artic_view::check(&document);

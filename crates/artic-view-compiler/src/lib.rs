@@ -52,9 +52,9 @@ use artic_view::Language;
 ///
 /// # Errors
 ///
-/// Returns the language's errors if it can't read the file as a document. Otherwise returns every
-/// problem found, in source order: every unknown type or property, every literal its type refuses
-/// and every construct the compiler doesn't support yet.
+/// Returns the problems found, in source order: the language's errors alone if it can't read the
+/// file as a document, otherwise every problem: every unknown type or property, every literal its
+/// type refuses and every construct the compiler doesn't support yet.
 pub fn compile_str(
   sources: &SourceMap,
   file: SourceId,
@@ -64,6 +64,7 @@ pub fn compile_str(
 ) -> Result<String, Diagnostics> {
   let (document, mut diagnostics) = language.read(sources, file, registry);
   let Some(document) = document else {
+    diagnostics.sort_by_start();
     return Err(diagnostics);
   };
   let (view, checked) = artic_view::check(&document);

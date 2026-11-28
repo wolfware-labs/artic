@@ -323,12 +323,13 @@ fn names_are_ignored() {
   assert!(loaded.is_ok(), "{loaded:?}");
 }
 
-// The language's errors come back as they are when it reads no document.
+// The language's errors come back in source order when it reads no document, whatever order it
+// reported them in.
 #[test]
 fn front_end_errors_come_back_without_a_document() {
   let diagnostics = load_file(&mut UiTree::new(), &Unreadable).expect_err("no document");
 
-  assert_eq!(reported(&diagnostics), [at("expected an element", 0)]);
+  assert_eq!(reported(&diagnostics), [at("expected an element", 0), at("expected `>`", 4)]);
 }
 
 // A language's error fails the load even when it also returns a document, sorted with the check's
