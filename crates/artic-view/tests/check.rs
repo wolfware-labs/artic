@@ -327,6 +327,24 @@ fn no_content_reports_and_still_checks_elements() {
   assert_eq!(view.elements[1].content, CheckedContent::None);
 }
 
+// A type that takes no content ignores the blank text around its elements.
+#[test]
+fn no_content_ignores_blank_text() {
+  let child = Content::Element(element(file(), &PANEL, 30, Vec::new()));
+  let document = Document {
+    root: element(
+      file(),
+      &IMAGE,
+      0,
+      vec![content(file(), 20, vec![blank(file(), 20), child, blank(file(), 40)])],
+    ),
+  };
+
+  let (_, diagnostics) = check(&document);
+
+  assert_eq!(reported(&diagnostics), [at("`Image` takes no child elements", 30)]);
+}
+
 // A collection of values reports anything but blank text, and the elements inside are never
 // reached; blank text alone reports nothing.
 #[test]
