@@ -4,7 +4,6 @@ use artic_core::error::Chain;
 use artic_core::property::Precedence;
 use artic_core::tree::{NodeId, UiTree};
 use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap};
-use artic_registry::__private::literal_message;
 use artic_registry::{ContentInfo, PropertyAccess, Registry};
 use artic_view::document::Text;
 use artic_view::{CheckedContent, CheckedElement, CheckedView, Language, conversion_error};
@@ -118,7 +117,7 @@ impl Build<'_> {
       return;
     };
     if let Err(error) = (access.set_text)(self.tree, node, &text.text, Precedence::Local) {
-      self.diagnostics.push(conversion_error(text, name, literal_message(&error)));
+      self.diagnostics.push(conversion_error(text, name, error.literal_message()));
     }
   }
 
