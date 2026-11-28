@@ -230,7 +230,7 @@ pub enum CheckedContent {
 }
 ```
 
-Values stay text. The compiler writes each one as Rust at build time, and the loader will set it with the property's text thunk, so `CheckedView` holds no expression and `artic-view` needs no `syn`. A value its type refuses is therefore reported by the back end that converts it: the compiler at build time, the loader when it loads.
+Values stay text. The compiler writes each one as Rust at build time, and the loader sets it with the property's text thunk, so `CheckedView` holds no expression and `artic-view` needs no `syn`. A value its type refuses is therefore reported by the back end that converts it: the compiler at build time, the loader when it loads.
 
 ## Writing Rust
 

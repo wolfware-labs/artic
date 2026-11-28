@@ -6,7 +6,7 @@ use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap, Span};
 use artic_registry::{Registry, TypeInfo};
 use artic_view::Language;
 use artic_view::document::{Document, Element, TypeUse};
-use artic_view::testing::{HOST, LABEL, PANEL, info};
+use artic_view::testing::{CRATES, HOST, LABEL, PANEL, info};
 
 /// Takes no content; a code type can take its place.
 pub static BADGE: TypeInfo = info("Badge", "test_ui::badge::Badge").with_code_type_root(true);
@@ -15,9 +15,6 @@ pub static BADGE: TypeInfo = info("Badge", "test_ui::badge::Badge").with_code_ty
 pub fn registry() -> Registry {
   Registry::from_types(&[&PANEL, &LABEL, &HOST, &BADGE]).expect("no duplicate types")
 }
-
-/// The language's crates.
-const CRATES: [&str; 1] = ["test_ui"];
 
 /// A language whose file is the name of its root's type, such as `Panel`.
 pub struct Named;
@@ -49,22 +46,5 @@ impl Language for Named {
 
   fn crates(&self) -> Vec<&str> {
     CRATES.to_vec()
-  }
-}
-
-/// A language that reads no document and reports nothing, against `Language::read`'s contract.
-pub struct Silent;
-
-impl Language for Silent {
-  fn extension(&self) -> &str {
-    "view"
-  }
-
-  fn read(&self, _sources: &SourceMap, _file: SourceId, _registry: &Registry) -> (Option<Document>, Diagnostics) {
-    (None, Diagnostics::new())
-  }
-
-  fn crates(&self) -> Vec<&str> {
-    Vec::new()
   }
 }

@@ -43,7 +43,7 @@ pub fn load(
   let mut build = Build {
     tree,
     nodes: Vec::with_capacity(view.elements.len()),
-    checked: !diagnostics.has_errors(),
+    check_passed: !diagnostics.has_errors(),
     diagnostics,
   };
   for element in &view.elements {
@@ -77,7 +77,7 @@ struct Build<'a> {
   nodes: Vec<Option<NodeId>>,
   /// Whether the language and the checker found no error, so a child the content refuses is a
   /// problem of its own.
-  checked: bool,
+  check_passed: bool,
   diagnostics: Diagnostics,
 }
 
@@ -100,8 +100,7 @@ impl Build<'_> {
       }
     }
     for attached in &element.attached {
-      let name = format!("{}.{}", attached.owner.info.name, attached.info.name);
-      self.set(node, &name, attached.info.access, &attached.value);
+      self.set(node, &attached.qualified_name(), attached.info.access, &attached.value);
     }
     Some(node)
   }
@@ -130,7 +129,7 @@ impl Build<'_> {
       return;
     };
     if let Err(error) = add_child(self.tree, node, child_node)
-      && self.checked
+      && self.check_passed
     {
       self.diagnostics.push(
         Diagnostic::error(

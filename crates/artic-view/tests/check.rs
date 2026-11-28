@@ -1119,3 +1119,17 @@ fn two_attached_properties_of_one_owner_are_both_kept() {
   let names: Vec<&str> = view.elements[0].attached.iter().map(|set| set.info.name).collect();
   assert_eq!(names, ["Slot", "Tag"]);
 }
+
+// A kept attached property is named by its owner and its own name, as a view writes it.
+#[test]
+fn attached_property_is_named_with_its_owner() {
+  let child = element(file(), &IMAGE, 20, vec![attached(file(), &RACK, "Slot", 30, "1")]);
+  let document = Document {
+    root: element(file(), &RACK, 0, vec![content(file(), 10, vec![Content::Element(child)])]),
+  };
+
+  let (view, diagnostics) = check(&document);
+
+  assert_eq!(reported(&diagnostics), []);
+  assert_eq!(view.elements[0].attached[0].qualified_name(), "Rack.Slot");
+}

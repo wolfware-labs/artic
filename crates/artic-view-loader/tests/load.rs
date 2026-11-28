@@ -3,12 +3,14 @@
 
 use artic_core::property::Property;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
-use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap, Span};
+use artic_diagnostics::{Diagnostics, SourceId, SourceMap};
 use artic_macros::UiType;
 use artic_registry::{PropertyInfo, Registry, TypeInfo, UiCollection, UiType as _, ValueError, is_a};
 use artic_view::Language;
 use artic_view::document::Document;
-use artic_view::testing::{Built, attached, children, code_type, content, element, name, property, text};
+use artic_view::testing::{
+  Built, Silent, Unreadable, at, attached, children, code_type, content, element, name, property, reported, text,
+};
 use artic_view_loader::load;
 use pretty_assertions::assert_eq;
 
@@ -118,37 +120,17 @@ static PLAIN: TypeInfo = TypeInfo::node("Plain", "test_ui::Plain", is_a::<Label>
 /// A type markup can't create.
 static LOGIN: TypeInfo = TypeInfo::node("Login", "test_ui::Login", is_a::<Label>);
 
-/// A language that can't read its files.
-struct Unreadable;
-
-impl Language for Unreadable {
-  fn extension(&self) -> &str {
-    "view"
-  }
-
-  fn read(&self, _sources: &SourceMap, file: SourceId, _registry: &Registry) -> (Option<Document>, Diagnostics) {
-    (None, Diagnostic::error(Span::new(file, 0, 0), "expected an element").into())
-  }
-
-  fn crates(&self) -> Vec<&str> {
-    Vec::new()
-  }
+/// Loads one file of `language` into `tree`: its root, or every diagnostic.
+fn load_file(tree: &mut UiTree, language: &dyn Language) -> Result<NodeId, Diagnostics> {
+  let mut sources = SourceMap::new();
+  let file = sources.add("view.view", "");
+  let registry = Registry::from_types(&[]).expect("no types, no duplicates");
+  load(tree, &sources, file, language, &registry)
 }
 
 /// Loads the document `build` makes into `tree`: its root, or every diagnostic.
 fn load_with(tree: &mut UiTree, build: impl Fn(SourceId) -> Document) -> Result<NodeId, Diagnostics> {
-  let mut sources = SourceMap::new();
-  let file = sources.add("view.view", "");
-  let registry = Registry::from_types(&[]).expect("no types, no duplicates");
-  load(tree, &sources, file, &Built(build), &registry)
-}
-
-/// Each diagnostic's message and where it starts.
-fn reported(diagnostics: &Diagnostics) -> Vec<(String, usize)> {
-  diagnostics
-    .iter()
-    .map(|diagnostic| (diagnostic.message.clone(), diagnostic.span.start))
-    .collect()
+  load_file(tree, &Built(build))
 }
 
 /// Loads the document `build` makes into a tree of its own, expecting it to fail: each
@@ -156,11 +138,6 @@ fn reported(diagnostics: &Diagnostics) -> Vec<(String, usize)> {
 fn refused(build: impl Fn(SourceId) -> Document) -> Vec<(String, usize)> {
   let diagnostics = load_with(&mut UiTree::new(), build).expect_err("the view has errors");
   reported(&diagnostics)
-}
-
-/// `(message, at)` as [`reported`] lists it.
-fn at(message: &str, at: usize) -> (String, usize) {
-  (message.to_owned(), at)
 }
 
 /// A stack of `labels`, its `Width` set to `width`.
@@ -292,13 +269,21 @@ fn names_are_ignored() {
 // The language's errors come back as they are when it reads no document.
 #[test]
 fn front_end_errors_come_back_without_a_document() {
-  let mut sources = SourceMap::new();
-  let file = sources.add("view.view", "");
-  let registry = Registry::from_types(&[]).expect("no types, no duplicates");
-
-  let diagnostics = load(&mut UiTree::new(), &sources, file, &Unreadable, &registry).expect_err("no document");
+  let diagnostics = load_file(&mut UiTree::new(), &Unreadable).expect_err("no document");
 
   assert_eq!(reported(&diagnostics), [at("expected an element", 0)]);
+}
+
+// A language that reads no document and reports nothing, against `Language::read`'s contract,
+// still fails the load, and nothing reaches the tree.
+#[test]
+fn no_document_without_an_error_still_fails() {
+  let mut tree = UiTree::new();
+
+  let loaded = load_file(&mut tree, &Silent);
+
+  assert!(loaded.is_err(), "{loaded:?}");
+  assert!(tree.is_empty());
 }
 
 // A value its type refuses is reported at the value with the parser's message, labelled with the

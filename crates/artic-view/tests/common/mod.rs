@@ -1,6 +1,6 @@
 //! Hand-built documents over hand-built types, as a language's front end would read them.
 
-use artic_diagnostics::{Diagnostic, Diagnostics, SourceId};
+use artic_diagnostics::{Diagnostic, SourceId};
 use artic_registry::{
   AttachedPropertyInfo, AttachedTarget, ContentInfo, ContentMethod, PropertyRef, TypeInfo, TypeKind, Whitespace,
 };
@@ -165,17 +165,4 @@ pub fn blank(file: SourceId, at: usize) -> Content {
     raw: "\n  ".to_owned(),
     span: span(file, at, at + 1),
   }
-}
-
-/// Each diagnostic's message and where it starts.
-pub fn reported(diagnostics: &Diagnostics) -> Vec<(String, usize)> {
-  diagnostics
-    .iter()
-    .map(|diagnostic| (diagnostic.message.clone(), diagnostic.span.start))
-    .collect()
-}
-
-/// `(message, at)` as [`reported`] lists it.
-pub fn at(message: &str, at: usize) -> (String, usize) {
-  (message.to_owned(), at)
 }

@@ -337,8 +337,7 @@ impl Lower<'_> {
   fn attached(&mut self, attached: &CheckedAttached) -> Option<AttachedCall> {
     let info = attached.info;
     let owner = self.type_path(&attached.owner);
-    let name = format!("{}.{}", attached.owner.info.name, info.name);
-    let value = self.literal(&name, info.value_type, info.literal, &attached.value)?;
+    let value = self.literal(&attached.qualified_name(), info.value_type, info.literal, &attached.value)?;
     let setter = syn::parse_str(&attached_setter(info.name)).expect("an attached property's setter is an identifier");
     Some(AttachedCall {
       owner: owner?,

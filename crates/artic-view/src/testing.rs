@@ -201,8 +201,21 @@ pub fn text(file: SourceId, text: &str, at: usize) -> Content {
   }
 }
 
-/// The crates [`Built`] names.
-const CRATES: [&str; 1] = ["test_ui"];
+/// Each diagnostic's message and where it starts.
+pub fn reported(diagnostics: &Diagnostics) -> Vec<(String, usize)> {
+  diagnostics
+    .iter()
+    .map(|diagnostic| (diagnostic.message.clone(), diagnostic.span.start))
+    .collect()
+}
+
+/// `(message, at)` as [`reported`] lists it.
+pub fn at(message: &str, at: usize) -> (String, usize) {
+  (message.to_owned(), at)
+}
+
+/// The crates the test languages name.
+pub const CRATES: [&str; 1] = ["test_ui"];
 
 /// A language whose reader returns the document `build` makes for the file, and which names the
 /// crate `test_ui`.
@@ -224,6 +237,42 @@ where
 
   fn read(&self, _sources: &SourceMap, file: SourceId, _registry: &Registry) -> (Option<Document>, Diagnostics) {
     (Some(self.0(file)), Diagnostics::new())
+  }
+
+  fn crates(&self) -> Vec<&str> {
+    CRATES.to_vec()
+  }
+}
+
+/// A language that can't read its files: no document, and an error at the file's start.
+#[derive(Debug)]
+pub struct Unreadable;
+
+impl Language for Unreadable {
+  fn extension(&self) -> &str {
+    "view"
+  }
+
+  fn read(&self, _sources: &SourceMap, file: SourceId, _registry: &Registry) -> (Option<Document>, Diagnostics) {
+    (None, Diagnostic::error(Span::new(file, 0, 0), "expected an element").into())
+  }
+
+  fn crates(&self) -> Vec<&str> {
+    CRATES.to_vec()
+  }
+}
+
+/// A language that reads no document and reports nothing, against `Language::read`'s contract.
+#[derive(Debug)]
+pub struct Silent;
+
+impl Language for Silent {
+  fn extension(&self) -> &str {
+    "view"
+  }
+
+  fn read(&self, _sources: &SourceMap, _file: SourceId, _registry: &Registry) -> (Option<Document>, Diagnostics) {
+    (None, Diagnostics::new())
   }
 
   fn crates(&self) -> Vec<&str> {
@@ -404,6 +453,39 @@ mod tests {
     assert!(diagnostics.is_empty());
     assert_eq!((language.extension(), language.crates()), ("view", vec!["test_ui"]));
     assert_eq!(format!("{language:?}"), "Built");
+  }
+
+  // The unreadable language reads no document and reports one error at the file's start; the
+  // silent one reads none and reports nothing. Both name `test_ui`.
+  #[test]
+  fn unreadable_and_silent_read_no_document() {
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.view", "");
+    let registry = Registry::from_types(&[]).expect("no types, no duplicates");
+
+    let (document, diagnostics) = Unreadable.read(&sources, file, &registry);
+    assert!(document.is_none());
+    assert_eq!(reported(&diagnostics), [at("expected an element", 0)]);
+    assert_eq!((Unreadable.extension(), Unreadable.crates()), ("view", vec!["test_ui"]));
+
+    let (document, diagnostics) = Silent.read(&sources, file, &registry);
+    assert!(document.is_none());
+    assert!(diagnostics.is_empty());
+    assert_eq!((Silent.extension(), Silent.crates()), ("view", vec!["test_ui"]));
+  }
+
+  // Each diagnostic is listed by its message and where it starts, in order.
+  #[test]
+  fn reported_lists_each_message_and_start() {
+    let file = file();
+    let mut diagnostics = Diagnostics::new();
+    diagnostics.extend([
+      Diagnostic::error(Span::new(file, 7, 9), "second"),
+      Diagnostic::error(Span::new(file, 2, 3), "first"),
+    ]);
+
+    assert_eq!(reported(&diagnostics), [at("second", 7), at("first", 2)]);
+    assert_eq!(at("first", 2), ("first".to_owned(), 2));
   }
 
   // A name, a code type and a field visibility written at 10 each span byte 10.
