@@ -244,6 +244,11 @@ where
   }
 }
 
+/// The error the test languages that fail report: `expected an element` at the file's start.
+fn read_error(file: SourceId) -> Diagnostics {
+  Diagnostic::error(Span::new(file, 0, 0), "expected an element").into()
+}
+
 /// A language whose reader returns the document `build` makes for the file together with an error
 /// at the file's start, as `Language::read` allows.
 pub struct Faulty<F>(pub F);
@@ -263,10 +268,7 @@ where
   }
 
   fn read(&self, _sources: &SourceMap, file: SourceId, _registry: &Registry) -> (Option<Document>, Diagnostics) {
-    (
-      Some(self.0(file)),
-      Diagnostic::error(Span::new(file, 0, 0), "expected an element").into(),
-    )
+    (Some(self.0(file)), read_error(file))
   }
 
   fn crates(&self) -> Vec<&str> {
@@ -284,7 +286,7 @@ impl Language for Unreadable {
   }
 
   fn read(&self, _sources: &SourceMap, file: SourceId, _registry: &Registry) -> (Option<Document>, Diagnostics) {
-    (None, Diagnostic::error(Span::new(file, 0, 0), "expected an element").into())
+    (None, read_error(file))
   }
 
   fn crates(&self) -> Vec<&str> {
@@ -483,6 +485,25 @@ mod tests {
     assert!(diagnostics.is_empty());
     assert_eq!((language.extension(), language.crates()), ("view", vec!["test_ui"]));
     assert_eq!(format!("{language:?}"), "Built");
+  }
+
+  // The faulty language reads the document its function makes for the file, reports one error at
+  // the file's start and names `test_ui`.
+  #[test]
+  fn faulty_reads_the_document_it_makes_with_an_error() {
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.view", "");
+    let language = Faulty(|file| Document {
+      root: element(file, &PANEL, 3, Vec::new()),
+    });
+    let registry = Registry::from_types(&[]).expect("no types, no duplicates");
+
+    let (document, diagnostics) = language.read(&sources, file, &registry);
+
+    assert_eq!(document.expect("a document").root.span, Span::new(file, 3, 4));
+    assert_eq!(reported(&diagnostics), [at("expected an element", 0)]);
+    assert_eq!((language.extension(), language.crates()), ("view", vec!["test_ui"]));
+    assert_eq!(format!("{language:?}"), "Faulty");
   }
 
   // The unreadable language reads no document and reports one error at the file's start; the
