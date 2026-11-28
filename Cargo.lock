@@ -522,6 +522,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "artic-view-loader"
+version = "0.1.0"
+dependencies = [
+ "artic-core",
+ "artic-diagnostics",
+ "artic-macros",
+ "artic-registry",
+ "artic-view",
+ "pretty_assertions",
+]
+
+[[package]]
 name = "artic-winit"
 version = "0.1.0"
 dependencies = [

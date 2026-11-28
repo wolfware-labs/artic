@@ -1,0 +1,23 @@
+[package]
+name = "artic-view-loader"
+description = "Builds the views of any UI language into a tree at run time."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+artic-core.workspace = true
+artic-diagnostics.workspace = true
+artic-registry = { workspace = true, features = ["access"] }
+artic-view.workspace = true
+
+[dev-dependencies]
+artic-macros.workspace = true
+artic-view = { workspace = true, features = ["testing"] }
+pretty_assertions.workspace = true
+
+[lints]
+workspace = true
