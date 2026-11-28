@@ -244,6 +244,36 @@ where
   }
 }
 
+/// A language whose reader returns the document `build` makes for the file together with an error
+/// at the file's start, as `Language::read` allows.
+pub struct Faulty<F>(pub F);
+
+impl<F> std::fmt::Debug for Faulty<F> {
+  fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    formatter.write_str("Faulty")
+  }
+}
+
+impl<F> Language for Faulty<F>
+where
+  F: Fn(SourceId) -> Document,
+{
+  fn extension(&self) -> &str {
+    "view"
+  }
+
+  fn read(&self, _sources: &SourceMap, file: SourceId, _registry: &Registry) -> (Option<Document>, Diagnostics) {
+    (
+      Some(self.0(file)),
+      Diagnostic::error(Span::new(file, 0, 0), "expected an element").into(),
+    )
+  }
+
+  fn crates(&self) -> Vec<&str> {
+    CRATES.to_vec()
+  }
+}
+
 /// A language that can't read its files: no document, and an error at the file's start.
 #[derive(Debug)]
 pub struct Unreadable;

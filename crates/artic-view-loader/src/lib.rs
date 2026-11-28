@@ -4,7 +4,7 @@
 //! `artic_view::check` and builds the checked view in a `UiTree`, as a compiled view would build
 //! it: each element created from its type's descriptor, its properties set from their text
 //! through the registry's property access, its children added through its content, and its
-//! attached properties set once it has joined its parent. Every problem the view has is reported
+//! attached properties set before its parent adds it. Every problem the view has is reported
 //! in one call, in the compiler's words, and a view that fails leaves the tree as it was.
 
 mod load;

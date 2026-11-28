@@ -1,7 +1,7 @@
 // Loading a view of a hand-built language into a tree: the nodes and values it builds, the
 // diagnostics it reports, and the tree it leaves when it fails.
 
-use artic_core::property::Property;
+use artic_core::property::{Precedence, Property};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_diagnostics::{Diagnostics, SourceId, SourceMap};
 use artic_macros::UiType;
@@ -9,7 +9,7 @@ use artic_registry::{PropertyInfo, Registry, TypeInfo, UiCollection, UiType as _
 use artic_view::Language;
 use artic_view::document::Document;
 use artic_view::testing::{
-  Built, Silent, Unreadable, at, attached, children, code_type, content, element, name, property, reported, text,
+  Built, Faulty, Silent, Unreadable, at, attached, children, code_type, content, element, name, property, reported, text,
 };
 use artic_view_loader::load;
 use pretty_assertions::assert_eq;
@@ -160,6 +160,10 @@ fn text_property_is_set_on_the_root() {
   let root = load_with(&mut tree, |file| stack(file, "120", Vec::new())).expect("a valid view");
 
   assert_eq!(tree.get_as::<Stack>(root).map(|stack| stack.width.get()), Some(120.0));
+  assert_eq!(
+    tree.get_as::<Stack>(root).map(|stack| stack.width.effective_source()),
+    Some(Precedence::Local)
+  );
   assert_eq!(tree.len(), 1);
 }
 
@@ -207,7 +211,8 @@ fn collection_children_are_linked_in_order_in_both_trees() {
   assert_eq!(sizes, [Some(12.0), Some(16.0)]);
 }
 
-// An attached property is set on the element it's written on, after the element joins its parent.
+// An attached property is set as a local value on the element it's written on, before its parent
+// adds it.
 #[test]
 fn attached_property_is_set_on_its_element() {
   let mut tree = UiTree::new();
@@ -228,6 +233,10 @@ fn attached_property_is_set_on_its_element() {
 
   let label = tree.children(TreeKind::Logical, root).next().expect("a child");
   assert_eq!(Stack::row(&tree, label), 2);
+  assert_eq!(
+    tree.attached_property(label, Stack::ROW).effective_source(),
+    Precedence::Local
+  );
 }
 
 // Text inside a collection that wraps text becomes an element of the wrapper's type, its content
@@ -272,6 +281,31 @@ fn front_end_errors_come_back_without_a_document() {
   let diagnostics = load_file(&mut UiTree::new(), &Unreadable).expect_err("no document");
 
   assert_eq!(reported(&diagnostics), [at("expected an element", 0)]);
+}
+
+// A language's error fails the load even when it also returns a document, sorted with the check's
+// errors, and nothing reaches the tree.
+#[test]
+fn front_end_errors_fail_a_view_that_comes_with_them() {
+  let mut tree = UiTree::new();
+
+  let diagnostics = load_file(
+    &mut tree,
+    &Faulty(|file| {
+      stack(
+        file,
+        "1",
+        vec![element(file, Label::TYPE_INFO, 20, vec![property(file, "Hue", 21, "red")])],
+      )
+    }),
+  )
+  .expect_err("the language reported an error");
+
+  assert_eq!(
+    reported(&diagnostics),
+    [at("expected an element", 0), at("`Label` has no property `Hue`", 21)]
+  );
+  assert!(tree.is_empty());
 }
 
 // A language that reads no document and reports nothing, against `Language::read`'s contract,
