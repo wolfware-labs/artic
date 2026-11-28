@@ -147,6 +147,15 @@ mod tests {
     assert_eq!(TextBrushes::default(), brushes);
   }
 
+  // A list of one brush is the same as that brush on its own.
+  #[test]
+  fn a_list_of_one_brush_equals_the_brush() {
+    let one = TextBrushes::from(RED);
+
+    assert_eq!(TextBrushes::from(vec![Brush::from(RED)]), one);
+    assert_eq!(TextBrushes::from([RED]), one);
+  }
+
   // A `Vec` of brushes and an iterator of them convert into the same list.
   #[test]
   fn vec_and_iterator_convert_alike() {
