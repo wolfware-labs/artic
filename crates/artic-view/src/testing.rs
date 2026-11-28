@@ -1,12 +1,13 @@
 //! Hand-built types and documents for tests, as a language's front end would read them: types no
 //! node backs, and members written at given byte offsets of a file.
 
-use crate::document::{Element, Member, Text, TypeUse};
+use crate::Language;
+use crate::document::{Content, Document, Element, Member, Text, TypeUse};
 use artic_core::Object;
 use artic_core::tree::{NodeId, UiTree};
-use artic_diagnostics::{Diagnostic, SourceId, SourceMap, Span};
+use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap, Span};
 use artic_registry::{
-  ContentInfo, ContentMethod, EventInfo, PropertyGroupInfo, PropertyInfo, PropertyRef, RustExpr, TypeInfo, ValueError,
+  ContentInfo, ContentMethod, EventInfo, PropertyGroupInfo, PropertyInfo, PropertyRef, Registry, RustExpr, TypeInfo, ValueError,
 };
 
 /// Reads no node: these tests never build a tree.
@@ -161,6 +162,75 @@ pub fn visibility(file: SourceId, text: &str, at: usize) -> Member {
   }))
 }
 
+/// The attached property `owner.name` named at `at`, set to `value` at `at + 1`.
+pub fn attached(file: SourceId, owner: &'static TypeInfo, name: &str, at: usize, value: &str) -> Member {
+  Member::Attached {
+    owner: Ok(TypeUse {
+      info: owner,
+      module: None,
+      span: span(file, at, at + 1),
+    }),
+    name: name.to_owned(),
+    span: span(file, at, at + 1),
+    value: Ok(Text {
+      text: value.to_owned(),
+      span: span(file, at + 1, at + 2),
+    }),
+  }
+}
+
+/// Content starting at `at`.
+pub fn content(file: SourceId, at: usize, nodes: Vec<Content>) -> Member {
+  Member::Content {
+    span: span(file, at, at + 1),
+    nodes,
+  }
+}
+
+/// Content of `elements`, starting at `at`.
+pub fn children(file: SourceId, at: usize, elements: Vec<Element>) -> Member {
+  content(file, at, elements.into_iter().map(Content::Element).collect())
+}
+
+/// Text at `at`, the same after the whitespace rules as written.
+pub fn text(file: SourceId, text: &str, at: usize) -> Content {
+  Content::Text {
+    text: text.to_owned(),
+    raw: text.to_owned(),
+    span: span(file, at, at + 1),
+  }
+}
+
+/// The crates [`Built`] names.
+const CRATES: [&str; 1] = ["test_ui"];
+
+/// A language whose reader returns the document `build` makes for the file, and which names the
+/// crate `test_ui`.
+pub struct Built<F>(pub F);
+
+impl<F> std::fmt::Debug for Built<F> {
+  fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    formatter.write_str("Built")
+  }
+}
+
+impl<F> Language for Built<F>
+where
+  F: Fn(SourceId) -> Document,
+{
+  fn extension(&self) -> &str {
+    "view"
+  }
+
+  fn read(&self, _sources: &SourceMap, file: SourceId, _registry: &Registry) -> (Option<Document>, Diagnostics) {
+    (Some(self.0(file)), Diagnostics::new())
+  }
+
+  fn crates(&self) -> Vec<&str> {
+    CRATES.to_vec()
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -258,6 +328,82 @@ mod tests {
         span: Span::new(file, 11, 12),
       }
     );
+  }
+
+  // An attached property named at 10 spans byte 10 with its owner, and its value byte 11.
+  #[test]
+  fn attached_spans_its_name_and_its_value_after_it() {
+    let file = file();
+    let Member::Attached {
+      owner,
+      name,
+      span,
+      value,
+    } = attached(file, &PANEL, "Dock", 10, "Left")
+    else {
+      panic!("expected an attached property");
+    };
+
+    let owner = owner.expect("a found owner");
+    assert!(std::ptr::eq(owner.info, &PANEL));
+    assert_eq!(
+      (owner.span, name.as_str(), span),
+      (Span::new(file, 10, 11), "Dock", Span::new(file, 10, 11))
+    );
+    assert_eq!(value.expect("a value").span, Span::new(file, 11, 12));
+  }
+
+  // Children written at 10 are content starting at byte 10 that holds each element, in order.
+  #[test]
+  fn children_are_content_of_the_elements_in_order() {
+    let file = file();
+    let Member::Content { span, nodes } = children(
+      file,
+      10,
+      vec![element(file, &LABEL, 20, Vec::new()), unknown(file, 30, Vec::new())],
+    ) else {
+      panic!("expected content");
+    };
+
+    assert_eq!(span, Span::new(file, 10, 11));
+    let starts: Vec<usize> = nodes
+      .iter()
+      .map(|node| match node {
+        Content::Element(element) => element.span.start,
+        other => panic!("expected an element, got {other:?}"),
+      })
+      .collect();
+    assert_eq!(starts, [20, 30]);
+  }
+
+  // Text written at 10 spans byte 10 and is written as it reads.
+  #[test]
+  fn text_is_written_as_it_reads() {
+    let file = file();
+    let Content::Text { text, raw, span } = text(file, "Hi", 10) else {
+      panic!("expected text");
+    };
+
+    assert_eq!((text.as_str(), raw.as_str(), span), ("Hi", "Hi", Span::new(file, 10, 11)));
+  }
+
+  // The built language reads the document its function makes for the file, reports nothing and
+  // names `test_ui`.
+  #[test]
+  fn built_reads_the_document_it_makes() {
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.view", "");
+    let language = Built(|file| Document {
+      root: element(file, &PANEL, 3, Vec::new()),
+    });
+    let registry = Registry::from_types(&[]).expect("no types, no duplicates");
+
+    let (document, diagnostics) = language.read(&sources, file, &registry);
+
+    assert_eq!(document.expect("a document").root.span, Span::new(file, 3, 4));
+    assert!(diagnostics.is_empty());
+    assert_eq!((language.extension(), language.crates()), ("view", vec!["test_ui"]));
+    assert_eq!(format!("{language:?}"), "Built");
   }
 
   // A name, a code type and a field visibility written at 10 each span byte 10.
