@@ -55,6 +55,22 @@ impl UiCollection for Words {
   }
 }
 
+/// One child, linked in both trees.
+#[derive(Debug, Default)]
+struct Child;
+
+impl UiCollection for Child {
+  fn push_child(
+    tree: &mut UiTree,
+    owner: NodeId,
+    child: NodeId,
+    field: for<'a> fn(&'a mut UiTree, NodeId) -> Option<&'a mut Self>,
+  ) -> Result<(), ValueError> {
+    field(tree, owner).ok_or(ValueError::WrongNode)?;
+    link(tree, owner, child)
+  }
+}
+
 /// Refuses every child, against `UiCollection::push_child`'s contract.
 #[derive(Debug, Default)]
 struct Jammed;
@@ -78,6 +94,13 @@ struct Stack {
   width: Property<f32>,
   #[ui(content)]
   items: Items,
+}
+
+/// Takes one child.
+#[derive(Debug, UiType)]
+struct Holder {
+  #[ui(content)]
+  child: Child,
 }
 
 /// Its content sets `Text`.
@@ -209,6 +232,27 @@ fn collection_children_are_linked_in_order_in_both_trees() {
     .map(|child| tree.get_as::<Label>(*child).map(|label| label.size.get()))
     .collect();
   assert_eq!(sizes, [Some(12.0), Some(16.0)]);
+}
+
+// The one child of an element that takes one is linked under it in both trees.
+#[test]
+fn single_child_is_linked_under_its_parent() {
+  let mut tree = UiTree::new();
+
+  let root = load_with(&mut tree, |file| Document {
+    root: element(
+      file,
+      Holder::TYPE_INFO,
+      0,
+      vec![children(file, 10, vec![element(file, Label::TYPE_INFO, 20, Vec::new())])],
+    ),
+  })
+  .expect("a valid view");
+
+  let logical: Vec<NodeId> = tree.children(TreeKind::Logical, root).collect();
+  let visual: Vec<NodeId> = tree.children(TreeKind::Visual, root).collect();
+  assert_eq!(logical, visual);
+  assert!(matches!(logical.as_slice(), [label] if tree.get_as::<Label>(*label).is_some()));
 }
 
 // An attached property is set as a local value on the element it's written on, before its parent

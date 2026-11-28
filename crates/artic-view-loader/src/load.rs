@@ -4,7 +4,7 @@ use artic_core::error::Chain;
 use artic_core::property::Precedence;
 use artic_core::tree::{NodeId, UiTree};
 use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap};
-use artic_registry::{ContentInfo, PropertyAccess, Registry};
+use artic_registry::{ContentInfo, PropertyAccess, Registry, ValueError};
 use artic_view::document::Text;
 use artic_view::{CheckedContent, CheckedElement, CheckedView, Language, conversion_error};
 
@@ -90,13 +90,14 @@ impl Build<'_> {
     for (property, text) in &element.properties {
       self.set(node, property.info.name, property.info.access, text);
     }
-    match &element.content {
-      CheckedContent::None => {}
-      CheckedContent::Child(child) => self.add_child(view, element, node, *child),
-      CheckedContent::Children(children) => {
-        for child in children {
-          self.add_child(view, element, node, *child);
-        }
+    if let Some(ContentInfo::Collection { add_child, .. }) = element.ty.info.content {
+      let children = match &element.content {
+        CheckedContent::None => &[][..],
+        CheckedContent::Child(child) => std::slice::from_ref(child),
+        CheckedContent::Children(children) => children,
+      };
+      for &child in children {
+        self.add_child(add_child, view, element, node, child);
       }
     }
     for attached in &element.attached {
@@ -120,11 +121,16 @@ impl Build<'_> {
     }
   }
 
-  /// Adds the node of the view's element `child` to `node`, `parent`'s node, through its content.
-  fn add_child(&mut self, view: &CheckedView, parent: &CheckedElement, node: NodeId, child: usize) {
-    let Some(ContentInfo::Collection { add_child, .. }) = parent.ty.info.content else {
-      return;
-    };
+  /// Adds the node of the view's element `child` to `node`, `parent`'s node, through its content's
+  /// `add_child`.
+  fn add_child(
+    &mut self,
+    add_child: fn(&mut UiTree, NodeId, NodeId) -> Result<(), ValueError>,
+    view: &CheckedView,
+    parent: &CheckedElement,
+    node: NodeId,
+    child: usize,
+  ) {
     let Some(child_node) = self.nodes[child] else {
       return;
     };
