@@ -14,8 +14,15 @@ use artic_view::testing::{
 use artic_view_loader::load;
 use pretty_assertions::assert_eq;
 
-/// Links `child` under `owner` in both trees, as a panel's children are.
-fn link(tree: &mut UiTree, owner: NodeId, child: NodeId) -> Result<(), ValueError> {
+/// Links `child` under `owner` in both trees, as a panel's children are, once `field` finds the
+/// collection on `owner`.
+fn link<C>(
+  tree: &mut UiTree,
+  owner: NodeId,
+  child: NodeId,
+  field: for<'a> fn(&'a mut UiTree, NodeId) -> Option<&'a mut C>,
+) -> Result<(), ValueError> {
+  field(tree, owner).ok_or(ValueError::WrongNode)?;
   tree.link_both(owner, None, child).map_err(ValueError::InvalidChild)
 }
 
@@ -30,8 +37,7 @@ impl UiCollection for Items {
     child: NodeId,
     field: for<'a> fn(&'a mut UiTree, NodeId) -> Option<&'a mut Self>,
   ) -> Result<(), ValueError> {
-    field(tree, owner).ok_or(ValueError::WrongNode)?;
-    link(tree, owner, child)
+    link(tree, owner, child, field)
   }
 }
 
@@ -50,8 +56,7 @@ impl UiCollection for Words {
     child: NodeId,
     field: for<'a> fn(&'a mut UiTree, NodeId) -> Option<&'a mut Self>,
   ) -> Result<(), ValueError> {
-    field(tree, owner).ok_or(ValueError::WrongNode)?;
-    link(tree, owner, child)
+    link(tree, owner, child, field)
   }
 }
 
@@ -66,8 +71,7 @@ impl UiCollection for Child {
     child: NodeId,
     field: for<'a> fn(&'a mut UiTree, NodeId) -> Option<&'a mut Self>,
   ) -> Result<(), ValueError> {
-    field(tree, owner).ok_or(ValueError::WrongNode)?;
-    link(tree, owner, child)
+    link(tree, owner, child, field)
   }
 }
 
