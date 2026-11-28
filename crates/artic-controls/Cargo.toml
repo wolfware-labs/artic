@@ -18,8 +18,11 @@ artic-render.workspace = true
 artic-macros.workspace = true
 
 [dev-dependencies]
+artic-diagnostics.workspace = true
 artic-registry = { workspace = true, features = ["access"] }
 artic-test.workspace = true
+artic-view = { workspace = true, features = ["testing"] }
+artic-view-loader.workspace = true
 criterion.workspace = true
 proptest.workspace = true
 pretty_assertions.workspace = true
