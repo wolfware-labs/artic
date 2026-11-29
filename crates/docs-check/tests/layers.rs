@@ -26,7 +26,7 @@ fn read(path: &str) -> String {
 struct Edge {
   name: String,
   planned: bool,
-  feature: Option<String>,
+  features: Vec<String>,
 }
 
 /// The rows of the table in `document` (read from `path`) whose header line is `header`, each a list
@@ -76,7 +76,8 @@ fn names(text: &str) -> Vec<String> {
 }
 
 /// The edges a dependency cell lists: `none`, or backticked crates separated by commas, each
-/// optionally followed by `(planned)`, `(planned #N)`, `(feature `f`)` or both, separated by `, `.
+/// optionally followed by `(planned)`, `(planned #N)`, one or more `feature `f``, or both, separated
+/// by `, `.
 fn cell(text: &str) -> Result<Vec<Edge>, String> {
   if text == "none" {
     return Ok(Vec::new());
@@ -107,7 +108,7 @@ fn edge(item: &str) -> Result<Edge, String> {
   let mut edge = Edge {
     name: name.to_owned(),
     planned: false,
-    feature: None,
+    features: Vec::new(),
   };
   if rest.is_empty() {
     return Ok(edge);
@@ -125,7 +126,7 @@ fn edge(item: &str) -> Result<Edge, String> {
       }
       edge.planned = true;
     } else if let Some(feature) = qualifier.strip_prefix("feature `").and_then(|rest| rest.strip_suffix('`')) {
-      edge.feature = Some(feature.to_owned());
+      edge.features.push(feature.to_owned());
     } else {
       return Err(bad());
     }
@@ -342,24 +343,27 @@ fn assert_none(problems: Vec<String>) {
   assert!(problems.is_empty(), "\n{}", problems.join("\n"));
 }
 
-// A cell lists crates with optional qualifiers: planned with an issue, the feature that adds it, or
-// both.
+// A cell lists crates with optional qualifiers: planned with an issue, each feature that adds it,
+// or both.
 #[test]
 fn cells_read_planned_and_feature_edges() {
-  let edge = |name: &str, planned: bool, feature: Option<&str>| Edge {
+  let edge = |name: &str, planned: bool, features: &[&str]| Edge {
     name: name.to_owned(),
     planned,
-    feature: feature.map(str::to_owned),
+    features: features.iter().copied().map(str::to_owned).collect(),
   };
 
   assert_eq!(
-    cell("`a`, `b` (planned #5), `c` (feature `x`), `d` (planned #6, feature `y`), `e` (planned)"),
+    cell(
+      "`a`, `b` (planned #5), `c` (feature `x`), `d` (planned #6, feature `y`), `e` (planned), `f` (feature `x`, feature `y`)"
+    ),
     Ok(vec![
-      edge("a", false, None),
-      edge("b", true, None),
-      edge("c", false, Some("x")),
-      edge("d", true, Some("y")),
-      edge("e", true, None),
+      edge("a", false, &[]),
+      edge("b", true, &[]),
+      edge("c", false, &["x"]),
+      edge("d", true, &["y"]),
+      edge("e", true, &[]),
+      edge("f", false, &["x", "y"]),
     ])
   );
   assert_eq!(cell("none"), Ok(Vec::new()));
@@ -432,20 +436,22 @@ fn the_table_lists_every_edge() {
           Some(edge) if edge.planned => problems.push(format!(
             "{name} -> {target} ({kind}): marked planned in docs/architecture.md, already in Cargo.toml"
           )),
-          Some(edge) => match (&edge.feature, optional) {
-            (None, true) => problems.push(format!(
+          Some(edge) => match (edge.features.as_slice(), optional) {
+            ([], true) => problems.push(format!(
               "{name} -> {target} ({kind}): optional in Cargo.toml, so the table names its feature"
             )),
-            (Some(feature), false) => problems.push(format!(
+            ([feature, ..], false) => problems.push(format!(
               "{name} -> {target} ({kind}): not optional in Cargo.toml, yet the table puts it behind `{feature}`"
             )),
-            (Some(feature), true) => {
-              let enables = package.features.get(feature).cloned().unwrap_or_default();
-              if !enables.contains(&format!("dep:{target}")) {
-                problems.push(format!("{name} -> {target} ({kind}): feature `{feature}` doesn't add it"));
+            (features, true) => {
+              for feature in features {
+                let enables = package.features.get(feature).cloned().unwrap_or_default();
+                if !enables.contains(&format!("dep:{target}")) {
+                  problems.push(format!("{name} -> {target} ({kind}): feature `{feature}` doesn't add it"));
+                }
               }
             }
-            (None, false) => {}
+            ([], false) => {}
           },
         }
       }
