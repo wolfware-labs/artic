@@ -419,6 +419,11 @@ jobs:
       - name: Clippy
         if: ${{ !cancelled() }}
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      # No workspace crate turns on the facade's XAML features, so the workspace run above never
+      # builds `xaml::compile_dir` or `xaml::Loader`.
+      - name: Clippy, the facade's features
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked -p artic --all-targets --all-features -- -D warnings
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         if: ${{ !cancelled() }}
         with:
@@ -467,6 +472,9 @@ jobs:
       - uses: ./.github/actions/setup-rust
       - name: Build docs
         run: cargo doc --locked --workspace --no-deps
+      - name: Build the facade's docs with its features
+        if: ${{ !cancelled() }}
+        run: cargo doc --locked -p artic --no-deps --all-features
       - name: Code in documents
         if: ${{ !cancelled() }}
         run: cargo test --locked -p docs-check
