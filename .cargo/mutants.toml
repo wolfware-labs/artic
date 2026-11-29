@@ -5,6 +5,10 @@
 # through the controls, so each mutant runs the whole workspace's tests.
 test_workspace = true
 
+# No workspace crate turns on the facade's `xaml-runtime` feature, so without it the tests of
+# `xaml::Loader` don't build and none of its mutants can be caught.
+features = ["artic/xaml-runtime"]
+
 # The auto timeout comes from the baseline run, whose trybuild cases are already compiled. A mutant
 # below the macros makes trybuild compile them again, which takes minutes, not seconds.
 minimum_test_timeout = 300
