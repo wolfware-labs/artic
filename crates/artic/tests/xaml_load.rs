@@ -10,7 +10,7 @@ use artic::layout::geometry::{CornerRadius, Thickness};
 use artic::view::{Diagnostics, SourceMap};
 use artic::xaml::{Loader, namespaces};
 use pretty_assertions::assert_eq;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// The compiler's view fixtures, which the loader builds too.
 const VIEWS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../artic-xaml-lang/tests/fixtures");
@@ -50,24 +50,6 @@ fn children(tree: &UiTree, node: NodeId) -> Vec<NodeId> {
 /// The node `id` as a `T`.
 fn node<T: Object>(tree: &UiTree, id: NodeId) -> &T {
   tree.get_as::<T>(id).expect("a node of the expected type")
-}
-
-/// Every `.xaml` file under `dir`, at any depth.
-fn xaml_files(dir: &Path) -> Vec<PathBuf> {
-  let mut files = Vec::new();
-  let mut pending = vec![dir.to_owned()];
-  while let Some(dir) = pending.pop() {
-    for entry in std::fs::read_dir(&dir).unwrap_or_else(|error| panic!("{}: {error}", dir.display())) {
-      let path = entry.expect("a directory entry").path();
-      if path.is_dir() {
-        pending.push(path);
-      } else if path.extension().is_some_and(|extension| extension == "xaml") {
-        files.push(path);
-      }
-    }
-  }
-  files.sort();
-  files
 }
 
 // A card loads with its padding, corner radius and text, the text a child of the border.
@@ -157,13 +139,13 @@ fn code_type_views_wait_for_59() {
     let (result, sources) = load_view(&mut tree, name);
 
     let diagnostics = result.expect_err(name);
-    assert!(
-      diagnostics
-        .render(&sources)
-        .starts_with(&format!("{name}:{at}: error: loading a view with a code type comes with #59")),
-      "{}",
-      diagnostics.render(&sources)
+    let rendered = diagnostics.render(&sources);
+    assert_eq!(
+      rendered.lines().next(),
+      Some(format!("{name}:{at}: error: loading a view with a code type comes with #59").as_str()),
+      "{rendered}"
     );
+    assert_eq!(diagnostics.len(), 1, "{rendered}");
     assert!(tree.is_empty(), "{name}");
   }
 }
@@ -200,18 +182,30 @@ fn unknown_type_matches_compiler_message() {
 // source order.
 #[test]
 fn three_errors_come_back_in_one_call() {
+  let text = r#"<StackPanel xmlns="https://artic.rs/ui"><Gizmo/><TextBlock Glow="Red"/><Border Padding="wide"/></StackPanel>"#;
   let mut tree = UiTree::new();
 
-  let (result, _) = load_text(
-    &mut tree,
-    "view.xaml",
-    r#"<StackPanel xmlns="https://artic.rs/ui"><Gizmo/><TextBlock Colour="Red"/><Border Padding="wide"/></StackPanel>"#,
-  );
+  let (result, _) = load_text(&mut tree, "view.xaml", text);
 
   let diagnostics = result.expect_err("three errors");
-  let starts: Vec<usize> = diagnostics.iter().map(|diagnostic| diagnostic.span.start).collect();
-  assert_eq!(starts.len(), 3, "{diagnostics:?}");
-  assert!(starts.is_sorted(), "{starts:?}");
+  let reported: Vec<(&str, usize)> = diagnostics
+    .iter()
+    .map(|diagnostic| (diagnostic.message.as_str(), diagnostic.span.start))
+    .collect();
+  assert_eq!(
+    reported,
+    [
+      (
+        "no type `Gizmo` in `https://artic.rs/ui`",
+        text.find("Gizmo").expect("the element")
+      ),
+      ("`TextBlock` has no property `Glow`", text.find("Glow").expect("the property")),
+      (
+        r#"invalid Thickness 'wide': 'wide' is not a number; expected "4", "4,8" or "1,2,3,4""#,
+        text.find("wide").expect("the value")
+      ),
+    ]
+  );
   assert!(tree.is_empty());
 }
 
@@ -219,11 +213,8 @@ fn three_errors_come_back_in_one_call() {
 // tree as it was.
 #[test]
 fn parser_corpus_loads_or_fails_cleanly() {
-  let files = xaml_files(Path::new(CORPUS));
-  assert!(!files.is_empty(), "no .xaml files under {CORPUS}");
-
-  for path in files {
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+  insta::glob!(CORPUS, "**/*.xaml", |path| {
+    let text = std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     let mut tree = UiTree::new();
     let before = tree.alloc(Box::new(Border::default()));
 
@@ -232,5 +223,5 @@ fn parser_corpus_loads_or_fails_cleanly() {
     if result.is_err() {
       assert_eq!((tree.len(), tree.contains(before)), (1, true), "{}", path.display());
     }
-  }
+  });
 }

@@ -20,14 +20,15 @@
 //! - `xaml-compiler`: `xaml::compile_dir`, the short form for XAML views. Turns `xaml` and
 //!   `view-compiler` on.
 //! - `xaml-runtime`: `xaml::Loader`, which loads XAML views at run time. Turns `xaml` on, and adds
-//!   `view::SourceMap` and `view::Diagnostics`, which loads read from and report. Load only files
-//!   from a trusted source: limits on untrusted input come with #72.
+//!   the `view` types a loader takes, reports and fails with: `SourceMap`, `SourceId`,
+//!   `Diagnostics` and `RegistryError`. Load only files from a trusted source: limits on untrusted
+//!   input come with #72.
 
 #![deny(unused_crate_dependencies)]
 
 // The integration tests' and benches' dev-dependencies, which the crate's own unit tests don't use.
 #[cfg(test)]
-use {accesskit as _, accesskit_consumer as _, criterion as _, pretty_assertions as _};
+use {accesskit as _, accesskit_consumer as _, criterion as _, insta as _, pretty_assertions as _};
 
 #[doc(hidden)]
 pub use artic_element::__private;

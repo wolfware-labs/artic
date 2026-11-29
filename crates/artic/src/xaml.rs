@@ -1,9 +1,8 @@
-//! XAML's view of artic: which crates artic's namespace URI stands for, and the run-time loader.
+//! XAML's view of artic: which crates artic's namespace URI stands for, and the runtime loader.
 //!
 //! The runtime loader, `Loader` with the `xaml-runtime` feature, takes this map when the app sets
 //! it up, and an app's `build.rs` passes the same map to the compiler, so both resolve the same
-//! names. An app adds its own URIs with
-//! [`NamespaceMap::alias`].
+//! names. An app adds its own URIs with [`NamespaceMap::alias`].
 
 pub use artic_xaml::namespaces::NamespaceMap;
 #[cfg(feature = "xaml-runtime")]

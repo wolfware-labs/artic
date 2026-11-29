@@ -35,6 +35,7 @@ artic-xaml-lang = { workspace = true, optional = true }
 accesskit.workspace = true
 accesskit_consumer.workspace = true
 criterion.workspace = true
+insta = { workspace = true, features = ["glob"] }
 pretty_assertions.workspace = true
 
 [[bench]]

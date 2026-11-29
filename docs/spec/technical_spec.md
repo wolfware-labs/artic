@@ -374,7 +374,7 @@ bind_two_way(&mut tree, tb, |vm: &LoginVm| vm.email, |tb| &tb.text);
 
 ### Hot-reload bindings
 
-Planned, with the runtime loader (§5).
+Planned (M2): the runtime loader (§5) doesn't bind yet.
 
 The runtime loader cannot compile a closure, so `#[derive(ViewModel)]` also emits a static accessor table for the type: `path name → typed accessor` (an enum over the field's signal handle kinds). The loader looks up the path in the table for the `x:DataType` in scope; a missing path is a load error shown in the overlay. Same semantics as the compiled binding, no reflection, no `Box<dyn Any>`. Tables for every view-model are linked with the `xaml-hot-reload` feature. With `xaml-runtime`, only view-models marked `#[view_model(expose)]` get a table, covering their `pub` members; a binding to anything else is a load error that names the attribute to add (D23).
 
