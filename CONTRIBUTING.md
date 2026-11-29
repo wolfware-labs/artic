@@ -24,7 +24,7 @@ CI runs these on every pull request. Run them locally before pushing:
 | Tests | `cargo test --workspace` | Test (Windows, macOS, Ubuntu) |
 | Formatting | `cargo fmt --all --check` | Lint |
 | Lints | `cargo clippy --workspace --all-targets -- -D warnings` | Lint |
-| Facade lints | `cargo clippy -p artic --all-targets --all-features -- -D warnings` | Lint |
+| Facade lints | `cargo clippy -p artic --all-targets --all-features -- -D warnings`, then the same with `--features xaml-runtime` in place of `--all-features` | Lint |
 | Facade features | `cargo test -p artic --all-features` | Test (Ubuntu) |
 | Host examples | `cargo run -p artic-examples --example smoke` (with `ARTIC_SMOKE_FRAMES=60`), `--example frames` and `--example hello` (with `ARTIC_HELLO_SECONDS=3`) | Test (Windows, macOS, Ubuntu: under X11 and Wayland) |
 | Layering | `cargo test -p docs-check --test layers` and `cargo deny check bans` | Docs, Test, Deny |
