@@ -60,7 +60,6 @@ fn xaml_load(c: &mut Criterion) {
       );
     });
   }
-  assert!(Loader::new(namespaces()).is_ok());
   group.bench_function("new_loader", |b| {
     b.iter(|| black_box(Loader::new(black_box(namespaces()))).expect("no duplicate types"));
   });
