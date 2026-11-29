@@ -23,7 +23,7 @@ A crate's layer is its depth: one more than the deepest artic crate it depends o
 | 0 | `artic-core`, `artic-diagnostics`, `artic-ident`, `artic-test-fonts` | Foundations with no artic dependencies: the reactive core and tree, spans and diagnostics, Rust identifier rules, and the test font |
 | 1 | `artic-macros`, `artic-registry`, `artic-i18n`, `artic-xaml` | The proc macros, type metadata, localization, the XAML parser |
 | 2 | `artic-layout`, `artic-style`, `artic-view`, `artic-xaml-runtime` | Geometry, layout and text values; styling; the view every UI language reads into, and its checks; the XAML loader |
-| 3 | `artic-render`, `artic-text`, `artic-view-compiler`, `artic-xaml-lang` | The `Renderer` seam and scene; text shaping and fonts; the compiler every UI language uses; XAML as a UI language |
+| 3 | `artic-render`, `artic-text`, `artic-view-compiler`, `artic-view-loader`, `artic-xaml-lang` | The `Renderer` seam and scene; text shaping and fonts; the compiler and the runtime loader every UI language uses; XAML as a UI language |
 | 4 | `artic-element`, `artic-vello`, `artic-lsp` | The `Element` trait, its contexts and the property groups every control has; the default renderer adapter; the language server |
 | 5 | `artic-controls`, `artic-platform`, `artic-cli` | Controls, the `Host` seam and frame pipeline, and the CLI |
 | 6 | `artic-theme`, `artic-test`, `artic-winit` | The default theme, test utilities, and the default host adapter |
@@ -72,6 +72,7 @@ flowchart TD
   text --> layout
   styles -. planned .-> registry
   viewc --> view[artic-view]
+  loader[artic-view-loader] --> view
   lang --> view
   view --> registry
   view --> diagnostics
@@ -107,10 +108,11 @@ The graph omits edges that a lower edge already implies (for example `artic-cont
 | `artic-style` | `artic-core` (planned #106), `artic-registry` (planned #106) | none |
 | `artic-view` | `artic-registry`, `artic-diagnostics`, `artic-ident`, `artic-core` (feature `testing`) | none |
 | `artic-view-compiler` | `artic-core`, `artic-view`, `artic-registry`, `artic-diagnostics`, `artic-ident` | `artic-view` |
+| `artic-view-loader` | `artic-core`, `artic-view`, `artic-registry`, `artic-diagnostics` | `artic-macros`, `artic-view` |
 | `artic-xaml-lang` | `artic-xaml`, `artic-view`, `artic-registry`, `artic-diagnostics` | `artic`, `artic-core`, `artic-macros`, `artic-view-compiler` |
 | `artic-xaml-runtime` | `artic-xaml` (planned #58), `artic-registry` (planned #58), `artic-core` (planned #58) | none |
 | `artic-element` | `artic-core`, `artic-registry`, `artic-layout`, `artic-render`, `artic-macros` | `artic-text` |
-| `artic-controls` | `artic-core`, `artic-registry`, `artic-layout`, `artic-render`, `artic-element`, `artic-style` (planned #106), `artic-macros` | `artic-registry`, `artic-test` |
+| `artic-controls` | `artic-core`, `artic-registry`, `artic-layout`, `artic-render`, `artic-element`, `artic-style` (planned #106), `artic-macros` | `artic-diagnostics`, `artic-registry`, `artic-test`, `artic-view`, `artic-view-loader` |
 | `artic-platform` | `artic-core`, `artic-layout`, `artic-render`, `artic-element` | `artic-test-fonts`, `artic-text` |
 | `artic-cli` | `artic-xaml` (planned #197), `artic-xaml-lang` (planned #197), `artic-lsp` (planned #197) | none |
 | `artic-lsp` | `artic-xaml` (planned #184), `artic-xaml-lang` (planned #184) | none |

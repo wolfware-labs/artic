@@ -40,7 +40,7 @@ mod paths;
 pub use dir::{CompileError, compile_dir, compile_into};
 pub use paths::CratePaths;
 
-use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap};
+use artic_diagnostics::{Diagnostics, SourceId, SourceMap};
 use artic_registry::Registry;
 use artic_view::Language;
 
@@ -52,9 +52,9 @@ use artic_view::Language;
 ///
 /// # Errors
 ///
-/// Returns the language's errors if it can't read the file as a document. Otherwise returns every
-/// problem found, in source order: every unknown type or property, every literal its type refuses
-/// and every construct the compiler doesn't support yet.
+/// Returns the problems found, in source order: the language's errors and, if it reads the file
+/// as a document, every unknown type or property, every literal its type refuses and every
+/// construct the compiler doesn't support yet.
 pub fn compile_str(
   sources: &SourceMap,
   file: SourceId,
@@ -64,24 +64,16 @@ pub fn compile_str(
 ) -> Result<String, Diagnostics> {
   let (document, mut diagnostics) = language.read(sources, file, registry);
   let Some(document) = document else {
+    diagnostics.sort_by_start();
     return Err(diagnostics);
   };
   let (view, checked) = artic_view::check(&document);
   let (view, lowered) = lower::lower(&view, paths, &language.crates());
   diagnostics.extend(checked);
   diagnostics.extend(lowered);
-  let diagnostics = sorted(diagnostics);
+  diagnostics.sort_by_start();
   match view {
     Some(view) if !diagnostics.has_errors() => Ok(emit::emit(&view, sources.get(file))),
     _ => Err(diagnostics),
   }
-}
-
-/// `diagnostics` by where each starts, keeping the order they were found in for one position.
-fn sorted(diagnostics: Diagnostics) -> Diagnostics {
-  let mut list: Vec<Diagnostic> = diagnostics.into_iter().collect();
-  list.sort_by_key(|diagnostic| diagnostic.span.start);
-  let mut sorted = Diagnostics::new();
-  sorted.extend(list);
-  sorted
 }

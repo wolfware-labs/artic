@@ -18,7 +18,7 @@ Document                      artic-view: elements with their types looked up, m
   ▼
 CheckedView                   artic-view: every member found, content placed, names checked
   ├─ artic-view-compiler: emit → Rust; compile_dir drives a build script
-  └─ the runtime loader (#58): build → UiTree
+  └─ artic-view-loader: load → UiTree
 ```
 
 | Crate | Holds | Depends on |
@@ -26,6 +26,7 @@ CheckedView                   artic-view: every member found, content placed, na
 | `artic-diagnostics` | `Span`, `SourceId`, `SourceMap`, `SourceFile`, `LineCol`, `Diagnostic`, `Diagnostics`, `Severity`, `Label`, `render`, moved from `artic-xaml` | none |
 | `artic-view` | `Document`, `check`, `CheckedView`, the `Language` trait, the field-name rule | `artic-registry`, `artic-diagnostics`, `artic-ident` |
 | `artic-view-compiler` | `emit`, literals, `CratePaths`, `compile_str`, `compile_dir`, `CompileError` | `artic-view`, `artic-registry` (with `literals`), `artic-diagnostics`, `syn`, `quote`, `proc-macro2`, `prettyplease`, `thiserror` |
+| `artic-view-loader` (#58) | `load` | `artic-view`, `artic-registry` (with `access`), `artic-diagnostics`, `artic-core` |
 | `artic-xaml` | the parser, the infoset, `NamespaceMap` (URIs only) | `artic-diagnostics`, `artic-ident` |
 | `artic-xaml-lang` (was the XAML compiler crate) | `Xaml`, the front end | `artic-xaml`, `artic-view`, `artic-registry`, `artic-diagnostics` |
 
@@ -229,7 +230,7 @@ pub enum CheckedContent {
 }
 ```
 
-Values stay text. The compiler writes each one as Rust at build time, and the loader will set it with the property's text thunk, so `CheckedView` holds no expression and `artic-view` needs no `syn`. A value its type refuses is therefore reported by the back end that converts it: the compiler at build time, the loader when it loads.
+Values stay text. The compiler writes each one as Rust at build time, and the loader sets it with the property's text thunk, so `CheckedView` holds no expression and `artic-view` needs no `syn`. A value its type refuses is therefore reported by the back end that converts it: the compiler at build time, the loader when it loads.
 
 ## Writing Rust
 
@@ -364,7 +365,7 @@ Documents that describe the code change with the pull request that changes it.
 ## Not in this design
 
 - The language server's type index read from source (#180, #183): the document holds `&'static TypeInfo` from the link-time registry, and an index that isn't linked would need descriptors of its own. That design decides how they reach a `Document`.
-- The runtime loader (#58) and where it lives.
+- The runtime loader, which #58 builds in `artic-view-loader`.
 
 ## Pull requests
 

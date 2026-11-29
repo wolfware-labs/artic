@@ -1,10 +1,10 @@
 //! Hand-built documents over hand-built types, as a language's front end would read them.
 
-use artic_diagnostics::{Diagnostic, Diagnostics, SourceId};
+use artic_diagnostics::{Diagnostic, SourceId};
 use artic_registry::{
   AttachedPropertyInfo, AttachedTarget, ContentInfo, ContentMethod, PropertyRef, TypeInfo, TypeKind, Whitespace,
 };
-use artic_view::document::{Content, Element, Member, Problem, Text, TypeUse};
+use artic_view::document::{Content, Element, Member, Problem};
 use artic_view::testing::{LABEL, TEXT, add_child, info, no_object, span};
 
 /// Takes one child.
@@ -144,23 +144,6 @@ pub fn undeclared(file: SourceId, at: usize) -> Element {
   }
 }
 
-/// The attached property `owner.name` named at `at`, set to `value` at `at + 1`.
-pub fn attached(file: SourceId, owner: &'static TypeInfo, name: &str, at: usize, value: &str) -> Member {
-  Member::Attached {
-    owner: Ok(TypeUse {
-      info: owner,
-      module: None,
-      span: span(file, at, at + 1),
-    }),
-    name: name.to_owned(),
-    span: span(file, at, at + 1),
-    value: Ok(Text {
-      text: value.to_owned(),
-      span: span(file, at + 1, at + 2),
-    }),
-  }
-}
-
 /// The property `name` named at `at`, whose value is `message`'s problem at `at + 1`.
 pub fn property_problem(file: SourceId, name: &str, at: usize, message: &str) -> Member {
   Member::Property {
@@ -175,23 +158,6 @@ pub fn unsupported(file: SourceId, at: usize) -> Member {
   Member::Unsupported(Diagnostic::error(span(file, at, at + 1), "resource keys come with #111").into())
 }
 
-/// Content starting at `at`.
-pub fn content(file: SourceId, at: usize, nodes: Vec<Content>) -> Member {
-  Member::Content {
-    span: span(file, at, at + 1),
-    nodes,
-  }
-}
-
-/// Text at `at`, the same after the whitespace rules as written.
-pub fn text(file: SourceId, text: &str, at: usize) -> Content {
-  Content::Text {
-    text: text.to_owned(),
-    raw: text.to_owned(),
-    span: span(file, at, at + 1),
-  }
-}
-
 /// Indentation between elements: blank after the whitespace rules.
 pub fn blank(file: SourceId, at: usize) -> Content {
   Content::Text {
@@ -199,17 +165,4 @@ pub fn blank(file: SourceId, at: usize) -> Content {
     raw: "\n  ".to_owned(),
     span: span(file, at, at + 1),
   }
-}
-
-/// Each diagnostic's message and where it starts.
-pub fn reported(diagnostics: &Diagnostics) -> Vec<(String, usize)> {
-  diagnostics
-    .iter()
-    .map(|diagnostic| (diagnostic.message.clone(), diagnostic.span.start))
-    .collect()
-}
-
-/// `(message, at)` as [`reported`] lists it.
-pub fn at(message: &str, at: usize) -> (String, usize) {
-  (message.to_owned(), at)
 }

@@ -4,6 +4,8 @@
 
 use artic_core::tree::{LinkError, NodeId};
 
+use crate::__private::{TAKES_AN_ELEMENT, TEXT};
+
 /// Why a value or a child element from a UI language was refused. Positions are added by the loader.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -49,6 +51,21 @@ pub enum ValueError {
     /// The types the content takes, in prose, such as "`Run`, `Bold` or `Italic`".
     expected: String,
   },
+}
+
+impl ValueError {
+  /// What a property's literal says for text the property's `set_text` refused with this error,
+  /// so a runtime loader reports the message the compiler does: the parser's message for text
+  /// that didn't parse, and the literal's own for a property whose value is an element. Any other
+  /// refusal gives its own message.
+  #[must_use]
+  pub fn literal_message(&self) -> String {
+    match self {
+      Self::Parse { message, .. } => message.clone(),
+      Self::WrongType { found: TEXT, .. } => TAKES_AN_ELEMENT.to_owned(),
+      other => other.to_string(),
+    }
+  }
 }
 
 #[cfg(test)]

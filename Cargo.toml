@@ -28,6 +28,7 @@ members = [
     "crates/artic-vello",
     "crates/artic-view",
     "crates/artic-view-compiler",
+    "crates/artic-view-loader",
     "crates/artic-winit",
     "crates/artic-xaml",
     "crates/artic-xaml-lang",
@@ -69,6 +70,7 @@ artic-theme = { path = "crates/artic-theme", version = "0.1.0" }
 artic-vello = { path = "crates/artic-vello", version = "0.1.0" }
 artic-view = { path = "crates/artic-view", version = "0.1.0" }
 artic-view-compiler = { path = "crates/artic-view-compiler", version = "0.1.0" }
+artic-view-loader = { path = "crates/artic-view-loader", version = "0.1.0" }
 artic-winit = { path = "crates/artic-winit", version = "0.1.0" }
 artic-xaml = { path = "crates/artic-xaml", version = "0.1.0" }
 artic-xaml-lang = { path = "crates/artic-xaml-lang", version = "0.1.0" }

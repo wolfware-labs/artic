@@ -71,6 +71,14 @@ pub struct CheckedAttached {
   pub value: Text,
 }
 
+impl CheckedAttached {
+  /// Its owner's name and its own, as a view writes it, such as `Grid.Row`.
+  #[must_use]
+  pub fn qualified_name(&self) -> String {
+    format!("{}.{}", self.owner.info.name, self.info.name)
+  }
+}
+
 /// Where an element is written, which an attached property's target rule checks.
 #[derive(Debug, Clone, Copy)]
 enum Parent {

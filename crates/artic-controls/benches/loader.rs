@@ -15,6 +15,13 @@
 // `TextElement.FontSize` on a `Border`; the `typed` side calls the owner's setter, or clears the
 // attached value's level directly.
 //
+// A whole view goes through `artic_view_loader::load`: the check, then each element created, its
+// properties set through their access, its children added and its attached properties set. The
+// `load` group times a valid view of a border, a stack panel and two text blocks, one holding
+// text a `Run` wraps, the same view with two values its types refuse, whose errors are built,
+// sorted, and whose nodes are all freed again, and a file the language reads no document from,
+// whose two errors are sorted. Each run loads into a tree of its own.
+//
 // Compare against main as the core benches do:
 //
 //   cargo bench -p artic-controls --bench loader -- --save-baseline main
@@ -22,15 +29,19 @@
 //
 // Each bench checks once, before it's timed, that both ways write the value they say they do.
 
-use artic_controls::{Border, TextBlock, TextElement};
+use artic_controls::{Border, StackPanel, TextBlock, TextElement};
 use artic_core::property::{Precedence, Property};
 use artic_core::tree::{NodeId, UiTree};
+use artic_diagnostics::{SourceId, SourceMap};
 use artic_layout::HorizontalAlignment;
 use artic_layout::geometry::Thickness;
 use artic_macros::UiType;
-use artic_registry::{ContentInfo, FromUiObject, PropertyAccess, TypeInfo, UiType as _, ValueError};
+use artic_registry::{ContentInfo, FromUiObject, PropertyAccess, Registry, TypeInfo, UiType as _, ValueError};
 use artic_render::{Brush, Color, GradientStop, LinearGradientBrush, SolidColorBrush};
-use criterion::{Criterion, criterion_group, criterion_main};
+use artic_view::document::Document;
+use artic_view::testing::{Built, Unreadable, attached, children, content, element, property, text};
+use artic_view_loader::load;
+use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 
 /// Two texts written in turn, so no write is skipped as setting the value already there.
@@ -422,6 +433,91 @@ fn attached_property_clear(c: &mut Criterion) {
   compare(c, "loader/attached_property_clear", &mut tree, FONT_SIZES, loaded, typed);
 }
 
+/// A border padded `padding` around a stack panel of two text blocks: one with its `Text` set,
+/// and one holding text a `Run` wraps, with its `TextElement.FontSize` set to `font_size`.
+fn view(file: SourceId, padding: &str, font_size: &str) -> Document {
+  let blocks = vec![
+    element(file, TextBlock::TYPE_INFO, 30, vec![property(file, "Text", 31, "Hello")]),
+    element(
+      file,
+      TextBlock::TYPE_INFO,
+      40,
+      vec![
+        attached(file, TextElement::TYPE_INFO, "FontSize", 41, font_size),
+        content(file, 43, vec![text(file, "world", 44)]),
+      ],
+    ),
+  ];
+  let stack = element(file, StackPanel::TYPE_INFO, 20, vec![children(file, 22, blocks)]);
+  Document {
+    root: element(
+      file,
+      Border::TYPE_INFO,
+      0,
+      vec![property(file, "Padding", 1, padding), children(file, 10, vec![stack])],
+    ),
+  }
+}
+
+/// A view loaded into a fresh tree, valid and with two refused values, and a file read as no
+/// document.
+fn load_view(c: &mut Criterion) {
+  let mut sources = SourceMap::new();
+  let file = sources.add("view.view", "");
+  let registry = Registry::from_types(&[]).expect("no types, no duplicates");
+  let valid = Built(|file| view(file, "4,8", "16"));
+  let refused = Built(|file| view(file, "wide", "big"));
+
+  let mut tree = UiTree::new();
+  let root = load(&mut tree, &sources, file, &valid, &registry).expect("a valid view");
+  assert_eq!(
+    tree.get_as::<Border>(root).map(|border| border.padding.get()),
+    Some(Thickness::new(4.0, 8.0, 4.0, 8.0))
+  );
+  assert_eq!(tree.len(), 5);
+  let mut tree = UiTree::new();
+  let diagnostics = load(&mut tree, &sources, file, &refused, &registry).expect_err("two refused values");
+  assert_eq!(diagnostics.len(), 2);
+  assert!(tree.is_empty());
+  let diagnostics = load(&mut tree, &sources, file, &Unreadable, &registry).expect_err("no document");
+  let starts: Vec<usize> = diagnostics.iter().map(|diagnostic| diagnostic.span.start).collect();
+  assert_eq!(starts, [0, 4]);
+  assert!(tree.is_empty());
+
+  let mut group = c.benchmark_group("load");
+  group.bench_function("valid", |b| {
+    b.iter_batched(
+      UiTree::new,
+      |mut tree| {
+        black_box(load(&mut tree, &sources, file, black_box(&valid), &registry)).expect("a valid view");
+        tree
+      },
+      BatchSize::SmallInput,
+    );
+  });
+  group.bench_function("conversion_error", |b| {
+    b.iter_batched(
+      UiTree::new,
+      |mut tree| {
+        black_box(load(&mut tree, &sources, file, black_box(&refused), &registry)).expect_err("two refused values");
+        tree
+      },
+      BatchSize::SmallInput,
+    );
+  });
+  group.bench_function("unreadable", |b| {
+    b.iter_batched(
+      UiTree::new,
+      |mut tree| {
+        black_box(load(&mut tree, &sources, file, black_box(&Unreadable), &registry)).expect_err("no document");
+        tree
+      },
+      BatchSize::SmallInput,
+    );
+  });
+  group.finish();
+}
+
 criterion_group!(
   benches,
   own_property,
@@ -433,6 +529,7 @@ criterion_group!(
   node_property,
   refused_object,
   attached_property,
-  attached_property_clear
+  attached_property_clear,
+  load_view
 );
 criterion_main!(benches);

@@ -5,9 +5,11 @@ mod common;
 
 use artic_diagnostics::{SourceId, SourceMap};
 use artic_view::document::Document;
-use artic_view::testing::{HOST, LABEL, PANEL, code_type, element, name, property, unknown, visibility};
+use artic_view::testing::{
+  Built, HOST, LABEL, PANEL, Unreadable, at, children, code_type, element, name, property, reported, unknown, visibility,
+};
 use artic_view_compiler::{CratePaths, compile_str};
-use common::{BADGE, Built, children, registry};
+use common::{BADGE, registry};
 
 /// Compiles the document `build` makes, with `test_ui` reached as `::ui` and the paths `edit`
 /// adds.
@@ -32,6 +34,18 @@ fn compile_named(
       .map(|diagnostic| (diagnostic.message.clone(), diagnostic.span.start))
       .collect()
   })
+}
+
+// The language's errors come back in source order when it reads no document, whatever order it
+// reported them in.
+#[test]
+fn front_end_errors_come_back_in_source_order() {
+  let mut sources = SourceMap::new();
+  let file = sources.add("view.view", "");
+
+  let diagnostics = compile_str(&sources, file, &Unreadable, &registry(), &CratePaths::new()).expect_err("no document");
+
+  assert_eq!(reported(&diagnostics), [at("expected an element", 0), at("expected `>`", 4)]);
 }
 
 /// A panel with a width, a margin and one named label.

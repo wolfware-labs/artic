@@ -6,7 +6,9 @@ use artic_diagnostics::{Diagnostic, Diagnostics, Span};
 use artic_ident::{attached_setter, is_path_keyword};
 use artic_registry::{ContentInfo, ContentMethod, PropertyRef, RustExpr, TypeInfo, WriteLiteral};
 use artic_view::document::{Text, TypeUse};
-use artic_view::{CheckedAttached, CheckedContent, CheckedElement, CheckedName, CheckedView, FieldVisibility};
+use artic_view::{
+  CheckedAttached, CheckedContent, CheckedElement, CheckedName, CheckedView, FieldVisibility, conversion_error,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use syn::parse::Parser;
 use syn::{Expr, Ident, Path, PathSegment, Visibility, parse_quote};
@@ -314,9 +316,7 @@ impl Lower<'_> {
     };
     let mut out = self.expr.clone();
     if let Err(message) = write(&text.text, &mut out) {
-      self
-        .diagnostics
-        .push(Diagnostic::error(text.span, message).with_label(format!("for `{name}`")));
+      self.diagnostics.push(conversion_error(text, name, message));
       return None;
     }
     let expr = syn::parse_str(out.as_str()).ok();
@@ -337,8 +337,7 @@ impl Lower<'_> {
   fn attached(&mut self, attached: &CheckedAttached) -> Option<AttachedCall> {
     let info = attached.info;
     let owner = self.type_path(&attached.owner);
-    let name = format!("{}.{}", attached.owner.info.name, info.name);
-    let value = self.literal(&name, info.value_type, info.literal, &attached.value)?;
+    let value = self.literal(&attached.qualified_name(), info.value_type, info.literal, &attached.value)?;
     let setter = syn::parse_str(&attached_setter(info.name)).expect("an attached property's setter is an identifier");
     Some(AttachedCall {
       owner: owner?,

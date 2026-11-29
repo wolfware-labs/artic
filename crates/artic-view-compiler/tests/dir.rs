@@ -3,8 +3,9 @@
 
 mod common;
 
+use artic_view::testing::Silent;
 use artic_view_compiler::{CompileError, CratePaths, compile_dir, compile_into};
-use common::{Named, Silent, registry};
+use common::{Named, registry};
 use std::fs;
 use std::path::{Path, PathBuf};
 

@@ -47,4 +47,6 @@ exclude_re = [
     'artic-winit/src/translate\.rs:\d+:\d+: delete match arm WindowEvent::ScaleFactorChanged\{scale_factor, \.\.\} in translate$',
     # This default already does what the mutant writes: nothing.
     'artic-render/src/renderer\.rs:\d+:\d+: replace Renderer::surface_lost with \(\)$',
+    # This test language already returns what the mutant writes: no document and no diagnostics.
+    'artic-view/src/testing\.rs:\d+:\d+: replace <impl Language for Silent>::read -> \(Option<Document>, Diagnostics\) with \(None, Default::default\(\)\)$',
 ]

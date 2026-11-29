@@ -9,6 +9,7 @@
 //! and those of the crates over it.
 
 mod check;
+mod conversion;
 pub mod document;
 mod language;
 mod names;
@@ -18,6 +19,7 @@ pub mod testing;
 pub mod unsupported;
 
 pub use check::{CheckedAttached, CheckedContent, CheckedElement, CheckedName, CheckedView, FieldVisibility, check};
+pub use conversion::conversion_error;
 pub use document::Document;
 pub use language::Language;
 pub use names::field_name;

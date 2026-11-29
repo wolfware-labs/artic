@@ -19,10 +19,10 @@ pub use artic_core::tree::{Handle, NodeId, UiTree};
 pub use artic_core::{AsChild, AsObject, AsText, Object, RefusesObject, TakesObject, Written};
 
 /// What `literal` returns for a property whose value is an element.
-const TAKES_AN_ELEMENT: &str = "this property takes an element, not text";
+pub(crate) const TAKES_AN_ELEMENT: &str = "this property takes an element, not text";
 
 /// What a property's thunks say they were given as text, for [`ValueError::WrongType`].
-const TEXT: &str = "text";
+pub(crate) const TEXT: &str = "text";
 /// What a property's thunks say they were given as a node, for [`ValueError::WrongType`].
 const AN_ELEMENT: &str = "an element";
 /// What a property's `set_object` says it was given when its value type isn't taken from an object.
@@ -798,6 +798,35 @@ mod tests {
     for write in [object, child] {
       assert_eq!(write("1.5", &mut RustExpr::new()), Err(TAKES_AN_ELEMENT.to_owned()));
     }
+  }
+
+  // Text a property's thunks refuse gives the message its literal gives for the same text: the
+  // parser's for a text value, and the one for an element's value for an object or a child.
+  #[test]
+  fn literal_message_matches_the_literal() {
+    let text = (<<f32 as Written>::As as Route<f32>>::value_ops().parse)("wide", "f32");
+    let object = (<<Gauge as Written>::As as Route<Gauge>>::value_ops().parse)("wide", "Gauge");
+    let child = (<<NodeId as Written>::As as Route<NodeId>>::value_ops().parse)("wide", "NodeId");
+    let written = |write: fn(&str, &mut RustExpr) -> Result<(), String>| write("wide", &mut RustExpr::new());
+
+    assert_eq!(
+      text.map(drop).map_err(|error| error.literal_message()),
+      written(<<f32 as Written>::As as Route<f32>>::literal_ops().write)
+    );
+    assert_eq!(
+      object.map(drop).map_err(|error| error.literal_message()),
+      written(<<Gauge as Written>::As as Route<Gauge>>::literal_ops().write)
+    );
+    assert_eq!(
+      child.map(drop).map_err(|error| error.literal_message()),
+      written(<<NodeId as Written>::As as Route<NodeId>>::literal_ops().write)
+    );
+  }
+
+  // A refusal no literal gives, such as a node that isn't the property's owner, is its own message.
+  #[test]
+  fn literal_message_of_another_refusal_is_its_own() {
+    assert_eq!(ValueError::WrongNode.literal_message(), ValueError::WrongNode.to_string());
   }
 
   // A value type not taken from objects takes the staged object out of the tree, so none is left

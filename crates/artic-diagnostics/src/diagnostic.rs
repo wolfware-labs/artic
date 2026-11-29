@@ -156,6 +156,12 @@ impl Diagnostics {
     self.0.iter()
   }
 
+  /// Orders the diagnostics by where each starts, keeping the order they were added in for one
+  /// position, so problems that stages of a run found apart read in source order.
+  pub fn sort_by_start(&mut self) {
+    self.0.sort_by_key(|diagnostic| diagnostic.span.start);
+  }
+
   /// Returns `Ok(value)` if there is no error, and `Err(self)` otherwise.
   ///
   /// # Errors
@@ -257,6 +263,22 @@ mod tests {
       diagnostics.to_string(),
       "error: unknown element 'Buton'\nwarning: unused namespace 'x'"
     );
+  }
+
+  // Sorting orders the diagnostics by where each starts, and keeps the order they were added in
+  // for one position.
+  #[test]
+  fn sort_by_start_is_stable() {
+    let mut sources = SourceMap::new();
+    let file = sources.add("test.ui", "<A><B/></A>");
+    let at = |start: usize, message: &str| Diagnostic::error(Span::new(file, start, start + 1), message);
+    let mut diagnostics = Diagnostics::new();
+    diagnostics.extend([at(4, "second"), at(1, "first"), at(4, "third"), at(0, "zeroth")]);
+
+    diagnostics.sort_by_start();
+
+    let messages: Vec<&str> = diagnostics.iter().map(|diagnostic| diagnostic.message.as_str()).collect();
+    assert_eq!(messages, ["zeroth", "first", "second", "third"]);
   }
 
   // `len` counts every diagnostic, and iterating a borrowed collection sees each in order.

@@ -248,12 +248,15 @@ version = "0.1.0"
 dependencies = [
  "accesskit",
  "artic-core",
+ "artic-diagnostics",
  "artic-element",
  "artic-layout",
  "artic-macros",
  "artic-registry",
  "artic-render",
  "artic-test",
+ "artic-view",
+ "artic-view-loader",
  "codspeed-criterion-compat",
  "pretty_assertions",
  "proptest",
@@ -519,6 +522,18 @@ dependencies = [
  "quote",
  "syn 3.0.9",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "artic-view-loader"
+version = "0.1.0"
+dependencies = [
+ "artic-core",
+ "artic-diagnostics",
+ "artic-macros",
+ "artic-registry",
+ "artic-view",
+ "pretty_assertions",
 ]
 
 [[package]]
