@@ -8,7 +8,7 @@ use artic::core::Object;
 use artic::core::tree::{NodeId, TreeKind, UiTree};
 use artic::layout::geometry::{CornerRadius, Thickness};
 use artic::view::{Diagnostics, SourceMap};
-use artic::xaml::{Loader, namespaces};
+use artic::xaml::{Loader, NamespaceMap, namespaces};
 use pretty_assertions::assert_eq;
 use std::path::Path;
 
@@ -50,6 +50,31 @@ fn children(tree: &UiTree, node: NodeId) -> Vec<NodeId> {
 /// The node `id` as a `T`.
 fn node<T: Object>(tree: &UiTree, id: NodeId) -> &T {
   tree.get_as::<T>(id).expect("a node of the expected type")
+}
+
+// A loader reads the URIs of the map it was given and no others, and one loader serves a failed
+// load and then a good one, each leaving the nodes already in the tree.
+#[test]
+fn loader_reads_its_own_namespaces() {
+  let mut map = NamespaceMap::new();
+  map.alias("urn:app", &["artic_controls"]);
+  let loader = Loader::new(map).expect("no duplicate types");
+  let mut sources = SourceMap::new();
+  let refused = sources.add("refused.xaml", r#"<Border xmlns="https://artic.rs/ui"/>"#);
+  let aliased = sources.add("aliased.xaml", r#"<Border xmlns="urn:app"/>"#);
+  let mut tree = UiTree::new();
+  let earlier = tree.alloc(Box::new(Border::default()));
+
+  let diagnostics = loader
+    .load(&mut tree, &sources, refused)
+    .expect_err("the map names no artic URI");
+  let root = loader.load(&mut tree, &sources, aliased).expect("the map's own URI");
+
+  let messages: Vec<&str> = diagnostics.iter().map(|diagnostic| diagnostic.message.as_str()).collect();
+  assert_eq!(messages, ["no namespace `https://artic.rs/ui`"]);
+  assert!(tree.get_as::<Border>(root).is_some());
+  assert!(tree.contains(earlier));
+  assert_eq!(tree.len(), 2);
 }
 
 // A card loads with its padding, corner radius and text, the text a child of the border.

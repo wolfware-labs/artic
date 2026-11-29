@@ -6,7 +6,8 @@
 // reading XAML at run time, the parse and the lookups, over the compiler's own fixtures: a card (a
 // border with four values around a text block) and a stack panel of three texts and a border. The
 // loader and its registry are built once, outside the timed loop, as an app keeps them, and each
-// run loads into a tree of its own.
+// run loads into a tree of its own. `xaml_load/new_loader` times building that loader: the
+// registry of every linked type and the XAML language over artic's namespaces.
 //
 // Compare against main as the core benches do:
 //
@@ -59,6 +60,10 @@ fn xaml_load(c: &mut Criterion) {
       );
     });
   }
+  assert!(Loader::new(namespaces()).is_ok());
+  group.bench_function("new_loader", |b| {
+    b.iter(|| black_box(Loader::new(black_box(namespaces()))).expect("no duplicate types"));
+  });
   group.finish();
 }
 
