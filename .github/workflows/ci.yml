@@ -196,9 +196,10 @@ jobs:
           tool: cargo-llvm-cov
       # The test jobs are the gate: a test that fails here, such as trybuild's comparison of
       # compiler output under instrumentation, still leaves a report. lavapipe lets the goldens run,
-      # so the renderer's draw paths count as covered.
+      # so the renderer's draw paths count as covered. No workspace crate turns on the facade's
+      # `xaml-runtime` feature, so it's named here for `xaml::Loader` and its tests to count.
       - name: Measure
-        run: cargo llvm-cov --locked --workspace --ignore-run-fail --lcov --output-path lcov.info
+        run: cargo llvm-cov --locked --workspace --features artic/xaml-runtime --ignore-run-fail --lcov --output-path lcov.info
         timeout-minutes: 30
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
