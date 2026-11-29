@@ -52,9 +52,9 @@ use artic_view::Language;
 ///
 /// # Errors
 ///
-/// Returns the problems found, in source order: the language's errors alone if it can't read the
-/// file as a document, otherwise every problem: every unknown type or property, every literal its
-/// type refuses and every construct the compiler doesn't support yet.
+/// Returns the problems found, in source order: the language's errors and, if it reads the file
+/// as a document, every unknown type or property, every literal its type refuses and every
+/// construct the compiler doesn't support yet.
 pub fn compile_str(
   sources: &SourceMap,
   file: SourceId,

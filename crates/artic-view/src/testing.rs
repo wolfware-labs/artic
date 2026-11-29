@@ -509,7 +509,7 @@ mod tests {
     assert_eq!(format!("{language:?}"), "Faulty");
   }
 
-  // The unreadable language reads no document and reports one error at the file's start; the
+  // The unreadable language reads no document and reports two errors out of source order; the
   // silent one reads none and reports nothing. Both name `test_ui`.
   #[test]
   fn unreadable_and_silent_read_no_document() {

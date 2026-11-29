@@ -18,8 +18,9 @@
 // A whole view goes through `artic_view_loader::load`: the check, then each element created, its
 // properties set through their access, its children added and its attached properties set. The
 // `load` group times a valid view of a border, a stack panel and two text blocks, one holding
-// text a `Run` wraps, and the same view with two values its types refuse, whose errors are
-// built, sorted, and whose nodes are all freed again. Each run loads into a tree of its own.
+// text a `Run` wraps, the same view with two values its types refuse, whose errors are built,
+// sorted, and whose nodes are all freed again, and a file the language reads no document from,
+// whose two errors are sorted. Each run loads into a tree of its own.
 //
 // Compare against main as the core benches do:
 //
@@ -38,7 +39,7 @@ use artic_macros::UiType;
 use artic_registry::{ContentInfo, FromUiObject, PropertyAccess, Registry, TypeInfo, UiType as _, ValueError};
 use artic_render::{Brush, Color, GradientStop, LinearGradientBrush, SolidColorBrush};
 use artic_view::document::Document;
-use artic_view::testing::{Built, attached, children, content, element, property, text};
+use artic_view::testing::{Built, Unreadable, attached, children, content, element, property, text};
 use artic_view_loader::load;
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
@@ -458,7 +459,8 @@ fn view(file: SourceId, padding: &str, font_size: &str) -> Document {
   }
 }
 
-/// A view loaded into a fresh tree, valid and with two refused values.
+/// A view loaded into a fresh tree, valid and with two refused values, and a file read as no
+/// document.
 fn load_view(c: &mut Criterion) {
   let mut sources = SourceMap::new();
   let file = sources.add("view.view", "");
@@ -477,6 +479,10 @@ fn load_view(c: &mut Criterion) {
   let diagnostics = load(&mut tree, &sources, file, &refused, &registry).expect_err("two refused values");
   assert_eq!(diagnostics.len(), 2);
   assert!(tree.is_empty());
+  let diagnostics = load(&mut tree, &sources, file, &Unreadable, &registry).expect_err("no document");
+  let starts: Vec<usize> = diagnostics.iter().map(|diagnostic| diagnostic.span.start).collect();
+  assert_eq!(starts, [0, 4]);
+  assert!(tree.is_empty());
 
   let mut group = c.benchmark_group("load");
   group.bench_function("valid", |b| {
@@ -494,6 +500,16 @@ fn load_view(c: &mut Criterion) {
       UiTree::new,
       |mut tree| {
         black_box(load(&mut tree, &sources, file, black_box(&refused), &registry)).expect_err("two refused values");
+        tree
+      },
+      BatchSize::SmallInput,
+    );
+  });
+  group.bench_function("unreadable", |b| {
+    b.iter_batched(
+      UiTree::new,
+      |mut tree| {
+        black_box(load(&mut tree, &sources, file, black_box(&Unreadable), &registry)).expect_err("no document");
         tree
       },
       BatchSize::SmallInput,
