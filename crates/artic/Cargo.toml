@@ -41,5 +41,10 @@ pretty_assertions.workspace = true
 name = "accessibility"
 harness = false
 
+[[bench]]
+name = "xaml_load"
+harness = false
+required-features = ["xaml-runtime"]
+
 [lints]
 workspace = true

@@ -232,6 +232,8 @@ jobs:
 
   # The criterion benches (artic-core, artic-layout, artic-controls, artic) under CodSpeed's CPU
   # simulation; CodSpeed compares a pull request against the latest commit of main that has a run.
+  # The facade's `xaml_load` bench needs its `xaml-runtime` feature, which the build turns on alone:
+  # `--all-features` would add features no bench needs.
   # artic-vello's render bench needs a GPU, which this runner lacks, so it skips and times nothing.
   # The CodSpeed action authenticates with this job's OIDC token, so there's no CodSpeed token to
   # store. The action runs the benches itself, to measure them, and uploads in the same step, so
@@ -255,7 +257,7 @@ jobs:
         with:
           tool: cargo-codspeed@6.0.0
       - name: Build the benches
-        run: cargo codspeed build --locked -m simulation
+        run: cargo codspeed build --locked -m simulation --features artic/xaml-runtime
       - name: Run the benches
         uses: CodSpeedHQ/action@af75f77f17a054769abefaa42fe8dc2975469b5f # v5.6.3
         with:
