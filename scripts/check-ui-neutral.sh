@@ -7,9 +7,8 @@
 # turns on `xaml-compiler`) are allowed to: an app is free to use XAML.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-allowed=(':!crates/artic-xaml/' ':!crates/artic-xaml-lang/' ':!crates/artic-xaml-runtime/'
-  ':!crates/artic-lsp/' ':!crates/artic-cli/' ':!crates/artic/src/xaml.rs' ':!crates/artic/tests/xaml*'
-  ':!crates/artic/benches/xaml*'
+allowed=(':!crates/artic-xaml/' ':!crates/artic-xaml-lang/' ':!crates/artic-lsp/' ':!crates/artic-cli/'
+  ':!crates/artic/src/xaml.rs' ':!crates/artic/tests/xaml*' ':!crates/artic/benches/xaml*'
   ':!crates/docs-check/src/lib.rs' ':!crates/artic-examples/examples/hello/' ':!crates/artic-examples/build.rs')
 names=$(git grep -n -i 'xaml' -- 'crates/' "${allowed[@]}")
 names_status=$?

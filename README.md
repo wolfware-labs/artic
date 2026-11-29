@@ -77,7 +77,6 @@ The workspace is layered. A crate depends only on crates in lower layers, so the
 | 2 | `artic-layout` | Measure and arrange protocol, geometry and text types, panels |
 | 2 | `artic-style` | Selectors, styles, setters, resource dictionaries |
 | 2 | `artic-view` | The view every UI language reads its files into, and its checks |
-| 2 | `artic-xaml-runtime` | Runtime loader, planned: the facade's `xaml-runtime` and `xaml-hot-reload` features will add it |
 | 3 | `artic-render` | `Renderer` trait and retained scene (backends are adapter crates) |
 | 3 | `artic-text` | Text shaping and line breaking with `parley`, fonts with `fontique` |
 | 3 | `artic-view-compiler` | Build-time compiler from any UI language to Rust |
@@ -98,7 +97,7 @@ The workspace is layered. A crate depends only on crates in lower layers, so the
 flowchart BT
   L0["Layer 0: artic-core, artic-diagnostics, artic-ident, artic-test-fonts"]
   L1["Layer 1: artic-macros, artic-registry, artic-i18n, artic-xaml"]
-  L2["Layer 2: artic-layout, artic-style, artic-view, artic-xaml-runtime"]
+  L2["Layer 2: artic-layout, artic-style, artic-view"]
   L3["Layer 3: artic-render, artic-text, artic-view-compiler, artic-view-loader, artic-xaml-lang"]
   L4["Layer 4: artic-element, artic-vello, artic-lsp"]
   L5["Layer 5: artic-controls, artic-platform, artic-cli"]
@@ -112,7 +111,7 @@ flowchart BT
 ### How a view becomes pixels
 
 1. `artic-xaml` parses a `.xaml` file into an infoset.
-2. In a normal build, `artic-xaml-lang` reads the infoset into a view and `artic-view-compiler` turns it into Rust from `build.rs`. At run time, `artic-view-loader` builds the same tree from the same view, which hot reload, planned, will use through `artic-xaml-runtime`, and a conformance test will keep the two paths identical.
+2. In a normal build, `artic-xaml-lang` reads the infoset into a view and `artic-view-compiler` turns it into Rust from `build.rs`. At run time, `artic-view-loader` builds the same tree from the same view, which the facade's `xaml-runtime` feature uses for XAML (`artic::xaml::Loader`) and hot reload, planned, will use too, and a conformance test will keep the two paths identical.
 3. `artic-core` holds the tree and the signals. Bindings and styles write to properties through one invalidation path.
 4. Each frame runs only the dirty stages: layout (`artic-layout`), the accessibility update while a screen reader reads the window (`artic-platform`), then scene building and rendering (`artic-render`). The style stage (#110) is planned.
 
