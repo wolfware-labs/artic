@@ -419,8 +419,8 @@ jobs:
       - name: Clippy
         if: ${{ !cancelled() }}
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      # No workspace crate turns on the facade's XAML features, so the workspace run above never
-      # builds `xaml::compile_dir` or `xaml::Loader`.
+      # No workspace crate turns on the facade's `xaml-runtime` feature, so the workspace run above
+      # never builds `xaml::Loader`, its tests or the `xaml_load` bench.
       - name: Clippy, the facade's features
         if: ${{ !cancelled() }}
         run: cargo clippy --locked -p artic --all-targets --all-features -- -D warnings
