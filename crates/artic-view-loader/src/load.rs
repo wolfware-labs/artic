@@ -113,7 +113,7 @@ impl Build<'_> {
     let Some(access) = access else {
       self.diagnostics.push(
         Diagnostic::error(text.span, format!("`{name}` can't be set at run time"))
-          .with_help("build the registry with `artic-registry`'s `access` feature"),
+          .with_help("its type was registered without property access"),
       );
       return;
     };

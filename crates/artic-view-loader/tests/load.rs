@@ -503,7 +503,7 @@ fn property_without_access_is_reported() {
     (
       "`Text` can't be set at run time",
       2,
-      Some("build the registry with `artic-registry`'s `access` feature")
+      Some("its type was registered without property access")
     )
   );
 }
