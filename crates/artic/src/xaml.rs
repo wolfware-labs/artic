@@ -1,10 +1,17 @@
-//! XAML's view of artic: which crates artic's namespace URI stands for.
+//! XAML's view of artic: which crates artic's namespace URI stands for, and the run-time loader.
 //!
-//! The runtime loader takes this map when the app sets it up, and an app's `build.rs` passes the
-//! same map to the compiler, so both resolve the same names. An app adds its own URIs with
+//! The runtime loader, `Loader` with the `xaml-runtime` feature, takes this map when the app sets
+//! it up, and an app's `build.rs` passes the same map to the compiler, so both resolve the same
+//! names. An app adds its own URIs with
 //! [`NamespaceMap::alias`].
 
 pub use artic_xaml::namespaces::NamespaceMap;
+#[cfg(feature = "xaml-runtime")]
+use {
+  crate::view::{Diagnostics, RegistryError, SourceId, SourceMap},
+  artic_core::tree::{NodeId, UiTree},
+  artic_registry::Registry,
+};
 
 /// XAML as a UI language, which [`compile_dir`] compiles with.
 #[cfg(feature = "xaml-compiler")]
@@ -49,6 +56,62 @@ pub fn compile_dir(dir: impl AsRef<std::path::Path>, namespaces: &NamespaceMap) 
     xaml = xaml.with_app_crate(&app);
   }
   crate::view::compile_dir(dir, &xaml, &crate::view::crate_paths())
+}
+
+/// Loads XAML views into a tree at run time, as a compiled view builds them: each element created
+/// from its type's descriptor, each property set from its text through the registry, and every
+/// problem reported in the compiler's words.
+///
+/// It finds types in the crates linked into the app, through the URIs of the map it's made with,
+/// and keeps the registry it builds for every load. Load only files from a trusted source: limits
+/// on the size and depth of untrusted input come with #72.
+///
+/// ```
+/// use artic::UiTree;
+/// use artic::controls::Border;
+/// use artic::view::SourceMap;
+/// use artic::xaml::{Loader, namespaces};
+///
+/// let loader = Loader::new(namespaces())?;
+/// let mut sources = SourceMap::new();
+/// let file = sources.add("card.xaml", r#"<Border xmlns="https://artic.rs/ui" Padding="8"/>"#);
+/// let mut tree = UiTree::new();
+/// let root = loader.load(&mut tree, &sources, file).map_err(|diagnostics| diagnostics.render(&sources))?;
+/// assert!(tree.get_as::<Border>(root).is_some());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[cfg(feature = "xaml-runtime")]
+#[derive(Debug)]
+pub struct Loader {
+  registry: Registry,
+  xaml: artic_xaml_lang::Xaml,
+}
+
+#[cfg(feature = "xaml-runtime")]
+impl Loader {
+  /// A loader over the types linked into the app, reading the URIs of `namespaces`, such as
+  /// [`namespaces()`] with the app's own aliases.
+  ///
+  /// # Errors
+  ///
+  /// Returns the types two linked crates register under one name, as
+  /// [`Registry::from_link_time`] does.
+  pub fn new(namespaces: NamespaceMap) -> Result<Loader, RegistryError> {
+    Ok(Loader {
+      registry: Registry::from_link_time()?,
+      xaml: artic_xaml_lang::Xaml::new(namespaces),
+    })
+  }
+
+  /// Loads the XAML file `file` of `sources` into `tree` and returns its root.
+  ///
+  /// # Errors
+  ///
+  /// Returns every problem the view has, in source order, which render against `sources` as
+  /// `file:line:col`. `tree` then holds no node this call created.
+  pub fn load(&self, tree: &mut UiTree, sources: &SourceMap, file: SourceId) -> Result<NodeId, Diagnostics> {
+    artic_view_loader::load(tree, sources, file, &self.xaml, &self.registry)
+  }
 }
 
 // The registry only knows linked crates, and a crate nothing refers to is left out of the link:
