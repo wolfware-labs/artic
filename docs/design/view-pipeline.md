@@ -333,7 +333,7 @@ Beside the move, a name gives its field in snake_case, with each run of undersco
 - `artic-diagnostics` joins layer 0, and `artic-xaml`, which now depends on it, moves to layer 1.
 - `artic-view` is in layer 2; `artic-view-compiler` and `artic-xaml-lang` are in layer 3.
 - `artic-lsp`, which depends on `artic-xaml-lang`, moves to layer 4, and `artic-cli`, planned to depend on `artic-lsp`, to layer 5. These moves land with PR 3: the XAML compiler crate starts depending on `artic-view` there, so it moves to layer 3, and `artic-lsp` and `artic-cli`, which depend on it, move above it.
-- `artic-xaml-runtime` depends on neither new crate yet and stays in layer 2; #58 moves it when the loader uses them.
+- The XAML loader is no crate of its own: #58 dropped the `artic-xaml-runtime` placeholder, and the facade's `xaml-runtime` feature composes `artic-xaml-lang` and `artic-view-loader` into `artic::xaml::Loader`.
 - `artic-xaml-lang`'s tests compile XAML end to end, so it dev-depends on `artic-view-compiler`, in the same layer, and on the facade (`xaml`, `view-compiler`), whose real paths its snapshots pin; `docs/architecture.md` lists that beside its other dev-dependency rules. Cargo allows these dev-only loops: `artic-xaml-lang` itself depends on neither, and the facade depends on it only with `xaml-compiler`.
 - `scripts/check-ui-neutral.sh` allows `artic-xaml-lang` in place of the XAML compiler crate, and covers the three new crates like every other.
 

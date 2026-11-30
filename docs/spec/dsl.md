@@ -17,11 +17,11 @@ Some of the contract is built and some comes with XAML's back ends. Each section
 
 ## 1. Two paths
 
-**The registry both paths read and the XAML compiler (#49) are built. The runtime loader comes with #58.**
+**The registry both paths read, the XAML compiler (#49) and the runtime loader (#58) are built.**
 
 A language interprets its source when the app runs, or generates Rust when the app builds. Both build the same tree.
 
-- **At run time** the language reads the registry: it looks types and properties up by name and calls the function pointers in their descriptors. XAML's runtime loader will work this way, for hot reload and the `xaml-runtime` feature.
+- **At run time** the language reads the registry: it looks types and properties up by name and calls the function pointers in their descriptors. XAML's runtime loader works this way, `artic::xaml::Loader` with the `xaml-runtime` feature, and hot reload will.
 - **At build time** the language reads the registry while it generates code, and the code calls the types directly, such as `Border::default()` and `border.padding.set(...)`. Nothing is looked up when the app runs. XAML's compiler works this way, from the app's `build.rs`.
 
 `build.rs` is a separate program, and its registry holds only the crates it links. A build-time language lists the crates it reaches as build-dependencies and names each one, as [Finding types](#2-finding-types) explains.
@@ -77,7 +77,7 @@ A build-time language writes the constructor instead: `Border::new()` and the bu
 
 ## 4. Properties
 
-**Lookup is built. Setting a value by name comes with the runtime loader (#58).**
+**Lookup and setting a value by name, which the runtime loader does (#58), are built.**
 
 `TypeInfo::property` finds a property among the type's own and those of the groups it embeds, such as `Width` from the `Layout` group every control has. The `PropertyRef` it returns names the group's field, so generated code can write `border.layout.width`:
 
@@ -103,11 +103,11 @@ A value reaches a property in one of four forms:
 
 The derive refuses, at compile time, a property whose type takes none of these.
 
-A language sets values at the `Local` precedence: above styles and bindings, below a running animation ([spec §6](technical_spec.md#propertyt)). Generated code calls `Property::set`, which writes `Local`. The runtime path will call each property's access functions, typed functions the derive emits, which do the same ([loader values](../design/loader-values.md)).
+A language sets values at the `Local` precedence: above styles and bindings, below a running animation ([spec §6](technical_spec.md#propertyt)). Generated code calls `Property::set`, which writes `Local`. The runtime path calls each property's access functions, typed functions the derive emits, which do the same ([loader values](../design/loader-values.md)).
 
 ## 5. Attached properties
 
-**Lookup is built. Setting one by name comes with the runtime loader (#58).**
+**Lookup and setting one by name, which the runtime loader does (#58), are built.**
 
 An owner type declares them with `#[ui(attached(...))]`, and a language sets them on other nodes, as XAML's `Grid.Row="1"`. `Registry::attached_property` finds one by owner and name. Its `target` says where it may go: `AttachedTarget::Any`, or `AttachedTarget::ChildrenOfOwner`, the logical children of a node of the owner type, as for `Grid.Row`. The language checks the target and reports a misplaced one.
 
@@ -200,7 +200,7 @@ A language that reads into a `Document` reports its own syntax errors, and recor
 
 ## 11. XAML's mapping
 
-**The parser, the namespace map and the compiler are built; the runtime loader that also uses this mapping comes with #58.**
+**The parser, the namespace map, the compiler and the runtime loader that also uses this mapping are built.**
 
 Each construct [spec §4](technical_spec.md#supported) supports, and the section it uses:
 

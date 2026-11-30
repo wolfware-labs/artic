@@ -223,8 +223,10 @@ version = "0.1.0"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
+ "artic",
  "artic-controls",
  "artic-core",
+ "artic-diagnostics",
  "artic-element",
  "artic-layout",
  "artic-macros",
@@ -233,9 +235,12 @@ dependencies = [
  "artic-render",
  "artic-text",
  "artic-view-compiler",
+ "artic-view-loader",
  "artic-xaml",
  "artic-xaml-lang",
  "codspeed-criterion-compat",
+ "insta",
+ "pretty_assertions",
 ]
 
 [[package]]
@@ -606,10 +611,6 @@ dependencies = [
  "proc-macro2",
  "syn 3.0.9",
 ]
-
-[[package]]
-name = "artic-xaml-runtime"
-version = "0.1.0"
 
 [[package]]
 name = "as-raw-xcb-connection"

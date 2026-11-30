@@ -19,7 +19,7 @@ use artic_view::{CheckedContent, CheckedElement, CheckedView, Language, conversi
 ///
 /// Returns the problems found, in source order: the language's errors and, if it reads the file
 /// as a document, every unknown type or property, every value its type refuses, with the
-/// compiler's message, and a view with a code type, which loads with #59.
+/// compiler's message, and a view with a code type, refused until #59 loads it.
 /// `tree` then holds no node this call created.
 pub fn load(
   tree: &mut UiTree,
@@ -113,7 +113,7 @@ impl Build<'_> {
     let Some(access) = access else {
       self.diagnostics.push(
         Diagnostic::error(text.span, format!("`{name}` can't be set at run time"))
-          .with_help("build the registry with `artic-registry`'s `access` feature"),
+          .with_help("its type was registered without property access"),
       );
       return;
     };

@@ -3,7 +3,7 @@
 //! A language's front end reads a file into a [`Document`]: its elements with their types looked
 //! up in the registry, and their members as written. [`check()`] finds each member on its type and
 //! returns a [`CheckedView`], which a back end builds: the compiler writes it as Rust, and the
-//! runtime loader will build it into a tree. A language implements [`Language`] to reach both.
+//! runtime loader builds it into a tree. A language implements [`Language`] to reach both.
 //!
 //! The `testing` feature adds `testing`: hand-built types and documents for this crate's tests
 //! and those of the crates over it.

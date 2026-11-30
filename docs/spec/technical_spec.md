@@ -33,7 +33,7 @@ A cross-platform desktop and mobile UI framework where views are written in XAML
 | Windowing | Behind a `Host` trait any adapter crate can implement; v1 ships `artic-winit` on all five targets; mobile lifecycle (suspend/resume, surface loss, safe areas) is part of that trait |
 | UI language | Pluggable, like the host and the renderer: a language builds the tree through the registry, following [the contract](dsl.md); v1 ships XAML. No crate below a language names it (#305) |
 | Platforms v1 | Windows 10+, macOS 12+, Linux (X11 + Wayland), iOS 15+, Android 8+ (API 26) with Vulkan 1.1; one app crate, one binary per target |
-| XAML loading | Both: build-time compiler (`build.rs`) and runtime loader, both driven by one generated type registry. The loader, planned, will ship in release only with the opt-in `xaml-runtime` feature (D23) |
+| XAML loading | Both: build-time compiler (`build.rs`) and runtime loader, both driven by one generated type registry. The loader ships in release only with the opt-in `xaml-runtime` feature (D23) |
 | Reactivity | Signals (fine-grained, synchronous, glitch-free) as the primitive and public API; `#[derive(ViewModel)]` and typed `{Binding}` on top, with no reflection in any build (D1, D6) |
 | Styling | Avalonia-style selectors (`Button.primary:pointerover > TextBlock`) with `Setter`s, matching exact Rust types; no WPF triggers (D3) |
 | Default theme | `artic-theme` (`<ArticTheme/>`): token based, with color, spacing, radius, shadow and type scales (D18) |
@@ -53,7 +53,7 @@ The framework is a Cargo workspace of layered crates; each layer depends only on
 flowchart BT
   L0["Layer 0: artic-core, artic-diagnostics, artic-ident, artic-test-fonts"]
   L1["Layer 1: artic-macros, artic-registry, artic-i18n, artic-xaml"]
-  L2["Layer 2: artic-layout, artic-style, artic-view, artic-xaml-runtime"]
+  L2["Layer 2: artic-layout, artic-style, artic-view"]
   L3["Layer 3: artic-render, artic-text, artic-view-compiler, artic-view-loader, artic-xaml-lang"]
   L4["Layer 4: artic-element, artic-vello, artic-lsp"]
   L5["Layer 5: artic-controls, artic-platform, artic-cli"]
@@ -76,7 +76,6 @@ Each layer builds on the ones below it. The exact dependency edges and the rules
 | `artic-view-compiler` | Checked view → Rust source for any UI language (`build.rs` API), reached through the facade's `view-compiler` feature | `compile_str()`, `compile_dir()`, `CratePaths` |
 | `artic-view-loader` | Checked view → live object tree at run time for any UI language, through the registry's property access | `load()` |
 | `artic-xaml-lang` | XAML as a UI language: infoset → `Document`, reached through the facade's `xaml-compiler` feature | `Xaml` |
-| `artic-xaml-runtime` | Infoset → live object tree using the registry; file watcher and hot-swap | `XamlLoader`, `HotReload` |
 | `artic-xaml-macros` (planned) | `xaml!`: a view written inline in XAML, compiled like a `.xaml` file. It sits beside the XAML compiler, so no generic crate names XAML | proc macro |
 | `artic-layout` | Measure/arrange protocol, invalidation; the text values layout and renderers share, and the `TextEngine` seam | `Layoutable`, `MeasureCx`, `ArrangeCx`, `LayoutManager`, `Size`, `Rect`, `Thickness`, `TextEngine`, `FontFamily`, `TextStyle`, `Paragraph` |
 | `artic-element` | The `Element` trait and its render, hit-test, event and accessibility contexts; the property groups every control has; gesture recognizers. Shared by controls and the platform host (D25) | `Element`, `Layout`, `RenderCx`, `EventCx`, `AccessCx` |
@@ -87,7 +86,7 @@ Each layer builds on the ones below it. The exact dependency edges and the rules
 | `artic-platform` | `Host`, `AppHandler` and `HostContext` with its capabilities, `artic_platform::run(host, runner)`, which the facade's `artic::run(host, renderer, app)` calls ([facade design](../design/facade.md)), frame pipeline (with facade-registered hooks). No backend dependencies | `Host`, `AppHandler`, `HostContext`, `SurfaceInfo` |
 | `artic-winit` | Adapter: the desktop and mobile `Host` on `winit`, with `muda`, `rfd`, `arboard`, `accesskit_winit` | `Host` |
 | `artic-vello` | Adapter: the default `Renderer`, `vello` on `wgpu` | `Renderer` |
-| `artic` | Facade re-exporting the public API with feature flags (`xaml`, `view-compiler`, `xaml-compiler`; planned: `xaml-runtime`, `xaml-hot-reload`) | `App`, `run`, the items an app's code writes, `prelude`, `view::compile_dir`, `xaml::namespaces`, `xaml::compile_dir` |
+| `artic` | Facade re-exporting the public API with feature flags (`xaml`, `view-compiler`, `xaml-compiler`, `xaml-runtime`; planned: `xaml-hot-reload`, whose file watcher and hot swap, `HotReload`, come with #63) | `App`, `run`, the items an app's code writes, `prelude`, `view::compile_dir`, `xaml::namespaces`, `xaml::compile_dir`, `xaml::Loader` |
 | `artic-theme` | Default theme: token dictionaries (light, dark, touch density) and the default `ControlTemplate` for every v1 control (D18) | `ArticTheme` |
 | `artic-i18n` | Optional fluent-rs implementation of the `Localizer` trait (D6) | `FluentLocalizer` |
 | `artic-test` | Dev-dependency test utilities: `TestHost`, headless tree helpers, tree serializer (D14) | `TestHost` |
@@ -103,7 +102,7 @@ An app picks three things. Each sits behind an interface no layer below it knows
 | --- | --- | --- |
 | Host | `Host` in `artic-platform` | `artic-winit` |
 | Renderer | `Renderer` in `artic-render` | `artic-vello` |
-| UI language | `Document` and `Language` in `artic-view`, over the registry and the tree, as [the contract](dsl.md) states | XAML: `artic-xaml`, `artic-xaml-lang`, `artic-xaml-runtime` |
+| UI language | `Document` and `Language` in `artic-view`, over the registry and the tree, as [the contract](dsl.md) states | XAML: `artic-xaml`, `artic-xaml-lang` |
 
 ### Object model in one paragraph
 
@@ -289,12 +288,12 @@ flowchart LR
 
 ### Runtime loader (dev path)
 
-Planned (M2): the loader and the facade's `xaml-runtime` and `xaml-hot-reload` features don't exist yet. This section and the next describe them as designed.
+The loader is `artic::xaml::Loader`, which the facade's `xaml-runtime` feature adds: `artic-xaml-lang` reads the file and `artic-view-loader` builds it, so XAML only composes the neutral loader. Bindings, handlers and the `xaml-hot-reload` feature are planned (M2); steps 2 and 3 and the next section describe them as designed.
 
-1. `XamlLoader::load(&registry, &namespaces, source) -> Result<NodeId, Diagnostics>` walks the infoset, constructs each object via `TypeInfo::new`, and sets each property through the typed thunks the registry records for it, which convert text with the value type's `FromStr`/`TryFrom` (D9; [loader values design](../design/loader-values.md)).
+1. `Loader::new(namespaces: NamespaceMap) -> Result<Loader, RegistryError>` builds the registry of the linked types once and keeps it for every load, so an app never sees it. `loader.load(&mut tree, &sources, file) -> Result<NodeId, Diagnostics>` checks the view as the compiler does, constructs each object via `TypeInfo::new`, and sets each property through the typed thunks the registry records for it, which convert text with the value type's `FromStr`/`TryFrom` (D9; [loader values design](../design/loader-values.md)). Its diagnostics are the compiler's, every problem in one call, and render as `file:line:col` with the same `sources`; a view that fails leaves the tree as it was. A view with a code type (`x:Class`) is refused until #59, which loads it.
 2. Bindings resolve at bind time through the accessor tables generated by `#[derive(ViewModel)]` (§6). Same semantics and the same `x:DataType` rules as the compiled path, slower (D1).
 3. Event handlers named in XAML (`Click="on_click"`) resolve through a handler table the `#[ui_class]` macro generates (`fn __handler(name: &str) -> Option<HandlerFn>`), so code-behind still works in interpreted mode.
-4. Also the path for XAML that did not exist at build time (user skins, server-driven screens, data-only plugin UIs) when the planned opt-in `xaml-runtime` feature is on (D23). Apps without the feature pay nothing. Loaded files are untrusted input: the parser is fuzzed and enforces size and depth limits (M2-17). Bindings in loaded files reach only view-models marked `#[view_model(expose)]` and their `pub` members (M3-33).
+4. Also the path for XAML that did not exist at build time (user skins, server-driven screens, data-only plugin UIs) when the opt-in `xaml-runtime` feature is on (D23). Apps without the feature pay nothing. Loaded files are untrusted input once the parser is fuzzed and enforces size and depth limits (M2-17, #72); until then an app loads only files from a trusted source. Bindings in loaded files reach only view-models marked `#[view_model(expose)]` and their `pub` members (M3-33).
 
 ### Hot reload
 
@@ -375,7 +374,7 @@ bind_two_way(&mut tree, tb, |vm: &LoginVm| vm.email, |tb| &tb.text);
 
 ### Hot-reload bindings
 
-Planned, with the runtime loader (§5).
+Planned (M2): the runtime loader (§5) doesn't bind yet.
 
 The runtime loader cannot compile a closure, so `#[derive(ViewModel)]` also emits a static accessor table for the type: `path name → typed accessor` (an enum over the field's signal handle kinds). The loader looks up the path in the table for the `x:DataType` in scope; a missing path is a load error shown in the overlay. Same semantics as the compiled binding, no reflection, no `Box<dyn Any>`. Tables for every view-model are linked with the `xaml-hot-reload` feature. With `xaml-runtime`, only view-models marked `#[view_model(expose)]` get a table, covering their `pub` members; a binding to anything else is a load error that names the attribute to add (D23).
 

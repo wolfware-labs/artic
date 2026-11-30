@@ -1,11 +1,17 @@
-//! Compiling views to Rust, for any UI language: the paths generated code reaches artic's crates
-//! by, and the build script's driver.
+//! Views of any UI language: the source map their files are read from, the diagnostics they
+//! report, which render against it, and the error a registry of the linked types can't be built
+//! with; with `view-compiler`, compiling them to Rust: the paths generated code reaches artic's
+//! crates by, and the build script's driver.
 
+pub use artic_diagnostics::{Diagnostics, SourceId, SourceMap};
+pub use artic_registry::RegistryError;
+#[cfg(feature = "view-compiler")]
 pub use artic_view_compiler::{CompileError, CratePaths, compile_dir};
 
 /// The path generated code reaches each artic crate by: the facade module it's re-exported as,
 /// such as `artic_controls` as `::artic::controls`. An app that renamed its `artic` dependency
 /// sets each path again and compiles its views with its language's long form.
+#[cfg(feature = "view-compiler")]
 #[must_use]
 pub fn crate_paths() -> CratePaths {
   let mut paths = CratePaths::new();
@@ -17,7 +23,7 @@ pub fn crate_paths() -> CratePaths {
   paths
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "view-compiler"))]
 mod tests {
   use super::*;
 

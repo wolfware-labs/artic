@@ -393,6 +393,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.rust == 'true') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -417,6 +418,15 @@ jobs:
       - name: Clippy
         if: ${{ !cancelled() }}
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      # The workspace run above builds the facade's tests and benches without `xaml-compiler`; the
+      # first run here adds it. The second builds `xaml::Loader`, which the facade's dev-dependency
+      # on itself turns on, without `view-compiler`, as an app that only loads views does.
+      - name: Clippy, the facade's features
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked -p artic --all-targets --all-features -- -D warnings
+      - name: Clippy, the facade's runtime loader alone
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked -p artic --all-targets -- -D warnings
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         if: ${{ !cancelled() }}
         with:
@@ -465,6 +475,9 @@ jobs:
       - uses: ./.github/actions/setup-rust
       - name: Build docs
         run: cargo doc --locked --workspace --no-deps
+      - name: Build the facade's docs with its features
+        if: ${{ !cancelled() }}
+        run: cargo doc --locked -p artic --no-deps --all-features
       - name: Code in documents
         if: ${{ !cancelled() }}
         run: cargo test --locked -p docs-check

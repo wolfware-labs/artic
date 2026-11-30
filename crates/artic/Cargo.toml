@@ -11,8 +11,9 @@ repository.workspace = true
 [features]
 default = []
 xaml = ["dep:artic-xaml"]
-view-compiler = ["dep:artic-view-compiler"]
+view-compiler = ["dep:artic-view-compiler", "dep:artic-diagnostics"]
 xaml-compiler = ["xaml", "view-compiler", "dep:artic-xaml-lang"]
+xaml-runtime = ["xaml", "dep:artic-xaml-lang", "dep:artic-view-loader", "dep:artic-diagnostics"]
 
 [dependencies]
 artic-core.workspace = true
@@ -24,18 +25,28 @@ artic-macros.workspace = true
 artic-platform.workspace = true
 artic-registry.workspace = true
 artic-text.workspace = true
+artic-diagnostics = { workspace = true, optional = true }
 artic-view-compiler = { workspace = true, optional = true }
+artic-view-loader = { workspace = true, optional = true }
 artic-xaml = { workspace = true, optional = true }
 artic-xaml-lang = { workspace = true, optional = true }
 
 [dev-dependencies]
+artic = { workspace = true, features = ["xaml-runtime"] }
 accesskit.workspace = true
 accesskit_consumer.workspace = true
 criterion.workspace = true
+insta = { workspace = true, features = ["glob"] }
+pretty_assertions.workspace = true
 
 [[bench]]
 name = "accessibility"
 harness = false
+
+[[bench]]
+name = "xaml_load"
+harness = false
+required-features = ["xaml-runtime"]
 
 [lints]
 workspace = true
