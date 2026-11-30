@@ -1,6 +1,6 @@
 //! Views of any UI language: the source map their files are read from, the diagnostics they
 //! report, which render against it, and the error a registry of the linked types can't be built
-//! with; with a runtime loader, the view it built, its root and its named nodes; with
+//! with; with `view-loader`, the view a runtime loader built, its root and its named nodes; with
 //! `view-compiler`, compiling them to Rust: the paths generated code reaches artic's crates by,
 //! and the build script's driver.
 
@@ -8,7 +8,7 @@ pub use artic_diagnostics::{Diagnostics, SourceId, SourceMap};
 pub use artic_registry::RegistryError;
 #[cfg(feature = "view-compiler")]
 pub use artic_view_compiler::{CompileError, CratePaths, compile_dir};
-#[cfg(feature = "xaml-runtime")]
+#[cfg(feature = "view-loader")]
 pub use artic_view_loader::{LoadedView, Names};
 
 /// The path generated code reaches each artic crate by: the facade module it's re-exported as,

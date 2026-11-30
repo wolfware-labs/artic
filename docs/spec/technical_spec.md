@@ -86,7 +86,7 @@ Each layer builds on the ones below it. The exact dependency edges and the rules
 | `artic-platform` | `Host`, `AppHandler` and `HostContext` with its capabilities, `artic_platform::run(host, runner)`, which the facade's `artic::run(host, renderer, app)` calls ([facade design](../design/facade.md)), frame pipeline (with facade-registered hooks). No backend dependencies | `Host`, `AppHandler`, `HostContext`, `SurfaceInfo` |
 | `artic-winit` | Adapter: the desktop and mobile `Host` on `winit`, with `muda`, `rfd`, `arboard`, `accesskit_winit` | `Host` |
 | `artic-vello` | Adapter: the default `Renderer`, `vello` on `wgpu` | `Renderer` |
-| `artic` | Facade re-exporting the public API with feature flags (`xaml`, `view-compiler`, `xaml-compiler`, `xaml-runtime`; planned: `xaml-hot-reload`, whose file watcher and hot swap, `HotReload`, come with #63) | `App`, `run`, the items an app's code writes, `prelude`, `view::compile_dir`, `xaml::namespaces`, `xaml::compile_dir`, `xaml::Loader` |
+| `artic` | Facade re-exporting the public API with feature flags (`xaml`, `view-compiler`, `view-loader`, `xaml-compiler`, `xaml-runtime`; planned: `xaml-hot-reload`, whose file watcher and hot swap, `HotReload`, come with #63) | `App`, `run`, the items an app's code writes, `prelude`, `view::compile_dir`, `xaml::namespaces`, `xaml::compile_dir`, `xaml::Loader` |
 | `artic-theme` | Default theme: token dictionaries (light, dark, touch density) and the default `ControlTemplate` for every v1 control (D18) | `ArticTheme` |
 | `artic-i18n` | Optional fluent-rs implementation of the `Localizer` trait (D6) | `FluentLocalizer` |
 | `artic-test` | Dev-dependency test utilities: `TestHost`, headless tree helpers, tree serializer (D14) | `TestHost` |
