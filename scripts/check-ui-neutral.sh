@@ -5,9 +5,10 @@
 # `xaml`, `xaml-compiler` and `xaml-runtime` features, its XAML bench and the dev-dependency on
 # itself that turns `xaml-runtime` on for its own tests, docs-check's list of every document, and
 # the hello example (its view, its build script and the build-dependency line that turns on
-# `xaml-compiler`) are allowed to: an app is free to use XAML.
+# `xaml-compiler`) are allowed to: an app is free to use XAML. Checks the repository, or the git
+# repository given as the first argument (scripts/test-check-ui-neutral.sh passes its fixtures).
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "${1:-$(dirname "$0")/..}" || exit 2
 allowed=(':!crates/artic-xaml/' ':!crates/artic-xaml-lang/' ':!crates/artic-lsp/' ':!crates/artic-cli/'
   ':!crates/artic/src/xaml.rs' ':!crates/artic/tests/xaml*' ':!crates/artic/benches/xaml*'
   ':!crates/docs-check/src/lib.rs' ':!crates/artic-examples/examples/hello/' ':!crates/artic-examples/build.rs')

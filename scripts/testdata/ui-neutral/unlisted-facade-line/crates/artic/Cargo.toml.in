@@ -1,0 +1,3 @@
+[features]
+xaml = ["dep:artic-xaml"]
+xaml-preview = ["xaml"]
