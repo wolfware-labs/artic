@@ -20,9 +20,9 @@
 //! - `xaml-compiler`: `xaml::compile_dir`, the short form for XAML views. Turns `xaml` and
 //!   `view-compiler` on.
 //! - `xaml-runtime`: `xaml::Loader`, which loads XAML views at run time. Turns `xaml` on, and adds
-//!   the `view` types a loader takes, reports and fails with: `SourceMap`, `SourceId`,
-//!   `Diagnostics` and `RegistryError`. Load only files from a trusted source: limits on untrusted
-//!   input come with #72.
+//!   the `view` types a loader takes, returns, reports and fails with: `SourceMap`, `SourceId`,
+//!   `LoadedView` with its `Names`, `Diagnostics` and `RegistryError`. Load only files from a
+//!   trusted source: limits on untrusted input come with #72.
 
 #![deny(unused_crate_dependencies)]
 
