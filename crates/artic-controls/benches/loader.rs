@@ -18,9 +18,10 @@
 // A whole view goes through `artic_view_loader::load`: the check, then each element created, its
 // properties set through their access, its children added and its attached properties set. The
 // `load` group times a valid view of a border, a stack panel and two text blocks, one holding
-// text a `Run` wraps, the same view with two values its types refuse, whose errors are built,
-// sorted, and whose nodes are all freed again, and a file the language reads no document from,
-// whose two errors are sorted. Each run loads into a tree of its own.
+// text a `Run` wraps, the same view with the stack panel and both text blocks named, whose names
+// are mapped to their nodes, the same view with two values its types refuse, whose errors are
+// built, sorted, and whose nodes are all freed again, and a file the language reads no document
+// from, whose two errors are sorted. Each run loads into a tree of its own.
 //
 // Compare against main as the core benches do:
 //
@@ -39,7 +40,8 @@ use artic_macros::UiType;
 use artic_registry::{ContentInfo, FromUiObject, PropertyAccess, Registry, TypeInfo, UiType as _, ValueError};
 use artic_render::{Brush, Color, GradientStop, LinearGradientBrush, SolidColorBrush};
 use artic_view::document::Document;
-use artic_view::testing::{Built, Unreadable, attached, children, content, element, property, text};
+use artic_view::document::Member;
+use artic_view::testing::{Built, Unreadable, attached, children, content, element, name, property, text};
 use artic_view_loader::load;
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
@@ -434,21 +436,42 @@ fn attached_property_clear(c: &mut Criterion) {
 }
 
 /// A border padded `padding` around a stack panel of two text blocks: one with its `Text` set,
-/// and one holding text a `Run` wraps, with its `TextElement.FontSize` set to `font_size`.
-fn view(file: SourceId, padding: &str, font_size: &str) -> Document {
+/// and one holding text a `Run` wraps, with its `TextElement.FontSize` set to `font_size`. When
+/// `named`, the stack panel is named `items` and the blocks `hello` and `world`.
+fn view(file: SourceId, padding: &str, font_size: &str, named: bool) -> Document {
+  let named = |at: usize, text: &str, mut members: Vec<Member>| {
+    if named {
+      members.push(name(file, text, at));
+    }
+    members
+  };
   let blocks = vec![
-    element(file, TextBlock::TYPE_INFO, 30, vec![property(file, "Text", 31, "Hello")]),
+    element(
+      file,
+      TextBlock::TYPE_INFO,
+      30,
+      named(33, "hello", vec![property(file, "Text", 31, "Hello")]),
+    ),
     element(
       file,
       TextBlock::TYPE_INFO,
       40,
-      vec![
-        attached(file, TextElement::TYPE_INFO, "FontSize", 41, font_size),
-        content(file, 43, vec![text(file, "world", 44)]),
-      ],
+      named(
+        46,
+        "world",
+        vec![
+          attached(file, TextElement::TYPE_INFO, "FontSize", 41, font_size),
+          content(file, 43, vec![text(file, "world", 44)]),
+        ],
+      ),
     ),
   ];
-  let stack = element(file, StackPanel::TYPE_INFO, 20, vec![children(file, 22, blocks)]);
+  let stack = element(
+    file,
+    StackPanel::TYPE_INFO,
+    20,
+    named(23, "items", vec![children(file, 22, blocks)]),
+  );
   Document {
     root: element(
       file,
@@ -459,14 +482,15 @@ fn view(file: SourceId, padding: &str, font_size: &str) -> Document {
   }
 }
 
-/// A view loaded into a fresh tree, valid and with two refused values, and a file read as no
-/// document.
+/// A view loaded into a fresh tree, valid, with names and with two refused values, and a file
+/// read as no document.
 fn load_view(c: &mut Criterion) {
   let mut sources = SourceMap::new();
   let file = sources.add("view.view", "");
   let registry = Registry::from_types(&[]).expect("no types, no duplicates");
-  let valid = Built(|file| view(file, "4,8", "16"));
-  let refused = Built(|file| view(file, "wide", "big"));
+  let valid = Built(|file| view(file, "4,8", "16", false));
+  let named = Built(|file| view(file, "4,8", "16", true));
+  let refused = Built(|file| view(file, "wide", "big", false));
 
   let mut tree = UiTree::new();
   let root = load(&mut tree, &sources, file, &valid, &registry).expect("a valid view").root;
@@ -475,6 +499,21 @@ fn load_view(c: &mut Criterion) {
     Some(Thickness::new(4.0, 8.0, 4.0, 8.0))
   );
   assert_eq!(tree.len(), 5);
+  let mut tree = UiTree::new();
+  let loaded = load(&mut tree, &sources, file, &named, &registry).expect("a valid view");
+  let names: Vec<(&str, bool)> = loaded
+    .names
+    .iter()
+    .map(|(name, node)| (name, tree.get_as::<TextBlock>(node).is_some()))
+    .collect();
+  assert_eq!(names, [("hello", true), ("world", true), ("items", false)]);
+  assert!(
+    loaded
+      .names
+      .get("items")
+      .and_then(|node| tree.get_as::<StackPanel>(node))
+      .is_some()
+  );
   let mut tree = UiTree::new();
   let diagnostics = load(&mut tree, &sources, file, &refused, &registry).expect_err("two refused values");
   assert_eq!(diagnostics.len(), 2);
@@ -490,6 +529,16 @@ fn load_view(c: &mut Criterion) {
       UiTree::new,
       |mut tree| {
         black_box(load(&mut tree, &sources, file, black_box(&valid), &registry)).expect("a valid view");
+        tree
+      },
+      BatchSize::SmallInput,
+    );
+  });
+  group.bench_function("names", |b| {
+    b.iter_batched(
+      UiTree::new,
+      |mut tree| {
+        black_box(load(&mut tree, &sources, file, black_box(&named), &registry)).expect("a valid view");
         tree
       },
       BatchSize::SmallInput,
