@@ -20,8 +20,9 @@ artic-xaml-compiler-fixture-controls = { path = "../controls" }
 artic-xaml-compiler-fixture-docking = { path = "../docking" }
 
 [dev-dependencies]
+artic = { workspace = true, features = ["xaml-runtime"] }
 artic-core.workspace = true
-artic-registry = { workspace = true, features = ["access"] }
+artic-registry.workspace = true
 
 [lints]
 workspace = true

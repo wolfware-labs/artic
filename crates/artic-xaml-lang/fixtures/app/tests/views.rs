@@ -1,10 +1,13 @@
 // The compiled card builds the tree its markup describes, its handles reach the named nodes, and
 // a control crate the map names keeps its types in the registry though no view uses it.
 
+use artic::UiType as _;
 use artic::controls::{StackPanel, TextElement};
 use artic::element::Surface;
 use artic::layout::Thickness;
 use artic::prelude::UiTree;
+use artic::view::SourceMap;
+use artic::xaml::{Loader, namespaces};
 use artic_core::tree::{NodeId, TreeKind};
 use artic_registry::{Registry, ViewError};
 use artic_xaml_compiler_fixture_app::email;
@@ -12,6 +15,7 @@ use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
 use artic_xaml_compiler_fixture_app::views::login::{LoginView, login_view};
 use artic_xaml_compiler_fixture_app::views::{card, docking};
 use artic_xaml_compiler_fixture_docking::Dock;
+use std::any::{Any, TypeId};
 
 // The view builds a border around a panel of two texts, with the markup's values.
 #[test]
@@ -195,6 +199,44 @@ fn code_type_builds_from_its_view() {
   let login = tree.get_as::<LoginView>(built).expect("a login view");
   assert_eq!(login.ui.r#type.id(), names[2].1);
   assert_eq!(login.attempts, 0);
+}
+
+/// The type of each node from `root` down, depth first, children in order.
+fn shape(tree: &UiTree, root: NodeId) -> Vec<TypeId> {
+  let mut types = Vec::new();
+  let mut pending = vec![root];
+  while let Some(node) = pending.pop() {
+    let object = tree.get(node).expect("a live node");
+    types.push((object as &dyn Any).type_id());
+    let children: Vec<NodeId> = tree.children(TreeKind::Logical, node).collect();
+    pending.extend(children.into_iter().rev());
+  }
+  types
+}
+
+// The runtime loader builds `login.xaml` as the compiled `create` does: the code type at the root
+// with the root's attributes, the same node types under it, and each name finding the node its
+// field holds, the one named by a keyword included.
+#[test]
+fn loaded_login_matches_the_compiled_one() {
+  let loader = Loader::new(namespaces()).expect("no duplicate types");
+  let mut sources = SourceMap::new();
+  let file = sources.add("login.xaml", include_str!("../src/views/login.xaml"));
+  let mut tree = UiTree::new();
+
+  let loaded = loader
+    .load(&mut tree, &sources, file)
+    .unwrap_or_else(|diagnostics| panic!("login.xaml loads:\n{}", diagnostics.render(&sources)));
+
+  let compiled = LoginView::create(&mut tree);
+  assert_eq!(shape(&tree, loaded.root), shape(&tree, compiled.id()));
+  assert!(loaded.code_type.is_some_and(|info| std::ptr::eq(info, LoginView::TYPE_INFO)));
+  let login = tree.get_as::<LoginView>(loaded.root).expect("the code type at the root");
+  assert_eq!(login.layout.margin.get(), Thickness::uniform(16.0));
+  assert_eq!(login.attempts, 0);
+  assert_eq!(loaded.names.get("email"), Some(email(login).id()));
+  assert_eq!(loaded.names.get("status"), Some(login.status().id()));
+  assert_eq!(loaded.names.get("type"), Some(login.ui.r#type.id()));
 }
 
 // A code type on an Application is one by kind, so App::new takes its `create`, and it builds with
