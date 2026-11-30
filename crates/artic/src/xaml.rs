@@ -7,8 +7,8 @@
 pub use artic_xaml::namespaces::NamespaceMap;
 #[cfg(feature = "xaml-runtime")]
 use {
-  crate::view::{Diagnostics, RegistryError, SourceId, SourceMap},
-  artic_core::tree::{NodeId, UiTree},
+  crate::view::{Diagnostics, LoadedView, RegistryError, SourceId, SourceMap},
+  artic_core::tree::UiTree,
   artic_registry::Registry,
 };
 
@@ -59,7 +59,8 @@ pub fn compile_dir(dir: impl AsRef<std::path::Path>, namespaces: &NamespaceMap) 
 
 /// Loads XAML views into a tree at run time, as a compiled view builds them: each element created
 /// from its type's descriptor, each property set from its text through the registry, and every
-/// problem reported in the compiler's words.
+/// problem reported in the compiler's words. A load returns the view's root and the node of each
+/// name it writes with `x:Name`.
 ///
 /// It finds types in the crates linked into the app, through the URIs of the map it's made with,
 /// and keeps the registry it builds for every load. Load only files from a trusted source: limits
@@ -67,16 +68,21 @@ pub fn compile_dir(dir: impl AsRef<std::path::Path>, namespaces: &NamespaceMap) 
 ///
 /// ```
 /// use artic::UiTree;
-/// use artic::controls::Border;
+/// use artic::controls::{Border, TextBlock};
 /// use artic::view::SourceMap;
 /// use artic::xaml::{Loader, namespaces};
 ///
 /// let loader = Loader::new(namespaces())?;
 /// let mut sources = SourceMap::new();
-/// let file = sources.add("card.xaml", r#"<Border xmlns="https://artic.rs/ui" Padding="8"/>"#);
+/// let text = r#"<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup" Padding="8">
+///   <TextBlock x:Name="title" Text="Welcome"/>
+/// </Border>"#;
+/// let file = sources.add("card.xaml", text);
 /// let mut tree = UiTree::new();
-/// let root = loader.load(&mut tree, &sources, file).map_err(|diagnostics| diagnostics.render(&sources))?;
-/// assert!(tree.get_as::<Border>(root).is_some());
+/// let view = loader.load(&mut tree, &sources, file).map_err(|diagnostics| diagnostics.render(&sources))?;
+/// assert!(tree.get_as::<Border>(view.root).is_some());
+/// let title = view.names.get("title").ok_or("the title")?;
+/// assert_eq!(tree.get_as::<TextBlock>(title).map(|block| block.text.get()), Some("Welcome".to_owned()));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[cfg(feature = "xaml-runtime")]
@@ -102,14 +108,16 @@ impl Loader {
     })
   }
 
-  /// Loads the XAML file `file` of `sources` into `tree` and returns its root.
+  /// Loads the XAML file `file` of `sources` into `tree` and returns the loaded view: its root
+  /// and the node of each name it writes with `x:Name`.
   ///
   /// # Errors
   ///
   /// Returns every problem the view has, in source order, which render against `sources` as
-  /// `file:line:col`. A view with a code type (`x:Class`) is refused until #59, which loads it.
+  /// `file:line:col`. A view with a code type (`x:Class`) is still refused: building the code
+  /// type comes with #59.
   /// `tree` then holds no node this call created.
-  pub fn load(&self, tree: &mut UiTree, sources: &SourceMap, file: SourceId) -> Result<NodeId, Diagnostics> {
+  pub fn load(&self, tree: &mut UiTree, sources: &SourceMap, file: SourceId) -> Result<LoadedView, Diagnostics> {
     artic_view_loader::load(tree, sources, file, &self.xaml, &self.registry)
   }
 }

@@ -35,14 +35,17 @@ fn xaml_load(c: &mut Criterion) {
   let stack_panel = sources.add("stack_panel.xaml", STACK_PANEL);
 
   let mut tree = UiTree::new();
-  let root = loader.load(&mut tree, &sources, border).expect("the card loads");
+  let root = loader.load(&mut tree, &sources, border).expect("the card loads").root;
   assert_eq!(
     tree.get_as::<Border>(root).map(|border| border.padding.get()),
     Some(Thickness::new(12.0, 8.0, 12.0, 8.0))
   );
   assert_eq!(tree.len(), 2);
   let mut tree = UiTree::new();
-  let root = loader.load(&mut tree, &sources, stack_panel).expect("the stack panel loads");
+  let root = loader
+    .load(&mut tree, &sources, stack_panel)
+    .expect("the stack panel loads")
+    .root;
   assert!(tree.get_as::<StackPanel>(root).is_some());
   assert_eq!(tree.children(TreeKind::Logical, root).count(), 3);
   assert_eq!(tree.len(), 5);

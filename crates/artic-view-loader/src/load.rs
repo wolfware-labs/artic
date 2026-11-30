@@ -1,5 +1,6 @@
 //! [`load`]: a checked view built in a tree, element by element, children first.
 
+use crate::{LoadedView, Names};
 use artic_core::error::Chain;
 use artic_core::property::Precedence;
 use artic_core::tree::{NodeId, UiTree};
@@ -8,18 +9,20 @@ use artic_registry::{ContentInfo, PropertyAccess, Registry, ValueError};
 use artic_view::document::Text;
 use artic_view::{CheckedContent, CheckedElement, CheckedView, Language, conversion_error};
 
-/// Loads one document of `language` into `tree` and returns its root.
+/// Loads one document of `language` into `tree` and returns the loaded view: its root and the
+/// node of each name it writes.
 ///
 /// The document is checked as the compiler checks it, then built: each element's node created by
 /// its type's descriptor, children before their parent, each property set from its text at
 /// `Precedence::Local`, each child added through its parent's content, then each attached
-/// property set. Names don't reach the tree yet: a named element loads as one without a name.
+/// property set.
 ///
 /// # Errors
 ///
 /// Returns the problems found, in source order: the language's errors and, if it reads the file
 /// as a document, every unknown type or property, every value its type refuses, with the
-/// compiler's message, and a view with a code type, refused until #59 loads it.
+/// compiler's message, and a view with a code type, which is still refused: building the code type
+/// comes with #59.
 /// `tree` then holds no node this call created.
 pub fn load(
   tree: &mut UiTree,
@@ -27,7 +30,7 @@ pub fn load(
   file: SourceId,
   language: &(impl Language + ?Sized),
   registry: &Registry,
-) -> Result<NodeId, Diagnostics> {
+) -> Result<LoadedView, Diagnostics> {
   let (document, mut diagnostics) = language.read(sources, file, registry);
   let Some(document) = document else {
     diagnostics.sort_by_start();
@@ -59,7 +62,17 @@ pub fn load(
   } = build;
   diagnostics.sort_by_start();
   match view.root.and_then(|root| nodes[root]) {
-    Some(root) if !diagnostics.has_errors() => Ok(root),
+    Some(root) if !diagnostics.has_errors() => {
+      let names = view
+        .names
+        .into_iter()
+        .map(|name| {
+          let node = nodes[name.element].expect("a load without errors built every named element");
+          (name.name.text, node)
+        })
+        .collect();
+      Ok(LoadedView::new(root, Names::new(names)))
+    }
     _ => {
       for node in nodes.into_iter().rev().flatten() {
         if tree.contains(node) {

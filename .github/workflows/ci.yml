@@ -429,6 +429,16 @@ jobs:
       - name: Clippy, the facade's runtime loader alone
         if: ${{ !cancelled() }}
         run: cargo clippy --locked -p artic --all-targets -- -D warnings
+      # Each neutral back end's feature alone, the library only: with `--all-targets` the facade's
+      # dev-dependency on itself turns `xaml-runtime` on, so the runs above never build either alone.
+      - name: Clippy, the facade's back end features alone
+        if: ${{ !cancelled() }}
+        run: |
+          failed=0
+          for feature in view-compiler view-loader; do
+            cargo clippy --locked -p artic --features "$feature" -- -D warnings || failed=1
+          done
+          exit "$failed"
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         if: ${{ !cancelled() }}
         with:

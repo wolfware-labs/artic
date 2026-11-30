@@ -43,7 +43,7 @@ flowchart TD
   artic -. xaml .-> xaml
   artic -. view-compiler .-> viewc[artic-view-compiler]
   artic -. xaml-compiler / xaml-runtime .-> lang
-  artic -. xaml-runtime .-> loader
+  artic -. view-loader .-> loader
 
   theme -. planned .-> controls
   theme -. planned .-> styles[artic-style]
@@ -117,7 +117,7 @@ The graph omits edges that a lower edge already implies (for example `artic-cont
 | `artic-test` | `artic-core`, `artic-layout`, `artic-render`, `artic-text`, `artic-test-fonts`, `artic-element`, `artic-platform`, `artic-registry` (planned), `artic-style` (planned) | none |
 | `artic-winit` | `artic-render`, `artic-platform` | none |
 | `artic-vello` | `artic-layout`, `artic-render` | `artic-controls`, `artic-core`, `artic-element`, `artic-test`, `artic-test-fonts`, `artic-text` |
-| `artic` | `artic-core`, `artic-element`, `artic-layout`, `artic-render`, `artic-controls`, `artic-macros`, `artic-registry`, `artic-platform`, `artic-text`, `artic-style` (planned #106), `artic-theme` (planned #106), `artic-xaml` (feature `xaml`), `artic-view-compiler` (feature `view-compiler`), `artic-diagnostics` (feature `view-compiler`, feature `xaml-runtime`), `artic-xaml-lang` (feature `xaml-compiler`, feature `xaml-runtime`), `artic-view-loader` (feature `xaml-runtime`) | none |
+| `artic` | `artic-core`, `artic-element`, `artic-layout`, `artic-render`, `artic-controls`, `artic-macros`, `artic-registry`, `artic-platform`, `artic-text`, `artic-style` (planned #106), `artic-theme` (planned #106), `artic-xaml` (feature `xaml`), `artic-view-compiler` (feature `view-compiler`), `artic-diagnostics` (feature `view-compiler`, feature `view-loader`), `artic-xaml-lang` (feature `xaml-compiler`, feature `xaml-runtime`), `artic-view-loader` (feature `view-loader`) | none |
 
 ## Rules
 
@@ -138,7 +138,7 @@ The graph omits edges that a lower edge already implies (for example `artic-cont
 - Spans and diagnostics live in `artic-diagnostics`, below every UI language, so `artic-style` can report selector errors with spans without naming one.
 - `crates/docs-check` is test-only (`publish = false`) and sits outside the layers, like the registry fixtures. It compiles the Rust code in the documents.
 - `artic-xaml` does not depend on the registry. Type references stay unresolved in the infoset, so parser tests need no registry.
-- An app links the runtime loader (`artic-view-loader`, and `artic-xaml-lang` for XAML) only when it enables the facade's `xaml-runtime` feature, which `artic::xaml::Loader` comes with; the planned `xaml-hot-reload` is for development builds. Compiled views never touch the loader.
+- An app links the runtime loader (`artic-view-loader`, and `artic-xaml-lang` for XAML) only when it enables the facade's `view-loader` feature, which `xaml-runtime` turns on and which `artic::xaml::Loader` builds on; the planned `xaml-hot-reload` is for development builds. Compiled views never touch the loader.
 - The facade's default features add no UI language, host or renderer. Each one comes with an opt-in feature named after it, such as `xaml`, so adding a language or a renderer never costs an app that doesn't use it. The facade depends on a crate only to re-export it or to use it in its own code, `artic::run`, which builds the `Runner` of `artic-platform` with the text engine of `artic-text`; an app never names either.
 - App-facing crates stay free of native-only dependencies, so a web target can be added later without app changes (D24 in the spec). The `Wasm` CI job checks them; [web portability](design/web-portability.md) lists the crates it checks and the gaps left.
 - Backend adapters (`artic-winit`, `artic-vello`, and any third-party adapter) depend only on the public API of `artic-render` and `artic-platform`. Nothing in artic depends on an adapter: each target's launcher names its host and renderer ([backend design](design/backends.md)). `artic-render` and `artic-platform` have no backend dependencies (`wgpu`, `vello`, `winit` and the OS crates live in adapters). Examples that need both a host and a renderer live in `artic-examples`, so no adapter depends on another.

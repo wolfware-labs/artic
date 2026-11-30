@@ -7,11 +7,11 @@ use artic_diagnostics::{Diagnostics, SourceId, SourceMap};
 use artic_macros::UiType;
 use artic_registry::{PropertyInfo, Registry, TypeInfo, UiCollection, UiType as _, ValueError, is_a};
 use artic_view::Language;
-use artic_view::document::Document;
+use artic_view::document::{Content, Document};
 use artic_view::testing::{
   Built, Faulty, Silent, Unreadable, at, attached, children, code_type, content, element, name, property, reported, text,
 };
-use artic_view_loader::load;
+use artic_view_loader::{LoadedView, load};
 use pretty_assertions::assert_eq;
 
 /// Links `child` under `owner` in both trees, as a panel's children are, once `field` finds the
@@ -147,16 +147,16 @@ static PLAIN: TypeInfo = TypeInfo::node("Plain", "test_ui::Plain", is_a::<Label>
 /// A type markup can't create.
 static LOGIN: TypeInfo = TypeInfo::node("Login", "test_ui::Login", is_a::<Label>);
 
-/// Loads one file of `language` into `tree`: its root, or every diagnostic.
-fn load_file(tree: &mut UiTree, language: &dyn Language) -> Result<NodeId, Diagnostics> {
+/// Loads one file of `language` into `tree`: the loaded view, or every diagnostic.
+fn load_file(tree: &mut UiTree, language: &dyn Language) -> Result<LoadedView, Diagnostics> {
   let mut sources = SourceMap::new();
   let file = sources.add("view.view", "");
   let registry = Registry::from_types(&[]).expect("no types, no duplicates");
   load(tree, &sources, file, language, &registry)
 }
 
-/// Loads the document `build` makes into `tree`: its root, or every diagnostic.
-fn load_with(tree: &mut UiTree, build: impl Fn(SourceId) -> Document) -> Result<NodeId, Diagnostics> {
+/// Loads the document `build` makes into `tree`: the loaded view, or every diagnostic.
+fn load_with(tree: &mut UiTree, build: impl Fn(SourceId) -> Document) -> Result<LoadedView, Diagnostics> {
   load_file(tree, &Built(build))
 }
 
@@ -184,7 +184,9 @@ fn stack(file: SourceId, width: &str, labels: Vec<artic_view::document::Element>
 fn text_property_is_set_on_the_root() {
   let mut tree = UiTree::new();
 
-  let root = load_with(&mut tree, |file| stack(file, "120", Vec::new())).expect("a valid view");
+  let root = load_with(&mut tree, |file| stack(file, "120", Vec::new()))
+    .expect("a valid view")
+    .root;
 
   assert_eq!(tree.get_as::<Stack>(root).map(|stack| stack.width.get()), Some(120.0));
   assert_eq!(
@@ -202,7 +204,8 @@ fn content_property_takes_the_text_inside() {
   let root = load_with(&mut tree, |file| Document {
     root: element(file, Label::TYPE_INFO, 0, vec![content(file, 2, vec![text(file, "Hi", 3)])]),
   })
-  .expect("a valid view");
+  .expect("a valid view")
+  .root;
 
   assert_eq!(
     tree.get_as::<Label>(root).map(|label| label.text.get()),
@@ -226,7 +229,8 @@ fn collection_children_are_linked_in_order_in_both_trees() {
       ],
     )
   })
-  .expect("a valid view");
+  .expect("a valid view")
+  .root;
 
   let logical: Vec<NodeId> = tree.children(TreeKind::Logical, root).collect();
   let visual: Vec<NodeId> = tree.children(TreeKind::Visual, root).collect();
@@ -251,7 +255,8 @@ fn single_child_is_linked_under_its_parent() {
       vec![children(file, 10, vec![element(file, Label::TYPE_INFO, 20, Vec::new())])],
     ),
   })
-  .expect("a valid view");
+  .expect("a valid view")
+  .root;
 
   let logical: Vec<NodeId> = tree.children(TreeKind::Logical, root).collect();
   let visual: Vec<NodeId> = tree.children(TreeKind::Visual, root).collect();
@@ -277,7 +282,8 @@ fn attached_property_is_set_on_its_element() {
       )],
     )
   })
-  .expect("a valid view");
+  .expect("a valid view")
+  .root;
 
   let label = tree.children(TreeKind::Logical, root).next().expect("a child");
   assert_eq!(Stack::row(&tree, label), 2);
@@ -301,7 +307,8 @@ fn text_in_a_collection_is_wrapped() {
       vec![content(file, 2, vec![text(file, "Hi", 3)])],
     ),
   })
-  .expect("a valid view");
+  .expect("a valid view")
+  .root;
 
   let word = tree.children(TreeKind::Logical, root).next().expect("a wrapped word");
   assert_eq!(
@@ -310,17 +317,55 @@ fn text_in_a_collection_is_wrapped() {
   );
 }
 
-// Names don't reach the tree yet, so a named element loads as one without a name, with nothing
-// reported.
+// Each name finds its element's node, in build order, past the label the checker adds for text
+// written before the named element; a name the view doesn't write, in another case or cut short
+// included, finds nothing.
 #[test]
-fn names_are_ignored() {
+fn names_find_their_nodes_in_build_order() {
   let mut tree = UiTree::new();
 
   let loaded = load_with(&mut tree, |file| Document {
-    root: element(file, Label::TYPE_INFO, 0, vec![name(file, "title", 1)]),
-  });
+    root: element(
+      file,
+      Paragraph::TYPE_INFO,
+      0,
+      vec![
+        name(file, "page", 1),
+        content(
+          file,
+          2,
+          vec![
+            text(file, "Hi", 3),
+            Content::Element(element(file, Label::TYPE_INFO, 10, vec![name(file, "title", 12)])),
+          ],
+        ),
+      ],
+    ),
+  })
+  .expect("a valid view");
 
-  assert!(loaded.is_ok(), "{loaded:?}");
+  let names: Vec<&str> = loaded.names.iter().map(|(name, _)| name).collect();
+  assert_eq!(names, ["title", "page"]);
+  assert_eq!(loaded.names.get("page"), Some(loaded.root));
+  assert!(tree.get_as::<Paragraph>(loaded.root).is_some());
+  let [_, title] = tree.children(TreeKind::Logical, loaded.root).collect::<Vec<_>>()[..] else {
+    panic!("the wrapped word and the title")
+  };
+  assert_eq!(loaded.names.get("title"), Some(title));
+  assert!(tree.get_as::<Label>(title).is_some());
+  assert_eq!(loaded.names.get("missing"), None);
+  assert_eq!(loaded.names.get("Title"), None);
+  assert_eq!(loaded.names.get("titl"), None);
+}
+
+// A view that names no element loads with no names.
+#[test]
+fn view_without_names_has_none() {
+  let mut tree = UiTree::new();
+
+  let loaded = load_with(&mut tree, |file| stack(file, "120", Vec::new())).expect("a valid view");
+
+  assert_eq!(loaded.names.iter().count(), 0);
 }
 
 // The language's errors come back in source order when it reads no document, whatever order it

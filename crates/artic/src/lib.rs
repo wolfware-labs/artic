@@ -16,13 +16,15 @@
 //!
 //! - `view-compiler`: `view::compile_dir` and `view::crate_paths()`, which compile a directory of
 //!   views of any UI language to Rust from `build.rs`.
+//! - `view-loader`: the `view` types a runtime loader of any UI language takes, returns, reports
+//!   and fails with: `SourceMap`, `SourceId`, `LoadedView` with its `Names`, `Diagnostics` and
+//!   `RegistryError`.
 //! - `xaml`: `xaml::namespaces()`, the namespace URIs XAML views use, for `build.rs`.
 //! - `xaml-compiler`: `xaml::compile_dir`, the short form for XAML views. Turns `xaml` and
 //!   `view-compiler` on.
-//! - `xaml-runtime`: `xaml::Loader`, which loads XAML views at run time. Turns `xaml` on, and adds
-//!   the `view` types a loader takes, reports and fails with: `SourceMap`, `SourceId`,
-//!   `Diagnostics` and `RegistryError`. Load only files from a trusted source: limits on untrusted
-//!   input come with #72.
+//! - `xaml-runtime`: `xaml::Loader`, which loads XAML views at run time. Turns `xaml` and
+//!   `view-loader` on. Load only files from a trusted source: limits on untrusted input come with
+//!   #72.
 
 #![deny(unused_crate_dependencies)]
 
@@ -66,7 +68,7 @@ pub mod prelude {
 
 mod app;
 mod hooks;
-#[cfg(any(feature = "view-compiler", feature = "xaml-runtime"))]
+#[cfg(any(feature = "view-compiler", feature = "view-loader"))]
 pub mod view;
 #[cfg(feature = "xaml")]
 pub mod xaml;

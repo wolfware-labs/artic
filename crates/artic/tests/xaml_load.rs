@@ -7,7 +7,7 @@ use artic::controls::{Bold, Border, Run, StackPanel, TextBlock, TextElement};
 use artic::core::Object;
 use artic::core::tree::{NodeId, TreeKind, UiTree};
 use artic::layout::geometry::{CornerRadius, Thickness};
-use artic::view::{Diagnostics, SourceMap};
+use artic::view::{Diagnostics, LoadedView, SourceMap};
 use artic::xaml::{Loader, NamespaceMap, namespaces};
 use pretty_assertions::assert_eq;
 use std::path::Path;
@@ -24,22 +24,32 @@ fn loader() -> Loader {
 }
 
 /// Loads `text` as the file `name` into `tree`, with the source map it renders against.
-fn load_text(tree: &mut UiTree, name: &str, text: &str) -> (Result<NodeId, Diagnostics>, SourceMap) {
+fn load_text(tree: &mut UiTree, name: &str, text: &str) -> (Result<LoadedView, Diagnostics>, SourceMap) {
   let mut sources = SourceMap::new();
   let file = sources.add(name, text);
   (loader().load(tree, &sources, file), sources)
 }
 
 /// Loads the view fixture `name` into `tree`.
-fn load_view(tree: &mut UiTree, name: &str) -> (Result<NodeId, Diagnostics>, SourceMap) {
+fn load_view(tree: &mut UiTree, name: &str) -> (Result<LoadedView, Diagnostics>, SourceMap) {
   let text = std::fs::read_to_string(Path::new(VIEWS).join(name)).unwrap_or_else(|error| panic!("{name}: {error}"));
   load_text(tree, name, &text)
 }
 
 /// The view fixture `name`, which loads, built into `tree`.
-fn loaded(tree: &mut UiTree, name: &str) -> NodeId {
+fn loaded(tree: &mut UiTree, name: &str) -> LoadedView {
   let (result, sources) = load_view(tree, name);
   result.unwrap_or_else(|diagnostics| panic!("{name} loads:\n{}", diagnostics.render(&sources)))
+}
+
+/// The first line the diagnostics of `text` render, which fails to load as `view.xaml` and leaves
+/// the tree empty.
+fn first_error(text: &str) -> String {
+  let mut tree = UiTree::new();
+  let (result, sources) = load_text(&mut tree, "view.xaml", text);
+  let rendered = result.expect_err(text).render(&sources);
+  assert!(tree.is_empty(), "{text}");
+  rendered.lines().next().expect("a diagnostic").to_owned()
 }
 
 /// The logical children of `node`.
@@ -68,7 +78,7 @@ fn loader_reads_its_own_namespaces() {
   let diagnostics = loader
     .load(&mut tree, &sources, refused)
     .expect_err("the map names no artic URI");
-  let root = loader.load(&mut tree, &sources, aliased).expect("the map's own URI");
+  let root = loader.load(&mut tree, &sources, aliased).expect("the map's own URI").root;
 
   let messages: Vec<&str> = diagnostics.iter().map(|diagnostic| diagnostic.message.as_str()).collect();
   assert_eq!(messages, ["no namespace `https://artic.rs/ui`"]);
@@ -82,7 +92,7 @@ fn loader_reads_its_own_namespaces() {
 fn border_loads_with_its_values() {
   let mut tree = UiTree::new();
 
-  let root = loaded(&mut tree, "border.xaml");
+  let root = loaded(&mut tree, "border.xaml").root;
 
   let border = node::<Border>(&tree, root);
   assert_eq!(border.padding.get(), Thickness::new(12.0, 8.0, 12.0, 8.0));
@@ -100,7 +110,7 @@ fn border_loads_with_its_values() {
 fn stack_panel_loads_its_children_in_order() {
   let mut tree = UiTree::new();
 
-  let root = loaded(&mut tree, "stack_panel.xaml");
+  let root = loaded(&mut tree, "stack_panel.xaml").root;
 
   assert_eq!(node::<StackPanel>(&tree, root).spacing.get(), 8.0);
   let [one, border, three] = children(&tree, root)[..] else {
@@ -121,7 +131,7 @@ fn stack_panel_loads_its_children_in_order() {
 fn loader_values_load_from_every_source() {
   let mut tree = UiTree::new();
 
-  let root = loaded(&mut tree, "loader_values.xaml");
+  let root = loaded(&mut tree, "loader_values.xaml").root;
 
   assert_eq!(tree.attached(root, TextElement::FONT_SIZE), 20.0);
   let [border, block] = children(&tree, root)[..] else {
@@ -145,14 +155,101 @@ fn loader_values_load_from_every_source() {
   assert_eq!(node::<Run>(&tree, world).text.get(), "world");
 }
 
-// A view with names loads, the names not yet reaching the tree.
+// Each name of a view finds its element's node, in build order: children before their parent.
 #[test]
-fn names_load_without_their_names() {
+fn names_find_their_nodes_in_build_order() {
   let mut tree = UiTree::new();
 
-  let root = loaded(&mut tree, "names.xaml");
+  let view = loaded(&mut tree, "names.xaml");
 
-  assert_eq!(children(&tree, root).len(), 2);
+  let names: Vec<&str> = view.names.iter().map(|(name, _)| name).collect();
+  assert_eq!(names, ["empty", "Email", "Panel"]);
+  let [empty, email] = children(&tree, view.root)[..] else {
+    panic!("two children")
+  };
+  assert_eq!(view.names.get("Panel"), Some(view.root));
+  assert!(tree.get_as::<StackPanel>(view.root).is_some());
+  assert_eq!(view.names.get("empty"), Some(empty));
+  assert!(tree.get_as::<StackPanel>(empty).is_some());
+  assert_eq!(view.names.get("Email"), Some(email));
+  assert!(tree.get_as::<TextBlock>(email).is_some());
+}
+
+// `x:Uid` and `x:DataType` are read and add nothing yet, and `x:FieldModifier` beside a name
+// loads, the name finding its node.
+#[test]
+fn directives_without_a_run_time_meaning_load() {
+  let text = r#"<StackPanel xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup" x:Uid="list" x:DataType="app::vm::List"><Border x:Name="card" x:FieldModifier="pub(crate)"/></StackPanel>"#;
+  let mut tree = UiTree::new();
+
+  let (result, sources) = load_text(&mut tree, "view.xaml", text);
+
+  let view = result.unwrap_or_else(|diagnostics| panic!("{}", diagnostics.render(&sources)));
+  let [card] = children(&tree, view.root)[..] else {
+    panic!("one child")
+  };
+  assert_eq!(view.names.get("card"), Some(card));
+  assert!(tree.get_as::<Border>(card).is_some());
+}
+
+// A name written twice is refused at its second use, in the checker's words.
+#[test]
+fn duplicate_name_is_refused() {
+  let text = r#"<StackPanel xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup"><Border x:Name="card"/><Border x:Name="card"/></StackPanel>"#;
+  let column = text.rfind(r#""card""#).expect("the second name") + 2;
+
+  assert_eq!(
+    first_error(text),
+    format!("view.xaml:1:{column}: error: `card` names two elements")
+  );
+}
+
+// `x:Class` is refused on an element other than the root, at its value.
+#[test]
+fn code_type_below_the_root_is_refused() {
+  let text =
+    r#"<StackPanel xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup"><Border x:Class="app::Card"/></StackPanel>"#;
+  let column = text.find("app::Card").expect("the code type") + 1;
+
+  assert_eq!(
+    first_error(text),
+    format!("view.xaml:1:{column}: error: only the root element can name the view's code type")
+  );
+}
+
+// The Microsoft `x:` URI is refused with artic's own URI as the fix.
+#[test]
+fn microsoft_markup_uri_is_refused_with_artics() {
+  let text = r#"<Border xmlns="https://artic.rs/ui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Name="card"/>"#;
+  let mut tree = UiTree::new();
+
+  let (result, _) = load_text(&mut tree, "view.xaml", text);
+
+  let diagnostics = result.expect_err("the Microsoft URI");
+  let found: Vec<(&str, Option<&str>)> = diagnostics
+    .iter()
+    .map(|diagnostic| (diagnostic.message.as_str(), diagnostic.help.as_deref()))
+    .collect();
+  assert_eq!(
+    found,
+    [(
+      "`http://schemas.microsoft.com/winfx/2006/xaml` isn't supported: artic's XAML language namespace has its own URI",
+      Some(r#"use `xmlns:x="https://artic.rs/markup"`"#)
+    )]
+  );
+  assert!(tree.is_empty());
+}
+
+// `x:Key` is refused until resources come.
+#[test]
+fn resource_key_is_refused() {
+  let text = r#"<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup" x:Key="card"/>"#;
+  let column = text.find("x:Key").expect("the key") + 1;
+
+  assert_eq!(
+    first_error(text),
+    format!("view.xaml:1:{column}: error: resources come with #111")
+  );
 }
 
 // A view with a code type is refused at its `x:Class` value until #59, and leaves the tree empty.

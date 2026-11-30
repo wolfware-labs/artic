@@ -410,8 +410,8 @@ pub struct AttachedPropertyInfo {
   /// [`PropertyInfo::access`] does: the value is stored as the node's attached value of the
   /// owner's key, created the first time, or in the node's field that shares the key. `Some` only
   /// with this crate's `access` feature. The thunks don't check the
-  /// [`target`](AttachedPropertyInfo::target): whether the node may hold the property is the
-  /// loader's check (#59).
+  /// [`target`](AttachedPropertyInfo::target): whether the node may hold the property is
+  /// checked on the view, by `artic_view::check`, before a loader writes it.
   pub access: Option<&'static PropertyAccess>,
 }
 

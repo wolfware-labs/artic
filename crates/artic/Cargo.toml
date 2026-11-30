@@ -12,8 +12,9 @@ repository.workspace = true
 default = []
 xaml = ["dep:artic-xaml"]
 view-compiler = ["dep:artic-view-compiler", "dep:artic-diagnostics"]
+view-loader = ["dep:artic-view-loader", "dep:artic-diagnostics"]
 xaml-compiler = ["xaml", "view-compiler", "dep:artic-xaml-lang"]
-xaml-runtime = ["xaml", "dep:artic-xaml-lang", "dep:artic-view-loader", "dep:artic-diagnostics"]
+xaml-runtime = ["xaml", "view-loader", "dep:artic-xaml-lang"]
 
 [dependencies]
 artic-core.workspace = true

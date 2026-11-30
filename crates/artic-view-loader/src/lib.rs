@@ -5,8 +5,12 @@
 //! it: each element created from its type's descriptor, its properties set from their text
 //! through the registry's property access, its children added through its content, and its
 //! attached properties set before its parent adds it. Every problem the view has is reported
-//! in one call, in the compiler's words, and a view that fails leaves the tree as it was.
+//! in one call, in the compiler's words, and a view that fails leaves the tree as it was. A view
+//! that loads comes back as a [`LoadedView`]: its root and, in [`Names`], the node of each name it
+//! writes.
 
 mod load;
+mod loaded;
 
 pub use load::load;
+pub use loaded::{LoadedView, Names};
