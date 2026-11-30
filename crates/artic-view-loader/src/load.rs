@@ -5,24 +5,27 @@ use artic_core::error::Chain;
 use artic_core::property::Precedence;
 use artic_core::tree::{NodeId, UiTree};
 use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap};
-use artic_registry::{ContentInfo, PropertyAccess, Registry, ValueError};
+use artic_registry::{ContentInfo, PropertyAccess, Registry, TypeInfo, ViewError};
 use artic_view::document::Text;
 use artic_view::{CheckedContent, CheckedElement, CheckedView, Language, conversion_error};
 
-/// Loads one document of `language` into `tree` and returns the loaded view: its root and the
-/// node of each name it writes.
+/// Loads one document of `language` into `tree` and returns the loaded view: its root, the node of
+/// each name it writes, and its code type.
 ///
 /// The document is checked as the compiler checks it, then built: each element's node created by
 /// its type's descriptor, children before their parent, each property set from its text at
 /// `Precedence::Local`, each child added through its parent's content, then each attached
-/// property set.
+/// property set. A view with a code type builds every element but the root, then the code type in
+/// the root's place: `registry` finds it by its Rust path, its descriptor's
+/// [`from_view`](TypeInfo::from_view) creates it from the named nodes, and the root's members are
+/// set on it, its children added through the code type's own content.
 ///
 /// # Errors
 ///
 /// Returns the problems found, in source order: the language's errors and, if it reads the file
 /// as a document, every unknown type or property, every value its type refuses, with the
-/// compiler's message, and a view with a code type, which is still refused: building the code type
-/// comes with #59.
+/// compiler's message, a code type the registry doesn't hold or can't build from a view, and each
+/// field of the code type its view names no node for, or a node of another type.
 /// `tree` then holds no node this call created.
 pub fn load(
   tree: &mut UiTree,
@@ -38,22 +41,25 @@ pub fn load(
   };
   let (view, checked) = artic_view::check(&document);
   diagnostics.extend(checked);
-  if let Some(code_type) = &view.code_type {
-    diagnostics.push(Diagnostic::error(
-      code_type.span,
-      "loading a view with a code type comes with #59",
-    ));
-  }
   let mut build = Build {
     tree,
     nodes: Vec::with_capacity(view.elements.len()),
     check_passed: !diagnostics.has_errors(),
     diagnostics,
   };
-  for element in &view.elements {
-    let node = build.element(&view, element);
+  let code_type_root = view.root.filter(|_| view.code_type.is_some());
+  for (index, element) in view.elements.iter().enumerate() {
+    let node = if code_type_root == Some(index) {
+      None
+    } else {
+      build.element(&view, element)
+    };
     build.nodes.push(node);
   }
+  let code_type = view
+    .code_type
+    .as_ref()
+    .and_then(|path| build.code_type(&view, path, registry));
   let Build {
     tree,
     nodes,
@@ -71,7 +77,7 @@ pub fn load(
           (name.name.text, node)
         })
         .collect();
-      Ok(LoadedView::new(root, Names::new(names)))
+      Ok(LoadedView::new(root, Names::new(names), code_type))
     }
     _ => {
       for node in nodes.into_iter().rev().flatten() {
@@ -101,23 +107,74 @@ impl Build<'_> {
   fn element(&mut self, view: &CheckedView, element: &CheckedElement) -> Option<NodeId> {
     let new = element.ty.info.new?;
     let node = new(self.tree);
+    self.members(view, element, node, element.ty.info);
+    Some(node)
+  }
+
+  /// Creates the code type `path` names in the place of the view's root from the named nodes, and
+  /// sets the root's members on it; returns its descriptor, or `None` after reporting a code type
+  /// the registry can't build, or a field its view doesn't fill. Nothing is created after an error,
+  /// which may leave a name unbuilt.
+  fn code_type(&mut self, view: &CheckedView, path: &Text, registry: &Registry) -> Option<&'static TypeInfo> {
+    let Some((info, from_view)) = registry
+      .type_by_rust_path(&path.text)
+      .and_then(|info| Some((info, info.from_view?)))
+    else {
+      self.diagnostics.push(
+        Diagnostic::error(path.span, format!("`{}` isn't a registered type", path.text))
+          .with_help("a code type is built from its view only when its crate is linked with artic-registry's `access` feature"),
+      );
+      return None;
+    };
+    let root = view.root.filter(|_| !self.diagnostics.has_errors())?;
+    let nodes = &self.nodes;
+    let lookup = |field: &str| {
+      view
+        .names
+        .iter()
+        .find(|name| name.field == field)
+        .and_then(|name| nodes[name.element])
+    };
+    match from_view(self.tree, &lookup) {
+      Ok(node) => {
+        self.nodes[root] = Some(node);
+        self.members(view, &view.elements[root], node, info);
+        Some(info)
+      }
+      Err(errors) => {
+        for error in errors {
+          let span = match &error {
+            ViewError::WrongType { field, .. } => view
+              .names
+              .iter()
+              .find(|name| name.field == *field)
+              .map_or(path.span, |name| name.name.span),
+            _ => path.span,
+          };
+          self.diagnostics.push(Diagnostic::error(span, error.to_string()));
+        }
+        None
+      }
+    }
+  }
+
+  /// Sets `element`'s properties on `node`, adds its children through the content of `owner`, the
+  /// type of `node`, then sets its attached properties.
+  fn members(&mut self, view: &CheckedView, element: &CheckedElement, node: NodeId, owner: &'static TypeInfo) {
     for (property, text) in &element.properties {
       self.set(node, property.info.name, property.info.access, text);
     }
-    if let Some(ContentInfo::Collection { add_child, .. }) = element.ty.info.content {
-      let children = match &element.content {
-        CheckedContent::None => &[][..],
-        CheckedContent::Child(child) => std::slice::from_ref(child),
-        CheckedContent::Children(children) => children,
-      };
-      for &child in children {
-        self.add_child(add_child, view, element, node, child);
-      }
+    let children = match &element.content {
+      CheckedContent::None => &[][..],
+      CheckedContent::Child(child) => std::slice::from_ref(child),
+      CheckedContent::Children(children) => children,
+    };
+    for &child in children {
+      self.add_child(view, owner, node, child);
     }
     for attached in &element.attached {
       self.set(node, &attached.qualified_name(), attached.info.access, &attached.value);
     }
-    Some(node)
   }
 
   /// Sets the property `name` of `node` from `text` through `access`, reporting a value its type
@@ -135,29 +192,30 @@ impl Build<'_> {
     }
   }
 
-  /// Adds the node of the view's element `child` to `node`, `parent`'s node, through its content's
-  /// `add_child`.
-  fn add_child(
-    &mut self,
-    add_child: fn(&mut UiTree, NodeId, NodeId) -> Result<(), ValueError>,
-    view: &CheckedView,
-    parent: &CheckedElement,
-    node: NodeId,
-    child: usize,
-  ) {
+  /// Adds the node of the view's element `child` to `node`, of the type `owner`, through `owner`'s
+  /// content.
+  fn add_child(&mut self, view: &CheckedView, owner: &'static TypeInfo, node: NodeId, child: usize) {
     let Some(child_node) = self.nodes[child] else {
       return;
     };
-    if let Err(error) = add_child(self.tree, node, child_node)
+    let added = match owner.content {
+      Some(ContentInfo::Collection { add_child, .. }) => {
+        add_child(self.tree, node, child_node).map_err(|error| Chain(&error).to_string())
+      }
+      _ => Err("it takes no children".to_owned()),
+    };
+    if let Err(label) = added
       && self.check_passed
     {
+      let help = if owner.from_view.is_some() {
+        "a code type takes the content of the root its view was compiled with"
+      } else {
+        "its collection refused a child the check accepted, which `UiCollection::push_child` doesn't allow"
+      };
       self.diagnostics.push(
-        Diagnostic::error(
-          view.elements[child].ty.span,
-          format!("`{}` refused this child", parent.ty.info.name),
-        )
-        .with_label(Chain(&error).to_string())
-        .with_help("its collection refused a child the check accepted, which `UiCollection::push_child` doesn't allow"),
+        Diagnostic::error(view.elements[child].ty.span, format!("`{}` refused this child", owner.name))
+          .with_label(label)
+          .with_help(help),
       );
     }
   }
