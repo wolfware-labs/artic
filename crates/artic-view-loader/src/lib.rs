@@ -8,5 +8,7 @@
 //! in one call, in the compiler's words, and a view that fails leaves the tree as it was.
 
 mod load;
+mod loaded;
 
 pub use load::load;
+pub use loaded::{LoadedView, Names};

@@ -110,7 +110,7 @@ impl Loader {
   /// `file:line:col`. A view with a code type (`x:Class`) is refused until #59, which loads it.
   /// `tree` then holds no node this call created.
   pub fn load(&self, tree: &mut UiTree, sources: &SourceMap, file: SourceId) -> Result<NodeId, Diagnostics> {
-    artic_view_loader::load(tree, sources, file, &self.xaml, &self.registry)
+    artic_view_loader::load(tree, sources, file, &self.xaml, &self.registry).map(|loaded| loaded.root)
   }
 }
 

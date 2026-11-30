@@ -469,7 +469,7 @@ fn load_view(c: &mut Criterion) {
   let refused = Built(|file| view(file, "wide", "big"));
 
   let mut tree = UiTree::new();
-  let root = load(&mut tree, &sources, file, &valid, &registry).expect("a valid view");
+  let root = load(&mut tree, &sources, file, &valid, &registry).expect("a valid view").root;
   assert_eq!(
     tree.get_as::<Border>(root).map(|border| border.padding.get()),
     Some(Thickness::new(4.0, 8.0, 4.0, 8.0))
