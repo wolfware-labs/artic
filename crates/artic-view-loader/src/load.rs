@@ -7,7 +7,7 @@ use artic_core::tree::{NodeId, UiTree};
 use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap};
 use artic_registry::{ContentInfo, PropertyAccess, Registry, TypeInfo, ViewError};
 use artic_view::document::Text;
-use artic_view::{CheckedContent, CheckedElement, CheckedView, Language, conversion_error};
+use artic_view::{CheckedContent, CheckedElement, CheckedName, CheckedView, Language, conversion_error};
 
 /// Loads one document of `language` into `tree` and returns the loaded view: its root, the node of
 /// each name it writes, and its code type.
@@ -128,13 +128,7 @@ impl Build<'_> {
     };
     let root = view.root.filter(|_| !self.diagnostics.has_errors())?;
     let nodes = &self.nodes;
-    let lookup = |field: &str| {
-      view
-        .names
-        .iter()
-        .find(|name| name.field == field)
-        .and_then(|name| nodes[name.element])
-    };
+    let lookup = |field: &str| named(view, field).and_then(|name| nodes[name.element]);
     match from_view(self.tree, &lookup) {
       Ok(node) => {
         self.nodes[root] = Some(node);
@@ -144,11 +138,7 @@ impl Build<'_> {
       Err(errors) => {
         for error in errors {
           let span = match &error {
-            ViewError::WrongType { field, .. } => view
-              .names
-              .iter()
-              .find(|name| name.field == *field)
-              .map_or(path.span, |name| name.name.span),
+            ViewError::WrongType { field, .. } => named(view, field).map_or(path.span, |name| name.name.span),
             _ => path.span,
           };
           self.diagnostics.push(Diagnostic::error(span, error.to_string()));
@@ -219,4 +209,9 @@ impl Build<'_> {
       );
     }
   }
+}
+
+/// The name of `view` that gives the field `field`, written raw as the code type writes it.
+fn named<'v>(view: &'v CheckedView, field: &str) -> Option<&'v CheckedName> {
+  view.names.iter().find(|name| name.field == field)
 }

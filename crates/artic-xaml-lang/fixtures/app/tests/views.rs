@@ -1,5 +1,7 @@
 // The compiled card builds the tree its markup describes, its handles reach the named nodes, and
-// a control crate the map names keeps its types in the registry though no view uses it.
+// a control crate the map names keeps its types in the registry though no view uses it. The login
+// view's code type is also built from its named nodes, and the runtime loader builds the view as
+// its compiled `create` does.
 
 use artic::UiType as _;
 use artic::controls::{StackPanel, TextElement};
