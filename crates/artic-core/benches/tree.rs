@@ -1,5 +1,6 @@
 // How a property change reaches the nodes that inherit it: a write to a root's property that a
-// whole tree of followers inherits, and building such a tree.
+// whole tree of followers inherits, and building such a tree. Also the checked typed handle a
+// loaded view takes to each named node.
 //
 // Compare against main as the reactive benches do:
 //
@@ -13,6 +14,7 @@ use artic_core::Object;
 use artic_core::property::{Affects, Inheritance, Property, PropertyKey, PropertyVisitor, inherit};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+use std::hint::black_box;
 
 static ENABLED: PropertyKey<bool> = PropertyKey::new("Enabled", Affects::RENDER, Inheritance::Combine(inherit::and));
 
@@ -85,5 +87,26 @@ fn build_tree(c: &mut Criterion) {
   group.finish();
 }
 
-criterion_group!(tree, root_write, build_tree);
+// A typed handle to each node of a built tree, checked against the node's type.
+fn handle(c: &mut Criterion) {
+  let mut group = c.benchmark_group("tree/handle");
+  for count in [100, 1000] {
+    let mut tree = UiTree::new();
+    let (_, nodes) = build(&mut tree, count);
+    assert!(
+      nodes.iter().all(|node| tree.handle::<Toggle>(*node).is_some()),
+      "a node gave no handle"
+    );
+    group.bench_function(BenchmarkId::from_parameter(count), |b| {
+      b.iter(|| {
+        for node in &nodes {
+          black_box(tree.handle::<Toggle>(black_box(*node)));
+        }
+      });
+    });
+  }
+  group.finish();
+}
+
+criterion_group!(tree, root_write, build_tree, handle);
 criterion_main!(tree);
