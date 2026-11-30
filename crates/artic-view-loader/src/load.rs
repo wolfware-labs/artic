@@ -26,7 +26,8 @@ use artic_view::{CheckedContent, CheckedElement, CheckedName, CheckedView, Langu
 /// as a document, every unknown type or property, every value its type refuses, with the
 /// compiler's message, a code type the registry doesn't hold or can't build from a view, and each
 /// field of the code type its view names no node for, or a node of another type. When the code
-/// type can't be built, the root's values are still checked, on a node of the root's own type.
+/// type isn't built, after its own error or an earlier one, the root's values are still checked,
+/// on a node of the root's own type.
 /// `tree` then holds no node this call created.
 pub fn load(
   tree: &mut UiTree,
@@ -57,10 +58,13 @@ pub fn load(
     };
     build.nodes.push(node);
   }
-  let code_type = view
-    .code_type
-    .as_ref()
-    .and_then(|path| build.code_type(&view, path, registry));
+  let code_type = view.code_type.as_ref().and_then(|path| {
+    let built = build.code_type(&view, path, registry);
+    if built.is_none() {
+      build.check_root_values(&view);
+    }
+    built
+  });
   let Build {
     tree,
     nodes,
@@ -113,7 +117,7 @@ impl Build<'_> {
   }
 
   /// Sets the values of the view's root on a node of the root's own type, reporting what it refuses,
-  /// then frees that node: the root's values are checked when its code type can't be built. Its
+  /// then frees that node: the root's values are checked when its code type isn't built. Its
   /// children aren't added, since the root's type holds content of another type than the code
   /// type's.
   fn check_root_values(&mut self, view: &CheckedView) {
@@ -127,8 +131,8 @@ impl Build<'_> {
 
   /// Creates the code type `path` names in the place of the view's root from the named nodes, and
   /// sets the root's members on it; returns its descriptor, or `None` after reporting a code type
-  /// the registry can't build, or a field its view doesn't fill, and checking the root's values.
-  /// Nothing is created after an error, which may leave a name unbuilt.
+  /// the registry can't build, or a field its view doesn't fill. Nothing is created after an error,
+  /// which may leave a name unbuilt.
   fn code_type(&mut self, view: &CheckedView, path: &Text, registry: &Registry) -> Option<&'static TypeInfo> {
     let Some((info, from_view)) = registry
       .type_by_rust_path(&path.text)
@@ -138,7 +142,6 @@ impl Build<'_> {
         Diagnostic::error(path.span, format!("`{}` isn't a registered type", path.text))
           .with_help("a code type is built from its view only when its crate is linked with artic-registry's `access` feature"),
       );
-      self.check_root_values(view);
       return None;
     };
     let root = view.root.filter(|_| !self.diagnostics.has_errors())?;
@@ -159,7 +162,6 @@ impl Build<'_> {
           };
           self.diagnostics.push(Diagnostic::error(span, error.to_string()));
         }
-        self.check_root_values(view);
         None
       }
     }

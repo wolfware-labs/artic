@@ -997,6 +997,30 @@ fn refused_value_skips_the_code_type() {
   assert!(tree.is_empty());
 }
 
+// The root's values are still checked when an earlier value error skips the code type: both
+// refused values are reported, no field is reported missing, and nothing stays in the tree.
+#[test]
+fn root_value_is_checked_when_an_earlier_error_skips_the_code_type() {
+  let mut tree = UiTree::new();
+
+  let diagnostics = load_with(&mut tree, |file| {
+    coded(
+      file,
+      Card::TYPE_INFO,
+      Login::TYPE_INFO.rust_path,
+      "wide",
+      vec![element(file, Label::TYPE_INFO, 40, vec![property(file, "Size", 41, "big")])],
+    )
+  })
+  .expect_err("two refused values");
+
+  assert_eq!(
+    reported(&diagnostics),
+    [at("invalid float literal", 4), at("invalid float literal", 42)]
+  );
+  assert!(tree.is_empty());
+}
+
 // A value the root's property refuses on the code type is reported, and the code type is freed
 // with every other node.
 #[test]
