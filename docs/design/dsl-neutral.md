@@ -150,7 +150,7 @@ Design documents keep their "Documents that change" tables.
 | `artic-macros` | the derive tests and trybuild cases under the new names; `derived_namespace_is_the_crate`; every new or renamed `.stderr` checked for `$RUST/` lines |
 | `artic-xaml` | `NamespaceMap`: `alias_maps_a_uri_to_crates`, `alias_adds_to_a_uri`, `repeated_alias_is_kept_once`, `unknown_uri_is_none`; the fixture corpus and its snapshots unchanged |
 | `artic` | `facade_maps_the_artic_uri` (with the `xaml` feature on) |
-| workspace | every test and golden passes; nothing below the XAML layer names XAML: a `grep` over `crates/` whose allow-list is `artic-xaml*`, `artic-lsp`, `artic-cli`, the facade's XAML module, tests and bench, and the lines that declare and document its `xaml-compiler` and `xaml-runtime` features |
+| workspace | every test and golden passes; nothing below the XAML layer names XAML: a `grep` over `crates/` whose allow-list is `artic-xaml*`, `artic-lsp`, `artic-cli`, the facade's XAML module, tests and bench, and the lines that declare and document its `xaml-compiler` and `xaml-runtime` features or turn `xaml-runtime` on for its own tests |
 | `docs-check` | every Rust block in `docs/` compiles; lychee passes |
 
 ## 7. Pull requests
