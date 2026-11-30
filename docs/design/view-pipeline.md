@@ -18,7 +18,7 @@ Document                      artic-view: elements with their types looked up, m
   ▼
 CheckedView                   artic-view: every member found, content placed, names checked
   ├─ artic-view-compiler: emit → Rust; compile_dir drives a build script
-  └─ artic-view-loader: load → UiTree, and a LoadedView: the root and the node of each name
+  └─ artic-view-loader: load → UiTree, and a LoadedView: the root, the node of each name, the code type
 ```
 
 | Crate | Holds | Depends on |

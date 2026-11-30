@@ -107,7 +107,17 @@ A code type is built like any element, except for `ui`: every other field starts
 
 `ui` has no default: its handles exist only once the view's nodes are built. The `UiType` derive gains a field setting for that, usable by any type: `#[ui(required)]`. The derive then writes `new(ui: View) -> Self`, with every other field as `Default` would write it, instead of `Default` and `new()`.
 
-Such a type has no node to create from the tree alone, so `TypeInfo::new` becomes `Option<fn(&mut UiTree) -> NodeId>`, `None` for a type with a required field. Every other type keeps `Some`. The runtime loader creates a node with `TypeInfo::new` and then sets its members and builds its children from the source, so pointing it at `create` would build the compiled children a second time, and a view that only exists at run time has no compiled file to call. Until #59 designs that path (build the children, fill `View` from the named nodes, then construct the code type), the loader refuses a view with a code type, at the code type: "loading a view with a code type comes with #59". The view checker reports "`LoginView` can't be created from markup yet (#59)" for such a type used as an element, at the element, for every UI language, so a compiled view and a loaded one both refuse it.
+Such a type has no node to create from the tree alone, so `TypeInfo::new` becomes `Option<fn(&mut UiTree) -> NodeId>`, `None` for a type with a required field. Every other type keeps `Some`. The runtime loader creates a node with `TypeInfo::new` and then sets its members and builds its children from the source, so pointing it at `create` would build the compiled children a second time, and a view that only exists at run time has no compiled file to call.
+
+The loader builds a code type the way the compiled `build` does instead, through `TypeInfo::from_view: Option<fn(&mut UiTree, &dyn Fn(&str) -> Option<NodeId>) -> Result<NodeId, Vec<ViewError>>>`. `#[ui_class]` passes the compiled module to the derive (`#[ui(view = login_view)]`), whose thunk calls the compiled `View::from_nodes(tree, lookup)`, then `LoginView::new(ui)`, then allocates the node; every other type keeps `None`, and so does every type without artic-registry's `access` feature, as `PropertyInfo::access` does. `from_nodes` looks each field up by its raw name (`email`, `r#type`), takes a typed handle with `UiTree::handle::<T>`, and returns a `ViewError` for every field with no node (`Missing`) or a node of another type (`WrongType`). The loader:
+
+1. finds the code type with `Registry::type_by_rust_path`, and reports "`<path>` isn't a registered type" at the code type when the registry doesn't hold it or holds it without `from_view` (its crate isn't linked, or `access` is off);
+2. builds every element but the root, children first;
+3. only when nothing failed so far, calls `from_view` with a lookup over the view's names, reporting a missing field at the code type and a node of another type at its name;
+4. sets the root element's properties on the code-type node through the root type's property access, adds the root's children through the code type's own content, whose refusal says a code type takes the content of the root its view was compiled with, then sets the attached properties;
+5. returns `LoadedView { root, names, code_type: Some(info) }`, or frees every node it created on any error.
+
+The view checker reports "`LoginView` can't be created from markup: it's built from its own view" for a code type used as an element, at the element, for every UI language, so a compiled view and a loaded one both refuse it; any other type whose `new` is `None` is reported as "`X` can't be created from markup", with a help line saying it has a `#[ui(required)]` field.
 
 `#[ui_class]` writes both:
 
@@ -156,14 +166,16 @@ Two checks keep the struct and the file together:
 
 ## Where each piece lives
 
-`#[ui_class]` doesn't know XAML. It includes a compiled file, adds the `ui` field and the element, and checks `CODE_TYPE`, so any UI language whose compiler writes the same `View` and `build` shape works with it. The compiled file also writes `Root` and `Members`, and the macro takes the root's content and kind from them ([facade design](facade.md#3-a-code-type-on-an-application)).
+`#[ui_class]` doesn't know XAML. It includes a compiled file, adds the `ui` field and the element, and checks `CODE_TYPE`, so any UI language whose compiler writes the same `View` (with its `from_nodes`) and `build` shape works with it. The compiled file also writes `Root` and `Members`, and the macro takes the root's content and kind from them ([facade design](facade.md#3-a-code-type-on-an-application)).
 
 | Piece | Crate |
 | --- | --- |
-| `#[ui_class]`, `#[ui(required)]` | `artic-macros`, re-exported as `artic::ui_class` |
-| `TypeInfo::new` as an `Option` | `artic-registry` |
+| `#[ui_class]`, `#[ui(required)]`, `#[ui(view = ..)]` and its `from_view` thunk | `artic-macros`, re-exported as `artic::ui_class` |
+| `TypeInfo::new` as an `Option`, `TypeInfo::from_view`, `ViewError` | `artic-registry` |
+| `UiTree::handle::<T>`, the checked typed handle `from_nodes` takes | `artic-core` |
+| Building the code type in the root's place at run time, `LoadedView::code_type` | `artic-view-loader` |
 | `ElementImpl`'s fill default | `artic-element` |
-| Code type, field visibility, `CODE_TYPE`, the root as the code type, the output path | `artic-view` and `artic-view-compiler` |
+| Code type, field visibility, `CODE_TYPE`, the root as the code type, `View::from_nodes`, the output path | `artic-view` and `artic-view-compiler` |
 | Reading `x:Class` and `x:FieldModifier` into the code type and field visibility | `artic-xaml-lang` |
 
 #325 moved the view model, Rust emission, member resolution and `compile_dir` into neutral crates before #52's compiler changes, so the code type and field visibility land in the neutral model the first time, and only their XAML spellings land in the XAML crate.
@@ -180,13 +192,16 @@ Two checks keep the struct and the file together:
 | The file and the struct name different code types, including another crate, or the file names none | `#[ui_class]`'s assertion | the struct, naming the `.xaml` |
 | An item beside the struct already named like its module (`login_view`) | rustc, as a duplicate name | the struct |
 | No compiled file, a crate without a build script, or a view outside the crate | `#[ui_class]` | the path string |
-| A type whose `TypeInfo::new` is `None` used as an element | view checker | the element |
+| A type whose `TypeInfo::new` is `None` used as an element: a code type as built from its own view, any other type with a help line saying it has a required field | view checker | the element |
+| A code type the registry doesn't hold, or holds without `from_view` | runtime loader | the code type |
+| A field of the code type the loaded view names no node for | runtime loader | the code type |
+| A name whose node isn't of its field's type | runtime loader | the name |
+| A root child the code type's content refuses | runtime loader | the child |
 | A struct with generics, a tuple struct, a field named `ui` or `child`, or a field of its own marked `#[ui(required)]` | `#[ui_class]` | the struct or the field |
 
 ## Not in this design
 
 - Event handlers, the handler table and `view_model::<T>()`: #82.
-- Building a code type from a file at run time: #59, which gives the loader a way to construct a type whose `TypeInfo::new` is `None`.
 - A code type as an element in another compiled view: a compiled view uses only build-dependency types (D1 of the compiler), so a library's code type in an app's view is the case, and the compiler would emit `create` for it. A later issue.
 - `App` opening its first window from a code type: #55, in the [facade design](facade.md).
 
@@ -194,12 +209,16 @@ Two checks keep the struct and the file together:
 
 - `artic-element`: an element with no `ElementImpl` methods fills its box with its children; `UserControl` and `Surface` layouts are unchanged.
 - `artic-macros`: the expansion, snapshot-tested with the struct's file and `OUT_DIR` passed in; trybuild for what the macro reports before it reads a file (a field named `ui` or `child`, generics, a tuple struct, a view outside the crate).
-- `artic-registry`: a type with a required field registers `new: None`; every other type `Some`.
+- `artic-registry`: a type with a required field registers `new: None`; every other type `Some`; `with_from_view` sets `from_view`, which the derive fills only with `access`.
+- `artic-core`: `UiTree::handle::<T>` for a node of that type, of another type, and a freed node.
+- `artic-view-loader`: a hand-registered code type built in the root's place, with the root's property set on it, its child under its content, its descriptor in `LoadedView::code_type` and the names still listed; an unregistered code type, a missing name, a name of the wrong type, an unknown named element (only its type reported), a refused value before and after the code type, and a child the code type refuses, each freeing every node.
 - The view compiler (`artic-view`, `artic-view-compiler`) and `artic-xaml-lang`: snapshots of a view with a code type and field visibilities; each new diagnostic.
 - The fixture app (`crates/artic-xaml-lang/fixtures/app`) gains a code type:
   - `build_returns_code_type_root`: `create` returns the code type at the root of the tree, with the view's root content as its child;
   - two named nodes resolve to the right nodes;
-  - a `pub(crate)` handle is reachable from another module, and a default one from the code type's module.
+  - a `pub(crate)` handle is reachable from another module, and a default one from the code type's module;
+  - `from_nodes` and the registry's `from_view` fill every field, report a missing name, a node of another type and a field named by a keyword (looked up raw);
+  - `artic::xaml::Loader` loads `login.xaml` at run time with the same node types and names as `create`, and `benches/load.rs` times it.
 - `artic-xaml-lang`'s `code_type_errors`: trybuild's projects have no build script, so failures that need a compiled view build a small app under the target directory with `cargo check` and compare its errors with `.stderr` files: a mismatched or missing `x:Class`, a view that wasn't compiled, and a default handle read from another module.
 
 ## Changes to other documents and issues

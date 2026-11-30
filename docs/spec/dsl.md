@@ -58,7 +58,7 @@ How a language spells a namespace is its own business. XAML maps URIs to crates 
 
 **Built.**
 
-`TypeInfo::new` creates a node with its default values and returns its id. It's `None` for a type that can't be created from its defaults alone, such as a view's code type, whose named nodes exist only once its view is built ([code types](../design/ui-class.md#building-it)):
+`TypeInfo::new` creates a node with its default values and returns its id. It's `None` for a type that can't be created from its defaults alone, such as a view's code type, whose named nodes exist only once its view is built. A runtime loader builds a code type with `TypeInfo::from_view` instead, from the nodes its view names, once it has built them ([code types](../design/ui-class.md#building-it)):
 
 ```rust
 # use artic_controls as _;

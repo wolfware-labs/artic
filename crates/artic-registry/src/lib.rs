@@ -5,8 +5,8 @@
 //! linker gathers the entries.
 //!
 //! The `literals` feature fills [`PropertyInfo::literal`], for a code generator in a build script,
-//! and the `access` feature fills [`PropertyInfo::access`] and [`AttachedPropertyInfo::access`], for
-//! a runtime loader.
+//! and the `access` feature fills [`PropertyInfo::access`], [`AttachedPropertyInfo::access`] and,
+//! for a view's code type, [`TypeInfo::from_view`], for a runtime loader.
 
 #[doc(hidden)]
 pub mod __private;

@@ -170,7 +170,7 @@ The loader turns on the registry's `access` feature, so every `PropertyInfo::acc
 
 **Attribute text.** `<Border Padding="4,8"/>`
 
-1. The loader resolves `Border` with `Registry::type_by_name` (or `type_by_rust_path` for a `using:` prefix) and creates the node with `TypeInfo::new`, reporting a type that has none, such as a view's code type (#59).
+1. The loader resolves `Border` with `Registry::type_by_name` (or `type_by_rust_path` for a `using:` prefix) and creates the node with `TypeInfo::new`, reporting a type that has none, such as a view's code type used as an element; a code type at the root is built through `TypeInfo::from_view` instead ([code types](ui-class.md#building-it)).
 2. It finds `PropertyInfo` `Padding` in `border.properties`.
 3. It calls `(padding_access.set_text)(tree, node, "4,8", Precedence::Local)`.
 4. The thunk parses a `Thickness` and calls `border.padding.set_at(Local, value)`.
