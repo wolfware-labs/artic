@@ -418,9 +418,9 @@ jobs:
       - name: Clippy
         if: ${{ !cancelled() }}
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      # The workspace run above never builds the facade's `xaml-compiler` items. The second run
-      # builds `xaml::Loader`, which the facade's dev-dependency on itself turns on for its tests
-      # and benches, without `view-compiler`, as an app that only loads views does.
+      # The workspace run above builds the facade's tests and benches without `xaml-compiler`; the
+      # first run here adds it. The second builds `xaml::Loader`, which the facade's dev-dependency
+      # on itself turns on, without `view-compiler`, as an app that only loads views does.
       - name: Clippy, the facade's features
         if: ${{ !cancelled() }}
         run: cargo clippy --locked -p artic --all-targets --all-features -- -D warnings
