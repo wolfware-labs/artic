@@ -8,8 +8,8 @@ use std::str::FromStr;
 pub use crate::{
   ArgInfo, AttachedPropertyInfo, AttachedTarget, ContentInfo, ContentMethod, EventInfo, FromUiObject, HasGroup,
   OverrideDefaults, PropertyAccess, PropertyGroup, PropertyGroupInfo, PropertyInfo, PropertyRef, RustExpr, ToRust, TypeInfo,
-  TypeKind, UiCollection, UiType, UiValue, ValueError, ValueProviderInfo, Whitespace, WithChildren, check_child, is_a,
-  register_type,
+  TypeKind, UiCollection, UiType, UiValue, ValueError, ValueProviderInfo, ViewError, Whitespace, WithChildren, check_child,
+  is_a, register_type,
 };
 pub use artic_core::event::Event;
 pub use artic_core::property::{
@@ -494,6 +494,41 @@ macro_rules! __access {
 }
 
 pub use crate::__access as access;
+
+/// What `TypeInfo::from_view` holds for the code type `$code_type`, whose view's named nodes are
+/// `$view`: `Some` with the `access` feature, a function that builds `$view` with its
+/// `from_nodes`, creates the code type from it with `new` and allocates it, and `None` without,
+/// so an app without a runtime loader keeps no thunk.
+#[cfg(feature = "access")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __from_view {
+  ($view:ty, $code_type:ty) => {
+    ::core::option::Option::Some({
+      fn from_view(
+        tree: &mut $crate::__private::UiTree,
+        lookup: &dyn ::core::ops::Fn(&str) -> ::core::option::Option<$crate::__private::NodeId>,
+      ) -> ::core::result::Result<$crate::__private::NodeId, ::std::vec::Vec<$crate::ViewError>> {
+        let ui = <$view>::from_nodes(tree, lookup)?;
+        ::core::result::Result::Ok(tree.alloc(::std::boxed::Box::new(<$code_type>::new(ui))))
+      }
+      from_view as $crate::FromView
+    })
+  };
+}
+
+/// What `TypeInfo::from_view` holds for the code type `$code_type`, whose view's named nodes are
+/// `$view`: `None` without the `access` feature.
+#[cfg(not(feature = "access"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __from_view {
+  ($view:ty, $code_type:ty) => {
+    ::core::option::Option::None
+  };
+}
+
+pub use crate::__from_view as from_view;
 
 /// The function `AttachedPropertyInfo::literal` holds for an attached property of type
 /// `Option<$value>`: it writes the `$value` text gives inside `Some(...)`, since the owner's setter

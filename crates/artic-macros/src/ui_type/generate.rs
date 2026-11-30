@@ -285,6 +285,7 @@ fn type_info(analysis: &TypeAnalysis) -> TokenStream {
       rust_path: ::core::concat!(::core::module_path!(), "::", ::core::stringify!(#ident)),
       is: __artic::is_a::<#ident>,
       new: #new,
+      from_view: ::core::option::Option::None,
       kind: #kind,
       content: #content,
       properties: &__PROPERTIES,

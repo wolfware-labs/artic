@@ -1,12 +1,13 @@
 // `PropertyInfo::access` and `AttachedPropertyInfo::access`: with the `access` feature, each
 // derived property and attached property carries the thunks a runtime loader writes it through;
-// without it, none carries any, so an app without a loader keeps none. CI runs this file both
-// ways.
+// without it, none carries any, so an app without a loader keeps none. The same holds for the
+// `TypeInfo::from_view` a code type's thunk fills. CI runs this file both ways.
 
-use artic_core::property::Property;
-use artic_core::tree::NodeId;
+use artic_core::Object;
+use artic_core::property::{Property, PropertyVisitor};
+use artic_core::tree::{Handle, NodeId, UiTree};
 use artic_macros::UiType;
-use artic_registry::UiType;
+use artic_registry::{FromView, UiType, ViewError};
 
 #[derive(Debug, Clone, PartialEq, Default, UiType)]
 #[ui(value)]
@@ -54,4 +55,84 @@ fn every_property_has_access_with_the_feature() {
   for info in Gauge::TYPE_INFO.attached_properties {
     assert!(info.access.is_some(), "{} has no thunks", info.name);
   }
+}
+
+/// A code type and its view's named nodes, as a compiled view and `#[ui_class]` write them.
+#[cfg_attr(
+  not(feature = "access"),
+  expect(dead_code, reason = "only the access feature's thunk builds it")
+)]
+mod shelf {
+  use super::*;
+
+  /// The named nodes of a code type's view, filled as a compiled view fills them.
+  #[derive(Debug)]
+  pub(super) struct ShelfView {
+    pub(super) gauge: Handle<Gauge>,
+  }
+
+  impl ShelfView {
+    pub(super) fn from_nodes(tree: &UiTree, lookup: &dyn Fn(&str) -> Option<NodeId>) -> Result<ShelfView, Vec<ViewError>> {
+      let node = lookup("gauge").ok_or_else(|| vec![ViewError::Missing { field: "gauge" }])?;
+      let gauge = tree.handle(node).ok_or_else(|| {
+        vec![ViewError::WrongType {
+          field: "gauge",
+          expected: "Gauge",
+        }]
+      })?;
+      Ok(ShelfView { gauge })
+    }
+  }
+
+  /// A code type built from its view's named nodes.
+  #[derive(Debug)]
+  pub(super) struct Shelf {
+    pub(super) ui: ShelfView,
+  }
+
+  impl Shelf {
+    pub(super) fn new(ui: ShelfView) -> Shelf {
+      Shelf { ui }
+    }
+  }
+
+  impl Object for Shelf {
+    fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+  }
+}
+
+static SHELF_FROM_VIEW: Option<FromView> = artic_registry::__private::from_view!(shelf::ShelfView, shelf::Shelf);
+
+// Without the feature, a code type keeps no thunk that builds it from its view.
+#[cfg(not(feature = "access"))]
+#[test]
+fn no_code_type_has_from_view_without_the_feature() {
+  assert!(SHELF_FROM_VIEW.is_none());
+}
+
+// With the feature, a code type's thunk builds it from the nodes its view names, and allocates it.
+#[cfg(feature = "access")]
+#[test]
+fn from_view_builds_the_code_type_from_its_named_nodes() {
+  let mut tree = UiTree::new();
+  let gauge = (Gauge::TYPE_INFO.new.expect("created from defaults"))(&mut tree);
+  let from_view = SHELF_FROM_VIEW.expect("the access feature is on");
+
+  let shelf = from_view(&mut tree, &|field| (field == "gauge").then_some(gauge)).expect("every name is found");
+
+  let shelf = tree.get_as::<shelf::Shelf>(shelf).expect("a shelf");
+  assert_eq!(shelf.ui.gauge.id(), gauge);
+}
+
+// With the feature, a code type's thunk returns its view's errors and allocates nothing.
+#[cfg(feature = "access")]
+#[test]
+fn from_view_returns_the_views_errors() {
+  let mut tree = UiTree::new();
+  let from_view = SHELF_FROM_VIEW.expect("the access feature is on");
+
+  let errors = from_view(&mut tree, &|_| None).expect_err("no name is found");
+
+  assert_eq!(errors, [ViewError::Missing { field: "gauge" }]);
+  assert!(tree.is_empty());
 }
