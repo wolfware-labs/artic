@@ -25,7 +25,8 @@ use artic_view::{CheckedContent, CheckedElement, CheckedName, CheckedView, Langu
 /// Returns the problems found, in source order: the language's errors and, if it reads the file
 /// as a document, every unknown type or property, every value its type refuses, with the
 /// compiler's message, a code type the registry doesn't hold or can't build from a view, and each
-/// field of the code type its view names no node for, or a node of another type.
+/// field of the code type its view names no node for, or a node of another type. When the code
+/// type can't be built, the root's values are still checked, on a node of the root's own type.
 /// `tree` then holds no node this call created.
 pub fn load(
   tree: &mut UiTree,
@@ -52,7 +53,7 @@ pub fn load(
     let node = if code_type_root == Some(index) {
       None
     } else {
-      build.element(&view, element)
+      build.element(&view, element, children(element))
     };
     build.nodes.push(node);
   }
@@ -102,19 +103,32 @@ struct Build<'a> {
 }
 
 impl Build<'_> {
-  /// Creates `element`'s node and sets its members, or `None` when markup can't create its type,
-  /// which the checker reported.
-  fn element(&mut self, view: &CheckedView, element: &CheckedElement) -> Option<NodeId> {
+  /// Creates `element`'s node and sets its members, adding the view's elements `children`, or
+  /// `None` when markup can't create its type, which the checker reported.
+  fn element(&mut self, view: &CheckedView, element: &CheckedElement, children: &[usize]) -> Option<NodeId> {
     let new = element.ty.info.new?;
     let node = new(self.tree);
-    self.members(view, element, node, element.ty.info);
+    self.members(view, element, node, element.ty.info, children);
     Some(node)
+  }
+
+  /// Sets the values of the view's root on a node of the root's own type, reporting what it refuses,
+  /// then frees that node: the root's values are checked when its code type can't be built. Its
+  /// children aren't added, since the root's type holds content of another type than the code
+  /// type's.
+  fn check_root_values(&mut self, view: &CheckedView) {
+    let Some(root) = view.root else {
+      return;
+    };
+    if let Some(stand_in) = self.element(view, &view.elements[root], &[]) {
+      self.tree.free(stand_in);
+    }
   }
 
   /// Creates the code type `path` names in the place of the view's root from the named nodes, and
   /// sets the root's members on it; returns its descriptor, or `None` after reporting a code type
-  /// the registry can't build, or a field its view doesn't fill. Nothing is created after an error,
-  /// which may leave a name unbuilt.
+  /// the registry can't build, or a field its view doesn't fill, and checking the root's values.
+  /// Nothing is created after an error, which may leave a name unbuilt.
   fn code_type(&mut self, view: &CheckedView, path: &Text, registry: &Registry) -> Option<&'static TypeInfo> {
     let Some((info, from_view)) = registry
       .type_by_rust_path(&path.text)
@@ -124,6 +138,7 @@ impl Build<'_> {
         Diagnostic::error(path.span, format!("`{}` isn't a registered type", path.text))
           .with_help("a code type is built from its view only when its crate is linked with artic-registry's `access` feature"),
       );
+      self.check_root_values(view);
       return None;
     };
     let root = view.root.filter(|_| !self.diagnostics.has_errors())?;
@@ -132,7 +147,8 @@ impl Build<'_> {
     match from_view(self.tree, &lookup) {
       Ok(node) => {
         self.nodes[root] = Some(node);
-        self.members(view, &view.elements[root], node, info);
+        let element = &view.elements[root];
+        self.members(view, element, node, info, children(element));
         Some(info)
       }
       Err(errors) => {
@@ -143,22 +159,25 @@ impl Build<'_> {
           };
           self.diagnostics.push(Diagnostic::error(span, error.to_string()));
         }
+        self.check_root_values(view);
         None
       }
     }
   }
 
-  /// Sets `element`'s properties on `node`, adds its children through the content of `owner`, the
-  /// type of `node`, then sets its attached properties.
-  fn members(&mut self, view: &CheckedView, element: &CheckedElement, node: NodeId, owner: &'static TypeInfo) {
+  /// Sets `element`'s properties on `node`, adds the view's elements `children` through the content
+  /// of `owner`, the type of `node`, then sets its attached properties.
+  fn members(
+    &mut self,
+    view: &CheckedView,
+    element: &CheckedElement,
+    node: NodeId,
+    owner: &'static TypeInfo,
+    children: &[usize],
+  ) {
     for (property, text) in &element.properties {
       self.set(node, property.info.name, property.info.access, text);
     }
-    let children = match &element.content {
-      CheckedContent::None => &[][..],
-      CheckedContent::Child(child) => std::slice::from_ref(child),
-      CheckedContent::Children(children) => children,
-    };
     for &child in children {
       self.add_child(view, owner, node, child);
     }
@@ -208,6 +227,15 @@ impl Build<'_> {
           .with_help(help),
       );
     }
+  }
+}
+
+/// The view's elements `element` holds as its content, by index.
+fn children(element: &CheckedElement) -> &[usize] {
+  match &element.content {
+    CheckedContent::None => &[],
+    CheckedContent::Child(child) => std::slice::from_ref(child),
+    CheckedContent::Children(children) => children,
   }
 }
 

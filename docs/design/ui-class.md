@@ -114,7 +114,7 @@ The loader builds a code type the way the compiled `build` does instead, through
 1. finds the code type with `Registry::type_by_rust_path`, and reports "`<path>` isn't a registered type" at the code type when the registry doesn't hold it or holds it without `from_view` (its crate isn't linked, or `access` is off);
 2. builds every element but the root, children first;
 3. only when nothing failed so far, calls `from_view` with a lookup over the view's names, reporting a missing field at the code type and a node of another type at its name;
-4. sets the root element's properties on the code-type node through the root type's property access, adds the root's children through the code type's own content, whose refusal says a code type takes the content of the root its view was compiled with, then sets the attached properties;
+4. sets the root element's properties on the code-type node through the root type's property access, adds the root's children through the code type's own content, whose refusal says a code type takes the content of the root its view was compiled with, then sets the attached properties; when step 1 or 3 reported an error, it sets the same properties and attached properties on a node of the root element's own type instead, without its children, reports what that node refuses and frees it, so the root's values are still checked;
 5. returns `LoadedView { root, names, code_type: Some(info) }`, or frees every node it created on any error.
 
 The view checker reports "`LoginView` can't be created from markup: it's built from its own view" for a code type used as an element, at the element, for every UI language, so a compiled view and a loaded one both refuse it; any other type whose `new` is `None` is reported as "`X` can't be created from markup", with a help line saying it has a `#[ui(required)]` field.
@@ -196,6 +196,7 @@ Two checks keep the struct and the file together:
 | A code type the registry doesn't hold, or holds without `from_view` | runtime loader | the code type |
 | A field of the code type the loaded view names no node for | runtime loader | the code type |
 | A name whose node isn't of its field's type | runtime loader | the name |
+| A root value its type refuses, also when the code type can't be built (checked on a node of the root's type) | runtime loader | the value |
 | A root child the code type's content refuses | runtime loader | the child |
 | A struct with generics, a tuple struct, a field named `ui` or `child`, or a field of its own marked `#[ui(required)]` | `#[ui_class]` | the struct or the field |
 
