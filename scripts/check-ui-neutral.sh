@@ -22,7 +22,7 @@ for status in "$names_status" "$directives_status"; do
     exit "$status"
   fi
 done
-features='^(crates/artic-examples/Cargo\.toml:[0-9]+:artic = \{ workspace = true, features = \["xaml-compiler"\] \}$|crates/artic/(Cargo\.toml:[0-9]+:(xaml(-compiler|-runtime)? = |artic-xaml(-lang)? = |name = "xaml_load"$|required-features = \["xaml-runtime"\]$|artic = \{ workspace = true, features = \["xaml-runtime"\] \}$)|src/lib\.rs:[0-9]+:(//! - `xaml(-compiler|-runtime)?`: |#\[cfg\(feature = "xaml"\)\]$|#\[cfg\(any\(feature = "view-compiler", feature = "xaml-runtime"\)\)\]$|pub mod xaml;$)))'
+features='^(crates/artic-examples/Cargo\.toml:[0-9]+:artic = \{ workspace = true, features = \["xaml-compiler"\] \}$|crates/artic/(Cargo\.toml:[0-9]+:(xaml(-compiler|-runtime)? = |artic-xaml(-lang)? = |name = "xaml_load"$|required-features = \["xaml-runtime"\]$|artic = \{ workspace = true, features = \["xaml-runtime"\] \}$)|src/lib\.rs:[0-9]+:(//! - `xaml(-compiler|-runtime)?`: |#\[cfg\(feature = "xaml"\)\]$|pub mod xaml;$)))'
 hits=$(printf '%s\n%s' "$names" "$directives" | grep -v -E "$features")
 if [ $? -gt 1 ]; then
   echo "the facade's feature pattern is invalid"

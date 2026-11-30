@@ -42,7 +42,8 @@ fn loaded(tree: &mut UiTree, name: &str) -> LoadedView {
   result.unwrap_or_else(|diagnostics| panic!("{name} loads:\n{}", diagnostics.render(&sources)))
 }
 
-/// The first line `text`, loaded as `view.xaml`, renders, which fails to load.
+/// The first line the diagnostics of `text` render, which fails to load as `view.xaml` and leaves
+/// the tree empty.
 fn first_error(text: &str) -> String {
   let mut tree = UiTree::new();
   let (result, sources) = load_text(&mut tree, "view.xaml", text);
@@ -243,11 +244,11 @@ fn microsoft_markup_uri_is_refused_with_artics() {
 #[test]
 fn resource_key_is_refused() {
   let text = r#"<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup" x:Key="card"/>"#;
+  let column = text.find("x:Key").expect("the key") + 1;
 
-  assert!(
-    first_error(text).ends_with("error: resources come with #111"),
-    "{}",
-    first_error(text)
+  assert_eq!(
+    first_error(text),
+    format!("view.xaml:1:{column}: error: resources come with #111")
   );
 }
 

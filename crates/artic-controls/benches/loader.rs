@@ -439,7 +439,7 @@ fn attached_property_clear(c: &mut Criterion) {
 /// and one holding text a `Run` wraps, with its `TextElement.FontSize` set to `font_size`. When
 /// `named`, the stack panel is named `items` and the blocks `hello` and `world`.
 fn view(file: SourceId, padding: &str, font_size: &str, named: bool) -> Document {
-  let named = |at: usize, text: &str, mut members: Vec<Member>| {
+  let with_name = |at: usize, text: &str, mut members: Vec<Member>| {
     if named {
       members.push(name(file, text, at));
     }
@@ -450,13 +450,13 @@ fn view(file: SourceId, padding: &str, font_size: &str, named: bool) -> Document
       file,
       TextBlock::TYPE_INFO,
       30,
-      named(33, "hello", vec![property(file, "Text", 31, "Hello")]),
+      with_name(33, "hello", vec![property(file, "Text", 31, "Hello")]),
     ),
     element(
       file,
       TextBlock::TYPE_INFO,
       40,
-      named(
+      with_name(
         46,
         "world",
         vec![
@@ -470,7 +470,7 @@ fn view(file: SourceId, padding: &str, font_size: &str, named: bool) -> Document
     file,
     StackPanel::TYPE_INFO,
     20,
-    named(23, "items", vec![children(file, 22, blocks)]),
+    with_name(23, "items", vec![children(file, 22, blocks)]),
   );
   Document {
     root: element(

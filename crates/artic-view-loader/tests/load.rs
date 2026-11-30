@@ -318,7 +318,8 @@ fn text_in_a_collection_is_wrapped() {
 }
 
 // Each name finds its element's node, in build order, past the label the checker adds for text
-// written before the named element; a name the view doesn't write finds nothing.
+// written before the named element; a name the view doesn't write, in another case or cut short
+// included, finds nothing.
 #[test]
 fn names_find_their_nodes_in_build_order() {
   let mut tree = UiTree::new();
@@ -347,13 +348,24 @@ fn names_find_their_nodes_in_build_order() {
   assert_eq!(names, ["title", "page"]);
   assert_eq!(loaded.names.get("page"), Some(loaded.root));
   assert!(tree.get_as::<Paragraph>(loaded.root).is_some());
-  let [word, title] = tree.children(TreeKind::Logical, loaded.root).collect::<Vec<_>>()[..] else {
+  let [_, title] = tree.children(TreeKind::Logical, loaded.root).collect::<Vec<_>>()[..] else {
     panic!("the wrapped word and the title")
   };
   assert_eq!(loaded.names.get("title"), Some(title));
-  assert_ne!(Some(word), loaded.names.get("title"));
   assert!(tree.get_as::<Label>(title).is_some());
   assert_eq!(loaded.names.get("missing"), None);
+  assert_eq!(loaded.names.get("Title"), None);
+  assert_eq!(loaded.names.get("titl"), None);
+}
+
+// A view that names no element loads with no names.
+#[test]
+fn view_without_names_has_none() {
+  let mut tree = UiTree::new();
+
+  let loaded = load_with(&mut tree, |file| stack(file, "120", Vec::new())).expect("a valid view");
+
+  assert_eq!(loaded.names.iter().count(), 0);
 }
 
 // The language's errors come back in source order when it reads no document, whatever order it

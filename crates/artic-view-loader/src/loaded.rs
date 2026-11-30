@@ -1,8 +1,8 @@
-//! [`LoadedView`]: what [`load`](crate::load) built, its root and its named nodes.
+//! [`LoadedView`]: what [`load()`](crate::load()) built, its root and its named nodes.
 
 use artic_core::tree::NodeId;
 
-/// A view [`load`](crate::load) built in a tree: its root and the nodes its names find.
+/// A view [`load()`](crate::load()) built in a tree: its root and the nodes its names find.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct LoadedView {

@@ -1,4 +1,4 @@
 pub mod xaml_preview;
 #[cfg(feature = "xaml")] // and more
-#[cfg(any(feature = "view-compiler", feature = "xaml-runtime"))] // and more
+#[cfg(any(feature = "view-compiler", feature = "xaml-runtime"))]
 pub mod xaml; // and more

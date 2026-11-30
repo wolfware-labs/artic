@@ -49,7 +49,7 @@ crates/artic/Cargo.toml:5:required-features = [\"xaml-runtime\"] # and more
 crates/artic/Cargo.toml:6:artic = { workspace = true, features = [\"xaml-runtime\"] } # and more
 crates/artic/src/lib.rs:1:pub mod xaml_preview;
 crates/artic/src/lib.rs:2:#[cfg(feature = \"xaml\")] // and more
-crates/artic/src/lib.rs:3:#[cfg(any(feature = \"view-compiler\", feature = \"xaml-runtime\"))] // and more
+crates/artic/src/lib.rs:3:#[cfg(any(feature = \"view-compiler\", feature = \"xaml-runtime\"))]
 crates/artic/src/lib.rs:4:pub mod xaml; // and more"
 check allowed-paths 0 ""
 check facade-lines 0 ""
