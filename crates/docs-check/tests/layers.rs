@@ -135,6 +135,7 @@ fn edge(item: &str) -> Result<Edge, String> {
 }
 
 /// A workspace package as `cargo metadata` describes it.
+#[derive(Debug, PartialEq)]
 struct Package {
   /// Whether its `publish` lets it be published: unset, or a non-empty list of registries.
   publish: bool,
@@ -694,4 +695,993 @@ fn a_short_row_is_an_error() {
 #[should_panic(expected = "doc.md: the table headed | A | B | has `| 1 | 2 |` where its separator should be")]
 fn a_missing_separator_is_an_error() {
   table("| A | B |\n| 1 | 2 |\n| 3 | 4 |\n", "doc.md", "| A | B |");
+}
+
+/// A document with the four tables, which every rule passes against [`fixture_packages`].
+const FIXTURE_ARCHITECTURE: &str = "\
+| Seam | Interface | v1 |
+| --- | --- | --- |
+| Host | `Host` | `winit` |
+| Renderer | `Renderer` | `vello` |
+| UI language | `Language` | `lang` |
+
+Layers:
+
+| Layer | Crates | Role |
+| --- | --- | --- |
+| 0 | `core`, `ident` | Foundations |
+| 1 | `testing`, `lang`, `macros`, `winit`, `vello` | Test helpers, the UI language, macros and the adapters |
+| 2 | `view`, `style` | Views and styles |
+| 3 | `artic` | The facade |
+| outside | `examples`, `fixture` | Test-only packages |
+
+Dependencies:
+
+| Crate | Depends on | Dev-dependencies |
+| --- | --- | --- |
+| `core` | none | none |
+| `ident` | none | none |
+| `testing` | `core` | none |
+| `lang` | `core` | `testing` |
+| `macros` | `ident` | `lang` |
+| `winit` | `core` | none |
+| `vello` | `core` | none |
+| `view` | `core`, `lang`, `ident` (planned) | none |
+| `style` | `core`, `macros` (planned #2) | none |
+| `artic` | `view`, `style`, `lang` (feature `ui`, feature `full`) | `core` |
+
+Exceptions:
+
+| Crate | Dev-depends on | Why |
+| --- | --- | --- |
+| any crate | `testing` | Tests use it. |
+| `macros` | `lang` | Its tests use the language. |
+";
+
+/// The README table that matches [`FIXTURE_ARCHITECTURE`].
+const FIXTURE_README: &str = "\
+| Layer | Crate | Responsibility |
+| --- | --- | --- |
+| 0 | `core` | Foundations |
+| 0 | `ident` | Identifiers |
+| 1 | `testing` | Test helpers |
+| 1 | `lang` | The UI language |
+| 1 | `macros` | Macros |
+| 1 | `winit` | The host adapter |
+| 1 | `vello` | The renderer adapter |
+| 2 | `view` | Views |
+| 2 | `style` | Styles |
+| 3 | `artic` | The facade |
+";
+
+/// Every rule [`Fixture::problems`] runs, by name.
+const RULES: [&str; 8] = [
+  "validate",
+  "every_member_has_a_layer",
+  "the_table_lists_every_edge",
+  "layers_are_depths",
+  "dev_edges_follow_the_layers",
+  "nothing_depends_on_an_adapter",
+  "the_facade_adds_no_seam_by_default",
+  "readme_layers_match",
+];
+
+/// A published package with no dependencies or features.
+fn package() -> Package {
+  Package {
+    publish: true,
+    dependencies: BTreeMap::new(),
+    features: BTreeMap::new(),
+  }
+}
+
+impl Package {
+  /// The package with `publish = false`.
+  fn unpublished(mut self) -> Package {
+    self.publish = false;
+    self
+  }
+
+  /// The package with `targets` as required dependencies of `kind`.
+  fn depends(mut self, kind: &'static str, targets: &[&str]) -> Package {
+    let dependencies = self.dependencies.entry(kind).or_default();
+    for target in targets {
+      dependencies.insert((*target).to_owned(), false);
+    }
+    self
+  }
+
+  /// The package with `target` as an optional normal dependency.
+  fn optional(mut self, target: &str) -> Package {
+    self.dependencies.entry("normal").or_default().insert(target.to_owned(), true);
+    self
+  }
+
+  /// The package with `feature`, which enables `enables`.
+  fn feature(mut self, feature: &str, enables: &[&str]) -> Package {
+    self
+      .features
+      .insert(feature.to_owned(), enables.iter().copied().map(str::to_owned).collect());
+    self
+  }
+}
+
+/// The workspace [`FIXTURE_ARCHITECTURE`] describes: an outside package depends on an adapter and
+/// dev-depends on another outside package, and the facade's default features nest and name a seam's
+/// crate only as `lang?/std`.
+fn fixture_packages() -> BTreeMap<String, Package> {
+  BTreeMap::from([
+    ("core".to_owned(), package()),
+    ("ident".to_owned(), package()),
+    ("testing".to_owned(), package().depends("normal", &["core"])),
+    (
+      "lang".to_owned(),
+      package().depends("normal", &["core"]).depends("dev", &["testing"]),
+    ),
+    (
+      "macros".to_owned(),
+      package().depends("normal", &["ident"]).depends("dev", &["lang"]),
+    ),
+    ("winit".to_owned(), package().depends("normal", &["core"])),
+    ("vello".to_owned(), package().depends("normal", &["core"])),
+    ("view".to_owned(), package().depends("normal", &["core", "lang"])),
+    ("style".to_owned(), package().depends("normal", &["core"])),
+    (
+      "artic".to_owned(),
+      package()
+        .depends("normal", &["view", "style"])
+        .optional("lang")
+        .depends("dev", &["core"])
+        .feature("default", &["std"])
+        .feature("std", &["view/std", "lang?/std"])
+        .feature("ui", &["dep:lang"])
+        .feature("full", &["ui", "dep:lang"]),
+    ),
+    (
+      "examples".to_owned(),
+      package()
+        .unpublished()
+        .depends("normal", &["artic", "winit", "vello"])
+        .depends("dev", &["fixture"]),
+    ),
+    ("fixture".to_owned(), package().unpublished()),
+  ])
+}
+
+/// The base fixture with the changes one case makes.
+struct Fixture {
+  architecture: Architecture,
+  packages: BTreeMap<String, Package>,
+}
+
+impl Fixture {
+  fn new() -> Fixture {
+    Fixture {
+      architecture: Architecture::parse(FIXTURE_ARCHITECTURE),
+      packages: fixture_packages(),
+    }
+  }
+
+  fn architecture(mut self, change: impl FnOnce(&mut Architecture)) -> Fixture {
+    change(&mut self.architecture);
+    self
+  }
+
+  fn packages(mut self, change: impl FnOnce(&mut BTreeMap<String, Package>)) -> Fixture {
+    change(&mut self.packages);
+    self
+  }
+
+  /// The fixture with the package `name` replaced by what `change` makes of it.
+  fn package(self, name: &str, change: impl FnOnce(Package) -> Package) -> Fixture {
+    self.packages(|packages| {
+      let package = packages.remove(name).unwrap_or_else(|| panic!("no package {name}"));
+      packages.insert(name.to_owned(), change(package));
+    })
+  }
+
+  /// Every rule's problems, keyed by its name; `readme_layers_match` gives its panic's first line.
+  fn problems(&self) -> BTreeMap<&'static str, Vec<String>> {
+    let (architecture, packages) = (&self.architecture, &self.packages);
+    let readme = panic_message(|| rules::readme_layers_match(architecture, FIXTURE_README))
+      .map(|message| message.lines().next().unwrap_or_default().to_owned());
+    BTreeMap::from([
+      ("validate", architecture.validate(packages)),
+      (
+        "every_member_has_a_layer",
+        rules::every_member_has_a_layer(architecture, packages),
+      ),
+      (
+        "the_table_lists_every_edge",
+        rules::the_table_lists_every_edge(architecture, packages),
+      ),
+      ("layers_are_depths", rules::layers_are_depths(architecture, packages)),
+      (
+        "dev_edges_follow_the_layers",
+        rules::dev_edges_follow_the_layers(architecture, packages),
+      ),
+      (
+        "nothing_depends_on_an_adapter",
+        rules::nothing_depends_on_an_adapter(architecture, packages),
+      ),
+      (
+        "the_facade_adds_no_seam_by_default",
+        rules::the_facade_adds_no_seam_by_default(architecture, packages),
+      ),
+      ("readme_layers_match", readme.into_iter().collect()),
+    ])
+  }
+}
+
+/// The problems of a fixture where only the rules in `fired` find any, each the lines given.
+fn fired(fired: &[(&'static str, &[&str])]) -> BTreeMap<&'static str, Vec<String>> {
+  let mut problems: BTreeMap<&'static str, Vec<String>> = RULES.iter().map(|rule| (*rule, Vec::new())).collect();
+  for (rule, lines) in fired {
+    let lines = lines.iter().copied().map(str::to_owned).collect();
+    assert!(problems.insert(*rule, lines).is_some(), "{rule} isn't a rule");
+  }
+  problems
+}
+
+/// The message `check` panics with, or none when it returns.
+fn panic_message(check: impl FnOnce() + std::panic::UnwindSafe) -> Option<String> {
+  let payload = std::panic::catch_unwind(check).err()?;
+  Some(
+    payload
+      .downcast_ref::<String>()
+      .cloned()
+      .or_else(|| payload.downcast_ref::<&str>().map(|message| (*message).to_owned()))
+      .unwrap_or_default(),
+  )
+}
+
+/// `text` with its one occurrence of `from` replaced by `to`.
+fn edited(text: &str, from: &str, to: &str) -> String {
+  assert_eq!(text.matches(from).count(), 1, "`{from}` occurs once in the fixture");
+  text.replacen(from, to, 1)
+}
+
+/// The edges a table cell lists, for a case to add.
+fn edges(text: &str) -> Vec<Edge> {
+  cell(text).expect("a valid cell")
+}
+
+const GHOST: &str = "ghost: named in docs/architecture.md, not a workspace member in a layer";
+const README_DIFFERS: &str =
+  "assertion `left == right` failed: README.md's crates and layers differ from docs/architecture.md's";
+
+// The base fixture holds every shape the rules allow, and no rule finds a problem in it.
+#[test]
+fn the_base_fixture_passes_every_rule() {
+  assert_eq!(Fixture::new().problems(), fired(&[]));
+}
+
+// A Seams table with a row other than Host, Renderer and UI language is reported.
+#[test]
+fn validate_reports_another_seams_row() {
+  let problems = Fixture::new()
+    .architecture(|architecture| {
+      architecture.seams.insert("Network".to_owned(), vec!["core".to_owned()]);
+    })
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "validate",
+      &["the Seams table has rows [\"Host\", \"Network\", \"Renderer\", \"UI language\"], not Host, Renderer and UI language"]
+    )])
+  );
+}
+
+// A Seams row that names no crate is reported.
+#[test]
+fn validate_reports_an_empty_seams_row() {
+  let problems = Fixture::new()
+    .architecture(|architecture| architecture.seams.get_mut("UI language").unwrap().clear())
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[("validate", &["the Seams row UI language names no crate in backticks"])])
+  );
+}
+
+// A crate a Seams row names that isn't a workspace member is reported.
+#[test]
+fn validate_reports_a_seam_crate_outside_the_workspace() {
+  let problems = Fixture::new()
+    .architecture(|architecture| architecture.seams.get_mut("UI language").unwrap().push("ghost".to_owned()))
+    .problems();
+
+  assert_eq!(problems, fired(&[("validate", &[GHOST])]));
+}
+
+// A Depends on edge to a crate that isn't a workspace member is reported.
+#[test]
+fn validate_reports_an_edge_outside_the_workspace() {
+  let problems = Fixture::new()
+    .architecture(|architecture| {
+      architecture
+        .depends
+        .get_mut("view")
+        .unwrap()
+        .extend(edges("`ghost` (planned)"))
+    })
+    .problems();
+
+  assert_eq!(problems, fired(&[("validate", &[GHOST])]));
+}
+
+// A dev edge to a crate that isn't a workspace member is reported.
+#[test]
+fn validate_reports_a_dev_edge_outside_the_workspace() {
+  let problems = Fixture::new()
+    .architecture(|architecture| architecture.dev.get_mut("view").unwrap().extend(edges("`ghost` (planned)")))
+    .problems();
+
+  assert_eq!(problems, fired(&[("validate", &[GHOST])]));
+}
+
+// An exception's target that isn't a workspace member is reported, with the exception itself.
+#[test]
+fn validate_reports_an_exception_target_outside_the_workspace() {
+  let problems = Fixture::new()
+    .architecture(|architecture| architecture.exceptions[1].1.push("ghost".to_owned()))
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[
+      ("validate", &[GHOST]),
+      (
+        "dev_edges_follow_the_layers",
+        &[
+          "exception macros -> ghost: no such dev-dependency in the table",
+          "exception macros -> ghost: points to a lower layer, which needs no exception",
+        ]
+      ),
+    ])
+  );
+}
+
+// An exception's crate that isn't a workspace member is reported, with the exception itself.
+#[test]
+fn validate_reports_an_exception_crate_outside_the_workspace() {
+  let problems = Fixture::new()
+    .architecture(|architecture| {
+      architecture.exceptions.push(("ghost".to_owned(), vec!["testing".to_owned()]));
+    })
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[
+      ("validate", &[GHOST]),
+      (
+        "dev_edges_follow_the_layers",
+        &["exception ghost -> testing: no such dev-dependency in the table"]
+      ),
+    ])
+  );
+}
+
+// A member outside the layers that a table names is reported.
+#[test]
+fn validate_reports_an_outside_member_a_table_names() {
+  let problems = Fixture::new()
+    .architecture(|architecture| architecture.seams.get_mut("UI language").unwrap().push("fixture".to_owned()))
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "validate",
+      &["fixture: named in docs/architecture.md, not a workspace member in a layer"]
+    )])
+  );
+}
+
+// A member in no Layers row is reported.
+#[test]
+fn a_member_with_no_layer_is_reported() {
+  let problems = Fixture::new()
+    .packages(|packages| {
+      packages.insert("stray".to_owned(), package());
+    })
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "every_member_has_a_layer",
+      &["stray: in the workspace, in no Layers row of docs/architecture.md"]
+    )])
+  );
+}
+
+// A package outside the layers that can be published is reported.
+#[test]
+fn an_outside_package_needs_publish_false() {
+  let problems = Fixture::new()
+    .package("fixture", |mut package| {
+      package.publish = true;
+      package
+    })
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "every_member_has_a_layer",
+      &["fixture: outside the layers, so it needs `publish = false`"]
+    )])
+  );
+}
+
+// A layered crate with no dependency row is reported.
+#[test]
+fn a_layered_crate_needs_a_dependency_row() {
+  let problems = Fixture::new()
+    .architecture(|architecture| {
+      architecture.depends.remove("ident");
+      architecture.dev.remove("ident");
+    })
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[("every_member_has_a_layer", &["ident: in a layer, with no dependency row"])])
+  );
+}
+
+// A dependency row for a package outside the layers is reported, and no rule reads its edges.
+#[test]
+fn an_outside_package_has_no_dependency_row() {
+  let problems = Fixture::new()
+    .architecture(|architecture| {
+      architecture.depends.insert("fixture".to_owned(), edges("`core`"));
+      architecture.dev.insert("fixture".to_owned(), edges("`artic`"));
+    })
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "every_member_has_a_layer",
+      &["fixture: outside the layers, so it has no dependency row"]
+    )])
+  );
+}
+
+// A dependency row for a crate that isn't a workspace member is reported.
+#[test]
+fn a_dependency_row_for_a_non_member_is_reported() {
+  let problems = Fixture::new()
+    .architecture(|architecture| {
+      architecture.depends.insert("ghost".to_owned(), Vec::new());
+      architecture.dev.insert("ghost".to_owned(), Vec::new());
+    })
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "every_member_has_a_layer",
+      &["ghost: in docs/architecture.md, not in the workspace"]
+    )])
+  );
+}
+
+// A Layers entry for a crate that isn't a workspace member is reported.
+#[test]
+fn a_layers_entry_for_a_non_member_is_reported() {
+  let problems = Fixture::new()
+    .architecture(|architecture| {
+      architecture.layers.insert("ghost".to_owned(), None);
+    })
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "every_member_has_a_layer",
+      &["ghost: in docs/architecture.md, not in the workspace"]
+    )])
+  );
+}
+
+// An edge in Cargo that the table doesn't list is reported.
+#[test]
+fn an_edge_missing_from_the_table_is_reported() {
+  let problems = Fixture::new()
+    .package("style", |package| package.depends("normal", &["ident"]))
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "the_table_lists_every_edge",
+      &["style -> ident (normal): in Cargo.toml, not in docs/architecture.md"]
+    )])
+  );
+}
+
+// An edge the table lists that Cargo doesn't have is reported.
+#[test]
+fn an_edge_missing_from_cargo_is_reported() {
+  let problems = Fixture::new()
+    .package("view", |mut package| {
+      package.dependencies.get_mut("normal").unwrap().remove("lang");
+      package
+    })
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "the_table_lists_every_edge",
+      &["view -> lang (normal): in docs/architecture.md, not in Cargo.toml"]
+    )])
+  );
+}
+
+// An edge of the other kind in Cargo is reported under both kinds.
+#[test]
+fn an_edge_of_the_wrong_kind_is_reported() {
+  let problems = Fixture::new()
+    .package("testing", |mut package| {
+      package.dependencies.remove("normal");
+      package.depends("dev", &["core"])
+    })
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "the_table_lists_every_edge",
+      &[
+        "testing -> core (normal): in docs/architecture.md, not in Cargo.toml",
+        "testing -> core (dev): in Cargo.toml, not in docs/architecture.md",
+      ]
+    )])
+  );
+}
+
+// A layered crate's edge to a package outside the layers is reported, besides being unlisted.
+#[test]
+fn an_edge_to_an_outside_package_is_reported() {
+  let problems = Fixture::new()
+    .package("view", |package| package.depends("normal", &["fixture"]))
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "the_table_lists_every_edge",
+      &[
+        "view -> fixture (normal): depends on a package outside the layers",
+        "view -> fixture (normal): in Cargo.toml, not in docs/architecture.md",
+      ]
+    )])
+  );
+}
+
+// A planned edge that Cargo already has is reported.
+#[test]
+fn a_planned_edge_already_in_cargo_is_reported() {
+  let problems = Fixture::new()
+    .package("view", |package| package.depends("normal", &["ident"]))
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "the_table_lists_every_edge",
+      &["view -> ident (normal): marked planned in docs/architecture.md, already in Cargo.toml"]
+    )])
+  );
+}
+
+// An optional dependency whose cell names no feature is reported.
+#[test]
+fn an_optional_edge_needs_a_feature() {
+  let problems = Fixture::new().package("view", |package| package.optional("lang")).problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "the_table_lists_every_edge",
+      &["view -> lang (normal): optional in Cargo.toml, so the table names its feature"]
+    )])
+  );
+}
+
+// A cell that puts a required dependency behind a feature is reported.
+#[test]
+fn a_required_edge_has_no_feature() {
+  let problems = Fixture::new()
+    .architecture(|architecture| {
+      architecture.depends.get_mut("style").unwrap()[0]
+        .features
+        .push("std".to_owned())
+    })
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "the_table_lists_every_edge",
+      &["style -> core (normal): not optional in Cargo.toml, yet the table puts it behind `std`"]
+    )])
+  );
+}
+
+// Every feature a cell names adds the dependency, the second as well as the first.
+#[test]
+fn each_feature_a_cell_names_adds_the_edge() {
+  let problems = Fixture::new()
+    .package("artic", |package| package.feature("full", &["ui"]))
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "the_table_lists_every_edge",
+      &["artic -> lang (normal): feature `full` doesn't add it"]
+    )])
+  );
+}
+
+// A crate one layer deeper than its dependencies put it is reported.
+#[test]
+fn a_layer_too_deep_is_reported() {
+  let problems = Fixture::new()
+    .architecture(|architecture| {
+      architecture.layers.insert("artic".to_owned(), Some(4));
+    })
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[
+      ("layers_are_depths", &["artic: in layer 4, but its dependencies put it in 3"]),
+      ("readme_layers_match", &[README_DIFFERS]),
+    ])
+  );
+}
+
+// A crate one layer shallower than its deepest dependency, which isn't its first, is reported.
+#[test]
+fn a_layer_too_shallow_is_reported() {
+  let problems = Fixture::new()
+    .architecture(|architecture| {
+      architecture.layers.insert("view".to_owned(), Some(1));
+    })
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[
+      ("layers_are_depths", &["view: in layer 1, but its dependencies put it in 2"]),
+      ("readme_layers_match", &[README_DIFFERS]),
+    ])
+  );
+}
+
+// A deeper dependency listed last sets the depth, planned or not.
+#[test]
+fn the_deepest_dependency_sets_the_depth_wherever_it_is_listed() {
+  let problems = Fixture::new()
+    .architecture(|architecture| {
+      architecture
+        .depends
+        .get_mut("macros")
+        .unwrap()
+        .extend(edges("`view` (planned)"))
+    })
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[("layers_are_depths", &["macros: in layer 1, but its dependencies put it in 3"])])
+  );
+}
+
+// A dev edge to a higher layer that no exception allows is reported.
+#[test]
+fn a_dev_edge_up_needs_an_exception() {
+  let problems = Fixture::new()
+    .architecture(|architecture| architecture.dev.get_mut("view").unwrap().extend(edges("`artic` (planned)")))
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "dev_edges_follow_the_layers",
+      &["view -> artic (dev): layer 3 from layer 2, and no row of the exceptions table allows it"]
+    )])
+  );
+}
+
+// A dev edge within one layer needs an exception too.
+#[test]
+fn a_dev_edge_within_a_layer_needs_an_exception() {
+  let problems = Fixture::new()
+    .architecture(|architecture| architecture.dev.get_mut("style").unwrap().extend(edges("`view` (planned)")))
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "dev_edges_follow_the_layers",
+      &["style -> view (dev): layer 2 from layer 2, and no row of the exceptions table allows it"]
+    )])
+  );
+}
+
+// An exception with no dev-dependency behind it is reported.
+#[test]
+fn an_exception_needs_its_dev_edge() {
+  let problems = Fixture::new()
+    .architecture(|architecture| {
+      architecture.exceptions.push(("view".to_owned(), vec!["artic".to_owned()]));
+    })
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "dev_edges_follow_the_layers",
+      &["exception view -> artic: no such dev-dependency in the table"]
+    )])
+  );
+}
+
+// An exception for a dev edge down the layers, which needs none, is reported.
+#[test]
+fn an_exception_pointing_down_is_reported() {
+  let problems = Fixture::new()
+    .architecture(|architecture| {
+      architecture.exceptions.push(("artic".to_owned(), vec!["core".to_owned()]));
+    })
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "dev_edges_follow_the_layers",
+      &["exception artic -> core: points to a lower layer, which needs no exception"]
+    )])
+  );
+}
+
+// An `any crate` exception doesn't allow a dev edge to a crate that depends back on the dev-dependent.
+#[test]
+fn an_any_crate_exception_skips_crates_its_target_depends_on() {
+  let problems = Fixture::new()
+    .architecture(|architecture| architecture.dev.get_mut("core").unwrap().extend(edges("`testing` (planned)")))
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "dev_edges_follow_the_layers",
+      &["core -> testing (dev): layer 1 from layer 0, and no row of the exceptions table allows it"]
+    )])
+  );
+}
+
+// A layered crate's normal dependency on an adapter is reported.
+#[test]
+fn a_normal_edge_to_an_adapter_is_reported() {
+  let problems = Fixture::new()
+    .package("view", |package| package.depends("normal", &["winit"]))
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[
+      (
+        "the_table_lists_every_edge",
+        &["view -> winit (normal): in Cargo.toml, not in docs/architecture.md"]
+      ),
+      (
+        "nothing_depends_on_an_adapter",
+        &["view -> winit (normal): only packages outside the layers depend on an adapter"]
+      ),
+    ])
+  );
+}
+
+// A layered crate's dev-dependency on an adapter is reported.
+#[test]
+fn a_dev_edge_to_an_adapter_is_reported() {
+  let problems = Fixture::new()
+    .package("view", |package| package.depends("dev", &["vello"]))
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[
+      (
+        "the_table_lists_every_edge",
+        &["view -> vello (dev): in Cargo.toml, not in docs/architecture.md"]
+      ),
+      (
+        "nothing_depends_on_an_adapter",
+        &["view -> vello (dev): only packages outside the layers depend on an adapter"]
+      ),
+    ])
+  );
+}
+
+// The facade's required dependency on a seam's crate is reported.
+#[test]
+fn the_facade_reports_a_required_seam_crate() {
+  let problems = Fixture::new()
+    .package("artic", |package| package.depends("normal", &["lang"]))
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[
+      (
+        "the_table_lists_every_edge",
+        &["artic -> lang (normal): not optional in Cargo.toml, yet the table puts it behind `ui`"]
+      ),
+      (
+        "the_facade_adds_no_seam_by_default",
+        &["artic -> lang: a seam's crate, so it comes with a feature"]
+      ),
+    ])
+  );
+}
+
+// A default feature that adds a seam's crate with `dep:` is reported.
+#[test]
+fn the_facade_reports_a_default_feature_adding_a_seam_crate() {
+  let problems = Fixture::new()
+    .package("artic", |package| package.feature("default", &["std", "dep:lang"]))
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "the_facade_adds_no_seam_by_default",
+      &["artic's default features add lang, a seam's crate"]
+    )])
+  );
+}
+
+// A feature the default features nest, which adds a seam's crate, is reported.
+#[test]
+fn the_facade_reports_a_nested_feature_adding_a_seam_crate() {
+  let problems = Fixture::new()
+    .package("artic", |package| package.feature("std", &["view/std", "lang?/std", "ui"]))
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "the_facade_adds_no_seam_by_default",
+      &["artic's default features add lang, a seam's crate"]
+    )])
+  );
+}
+
+// A default feature that turns on a seam crate's feature with `x/f`, which adds the crate, is
+// reported; the base's `x?/f` doesn't add it.
+#[test]
+fn the_facade_reports_a_crate_feature_adding_a_seam_crate() {
+  let problems = Fixture::new()
+    .package("artic", |package| package.feature("std", &["view/std", "lang/std"]))
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "the_facade_adds_no_seam_by_default",
+      &["artic's default features add lang, a seam's crate"]
+    )])
+  );
+}
+
+// A README layer that differs from docs/architecture.md's fails.
+#[test]
+#[should_panic(expected = "README.md's crates and layers differ from docs/architecture.md's")]
+fn readme_layers_match_fails_on_another_layer() {
+  let readme = edited(FIXTURE_README, "| 3 | `artic` |", "| 2 | `artic` |");
+  rules::readme_layers_match(&Architecture::parse(FIXTURE_ARCHITECTURE), &readme);
+}
+
+// A crate the README lists twice fails.
+#[test]
+#[should_panic(expected = "README.md lists a crate twice")]
+fn readme_layers_match_fails_on_a_crate_listed_twice() {
+  let readme = edited(FIXTURE_README, "| 3 | `artic` |", "| 2 | `view` | Again |\n| 3 | `artic` |");
+  rules::readme_layers_match(&Architecture::parse(FIXTURE_ARCHITECTURE), &readme);
+}
+
+// Two Seams rows for one seam fail.
+#[test]
+#[should_panic(expected = "the Seams table has two Host rows")]
+fn parse_fails_on_two_seams_rows() {
+  Architecture::parse(&edited(
+    FIXTURE_ARCHITECTURE,
+    "| Host | `Host` | `winit` |",
+    "| Host | `Host` | `winit` |\n| Host | `Host` | `vello` |",
+  ));
+}
+
+// A crate in two Layers rows fails.
+#[test]
+#[should_panic(expected = "core is in two Layers rows")]
+fn parse_fails_on_two_layers_rows() {
+  Architecture::parse(&edited(FIXTURE_ARCHITECTURE, "| 3 | `artic` |", "| 3 | `artic`, `core` |"));
+}
+
+// A layer that is neither a number nor `outside` fails.
+#[test]
+#[should_panic(expected = "layer `three` isn't a number or `outside`")]
+fn parse_fails_on_a_bad_layer() {
+  Architecture::parse(&edited(FIXTURE_ARCHITECTURE, "| 3 | `artic` |", "| three | `artic` |"));
+}
+
+// A dependency cell with prose fails, naming its crate.
+#[test]
+#[should_panic(expected = "view: ``ident` (soon)` isn't a crate in backticks")]
+fn parse_fails_on_a_bad_cell() {
+  Architecture::parse(&edited(FIXTURE_ARCHITECTURE, "`ident` (planned)", "`ident` (soon)"));
+}
+
+// A document without one of the four tables fails.
+#[test]
+#[should_panic(expected = "docs/architecture.md has no table headed | Crate | Dev-depends on | Why |")]
+fn parse_fails_on_a_missing_table() {
+  Architecture::parse(&edited(
+    FIXTURE_ARCHITECTURE,
+    "| Crate | Dev-depends on | Why |",
+    "| Crate | Dev-dependents | Why |",
+  ));
+}
+
+// `packages` keeps workspace dependencies, build ones as normal, drops the package itself and
+// outside crates, and reads `publish` unset or naming a registry as publishable.
+#[test]
+fn packages_read_cargo_metadata() {
+  let json = serde_json::json!({
+    "packages": [
+      {
+        "name": "a",
+        "publish": null,
+        "features": { "x": ["dep:b"] },
+        "dependencies": [
+          { "name": "b", "kind": null, "optional": true },
+          { "name": "c", "kind": "dev", "optional": false },
+          { "name": "c", "kind": "build", "optional": false },
+          { "name": "a", "kind": "dev", "optional": false },
+          { "name": "serde", "kind": null, "optional": false }
+        ]
+      },
+      { "name": "b", "publish": [], "features": {}, "dependencies": [] },
+      { "name": "c", "publish": ["crates-io"], "features": {}, "dependencies": [] }
+    ]
+  });
+
+  assert_eq!(
+    packages(&json),
+    BTreeMap::from([
+      (
+        "a".to_owned(),
+        package()
+          .optional("b")
+          .depends("normal", &["c"])
+          .depends("dev", &["c"])
+          .feature("x", &["dep:b"]),
+      ),
+      ("b".to_owned(), package().unpublished()),
+      ("c".to_owned(), package()),
+    ])
+  );
 }
