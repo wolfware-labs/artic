@@ -68,6 +68,7 @@ pub(crate) fn emit(view: &View, source: &SourceFile) -> String {
       #(#attached)*
     }
   });
+  let read_by_macro = read_by_macro();
   let members = view.code_type.as_ref().map(|code_type| {
     let root_ty = &root_element.ty;
     let content = code_type.content.iter().map(|(field, ty)| {
@@ -81,13 +82,21 @@ pub(crate) fn emit(view: &View, source: &SourceFile) -> String {
       pub type Root = #root_ty;
 
       /// The members of `Root` the code type has: its content.
-      #[allow(dead_code, reason = "only a code type's macro reads it")]
+      #read_by_macro
       #[derive(Debug)]
       pub struct Members {
         #(#content)*
       }
     }
   });
+  let from_nodes = view
+    .code_type
+    .as_ref()
+    .map(|code_type| from_nodes(view, &code_type.view_error));
+  let tree_items = match &view.code_type {
+    Some(_) => quote!(Handle, NodeId, UiTree),
+    None => quote!(Handle, UiTree),
+  };
   let (code_type, root_field, returns, tail, view_doc, build_doc) = match &view.code_type {
     Some(code_type) => {
       let (path, written) = (&code_type.path, &code_type.written);
@@ -125,12 +134,12 @@ pub(crate) fn emit(view: &View, source: &SourceFile) -> String {
     }
   };
   let tokens = quote! {
-    use #tree_module::{Handle, UiTree};
+    use #tree_module::{#tree_items};
     #(use #traits as _;)*
     #(use #links as _;)*
 
     /// The type the view's code is, which takes the root's place, as the view names it.
-    #[allow(dead_code, reason = "only a code type's macro reads it")]
+    #read_by_macro
     pub const CODE_TYPE: Option<&str> = #code_type;
 
     #members
@@ -141,6 +150,8 @@ pub(crate) fn emit(view: &View, source: &SourceFile) -> String {
       #root_field
       #(#fields,)*
     }
+
+    #from_nodes
 
     #[doc = #build_doc]
     pub fn build(tree: &mut UiTree) -> #returns {
@@ -159,6 +170,55 @@ pub(crate) fn emit(view: &View, source: &SourceFile) -> String {
     .collect();
   let body = with_sources(&prettyplease::unparse(&module), &order, &comments);
   format!("// Generated from {file}.\n\n{body}")
+}
+
+/// The attribute on an item only a code type's macro reads, which an app without one never uses.
+fn read_by_macro() -> TokenStream {
+  quote!(#[allow(dead_code, reason = "only a code type's macro reads it")])
+}
+
+/// `View::from_nodes` of a view with a code type: it fills the `View` with the nodes `lookup`
+/// finds by each field's raw name, each checked to be of the field's type, or returns a
+/// `view_error` for every field it can't fill. A view with no names leaves its parameters unused.
+fn from_nodes(view: &View, view_error: &syn::Path) -> TokenStream {
+  let locals: Vec<proc_macro2::Ident> = (0..view.names.len()).map(|index| format_ident!("__n{index}")).collect();
+  let lookups = view.names.iter().zip(&locals).map(|(Name { field, element, .. }, local)| {
+    let key = field.to_string();
+    let ty = &view.elements[*element].ty;
+    let expected = ty.segments.last().expect("a type's path has a segment").ident.to_string();
+    quote! {
+      let #local = lookup(#key)
+        .ok_or(#view_error::Missing { field: #key })
+        .and_then(|node| tree.handle::<#ty>(node).ok_or(#view_error::WrongType { field: #key, expected: #expected }));
+    }
+  });
+  let fields = view.names.iter().map(|name| &name.field);
+  let (tree, lookup, filled) = if locals.is_empty() {
+    (format_ident!("_tree"), format_ident!("_lookup"), quote!(Ok(View {})))
+  } else {
+    (
+      format_ident!("tree"),
+      format_ident!("lookup"),
+      quote! {
+        match (#(#locals,)*) {
+          (#(Ok(#locals),)*) => Ok(View { #(#fields: #locals),* }),
+          (#(#locals,)*) => Err([#(#locals.err()),*].into_iter().flatten().collect()),
+        }
+      },
+    )
+  };
+  let read_by_macro = read_by_macro();
+  quote! {
+    impl View {
+      /// Fills a `View` with the nodes `lookup` finds in `tree` by field name, or returns an error
+      /// for each field with no node, or with a node of another type.
+      #read_by_macro
+      pub fn from_nodes(#tree: &UiTree, #lookup: &dyn Fn(&str) -> Option<NodeId>) -> Result<View, Vec<#view_error>> {
+        #(#lookups)*
+        #filled
+      }
+    }
+  }
 }
 
 /// `code` with its markers made comments: the `__artic_source!(index);` statements of `build`'s

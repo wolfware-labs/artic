@@ -4,5 +4,6 @@
   <StackPanel Spacing="8">
     <TextBlock x:Name="email" x:FieldModifier="pub(crate)" Text="Email"/>
     <TextBlock x:Name="status" Text="Signed out"/>
+    <TextBlock x:Name="type" x:FieldModifier="pub" Text="Sign in"/>
   </StackPanel>
 </UserControl>

@@ -5,7 +5,7 @@ input_file: crates/artic-xaml-lang/tests/fixtures/application.xaml
 ---
 // Generated from application.xaml.
 
-use ::artic::core::tree::{Handle, UiTree};
+use ::artic::core::tree::{Handle, NodeId, UiTree};
 use ::artic::controls as _;
 use ::artic::core as _;
 use ::artic::element as _;
@@ -28,6 +28,32 @@ pub struct Members {
 pub struct View {
     /// The element named `greeting`.
     pub(super) greeting: Handle<::artic::controls::TextBlock>,
+}
+impl View {
+    /// Fills a `View` with the nodes `lookup` finds in `tree` by field name, or returns an error
+    /// for each field with no node, or with a node of another type.
+    #[allow(dead_code, reason = "only a code type's macro reads it")]
+    pub fn from_nodes(
+        tree: &UiTree,
+        lookup: &dyn Fn(&str) -> Option<NodeId>,
+    ) -> Result<View, Vec<::artic::element::__private::ViewError>> {
+        let __n0 = lookup("greeting")
+            .ok_or(::artic::element::__private::ViewError::Missing {
+                field: "greeting",
+            })
+            .and_then(|node| {
+                tree
+                    .handle::<::artic::controls::TextBlock>(node)
+                    .ok_or(::artic::element::__private::ViewError::WrongType {
+                        field: "greeting",
+                        expected: "TextBlock",
+                    })
+            });
+        match (__n0,) {
+            (Ok(__n0),) => Ok(View { greeting: __n0 }),
+            (__n0,) => Err([__n0.err()].into_iter().flatten().collect()),
+        }
+    }
 }
 /// Builds `application.xaml` in `tree`, with its code type at the root.
 pub fn build(tree: &mut UiTree) -> Handle<crate::HelloApp> {

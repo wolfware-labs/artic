@@ -1,15 +1,15 @@
 // The compiled card builds the tree its markup describes, its handles reach the named nodes, and
 // a control crate the map names keeps its types in the registry though no view uses it.
 
-use artic::controls::TextElement;
+use artic::controls::{StackPanel, TextElement};
 use artic::element::Surface;
 use artic::layout::Thickness;
 use artic::prelude::UiTree;
-use artic_core::tree::TreeKind;
-use artic_registry::Registry;
+use artic_core::tree::{NodeId, TreeKind};
+use artic_registry::{Registry, ViewError};
 use artic_xaml_compiler_fixture_app::email;
 use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
-use artic_xaml_compiler_fixture_app::views::login::LoginView;
+use artic_xaml_compiler_fixture_app::views::login::{LoginView, login_view};
 use artic_xaml_compiler_fixture_app::views::{card, docking};
 use artic_xaml_compiler_fixture_docking::Dock;
 
@@ -63,22 +63,107 @@ fn build_returns_code_type_root() {
 
 // The code type's handles are the panel's children, in document order, with the markup's text:
 // one reached from another module through its `pub(crate)` field, one through the code type's
-// own module.
+// own module, and one `pub` field named by a keyword.
 #[test]
 fn code_type_handles_are_the_named_nodes() {
   let mut tree = UiTree::new();
   let login = LoginView::create(&mut tree);
   let view = login.get(&tree);
-  let (email, status) = (email(view), view.status());
+  let (email, status, kind) = (email(view), view.status(), view.ui.r#type);
 
   let panel = tree
     .children(TreeKind::Logical, login.id())
     .next()
     .expect("the root's content");
   let named = tree.children(TreeKind::Logical, panel).collect::<Vec<_>>();
-  assert_eq!(named, [email.id(), status.id()]);
+  assert_eq!(named, [email.id(), status.id(), kind.id()]);
   assert_eq!(email.get(&tree).text.get(), "Email");
   assert_eq!(status.get(&tree).text.get(), "Signed out");
+  assert_eq!(kind.get(&tree).text.get(), "Sign in");
+}
+
+/// The login view's built panel and its named nodes, by raw field name as `from_nodes` looks
+/// them up, from a fresh `create`.
+fn login_nodes(tree: &mut UiTree) -> (NodeId, [(&'static str, NodeId); 3]) {
+  let login = LoginView::create(tree);
+  let view = login.get(tree);
+  let names = [
+    ("email", email(view).id()),
+    ("status", view.status().id()),
+    ("r#type", view.ui.r#type.id()),
+  ];
+  let panel = tree
+    .children(TreeKind::Logical, login.id())
+    .next()
+    .expect("the root's content");
+  (panel, names)
+}
+
+/// The node `names` gives `field`, as a loader's lookup finds it.
+fn named(names: &[(&str, NodeId)], field: &str) -> Option<NodeId> {
+  names.iter().find(|(name, _)| *name == field).map(|(_, node)| *node)
+}
+
+// `from_nodes` fills the view with the node each field's raw name finds.
+#[test]
+fn from_nodes_fills_every_field() {
+  let mut tree = UiTree::new();
+  let (_, names) = login_nodes(&mut tree);
+  let lookup = |field: &str| named(&names, field);
+
+  let view = login_view::View::from_nodes(&tree, &lookup).expect("every name is found");
+
+  assert_eq!(view.r#type.id(), names[2].1);
+  assert_eq!(view.r#type.get(&tree).text.get(), "Sign in");
+}
+
+// `from_nodes` reports a field no node is named for, and only that one.
+#[test]
+fn from_nodes_reports_a_missing_name() {
+  let mut tree = UiTree::new();
+  let (_, names) = login_nodes(&mut tree);
+  let lookup = |field: &str| named(&names[..1], field).or(named(&names[2..], field));
+
+  let errors = login_view::View::from_nodes(&tree, &lookup).expect_err("status is missing");
+
+  assert_eq!(errors, [ViewError::Missing { field: "status" }]);
+}
+
+// `from_nodes` reports a named node that isn't of its field's type, naming the type it takes.
+#[test]
+fn from_nodes_reports_a_node_of_another_type() {
+  let mut tree = UiTree::new();
+  let (panel, names) = login_nodes(&mut tree);
+  assert!(tree.get_as::<StackPanel>(panel).is_some());
+  let lookup = |field: &str| match field {
+    "email" => Some(panel),
+    _ => named(&names, field),
+  };
+
+  let errors = login_view::View::from_nodes(&tree, &lookup).expect_err("email isn't a text");
+
+  assert_eq!(
+    errors,
+    [ViewError::WrongType {
+      field: "email",
+      expected: "TextBlock",
+    }]
+  );
+}
+
+// A field named by a keyword is looked up by its raw name, never by the name as written.
+#[test]
+fn from_nodes_looks_up_the_raw_name() {
+  let mut tree = UiTree::new();
+  let (_, names) = login_nodes(&mut tree);
+  let lookup = |field: &str| match field {
+    "type" => Some(names[2].1),
+    _ => named(&names[..2], field),
+  };
+
+  let errors = login_view::View::from_nodes(&tree, &lookup).expect_err("the raw name finds nothing");
+
+  assert_eq!(errors, [ViewError::Missing { field: "r#type" }]);
 }
 
 // The registry knows the code type by the path that defines it, and can't create it from markup.

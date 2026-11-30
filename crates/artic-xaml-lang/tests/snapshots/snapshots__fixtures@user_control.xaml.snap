@@ -5,7 +5,7 @@ input_file: crates/artic-xaml-lang/tests/fixtures/user_control.xaml
 ---
 // Generated from user_control.xaml.
 
-use ::artic::core::tree::{Handle, UiTree};
+use ::artic::core::tree::{Handle, NodeId, UiTree};
 use ::artic::element::LayoutMethods as _;
 use ::artic::controls as _;
 use ::artic::core as _;
@@ -31,6 +31,44 @@ pub struct View {
     pub(super) email: Handle<::artic::controls::TextBlock>,
     /// The element named `type`.
     pub(super) r#type: Handle<::artic::controls::TextBlock>,
+}
+impl View {
+    /// Fills a `View` with the nodes `lookup` finds in `tree` by field name, or returns an error
+    /// for each field with no node, or with a node of another type.
+    #[allow(dead_code, reason = "only a code type's macro reads it")]
+    pub fn from_nodes(
+        tree: &UiTree,
+        lookup: &dyn Fn(&str) -> Option<NodeId>,
+    ) -> Result<View, Vec<::artic::element::__private::ViewError>> {
+        let __n0 = lookup("email")
+            .ok_or(::artic::element::__private::ViewError::Missing {
+                field: "email",
+            })
+            .and_then(|node| {
+                tree
+                    .handle::<::artic::controls::TextBlock>(node)
+                    .ok_or(::artic::element::__private::ViewError::WrongType {
+                        field: "email",
+                        expected: "TextBlock",
+                    })
+            });
+        let __n1 = lookup("r#type")
+            .ok_or(::artic::element::__private::ViewError::Missing {
+                field: "r#type",
+            })
+            .and_then(|node| {
+                tree
+                    .handle::<::artic::controls::TextBlock>(node)
+                    .ok_or(::artic::element::__private::ViewError::WrongType {
+                        field: "r#type",
+                        expected: "TextBlock",
+                    })
+            });
+        match (__n0, __n1) {
+            (Ok(__n0), Ok(__n1)) => Ok(View { email: __n0, r#type: __n1 }),
+            (__n0, __n1) => Err([__n0.err(), __n1.err()].into_iter().flatten().collect()),
+        }
+    }
 }
 /// Builds `user_control.xaml` in `tree`, with its code type at the root.
 pub fn build(tree: &mut UiTree) -> Handle<crate::views::LoginView> {
