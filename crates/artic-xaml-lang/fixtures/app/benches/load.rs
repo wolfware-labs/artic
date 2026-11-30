@@ -10,7 +10,12 @@
 //   cargo bench -p artic-xaml-compiler-fixture-app --bench load -- --save-baseline main
 //   cargo bench -p artic-xaml-compiler-fixture-app --bench load -- --baseline main
 //
-// The bench checks once, before it's timed, that the view loads with its code type at the root.
+// `code_type_refused` loads the same view with one name removed and a margin `Thickness` refuses,
+// as a file edited after it was compiled: `from_nodes` reports the missing field, and the root's
+// values are checked on a `UserControl` the loader frees.
+//
+// The bench checks once, before it's timed, that the view loads with its code type at the root,
+// and that the edited view reports both problems and leaves the tree empty.
 
 use artic::core::tree::UiTree;
 use artic::view::SourceMap;
@@ -39,6 +44,33 @@ fn load(c: &mut Criterion) {
       UiTree::new,
       |mut tree| {
         black_box(loader.load(&mut tree, &sources, black_box(login))).expect("the login view loads");
+        tree
+      },
+      BatchSize::SmallInput,
+    );
+  });
+  let refused = sources.add(
+    "refused.xaml",
+    LOGIN
+      .replacen(r#"Margin="16""#, r#"Margin="wide""#, 1)
+      .replacen(r#"x:Name="status" "#, "", 1),
+  );
+  let mut tree = UiTree::new();
+  let diagnostics = loader.load(&mut tree, &sources, refused).expect_err("the edited view fails");
+  let reported: Vec<(&str, Option<&str>)> = diagnostics
+    .iter()
+    .map(|diagnostic| (diagnostic.message.as_str(), diagnostic.label.as_deref()))
+    .collect();
+  assert!(
+    matches!(reported.as_slice(), [(missing, None), (_, Some("for `Margin`"))] if missing.contains("`status`")),
+    "{reported:?}"
+  );
+  assert!(tree.is_empty());
+  group.bench_function("code_type_refused", |b| {
+    b.iter_batched(
+      UiTree::new,
+      |mut tree| {
+        black_box(loader.load(&mut tree, &sources, black_box(refused))).expect_err("the edited view fails");
         tree
       },
       BatchSize::SmallInput,
