@@ -1,0 +1,6 @@
+[features]
+xaml = ["dep:artic-xaml"]
+xaml-preview = ["xaml"]
+name = "xaml_load" # and more
+required-features = ["xaml-runtime"] # and more
+artic = { workspace = true, features = ["xaml-runtime"] } # and more

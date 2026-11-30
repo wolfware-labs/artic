@@ -403,7 +403,9 @@ jobs:
         run: cargo fmt --all --check
       - name: UI-language neutral
         if: ${{ !cancelled() }}
-        run: scripts/check-ui-neutral.sh
+        run: |
+          scripts/test-check-ui-neutral.sh
+          scripts/check-ui-neutral.sh
       # The runner image ships yq (mikefarah), which the check reads the workflows with.
       - name: Checkout credentials
         if: ${{ !cancelled() }}

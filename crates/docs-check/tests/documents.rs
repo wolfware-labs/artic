@@ -26,12 +26,25 @@ fn markdown_files() -> Vec<String> {
 fn every_markdown_file_is_included() {
   let lib = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs")).expect("lib.rs reads");
 
-  let missing: Vec<String> = markdown_files()
-    .into_iter()
-    .filter(|file| !lib.contains(&format!("include_str!(\"../../../{file}\")")))
-    .collect();
+  let missing = missing(markdown_files(), &lib);
 
   assert!(missing.is_empty(), "add these to crates/docs-check/src/lib.rs: {missing:?}");
+}
+
+// A file `lib` doesn't include is missing, and one it includes isn't.
+#[test]
+fn missing_lists_the_files_lib_does_not_include() {
+  let lib = "#[doc = include_str!(\"../../../a.md\")]\nmod a {}\n";
+
+  assert_eq!(missing(vec!["a.md".to_owned(), "docs/b.md".to_owned()], lib), ["docs/b.md"]);
+}
+
+/// The `files` that `lib`, the crate's `src/lib.rs`, doesn't include.
+fn missing(files: Vec<String>, lib: &str) -> Vec<String> {
+  files
+    .into_iter()
+    .filter(|file| !lib.contains(&format!("include_str!(\"../../../{file}\")")))
+    .collect()
 }
 
 // rustdoc compiles a fence with no language as Rust, so every opening fence names one.
