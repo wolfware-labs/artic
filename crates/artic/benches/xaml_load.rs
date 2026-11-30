@@ -11,8 +11,8 @@
 //
 // Compare against main as the core benches do:
 //
-//   cargo bench -p artic --features xaml-runtime --bench xaml_load -- --save-baseline main
-//   cargo bench -p artic --features xaml-runtime --bench xaml_load -- --baseline main
+//   cargo bench -p artic --bench xaml_load -- --save-baseline main
+//   cargo bench -p artic --bench xaml_load -- --baseline main
 //
 // Each bench checks once, before it's timed, that the view loads with the values it says.
 

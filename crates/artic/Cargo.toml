@@ -32,7 +32,7 @@ artic-xaml = { workspace = true, optional = true }
 artic-xaml-lang = { workspace = true, optional = true }
 
 [dev-dependencies]
-artic = { path = ".", features = ["xaml-runtime"] }
+artic = { workspace = true, features = ["xaml-runtime"] }
 accesskit.workspace = true
 accesskit_consumer.workspace = true
 criterion.workspace = true
