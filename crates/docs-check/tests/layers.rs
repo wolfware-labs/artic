@@ -1084,6 +1084,33 @@ fn validate_reports_an_outside_member_a_table_names() {
   );
 }
 
+// A crate a table names that has a layer but isn't a workspace member is reported.
+#[test]
+fn validate_reports_a_layered_name_outside_the_workspace() {
+  let problems = Fixture::new()
+    .architecture(|architecture| {
+      architecture.layers.insert("ghost".to_owned(), Some(0));
+      architecture
+        .depends
+        .get_mut("view")
+        .unwrap()
+        .extend(edges("`ghost` (planned)"));
+    })
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[
+      ("validate", &[GHOST]),
+      (
+        "every_member_has_a_layer",
+        &["ghost: in docs/architecture.md, not in the workspace"]
+      ),
+      ("readme_layers_match", &[README_DIFFERS]),
+    ])
+  );
+}
+
 // A member in no Layers row is reported.
 #[test]
 fn a_member_with_no_layer_is_reported() {
@@ -1470,6 +1497,28 @@ fn an_any_crate_exception_skips_crates_its_target_depends_on() {
     fired(&[(
       "dev_edges_follow_the_layers",
       &["core -> testing (dev): layer 1 from layer 0, and no row of the exceptions table allows it"]
+    )])
+  );
+}
+
+// An `any crate` exception doesn't allow a dev edge to a crate that reaches the dev-dependent
+// through more than one edge, planned ones included.
+#[test]
+fn an_any_crate_exception_skips_crates_its_target_reaches_indirectly() {
+  let problems = Fixture::new()
+    .architecture(|architecture| {
+      architecture.dev.get_mut("ident").unwrap().extend(edges("`style` (planned)"));
+      architecture
+        .exceptions
+        .push(("any crate".to_owned(), vec!["style".to_owned()]));
+    })
+    .problems();
+
+  assert_eq!(
+    problems,
+    fired(&[(
+      "dev_edges_follow_the_layers",
+      &["ident -> style (dev): layer 2 from layer 0, and no row of the exceptions table allows it"]
     )])
   );
 }
