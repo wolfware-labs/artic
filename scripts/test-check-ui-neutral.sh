@@ -2,7 +2,8 @@
 # Runs check-ui-neutral.sh on its fixtures, each a folder of scripts/testdata/ui-neutral copied into a
 # repository of its own (manifests are kept as Cargo.toml.in, so no tool takes them for packages): it
 # names exactly the lines of names-xaml, writes-directive and unlisted-facade-line that name XAML or
-# write a directive, and passes allowed-paths and facade-lines.
+# write a directive, and passes allowed-paths and facade-lines. A case whose repository can't be set up
+# fails, since a repository with nothing indexed passes the check.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 data=scripts/testdata/ui-neutral
@@ -14,10 +15,14 @@ heading="These lines name XAML or write its directives below the XAML layer:"
 check() {
   local case=$1 expected_status=$2 expected=$3
   local repository="$work/$case"
-  cp -R "$data/$case" "$repository"
-  find "$repository" -name 'Cargo.toml.in' -exec sh -c 'mv "$1" "${1%.in}"' _ {} \;
-  git -C "$repository" init -q
-  git -C "$repository" add .
+  if ! { cp -R "$data/$case" "$repository" &&
+    find "$repository" -name 'Cargo.toml.in' -exec sh -c 'for file; do mv "$file" "${file%.in}" || exit; done' _ {} + &&
+    git -C "$repository" init -q &&
+    git -C "$repository" add .; }; then
+    echo "$case: setting up its repository failed"
+    failed=1
+    return
+  fi
   local output status
   output=$(scripts/check-ui-neutral.sh "$repository")
   status=$?
