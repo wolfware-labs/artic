@@ -2,7 +2,8 @@
 # Runs check-ui-neutral.sh on its fixtures, each a folder of scripts/testdata/ui-neutral copied into a
 # repository of its own (manifests are kept as Cargo.toml.in, so no tool takes them for packages): it
 # names exactly the lines of names-xaml, writes-directive and unlisted-facade-line that name XAML or
-# write a directive, and passes allowed-paths and facade-lines. A case whose repository can't be set up
+# write a directive (a facade line that runs on past an allowed one included), passes allowed-paths and
+# facade-lines, and exits 2 on a repository that doesn't exist. A case whose repository can't be set up
 # fails, since a repository with nothing indexed passes the check.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -38,10 +39,26 @@ check() {
 check names-xaml 1 "$heading
 crates/artic-core/src/lib.rs:2:/// Reads a XAML file."
 check writes-directive 1 "$heading
-crates/artic-view/src/lib.rs:1:pub const NAME: &str = \"x:Name\";"
+crates/artic-view/src/lib.rs:1:pub const NAME: &str = \"x:Name\";
+crates/artic-view/src/lib.rs:3:x:Key = 1"
 check unlisted-facade-line 1 "$heading
-crates/artic/Cargo.toml:3:xaml-preview = [\"xaml\"]"
+crates/artic-examples/Cargo.toml:2:artic = { workspace = true, features = [\"xaml-compiler\"] } # and more
+crates/artic/Cargo.toml:3:xaml-preview = [\"xaml\"]
+crates/artic/Cargo.toml:4:name = \"xaml_load\" # and more
+crates/artic/Cargo.toml:5:required-features = [\"xaml-runtime\"] # and more
+crates/artic/Cargo.toml:6:artic = { workspace = true, features = [\"xaml-runtime\"] } # and more
+crates/artic/src/lib.rs:1:pub mod xaml_preview;
+crates/artic/src/lib.rs:2:#[cfg(feature = \"xaml\")] // and more
+crates/artic/src/lib.rs:3:#[cfg(any(feature = \"view-compiler\", feature = \"xaml-runtime\"))] // and more
+crates/artic/src/lib.rs:4:pub mod xaml; // and more"
 check allowed-paths 0 ""
 check facade-lines 0 ""
+
+scripts/check-ui-neutral.sh "$work/missing" 2>/dev/null
+status=$?
+if [ "$status" -ne 2 ]; then
+  echo "a missing repository: expected exit 2, got exit $status"
+  failed=1
+fi
 
 exit "$failed"
