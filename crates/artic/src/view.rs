@@ -1,6 +1,6 @@
 //! Views of any UI language: the source map their files are read from, the diagnostics they
 //! report, which render against it, and the error a registry of the linked types can't be built
-//! with; with `xaml-runtime`, the view a loader built, its root and its named nodes; with
+//! with; with a runtime loader, the view it built, its root and its named nodes; with
 //! `view-compiler`, compiling them to Rust: the paths generated code reaches artic's crates by,
 //! and the build script's driver.
 

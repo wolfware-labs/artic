@@ -18,7 +18,7 @@ Document                      artic-view: elements with their types looked up, m
   ▼
 CheckedView                   artic-view: every member found, content placed, names checked
   ├─ artic-view-compiler: emit → Rust; compile_dir drives a build script
-  └─ artic-view-loader: load → UiTree
+  └─ artic-view-loader: load → UiTree, and a LoadedView: the root and the node of each name
 ```
 
 | Crate | Holds | Depends on |
@@ -26,7 +26,7 @@ CheckedView                   artic-view: every member found, content placed, na
 | `artic-diagnostics` | `Span`, `SourceId`, `SourceMap`, `SourceFile`, `LineCol`, `Diagnostic`, `Diagnostics`, `Severity`, `Label`, `render`, moved from `artic-xaml` | none |
 | `artic-view` | `Document`, `check`, `CheckedView`, the `Language` trait, the field-name rule | `artic-registry`, `artic-diagnostics`, `artic-ident` |
 | `artic-view-compiler` | `emit`, literals, `CratePaths`, `compile_str`, `compile_dir`, `CompileError` | `artic-view`, `artic-registry` (with `literals`), `artic-diagnostics`, `syn`, `quote`, `proc-macro2`, `prettyplease`, `thiserror` |
-| `artic-view-loader` (#58) | `load` | `artic-view`, `artic-registry` (with `access`), `artic-diagnostics`, `artic-core` |
+| `artic-view-loader` (#58) | `load`, `LoadedView`, `Names` | `artic-view`, `artic-registry` (with `access`), `artic-diagnostics`, `artic-core` |
 | `artic-xaml` | the parser, the infoset, `NamespaceMap` (URIs only) | `artic-diagnostics`, `artic-ident` |
 | `artic-xaml-lang` (was the XAML compiler crate) | `Xaml`, the front end | `artic-xaml`, `artic-view`, `artic-registry`, `artic-diagnostics` |
 
