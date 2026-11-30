@@ -21,7 +21,8 @@ use artic_view::{CheckedContent, CheckedElement, CheckedView, Language, conversi
 ///
 /// Returns the problems found, in source order: the language's errors and, if it reads the file
 /// as a document, every unknown type or property, every value its type refuses, with the
-/// compiler's message, and a view with a code type, refused until #59 loads it.
+/// compiler's message, and a view with a code type, which is still refused: building the code type
+/// comes with #59.
 /// `tree` then holds no node this call created.
 pub fn load(
   tree: &mut UiTree,
