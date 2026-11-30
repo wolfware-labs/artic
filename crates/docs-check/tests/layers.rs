@@ -239,15 +239,17 @@ impl Architecture {
     }
     let mut depends = BTreeMap::new();
     let mut dev = BTreeMap::new();
+    let mut rows = BTreeSet::new();
     let mut problems = Vec::new();
     for row in table(document, ARCHITECTURE, DEPENDENCIES) {
       let crate_name = names(&row[0]).concat();
+      if !rows.insert(crate_name.clone()) {
+        problems.push(format!("{crate_name} has two dependency rows"));
+      }
       for (column, edges) in [(&row[1], &mut depends), (&row[2], &mut dev)] {
         match cell(column) {
           Ok(list) => {
-            if edges.insert(crate_name.clone(), list).is_some() {
-              problems.push(format!("{crate_name} has two dependency rows"));
-            }
+            edges.insert(crate_name.clone(), list);
           }
           Err(problem) => problems.push(format!("{crate_name}: {problem}")),
         }
@@ -1644,6 +1646,23 @@ fn parse_fails_on_a_missing_table() {
     "| Crate | Dev-depends on | Why |",
     "| Crate | Dev-dependents | Why |",
   ));
+}
+
+// Two dependency rows for one crate are reported once, not once per column.
+#[test]
+fn parse_reports_two_dependency_rows_once() {
+  let document = edited(
+    FIXTURE_ARCHITECTURE,
+    "| `ident` | none | none |",
+    "| `ident` | none | none |\n| `ident` | none | none |",
+  );
+
+  assert_eq!(
+    panic_message(|| {
+      Architecture::parse(&document);
+    }),
+    Some("ident has two dependency rows".to_owned())
+  );
 }
 
 // `packages` keeps workspace dependencies, build ones as normal, drops the package itself and
