@@ -1508,9 +1508,7 @@ fn an_any_crate_exception_skips_crates_its_target_reaches_indirectly() {
   let problems = Fixture::new()
     .architecture(|architecture| {
       architecture.dev.get_mut("ident").unwrap().extend(edges("`style` (planned)"));
-      architecture
-        .exceptions
-        .push(("any crate".to_owned(), vec!["style".to_owned()]));
+      architecture.exceptions[0].1.push("style".to_owned());
     })
     .problems();
 
