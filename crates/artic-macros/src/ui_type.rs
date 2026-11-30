@@ -88,12 +88,13 @@ mod tests {
   // Each setting only a node type has is refused on a value, at the type or at the field.
   #[test]
   fn a_value_refuses_node_settings() {
-    let node_setting = "a value takes no `attached`, `value_provider`, `override_defaults`, `code_type_root` or `whitespace`";
+    let node_setting =
+      "a value takes no `attached`, `value_provider`, `override_defaults`, `code_type_root`, `view` or `whitespace`";
     let plain_field = "a value's `#[ui]` fields are plain data, such as `#[ui] color: Color`, with no property settings";
     let collection = "a value's content is a collection of values, such as `Vec<GradientStop>`";
     let node_field = "a value's `#[ui]` fields are plain data, not a `NodeId`: its node would stay in the tree with no owner \
                       once the value is taken out";
-    let inputs: [(DeriveInput, &str); 11] = [
+    let inputs: [(DeriveInput, &str); 12] = [
       (
         parse_quote!(
           #[ui(value, value_provider(positional(a)))]
@@ -110,6 +111,16 @@ mod tests {
           struct V {
             #[ui]
             a: f32,
+          }
+        ),
+        node_setting,
+      ),
+      (
+        parse_quote!(
+          #[ui(value, view = login_view)]
+          struct V {
+            #[ui(required)]
+            ui: login_view::View,
           }
         ),
         node_setting,

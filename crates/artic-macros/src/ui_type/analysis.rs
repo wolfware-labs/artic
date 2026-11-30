@@ -42,8 +42,8 @@ pub fn analyze(input: &DeriveInput) -> syn::Result<TypeAnalysis<'_>> {
 }
 
 /// Rejects, on a value, the settings only a node type has: a value has no element of its own in
-/// the tree, so it owns no attached property, is no value provider or view root, and keeps its
-/// text as its content gives it.
+/// the tree, so it owns no attached property, is no value provider, view root or code type, and
+/// keeps its text as its content gives it.
 fn check_value(attributes: &TypeAttributes) -> syn::Result<()> {
   let Some(span) = attributes.value else {
     return Ok(());
@@ -52,11 +52,12 @@ fn check_value(attributes: &TypeAttributes) -> syn::Result<()> {
     || attributes.value_provider.is_some()
     || attributes.override_defaults
     || attributes.code_type_root
+    || attributes.view.is_some()
     || attributes.whitespace != Whitespace::Collapse;
   if node_only {
     return Err(Error::new(
       span,
-      "a value takes no `attached`, `value_provider`, `override_defaults`, `code_type_root` or `whitespace`",
+      "a value takes no `attached`, `value_provider`, `override_defaults`, `code_type_root`, `view` or `whitespace`",
     ));
   }
   Ok(())
