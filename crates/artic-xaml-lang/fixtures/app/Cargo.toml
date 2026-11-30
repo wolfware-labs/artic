@@ -21,7 +21,7 @@ artic-xaml-compiler-fixture-docking = { path = "../docking" }
 
 [dev-dependencies]
 artic-core.workspace = true
-artic-registry.workspace = true
+artic-registry = { workspace = true, features = ["access"] }
 
 [lints]
 workspace = true

@@ -44,6 +44,30 @@ mod tests {
     insta::assert_snapshot!(unparse(expand(&input).expect("valid")));
   }
 
+  // `view` fills `TypeInfo::from_view` with the thunk that builds the type from its view's named
+  // nodes; without it, `from_view` is `None`.
+  #[test]
+  fn view_fills_from_view() {
+    let code_type: DeriveInput = parse_quote! {
+      #[ui(view = login_view)]
+      pub struct Login {
+        #[ui(required)]
+        ui: login_view::View,
+      }
+    };
+    let plain: DeriveInput = parse_quote! { pub struct Border; };
+
+    let code_type = expand(&code_type).expect("valid").to_string();
+    let plain = expand(&plain).expect("valid").to_string();
+
+    let thunk = "from_view : __artic :: from_view ! (login_view :: View , Login)";
+    assert!(code_type.contains(thunk), "{thunk} in {code_type}");
+    assert!(
+      plain.contains("from_view : :: core :: option :: Option :: None"),
+      "no thunk in {plain}"
+    );
+  }
+
   // A type with required fields: `new` takes them in order, and there is no `Default` and no
   // `TypeInfo::new`.
   #[test]

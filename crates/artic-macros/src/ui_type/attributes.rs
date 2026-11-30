@@ -15,6 +15,9 @@ pub struct TypeAttributes {
   pub value_provider: Option<Vec<Ident>>,
   pub override_defaults: bool,
   pub code_type_root: bool,
+  /// `view = <module>`: the type is the code type of the compiled view in `module`, built from the
+  /// view's named nodes.
+  pub view: Option<Path>,
   /// `value`: the type is a value, staged then moved into the property that holds it.
   pub value: Option<proc_macro2::Span>,
 }
@@ -55,6 +58,7 @@ pub fn parse_type_attributes(input: &DeriveInput) -> syn::Result<TypeAttributes>
   let mut value_provider = None;
   let mut override_defaults = false;
   let mut code_type_root = false;
+  let mut view = None;
   let mut value = None;
   for attribute in input.attrs.iter().filter(|attribute| attribute.path().is_ident("ui")) {
     attribute.parse_nested_meta(|meta| {
@@ -76,12 +80,14 @@ pub fn parse_type_attributes(input: &DeriveInput) -> syn::Result<TypeAttributes>
         override_defaults = true;
       } else if meta.path.is_ident("code_type_root") {
         code_type_root = true;
+      } else if meta.path.is_ident("view") {
+        view = Some(meta.value()?.parse::<Path>()?);
       } else if meta.path.is_ident("value") {
         value = Some(meta.path.span());
       } else {
         return Err(unknown_key(
           &meta,
-          "`whitespace`, `crate`, `attached`, `value_provider`, `override_defaults`, `code_type_root` or `value`",
+          "`whitespace`, `crate`, `attached`, `value_provider`, `override_defaults`, `code_type_root`, `view` or `value`",
         ));
       }
       Ok(())
@@ -94,6 +100,7 @@ pub fn parse_type_attributes(input: &DeriveInput) -> syn::Result<TypeAttributes>
     value_provider,
     override_defaults,
     code_type_root,
+    view,
     value,
   })
 }
@@ -230,6 +237,25 @@ mod tests {
     };
 
     assert!(parse_type_attributes(&input).is_err());
+  }
+
+  // `view` names the module of the compiled view whose code type the struct is, and is unset unless
+  // written.
+  #[test]
+  fn view_is_a_module_path() {
+    let marked: DeriveInput = parse_quote! {
+      #[ui(view = views::login_view)]
+      struct LoginView { ui: u8 }
+    };
+    let plain: DeriveInput = parse_quote! {
+      struct Border { child: u8 }
+    };
+
+    let marked = parse_type_attributes(&marked).expect("valid attributes");
+    let plain = parse_type_attributes(&plain).expect("valid attributes");
+
+    assert_eq!(marked.view, Some(parse_quote!(views::login_view)));
+    assert_eq!(plain.view, None);
   }
 
   // `whitespace` takes "collapse" as well as "significant".

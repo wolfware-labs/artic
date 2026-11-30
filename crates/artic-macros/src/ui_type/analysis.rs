@@ -33,6 +33,7 @@ pub fn analyze(input: &DeriveInput) -> syn::Result<TypeAnalysis<'_>> {
   }))?;
   check_positional(&input.ident, &attributes, &members)?;
   check_code_type_root(&attributes, &members)?;
+  check_view(&attributes, &members)?;
   Ok(TypeAnalysis {
     ident: &input.ident,
     members,
@@ -89,6 +90,18 @@ fn check_code_type_root(attributes: &TypeAttributes, members: &Members) -> syn::
   }
 }
 
+/// Rejects `view` on a type whose required fields aren't `ui` alone: its thunk creates the type with
+/// `new` from the view's named nodes and nothing else.
+fn check_view(attributes: &TypeAttributes, members: &Members) -> syn::Result<()> {
+  match (&attributes.view, &members.required[..]) {
+    (Some(view), required) if !matches!(required, [field] if field.ident == "ui") => Err(Error::new_spanned(
+      view,
+      "`view` needs `ui`, the view's named nodes, as the only `required` field",
+    )),
+    _ => Ok(()),
+  }
+}
+
 /// Rejects a positional argument that isn't a property, or that is listed twice.
 fn check_positional(owner: &Ident, attributes: &TypeAttributes, members: &Members) -> syn::Result<()> {
   let Some(positional) = &attributes.value_provider else {
@@ -121,6 +134,36 @@ mod tests {
   /// The error `analyze` gives for `input`.
   fn error(input: &DeriveInput) -> String {
     analyze(input).err().expect("a name clash").to_string()
+  }
+
+  // `view` needs the struct's required fields to be `ui` alone, the view's named nodes, which its
+  // thunk passes to `new`.
+  #[test]
+  fn view_needs_ui_as_the_only_required_field() {
+    let fits: DeriveInput = parse_quote! {
+      #[ui(view = login_view)]
+      struct Login { #[ui(required)] ui: login_view::View, attempts: u32 }
+    };
+    let extra: DeriveInput = parse_quote! {
+      #[ui(view = login_view)]
+      struct Login { #[ui(required)] ui: login_view::View, #[ui(required)] session: u32 }
+    };
+    let other: DeriveInput = parse_quote! {
+      #[ui(view = login_view)]
+      struct Login { #[ui(required)] session: login_view::View }
+    };
+    let none: DeriveInput = parse_quote! {
+      #[ui(view = login_view)]
+      struct Login { attempts: u32 }
+    };
+
+    assert!(analyze(&fits).is_ok());
+    for input in [extra, other, none] {
+      assert_eq!(
+        error(&input),
+        "`view` needs `ui`, the view's named nodes, as the only `required` field"
+      );
+    }
   }
 
   // A property named like the builder's start or finish is rejected: its method would clash.

@@ -277,6 +277,10 @@ fn type_info(analysis: &TypeAnalysis) -> TokenStream {
   } else {
     (TokenStream::new(), quote!(::core::option::Option::None))
   };
+  let from_view = match &analysis.attributes.view {
+    Some(view) => quote!(__artic::from_view!(#view::View, #ident)),
+    None => quote!(::core::option::Option::None),
+  };
   quote! {
     #new_fn
 
@@ -285,7 +289,7 @@ fn type_info(analysis: &TypeAnalysis) -> TokenStream {
       rust_path: ::core::concat!(::core::module_path!(), "::", ::core::stringify!(#ident)),
       is: __artic::is_a::<#ident>,
       new: #new,
-      from_view: ::core::option::Option::None,
+      from_view: #from_view,
       kind: #kind,
       content: #content,
       properties: &__PROPERTIES,

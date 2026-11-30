@@ -69,7 +69,10 @@ pub fn expand(argument: TokenStream, item: TokenStream, site: &Site) -> syn::Res
     .as_ref()
     .expect("`view_path` found the compiled view in `OUT_DIR`");
   let (kind, members) = match compiled_members(&compiled_file(out_dir, &view), &view, &ident)? {
-    Some(members) => (Some(quote!(#module::Root)), members),
+    Some(members) => {
+      item.attrs.push(parse_quote!(#[ui(view = #module)]));
+      (Some(quote!(#module::Root)), members)
+    }
     None => (None, Vec::new()),
   };
   if members

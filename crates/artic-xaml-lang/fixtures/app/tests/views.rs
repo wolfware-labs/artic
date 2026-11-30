@@ -178,6 +178,25 @@ fn code_type_has_no_new() {
   assert!(info.new.is_none());
 }
 
+// The registry builds the code type from its view's named nodes, found by raw field name, with its
+// own fields at their defaults, as a runtime loader does.
+#[test]
+fn code_type_builds_from_its_view() {
+  let registry = Registry::from_link_time().expect("no duplicate types");
+  let info = registry
+    .type_by_rust_path("artic_xaml_compiler_fixture_app::views::login::LoginView")
+    .expect("registered");
+  let from_view = info.from_view.expect("the access feature is on");
+  let mut tree = UiTree::new();
+  let (_, names) = login_nodes(&mut tree);
+
+  let built = from_view(&mut tree, &|field| named(&names, field)).expect("every name is found");
+
+  let login = tree.get_as::<LoginView>(built).expect("a login view");
+  assert_eq!(login.ui.r#type.id(), names[2].1);
+  assert_eq!(login.attempts, 0);
+}
+
 // A code type on an Application is one by kind, so App::new takes its `create`, and it builds with
 // the surface as its child in both trees.
 #[test]
