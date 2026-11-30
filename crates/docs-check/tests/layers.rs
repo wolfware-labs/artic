@@ -151,7 +151,11 @@ fn metadata() -> BTreeMap<String, Package> {
     .output()
     .expect("cargo metadata runs");
   assert!(output.status.success(), "cargo metadata failed");
-  let json: Value = serde_json::from_slice(&output.stdout).expect("cargo metadata prints JSON");
+  packages(&serde_json::from_slice(&output.stdout).expect("cargo metadata prints JSON"))
+}
+
+/// The workspace packages in `cargo metadata`'s output.
+fn packages(json: &Value) -> BTreeMap<String, Package> {
   let packages = json["packages"].as_array().expect("packages");
   let members: BTreeSet<&str> = packages.iter().filter_map(|package| package["name"].as_str()).collect();
   packages
@@ -207,12 +211,10 @@ struct Architecture {
 }
 
 impl Architecture {
-  /// Reads the tables and checks their shape against the workspace: the three Seams rows each name
-  /// a crate, and every crate a table names is a workspace member in a layer.
-  fn read(packages: &BTreeMap<String, Package>) -> Architecture {
-    let document = read(ARCHITECTURE);
+  /// Reads the tables of `document`, written as docs/architecture.md writes them.
+  fn parse(document: &str) -> Architecture {
     let mut seams = BTreeMap::new();
-    for row in table(&document, ARCHITECTURE, SEAMS) {
+    for row in table(document, ARCHITECTURE, SEAMS) {
       assert!(
         seams.insert(row[0].clone(), names(&row[2])).is_none(),
         "the Seams table has two {} rows",
@@ -220,7 +222,7 @@ impl Architecture {
       );
     }
     let mut layers = BTreeMap::new();
-    for row in table(&document, ARCHITECTURE, LAYERS) {
+    for row in table(document, ARCHITECTURE, LAYERS) {
       let layer = if row[0] == "outside" {
         None
       } else {
@@ -237,7 +239,7 @@ impl Architecture {
     let mut depends = BTreeMap::new();
     let mut dev = BTreeMap::new();
     let mut problems = Vec::new();
-    for row in table(&document, ARCHITECTURE, DEPENDENCIES) {
+    for row in table(document, ARCHITECTURE, DEPENDENCIES) {
       let crate_name = names(&row[0]).concat();
       for (column, edges) in [(&row[1], &mut depends), (&row[2], &mut dev)] {
         match cell(column) {
@@ -251,7 +253,7 @@ impl Architecture {
       }
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
-    let exceptions = table(&document, ARCHITECTURE, EXCEPTIONS)
+    let exceptions = table(document, ARCHITECTURE, EXCEPTIONS)
       .into_iter()
       .map(|row| {
         let crate_name = if row[0] == "any crate" {
@@ -262,18 +264,18 @@ impl Architecture {
         (crate_name, names(&row[1]))
       })
       .collect();
-    let architecture = Architecture {
+    Architecture {
       seams,
       layers,
       depends,
       dev,
       exceptions,
-    };
-    architecture.validate(packages);
-    architecture
+    }
   }
 
-  fn validate(&self, packages: &BTreeMap<String, Package>) {
+  /// Checks the tables' shape against the workspace: the three Seams rows each name a crate, and
+  /// every crate a table names is a workspace member in a layer.
+  fn validate(&self, packages: &BTreeMap<String, Package>) -> Vec<String> {
     let mut problems = Vec::new();
     let rows: Vec<&str> = self.seams.keys().map(String::as_str).collect();
     if rows != ["Host", "Renderer", "UI language"] {
@@ -311,7 +313,7 @@ impl Architecture {
         problems.push(format!("{name}: named in {ARCHITECTURE}, not a workspace member in a layer"));
       }
     }
-    assert_none(problems);
+    problems
   }
 
   fn layer(&self, name: &str) -> Option<usize> {
@@ -341,6 +343,251 @@ impl Architecture {
 /// Fails with every problem found, one per line.
 fn assert_none(problems: Vec<String>) {
   assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+/// The repository's architecture, checked against the workspace, and the workspace's packages.
+fn workspace() -> (Architecture, BTreeMap<String, Package>) {
+  let packages = metadata();
+  let architecture = Architecture::parse(&read(ARCHITECTURE));
+  assert_none(architecture.validate(&packages));
+  (architecture, packages)
+}
+
+/// The rules docs/architecture.md and README.md follow, each returning the problems it finds.
+mod rules {
+  use super::{Architecture, Edge, Package, README_LAYERS, names, table};
+  use std::collections::{BTreeMap, BTreeSet};
+
+  /// Every workspace member has one layer, or is outside the layers as a test-only package with no
+  /// dependency row; every layered crate has one dependency row.
+  pub fn every_member_has_a_layer(architecture: &Architecture, packages: &BTreeMap<String, Package>) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (name, package) in packages {
+      match architecture.layers.get(name) {
+        None => problems.push(format!("{name}: in the workspace, in no Layers row of docs/architecture.md")),
+        Some(None) => {
+          if package.publish {
+            problems.push(format!("{name}: outside the layers, so it needs `publish = false`"));
+          }
+          if architecture.depends.contains_key(name) {
+            problems.push(format!("{name}: outside the layers, so it has no dependency row"));
+          }
+        }
+        Some(Some(_)) => {
+          if !architecture.depends.contains_key(name) {
+            problems.push(format!("{name}: in a layer, with no dependency row"));
+          }
+        }
+      }
+    }
+    for name in architecture.layers.keys().chain(architecture.depends.keys()) {
+      if !packages.contains_key(name) {
+        problems.push(format!("{name}: in docs/architecture.md, not in the workspace"));
+      }
+    }
+    problems
+  }
+
+  /// The dependency table and Cargo list the same edges, of the same kind, with the same features.
+  pub fn the_table_lists_every_edge(architecture: &Architecture, packages: &BTreeMap<String, Package>) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (name, package) in packages {
+      if architecture.layer(name).is_none() {
+        continue;
+      }
+      for (kind, table) in [("normal", &architecture.depends), ("dev", &architecture.dev)] {
+        let cargo = package.dependencies.get(kind).cloned().unwrap_or_default();
+        let listed: Vec<&Edge> = table.get(name).into_iter().flatten().collect();
+        for (target, optional) in &cargo {
+          if architecture.layers.get(target) == Some(&None) {
+            problems.push(format!(
+              "{name} -> {target} ({kind}): depends on a package outside the layers"
+            ));
+          }
+          match listed.iter().find(|edge| &edge.name == target) {
+            None => problems.push(format!(
+              "{name} -> {target} ({kind}): in Cargo.toml, not in docs/architecture.md"
+            )),
+            Some(edge) if edge.planned => problems.push(format!(
+              "{name} -> {target} ({kind}): marked planned in docs/architecture.md, already in Cargo.toml"
+            )),
+            Some(edge) => match (edge.features.as_slice(), optional) {
+              ([], true) => problems.push(format!(
+                "{name} -> {target} ({kind}): optional in Cargo.toml, so the table names its feature"
+              )),
+              ([feature, ..], false) => problems.push(format!(
+                "{name} -> {target} ({kind}): not optional in Cargo.toml, yet the table puts it behind `{feature}`"
+              )),
+              (features, true) => {
+                for feature in features {
+                  let enables = package.features.get(feature).cloned().unwrap_or_default();
+                  if !enables.contains(&format!("dep:{target}")) {
+                    problems.push(format!("{name} -> {target} ({kind}): feature `{feature}` doesn't add it"));
+                  }
+                }
+              }
+              ([], false) => {}
+            },
+          }
+        }
+        for edge in listed {
+          if !edge.planned && !cargo.contains_key(&edge.name) {
+            problems.push(format!(
+              "{name} -> {} ({kind}): in docs/architecture.md, not in Cargo.toml",
+              edge.name
+            ));
+          }
+        }
+      }
+    }
+    problems
+  }
+
+  /// A crate's layer is one more than the deepest crate it depends on, planned included.
+  pub fn layers_are_depths(architecture: &Architecture, _: &BTreeMap<String, Package>) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (name, edges) in &architecture.depends {
+      let Some(layer) = architecture.layer(name) else { continue };
+      let depth = edges
+        .iter()
+        .map(|edge| architecture.layer(&edge.name).map_or(0, |layer| layer + 1))
+        .max()
+        .unwrap_or(0);
+      if layer != depth {
+        problems.push(format!("{name}: in layer {layer}, but its dependencies put it in {depth}"));
+      }
+    }
+    problems
+  }
+
+  /// A dev-dependency on the same or a higher layer is one the exceptions table lists, and every
+  /// exception there is a dev-dependency the table has.
+  pub fn dev_edges_follow_the_layers(architecture: &Architecture, _: &BTreeMap<String, Package>) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (name, edges) in &architecture.dev {
+      let Some(layer) = architecture.layer(name) else { continue };
+      for edge in edges {
+        let target = architecture.layer(&edge.name).unwrap_or(0);
+        if target < layer {
+          continue;
+        }
+        let excepted = architecture.exceptions.iter().any(|(crate_name, targets)| {
+          targets.contains(&edge.name)
+            && (crate_name == name || (crate_name == "any crate" && !architecture.closure(&edge.name).contains(name)))
+        });
+        if !excepted {
+          problems.push(format!(
+            "{name} -> {} (dev): layer {target} from layer {layer}, and no row of the exceptions table allows it",
+            edge.name
+          ));
+        }
+      }
+    }
+    for (crate_name, targets) in &architecture.exceptions {
+      for target in targets {
+        let listed = architecture.dev.iter().any(|(name, edges)| {
+          (crate_name == "any crate" || crate_name == name) && edges.iter().any(|edge| &edge.name == target)
+        });
+        if !listed {
+          problems.push(format!(
+            "exception {crate_name} -> {target}: no such dev-dependency in the table"
+          ));
+        }
+        if crate_name != "any crate" && architecture.layer(target) < architecture.layer(crate_name) {
+          problems.push(format!(
+            "exception {crate_name} -> {target}: points to a lower layer, which needs no exception"
+          ));
+        }
+      }
+    }
+    problems
+  }
+
+  /// Only packages outside the layers depend on an adapter, of any kind.
+  pub fn nothing_depends_on_an_adapter(architecture: &Architecture, packages: &BTreeMap<String, Package>) -> Vec<String> {
+    let adapters: BTreeSet<&String> = ["Host", "Renderer"]
+      .iter()
+      .flat_map(|seam| {
+        architecture
+          .seams
+          .get(*seam)
+          .unwrap_or_else(|| panic!("no {seam} row in Seams"))
+      })
+      .collect();
+    assert!(!adapters.is_empty(), "the Seams table names no adapter");
+    let mut problems = Vec::new();
+    for (name, package) in packages {
+      if architecture.layer(name).is_none() {
+        continue;
+      }
+      for (kind, targets) in &package.dependencies {
+        for target in targets.keys() {
+          if adapters.contains(target) {
+            problems.push(format!(
+              "{name} -> {target} ({kind}): only packages outside the layers depend on an adapter"
+            ));
+          }
+        }
+      }
+    }
+    problems
+  }
+
+  /// The facade depends without a feature on no seam's crate, and its default features add none.
+  pub fn the_facade_adds_no_seam_by_default(architecture: &Architecture, packages: &BTreeMap<String, Package>) -> Vec<String> {
+    let facade = &packages["artic"];
+    let seams = architecture.seam_crates();
+    let mut problems = Vec::new();
+    for (target, optional) in facade.dependencies.get("normal").into_iter().flatten() {
+      if *optional {
+        continue;
+      }
+      if seams.contains(target.as_str()) {
+        problems.push(format!("artic -> {target}: a seam's crate, so it comes with a feature"));
+      }
+    }
+    let mut pending = vec!["default".to_owned()];
+    let mut seen = BTreeSet::new();
+    while let Some(feature) = pending.pop() {
+      for enabled in facade.features.get(&feature).into_iter().flatten() {
+        let added = match (enabled.strip_prefix("dep:"), enabled.split_once('/')) {
+          (Some(target), _) => Some(target),
+          (None, Some((target, _))) if !target.ends_with('?') => Some(target),
+          (None, Some(_)) => None,
+          (None, None) => {
+            if seen.insert(enabled.clone()) {
+              pending.push(enabled.clone());
+            }
+            None
+          }
+        };
+        if let Some(target) = added.filter(|target| seams.contains(target)) {
+          problems.push(format!("artic's default features add {target}, a seam's crate"));
+        }
+      }
+    }
+    problems
+  }
+
+  /// The README's table of crates and layers, in `readme`, agrees with docs/architecture.md.
+  pub fn readme_layers_match(architecture: &Architecture, readme: &str) {
+    let rows = table(readme, "README.md", README_LAYERS);
+    let readme: BTreeMap<String, Option<usize>> = rows
+      .iter()
+      .map(|row| (names(&row[1]).concat(), row[0].parse().ok()))
+      .collect();
+    assert_eq!(readme.len(), rows.len(), "README.md lists a crate twice");
+    let layered: BTreeMap<String, Option<usize>> = architecture
+      .layers
+      .iter()
+      .filter(|(_, layer)| layer.is_some())
+      .map(|(name, layer)| (name.clone(), *layer))
+      .collect();
+    assert_eq!(
+      readme, layered,
+      "README.md's crates and layers differ from docs/architecture.md's"
+    );
+  }
 }
 
 // A cell lists crates with optional qualifiers: planned with an issue, each feature that adds it,
@@ -377,255 +624,55 @@ fn an_unknown_qualifier_is_an_error() {
   assert!(cell("`a` (planned #)").is_err());
 }
 
-// Every workspace member has one layer, or is outside the layers as a test-only package with no
-// dependency row; every layered crate has one dependency row.
+// The workspace and docs/architecture.md follow rules::every_member_has_a_layer.
 #[test]
 fn every_member_has_a_layer() {
-  let packages = metadata();
-  let architecture = Architecture::read(&packages);
-  let mut problems = Vec::new();
-  for (name, package) in &packages {
-    match architecture.layers.get(name) {
-      None => problems.push(format!("{name}: in the workspace, in no Layers row of docs/architecture.md")),
-      Some(None) => {
-        if package.publish {
-          problems.push(format!("{name}: outside the layers, so it needs `publish = false`"));
-        }
-        if architecture.depends.contains_key(name) {
-          problems.push(format!("{name}: outside the layers, so it has no dependency row"));
-        }
-      }
-      Some(Some(_)) => {
-        if !architecture.depends.contains_key(name) {
-          problems.push(format!("{name}: in a layer, with no dependency row"));
-        }
-      }
-    }
-  }
-  for name in architecture.layers.keys().chain(architecture.depends.keys()) {
-    if !packages.contains_key(name) {
-      problems.push(format!("{name}: in docs/architecture.md, not in the workspace"));
-    }
-  }
-  assert_none(problems);
+  let (architecture, packages) = workspace();
+  assert_none(rules::every_member_has_a_layer(&architecture, &packages));
 }
 
-// The dependency table and Cargo list the same edges, of the same kind, with the same features.
+// The workspace and docs/architecture.md follow rules::the_table_lists_every_edge.
 #[test]
 fn the_table_lists_every_edge() {
-  let packages = metadata();
-  let architecture = Architecture::read(&packages);
-  let mut problems = Vec::new();
-  for (name, package) in &packages {
-    if architecture.layer(name).is_none() {
-      continue;
-    }
-    for (kind, table) in [("normal", &architecture.depends), ("dev", &architecture.dev)] {
-      let cargo = package.dependencies.get(kind).cloned().unwrap_or_default();
-      let listed: Vec<&Edge> = table.get(name).into_iter().flatten().collect();
-      for (target, optional) in &cargo {
-        if architecture.layers.get(target) == Some(&None) {
-          problems.push(format!(
-            "{name} -> {target} ({kind}): depends on a package outside the layers"
-          ));
-        }
-        match listed.iter().find(|edge| &edge.name == target) {
-          None => problems.push(format!(
-            "{name} -> {target} ({kind}): in Cargo.toml, not in docs/architecture.md"
-          )),
-          Some(edge) if edge.planned => problems.push(format!(
-            "{name} -> {target} ({kind}): marked planned in docs/architecture.md, already in Cargo.toml"
-          )),
-          Some(edge) => match (edge.features.as_slice(), optional) {
-            ([], true) => problems.push(format!(
-              "{name} -> {target} ({kind}): optional in Cargo.toml, so the table names its feature"
-            )),
-            ([feature, ..], false) => problems.push(format!(
-              "{name} -> {target} ({kind}): not optional in Cargo.toml, yet the table puts it behind `{feature}`"
-            )),
-            (features, true) => {
-              for feature in features {
-                let enables = package.features.get(feature).cloned().unwrap_or_default();
-                if !enables.contains(&format!("dep:{target}")) {
-                  problems.push(format!("{name} -> {target} ({kind}): feature `{feature}` doesn't add it"));
-                }
-              }
-            }
-            ([], false) => {}
-          },
-        }
-      }
-      for edge in listed {
-        if !edge.planned && !cargo.contains_key(&edge.name) {
-          problems.push(format!(
-            "{name} -> {} ({kind}): in docs/architecture.md, not in Cargo.toml",
-            edge.name
-          ));
-        }
-      }
-    }
-  }
-  assert_none(problems);
+  let (architecture, packages) = workspace();
+  assert_none(rules::the_table_lists_every_edge(&architecture, &packages));
 }
 
-// A crate's layer is one more than the deepest crate it depends on, planned included.
+// docs/architecture.md follows rules::layers_are_depths.
 #[test]
 fn layers_are_depths() {
-  let architecture = Architecture::read(&metadata());
-  let mut problems = Vec::new();
-  for (name, edges) in &architecture.depends {
-    let Some(layer) = architecture.layer(name) else { continue };
-    let depth = edges
-      .iter()
-      .map(|edge| architecture.layer(&edge.name).map_or(0, |layer| layer + 1))
-      .max()
-      .unwrap_or(0);
-    if layer != depth {
-      problems.push(format!("{name}: in layer {layer}, but its dependencies put it in {depth}"));
-    }
-  }
-  assert_none(problems);
+  let (architecture, packages) = workspace();
+  assert_none(rules::layers_are_depths(&architecture, &packages));
 }
 
-// A dev-dependency on the same or a higher layer is one the exceptions table lists, and every
-// exception there is a dev-dependency the table has.
+// docs/architecture.md follows rules::dev_edges_follow_the_layers.
 #[test]
 fn dev_edges_follow_the_layers() {
-  let architecture = Architecture::read(&metadata());
-  let mut problems = Vec::new();
-  for (name, edges) in &architecture.dev {
-    let Some(layer) = architecture.layer(name) else { continue };
-    for edge in edges {
-      let target = architecture.layer(&edge.name).unwrap_or(0);
-      if target < layer {
-        continue;
-      }
-      let excepted = architecture.exceptions.iter().any(|(crate_name, targets)| {
-        targets.contains(&edge.name)
-          && (crate_name == name || (crate_name == "any crate" && !architecture.closure(&edge.name).contains(name)))
-      });
-      if !excepted {
-        problems.push(format!(
-          "{name} -> {} (dev): layer {target} from layer {layer}, and no row of the exceptions table allows it",
-          edge.name
-        ));
-      }
-    }
-  }
-  for (crate_name, targets) in &architecture.exceptions {
-    for target in targets {
-      let listed = architecture.dev.iter().any(|(name, edges)| {
-        (crate_name == "any crate" || crate_name == name) && edges.iter().any(|edge| &edge.name == target)
-      });
-      if !listed {
-        problems.push(format!(
-          "exception {crate_name} -> {target}: no such dev-dependency in the table"
-        ));
-      }
-      if crate_name != "any crate" && architecture.layer(target) < architecture.layer(crate_name) {
-        problems.push(format!(
-          "exception {crate_name} -> {target}: points to a lower layer, which needs no exception"
-        ));
-      }
-    }
-  }
-  assert_none(problems);
+  let (architecture, packages) = workspace();
+  assert_none(rules::dev_edges_follow_the_layers(&architecture, &packages));
 }
 
-// Only packages outside the layers depend on an adapter, of any kind.
+// The workspace follows rules::nothing_depends_on_an_adapter.
 #[test]
 fn nothing_depends_on_an_adapter() {
-  let packages = metadata();
-  let architecture = Architecture::read(&packages);
-  let adapters: BTreeSet<&String> = ["Host", "Renderer"]
-    .iter()
-    .flat_map(|seam| {
-      architecture
-        .seams
-        .get(*seam)
-        .unwrap_or_else(|| panic!("no {seam} row in Seams"))
-    })
-    .collect();
-  assert!(!adapters.is_empty(), "the Seams table names no adapter");
-  let mut problems = Vec::new();
-  for (name, package) in &packages {
-    if architecture.layer(name).is_none() {
-      continue;
-    }
-    for (kind, targets) in &package.dependencies {
-      for target in targets.keys() {
-        if adapters.contains(target) {
-          problems.push(format!(
-            "{name} -> {target} ({kind}): only packages outside the layers depend on an adapter"
-          ));
-        }
-      }
-    }
-  }
-  assert_none(problems);
+  let (architecture, packages) = workspace();
+  assert_none(rules::nothing_depends_on_an_adapter(&architecture, &packages));
 }
 
-// The facade depends without a feature on no seam's crate, and its default features add none.
-// That it uses every crate it depends on, by re-exporting it or in its own code, is rustc's
-// `unused_crate_dependencies`, which its library denies.
+// The facade follows rules::the_facade_adds_no_seam_by_default. That it uses every crate it depends
+// on, by re-exporting it or in its own code, is rustc's `unused_crate_dependencies`, which its
+// library denies.
 #[test]
 fn the_facade_adds_no_seam_by_default() {
-  let packages = metadata();
-  let architecture = Architecture::read(&packages);
-  let facade = &packages["artic"];
-  let seams = architecture.seam_crates();
-  let mut problems = Vec::new();
-  for (target, optional) in facade.dependencies.get("normal").into_iter().flatten() {
-    if *optional {
-      continue;
-    }
-    if seams.contains(target.as_str()) {
-      problems.push(format!("artic -> {target}: a seam's crate, so it comes with a feature"));
-    }
-  }
-  let mut pending = vec!["default".to_owned()];
-  let mut seen = BTreeSet::new();
-  while let Some(feature) = pending.pop() {
-    for enabled in facade.features.get(&feature).into_iter().flatten() {
-      let added = match (enabled.strip_prefix("dep:"), enabled.split_once('/')) {
-        (Some(target), _) => Some(target),
-        (None, Some((target, _))) if !target.ends_with('?') => Some(target),
-        (None, Some(_)) => None,
-        (None, None) => {
-          if seen.insert(enabled.clone()) {
-            pending.push(enabled.clone());
-          }
-          None
-        }
-      };
-      if let Some(target) = added.filter(|target| seams.contains(target)) {
-        problems.push(format!("artic's default features add {target}, a seam's crate"));
-      }
-    }
-  }
-  assert_none(problems);
+  let (architecture, packages) = workspace();
+  assert_none(rules::the_facade_adds_no_seam_by_default(&architecture, &packages));
 }
 
-// The README's table of crates and layers agrees with docs/architecture.md.
+// README.md follows rules::readme_layers_match.
 #[test]
 fn readme_layers_match() {
-  let architecture = Architecture::read(&metadata());
-  let rows = table(&read("README.md"), "README.md", README_LAYERS);
-  let readme: BTreeMap<String, Option<usize>> = rows
-    .iter()
-    .map(|row| (names(&row[1]).concat(), row[0].parse().ok()))
-    .collect();
-  assert_eq!(readme.len(), rows.len(), "README.md lists a crate twice");
-  let layered: BTreeMap<String, Option<usize>> = architecture
-    .layers
-    .iter()
-    .filter(|(_, layer)| layer.is_some())
-    .map(|(name, layer)| (name.clone(), *layer))
-    .collect();
-  assert_eq!(
-    readme, layered,
-    "README.md's crates and layers differ from docs/architecture.md's"
-  );
+  let (architecture, _) = workspace();
+  rules::readme_layers_match(&architecture, &read("README.md"));
 }
 
 // A blank line inside a table is an error, not the table's end, so no row is dropped unseen.
