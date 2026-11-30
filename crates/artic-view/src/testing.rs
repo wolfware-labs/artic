@@ -7,7 +7,8 @@ use artic_core::Object;
 use artic_core::tree::{NodeId, UiTree};
 use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap, Span};
 use artic_registry::{
-  ContentInfo, ContentMethod, EventInfo, PropertyGroupInfo, PropertyInfo, PropertyRef, Registry, RustExpr, TypeInfo, ValueError,
+  ContentInfo, ContentMethod, EventInfo, PropertyGroupInfo, PropertyInfo, PropertyRef, Registry, RustExpr, TypeInfo,
+  ValueError, ViewError,
 };
 
 /// Reads no node: these tests never build a tree.
@@ -18,6 +19,11 @@ pub fn no_object(_object: &dyn Object) -> bool {
 /// Creates no node: these tests never build a tree.
 pub fn new_node(_tree: &mut UiTree) -> NodeId {
   unreachable!("these tests never create a node")
+}
+
+/// Builds no code type: these tests never build a tree.
+pub fn from_view(_tree: &mut UiTree, _lookup: &dyn Fn(&str) -> Option<NodeId>) -> Result<NodeId, Vec<ViewError>> {
+  unreachable!("these tests never build a code type")
 }
 
 /// Adds no child: these tests never build a tree.

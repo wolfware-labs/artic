@@ -98,10 +98,10 @@ fn value_is_reported_where_an_element_goes() {
   assert_eq!(reported(&check(&value_first).1), [refused(10)]);
 }
 
-// A type with no way to be created from markup is reported at its element, and its members and
-// children are still checked.
+// A code type used as an element is reported at its element as built from its own view, and its
+// members and children are still checked.
 #[test]
-fn type_without_new_is_reported_at_its_element() {
+fn code_type_element_is_reported_at_its_element() {
   let login = element(file(), &LOGIN, 10, vec![property(file(), "Width", 20, "4")]);
   let document = Document {
     root: element(file(), &PANEL, 0, vec![content(file(), 5, vec![Content::Element(login)])]),
@@ -113,8 +113,41 @@ fn type_without_new_is_reported_at_its_element() {
     reported(&diagnostics),
     [
       at("`Login` has no property `Width`", 20),
-      at("`Login` can't be created from markup yet (#59)", 10)
+      at("`Login` can't be created from markup: it's built from its own view", 10)
     ]
+  );
+}
+
+// Any other type with no way to be created from markup is reported at its element, with a help
+// line naming the field it needs.
+#[test]
+fn type_with_a_required_field_is_reported_at_its_element() {
+  let document = Document {
+    root: element(
+      file(),
+      &PANEL,
+      0,
+      vec![content(
+        file(),
+        5,
+        vec![Content::Element(element(file(), &SESSION, 10, Vec::new()))],
+      )],
+    ),
+  };
+
+  let (_, diagnostics) = check(&document);
+
+  let found: Vec<(&str, usize, Option<&str>)> = diagnostics
+    .iter()
+    .map(|diagnostic| (diagnostic.message.as_str(), diagnostic.span.start, diagnostic.help.as_deref()))
+    .collect();
+  assert_eq!(
+    found,
+    [(
+      "`Session` can't be created from markup",
+      10,
+      Some("it has a `#[ui(required)]` field, which only code can fill")
+    )]
   );
 }
 

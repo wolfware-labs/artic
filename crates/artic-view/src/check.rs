@@ -245,10 +245,19 @@ impl Check {
     if let Some(ty) = ty
       && ty.info.new.is_none()
     {
-      self.diagnostics.push(Diagnostic::error(
-        element.span,
-        format!("`{}` can't be created from markup yet (#59)", ty.info.name),
-      ));
+      let diagnostic = if ty.info.from_view.is_some() {
+        Diagnostic::error(
+          element.span,
+          format!(
+            "`{}` can't be created from markup: it's built from its own view",
+            ty.info.name
+          ),
+        )
+      } else {
+        Diagnostic::error(element.span, format!("`{}` can't be created from markup", ty.info.name))
+          .with_help("it has a `#[ui(required)]` field, which only code can fill")
+      };
+      self.diagnostics.push(diagnostic);
     }
     if let Some(ty) = ty
       && is_value(element)

@@ -634,10 +634,7 @@ fn element_markup_cant_create_is_skipped() {
   })
   .expect_err("an element markup can't create");
 
-  assert_eq!(
-    reported(&diagnostics),
-    [at("`Login` can't be created from markup yet (#59)", 20)]
-  );
+  assert_eq!(reported(&diagnostics), [at("`Login` can't be created from markup", 20)]);
   assert!(tree.is_empty());
 }
 
