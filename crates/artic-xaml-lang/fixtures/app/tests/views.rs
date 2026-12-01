@@ -8,7 +8,7 @@ use artic::controls::{StackPanel, TextElement};
 use artic::element::Surface;
 use artic::layout::Thickness;
 use artic::prelude::UiTree;
-use artic::view::SourceMap;
+use artic::view::{SourceMap, TypeInfo};
 use artic::xaml::{Loader, namespaces};
 use artic_core::tree::{NodeId, TreeKind};
 use artic_registry::{Registry, ViewError};
@@ -218,7 +218,8 @@ fn shape(tree: &UiTree, root: NodeId) -> Vec<TypeId> {
 
 // The runtime loader builds `login.xaml` as the compiled `create` does: the code type at the root
 // with the root's attributes, the same node types under it, and each name finding the node its
-// field holds, the one named by a keyword included.
+// field holds, the one named by a keyword included. The code type's descriptor is named through
+// the facade.
 #[test]
 fn loaded_login_matches_the_compiled_one() {
   let loader = Loader::new(namespaces()).expect("no duplicate types");
@@ -232,7 +233,8 @@ fn loaded_login_matches_the_compiled_one() {
 
   let compiled = LoginView::create(&mut tree);
   assert_eq!(shape(&tree, loaded.root), shape(&tree, compiled.id()));
-  assert!(loaded.code_type.is_some_and(|info| std::ptr::eq(info, LoginView::TYPE_INFO)));
+  let code_type: Option<&'static TypeInfo> = loaded.code_type;
+  assert!(code_type.is_some_and(|info| std::ptr::eq(info, LoginView::TYPE_INFO)));
   let login = tree.get_as::<LoginView>(loaded.root).expect("the code type at the root");
   assert_eq!(login.layout.margin.get(), Thickness::uniform(16.0));
   assert_eq!(login.attempts, 0);
