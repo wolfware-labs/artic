@@ -73,16 +73,6 @@ fn load(c: &mut Criterion) {
     "{reported:?}"
   );
   assert!(tree.is_empty());
-  group.bench_function("code_type_refused", |b| {
-    b.iter_batched(
-      UiTree::new,
-      |mut tree| {
-        black_box(loader.load(&mut tree, &sources, black_box(refused))).expect_err("the edited view fails");
-        tree
-      },
-      BatchSize::SmallInput,
-    );
-  });
   let element = TextBlock::TYPE_INFO.rust_path;
   let not_a_code_type = sources.add(
     "not_a_code_type.xaml",
@@ -95,16 +85,18 @@ fn load(c: &mut Criterion) {
   let reported: Vec<&str> = diagnostics.iter().map(|diagnostic| diagnostic.message.as_str()).collect();
   assert_eq!(reported, [format!("`{element}` isn't a view's code type")]);
   assert!(tree.is_empty());
-  group.bench_function("not_a_code_type", |b| {
-    b.iter_batched(
-      UiTree::new,
-      |mut tree| {
-        black_box(loader.load(&mut tree, &sources, black_box(not_a_code_type))).expect_err("an element type isn't a code type");
-        tree
-      },
-      BatchSize::SmallInput,
-    );
-  });
+  for (name, file) in [("code_type_refused", refused), ("not_a_code_type", not_a_code_type)] {
+    group.bench_function(name, |b| {
+      b.iter_batched(
+        UiTree::new,
+        |mut tree| {
+          black_box(loader.load(&mut tree, &sources, black_box(file))).expect_err("the view fails");
+          tree
+        },
+        BatchSize::SmallInput,
+      );
+    });
+  }
   group.finish();
 }
 
