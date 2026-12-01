@@ -775,31 +775,47 @@ fn view_without_a_code_type_has_none() {
   assert!(loaded.code_type.is_none());
 }
 
-// A code type the registry doesn't hold, or holds without a way to build it from its view, is
-// reported at its path, and nothing stays in the tree.
+// A code type the registry doesn't hold is reported at its path, and nothing stays in the tree.
 #[test]
 fn unregistered_code_type_is_reported() {
-  for path in ["app::views::Missing", Label::TYPE_INFO.rust_path] {
-    let mut tree = UiTree::new();
+  let mut tree = UiTree::new();
 
-    let diagnostics = load_with(&mut tree, |file| {
-      coded(file, Card::TYPE_INFO, path, "8", vec![named_label(file, "title", 40)])
-    })
-    .expect_err("an unregistered code type");
+  let diagnostics = load_with(&mut tree, |file| {
+    coded(
+      file,
+      Card::TYPE_INFO,
+      "app::views::Missing",
+      "8",
+      vec![named_label(file, "title", 40)],
+    )
+  })
+  .expect_err("an unregistered code type");
 
-    assert_eq!(
-      reported(&diagnostics),
-      [at(&format!("`{path}` isn't a registered type"), 1)],
-      "{path}"
-    );
-    let help = diagnostics.iter().next().and_then(|diagnostic| diagnostic.help.as_deref());
-    assert_eq!(
-      help,
-      Some("a code type is built from its view only when its crate is linked with artic-registry's `access` feature"),
-      "{path}"
-    );
-    assert!(tree.is_empty(), "{path}");
-  }
+  assert_eq!(
+    reported(&diagnostics),
+    [at("`app::views::Missing` isn't a registered type", 1)]
+  );
+  let help = diagnostics.iter().next().and_then(|diagnostic| diagnostic.help.as_deref());
+  assert_eq!(help, Some("the code type's crate must be linked into the app"));
+  assert!(tree.is_empty());
+}
+
+// A registered type that isn't built from a view, such as an element type, is reported at its
+// path as no code type, and nothing stays in the tree.
+#[test]
+fn element_type_as_code_type_is_reported() {
+  let mut tree = UiTree::new();
+  let path = Label::TYPE_INFO.rust_path;
+
+  let diagnostics = load_with(&mut tree, |file| {
+    coded(file, Card::TYPE_INFO, path, "8", vec![named_label(file, "title", 40)])
+  })
+  .expect_err("a type that isn't a code type");
+
+  assert_eq!(reported(&diagnostics), [at(&format!("`{path}` isn't a view's code type"), 1)]);
+  let help = diagnostics.iter().next().and_then(|diagnostic| diagnostic.help.as_deref());
+  assert_eq!(help, Some("a code type is the struct `#[ui_class]` makes from this view"));
+  assert!(tree.is_empty());
 }
 
 // The root's values are still checked when its code type isn't registered: a value the root's

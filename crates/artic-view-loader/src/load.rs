@@ -134,13 +134,17 @@ impl Build<'_> {
   /// the registry can't build, or a field its view doesn't fill. Nothing is created after an error,
   /// which may leave a name unbuilt.
   fn code_type(&mut self, view: &CheckedView, path: &Text, registry: &Registry) -> Option<&'static TypeInfo> {
-    let Some((info, from_view)) = registry
-      .type_by_rust_path(&path.text)
-      .and_then(|info| Some((info, info.from_view?)))
-    else {
+    let Some(info) = registry.type_by_rust_path(&path.text) else {
       self.diagnostics.push(
         Diagnostic::error(path.span, format!("`{}` isn't a registered type", path.text))
-          .with_help("a code type is built from its view only when its crate is linked with artic-registry's `access` feature"),
+          .with_help("the code type's crate must be linked into the app"),
+      );
+      return None;
+    };
+    let Some(from_view) = info.from_view else {
+      self.diagnostics.push(
+        Diagnostic::error(path.span, format!("`{}` isn't a view's code type", path.text))
+          .with_help("a code type is the struct `#[ui_class]` makes from this view"),
       );
       return None;
     };
