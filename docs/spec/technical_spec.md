@@ -11,7 +11,7 @@ A cross-platform desktop and mobile UI framework where views are written in XAML
 ### Goals
 
 - XAML that a WPF/Avalonia developer can read and mostly write without retraining.
-- Rust-native, not .NET-on-Rust: composition and traits instead of class hierarchies, generics and concrete enums instead of \`dyn Any\`, std traits (\`FromStr\`, \`TryFrom\`, \`Result\`) instead of framework-specific converter and exception APIs, tree ids instead of shared mutable references. String-keyed lookup exists only where a UI language needs it and only in the hot-reload loader.
+- Rust-native, not .NET-on-Rust: composition and traits instead of class hierarchies, generics and concrete enums instead of \`dyn Any\`, std traits (\`FromStr\`, \`TryFrom\`, \`Result\`) instead of framework-specific converter and exception APIs, tree ids instead of shared mutable references. String-keyed lookup exists only where a UI language needs it, in the runtime loader (`view-loader`, which `xaml-runtime` turns on and hot reload builds on).
 - Same pixels on Windows, macOS, Linux, iOS, and Android via one GPU renderer; layouts adapt to screen class and input mode, not to OS.
 - Compiled XAML for release (type-checked, zero parse cost at startup) and interpreted XAML in development (hot reload).
 - Fine-grained reactivity underneath; MVVM ergonomics (observable view-models, `{Binding}`) on top.
