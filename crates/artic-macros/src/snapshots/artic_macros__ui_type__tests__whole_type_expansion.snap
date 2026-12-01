@@ -536,6 +536,7 @@ const _: () = {
         ),
         is: __artic::is_a::<Panel>,
         new: ::core::option::Option::Some(__new),
+        from_view: ::core::option::Option::None,
         kind: __artic::TypeKind::Node,
         content: __artic::one_content(
             &[

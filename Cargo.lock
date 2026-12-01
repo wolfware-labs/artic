@@ -574,6 +574,7 @@ dependencies = [
  "artic-registry",
  "artic-xaml-compiler-fixture-controls",
  "artic-xaml-compiler-fixture-docking",
+ "codspeed-criterion-compat",
 ]
 
 [[package]]

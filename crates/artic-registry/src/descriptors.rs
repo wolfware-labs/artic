@@ -1,4 +1,4 @@
-use crate::{PropertyAccess, ValueError};
+use crate::{PropertyAccess, ValueError, ViewError};
 use artic_core::property::{Affects, PropertyVisitor};
 use artic_core::tree::{NodeId, UiTree};
 use artic_core::{Object, RustExpr};
@@ -19,6 +19,10 @@ pub struct TypeInfo {
   /// Creates a node of this type with its default values and returns its id, or `None` for a type
   /// that can't be created from markup alone, such as one with a `#[ui(required)]` field.
   pub new: Option<fn(&mut UiTree) -> NodeId>,
+  /// Creates a node of this code type from the nodes its view names, which `lookup` finds by the
+  /// code type's field names, and returns its id, or every field it found no node of the field's
+  /// type for. `None` for any other type, and without the `access` feature.
+  pub from_view: Option<FromView>,
   /// Whether the type's objects stay in the tree, or are values moved into a property.
   pub kind: TypeKind,
   /// What receives content written directly inside the element, if anything.
@@ -85,7 +89,8 @@ pub fn crate_and_item(path: &str) -> (&str, &str) {
 impl TypeInfo {
   /// A descriptor of a [`TypeKind::Node`] type named `name`, defined at `rust_path`, whose nodes
   /// `is` recognizes, usable in a `static`. Every other field starts empty: no
-  /// [`new`](TypeInfo::new), so markup alone can't create it, no content, properties, groups,
+  /// [`new`](TypeInfo::new), so markup alone can't create it, no
+  /// [`from_view`](TypeInfo::from_view), so it isn't a code type, no content, properties, groups,
   /// events or attached properties, not a value provider, [`Whitespace::Collapse`], and no
   /// [`code_type_root`](TypeInfo::code_type_root). The `with_*` methods set each of these but
   /// [`value_provider`](TypeInfo::value_provider), which only the derive fills.
@@ -96,6 +101,7 @@ impl TypeInfo {
       rust_path,
       is,
       new: None,
+      from_view: None,
       kind: TypeKind::Node,
       content: None,
       properties: &[],
@@ -112,6 +118,13 @@ impl TypeInfo {
   #[must_use]
   pub const fn with_new(mut self, new: fn(&mut UiTree) -> NodeId) -> Self {
     self.new = Some(new);
+    self
+  }
+
+  /// The descriptor, with `from_view` creating it as a code type from its view's named nodes.
+  #[must_use]
+  pub const fn with_from_view(mut self, from_view: FromView) -> Self {
+    self.from_view = Some(from_view);
     self
   }
 
@@ -299,6 +312,11 @@ impl PropertyInfo {
 /// Parses a property's text and writes the Rust expression that builds the value, or returns why
 /// the text doesn't parse. [`PropertyInfo::literal`] holds one.
 pub type WriteLiteral = fn(&str, &mut RustExpr) -> Result<(), String>;
+
+/// Creates a code type's node from the nodes its view names, which the lookup finds by field name,
+/// or returns every field it found no node of the field's type for. [`TypeInfo::from_view`] holds
+/// one.
+pub type FromView = fn(&mut UiTree, &dyn Fn(&str) -> Option<NodeId>) -> Result<NodeId, Vec<ViewError>>;
 
 /// Properties several types share by embedding one struct, such as `Layout`.
 ///
@@ -549,6 +567,7 @@ mod tests {
   fn constructors_fill_the_defaults() {
     assert_eq!((DEFAULT_TYPE.name, DEFAULT_TYPE.rust_path), ("Gauge", "app::Gauge"));
     assert!(DEFAULT_TYPE.new.is_none());
+    assert!(DEFAULT_TYPE.from_view.is_none());
     assert_eq!(DEFAULT_TYPE.kind, TypeKind::Node);
     assert!(DEFAULT_TYPE.content.is_none());
     assert!(DEFAULT_TYPE.properties.is_empty());
@@ -588,8 +607,14 @@ mod tests {
     methods: "artic_element::LayoutMethods",
   }];
 
+  /// Builds a border for a view, whatever its names.
+  fn border_from_view(tree: &mut UiTree, _lookup: &dyn Fn(&str) -> Option<NodeId>) -> Result<NodeId, Vec<ViewError>> {
+    Ok(new_border(tree))
+  }
+
   static SET_TYPE: TypeInfo = TypeInfo::node("Shelf", "app::Shelf", crate::is_a::<Border>)
     .with_new(new_border)
+    .with_from_view(border_from_view)
     .with_kind(TypeKind::Value)
     .with_content(ContentInfo::Property(PropertyRef {
       group: None,
@@ -620,9 +645,11 @@ mod tests {
     let mut out = RustExpr::new();
 
     let node = (SET_TYPE.new.expect("a constructor"))(&mut tree);
+    let from_view = (SET_TYPE.from_view.expect("built from a view"))(&mut tree, &|_| None);
     (SET_PROPERTY.literal.expect("a literal"))("Hi", &mut out).expect("any text");
 
     assert!(tree.get_as::<Border>(node).is_some());
+    assert!(from_view.is_ok_and(|built| tree.get_as::<Border>(built).is_some()));
     assert_eq!(SET_TYPE.kind, TypeKind::Value);
     assert!(matches!(SET_TYPE.content, Some(ContentInfo::Property(found)) if found.info.name == "Text"));
     assert_eq!(SET_TYPE.properties.len(), 1);
@@ -653,6 +680,7 @@ mod tests {
   fn setters_at_run_time_match_their_statics() {
     let built_type = TypeInfo::node(SET_TYPE.name, SET_TYPE.rust_path, SET_TYPE.is)
       .with_new(SET_TYPE.new.expect("a constructor"))
+      .with_from_view(SET_TYPE.from_view.expect("built from a view"))
       .with_kind(SET_TYPE.kind)
       .with_content(SET_TYPE.content.expect("content"))
       .with_properties(SET_TYPE.properties)

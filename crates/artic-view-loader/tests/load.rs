@@ -4,12 +4,13 @@
 use artic_core::property::{Precedence, Property};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_diagnostics::{Diagnostics, SourceId, SourceMap};
-use artic_macros::UiType;
-use artic_registry::{PropertyInfo, Registry, TypeInfo, UiCollection, UiType as _, ValueError, is_a};
+use artic_macros::{UiProperties, UiType};
+use artic_registry::{PropertyInfo, Registry, TypeInfo, UiCollection, UiType as _, ValueError, ViewError, is_a};
 use artic_view::Language;
 use artic_view::document::{Content, Document};
 use artic_view::testing::{
   Built, Faulty, Silent, Unreadable, at, attached, children, code_type, content, element, name, property, reported, text,
+  unknown,
 };
 use artic_view_loader::{LoadedView, load};
 use pretty_assertions::assert_eq;
@@ -28,9 +29,9 @@ fn link<C>(
 
 /// Children linked in both trees.
 #[derive(Debug, Default)]
-struct Items;
+struct Children;
 
-impl UiCollection for Items {
+impl UiCollection for Children {
   fn push_child(
     tree: &mut UiTree,
     owner: NodeId,
@@ -60,7 +61,7 @@ impl UiCollection for Words {
   }
 }
 
-/// One child, linked in both trees.
+/// One child, linked in both trees; a second one is refused.
 #[derive(Debug, Default)]
 struct Child;
 
@@ -71,6 +72,9 @@ impl UiCollection for Child {
     child: NodeId,
     field: for<'a> fn(&'a mut UiTree, NodeId) -> Option<&'a mut Self>,
   ) -> Result<(), ValueError> {
+    if tree.children(TreeKind::Logical, owner).next().is_some() {
+      return Err(ValueError::OneChildOnly);
+    }
     link(tree, owner, child, field)
   }
 }
@@ -97,7 +101,7 @@ struct Stack {
   #[ui]
   width: Property<f32>,
   #[ui(content)]
-  items: Items,
+  items: Children,
 }
 
 /// Takes one child.
@@ -137,6 +141,90 @@ struct Jam {
   items: Jammed,
 }
 
+/// Properties a view's root and its code type share, as a code type flattens its root's groups.
+#[derive(Debug, UiProperties)]
+struct Spacing {
+  #[ui]
+  gap: Property<f32>,
+}
+
+/// The root a code type was compiled with: it takes one child.
+#[derive(Debug, UiType)]
+#[ui(code_type_root)]
+struct Card {
+  #[ui(flatten)]
+  spacing: Spacing,
+  #[ui(content)]
+  child: Child,
+}
+
+/// Another root a code type can take the place of: it takes any number of children.
+#[derive(Debug, UiType)]
+#[ui(code_type_root)]
+struct Page {
+  #[ui(flatten)]
+  spacing: Spacing,
+  #[ui(content)]
+  items: Children,
+}
+
+/// What a back end writes for the login view: the nodes its names find.
+mod login_view {
+  use super::Label;
+  use artic_core::tree::{Handle, NodeId, UiTree};
+  use artic_registry::ViewError;
+
+  /// The login view's named nodes, one per field.
+  #[derive(Debug, Clone, Copy)]
+  pub struct View {
+    pub title: Handle<Label>,
+    pub r#type: Handle<Label>,
+  }
+
+  impl View {
+    /// The view whose fields `lookup` finds in `tree` by raw field name, or every field it can't
+    /// fill.
+    pub fn from_nodes(tree: &UiTree, lookup: &dyn Fn(&str) -> Option<NodeId>) -> Result<View, Vec<ViewError>> {
+      match (label(tree, lookup, "title"), label(tree, lookup, "r#type")) {
+        (Ok(title), Ok(r#type)) => Ok(View { title, r#type }),
+        (title, r#type) => Err([title.err(), r#type.err()].into_iter().flatten().collect()),
+      }
+    }
+  }
+
+  /// The `Label` `lookup` finds for `field`, or why it found none.
+  fn label(tree: &UiTree, lookup: &dyn Fn(&str) -> Option<NodeId>, field: &'static str) -> Result<Handle<Label>, ViewError> {
+    let node = lookup(field).ok_or(ViewError::Missing { field })?;
+    tree.handle::<Label>(node).ok_or(ViewError::WrongType {
+      field,
+      expected: "Label",
+    })
+  }
+}
+
+/// The code type of the login view, compiled with a `Card` root.
+#[derive(Debug, UiType)]
+#[ui(view = login_view)]
+struct Login {
+  #[ui(flatten)]
+  spacing: Spacing,
+  #[ui(required)]
+  ui: login_view::View,
+  #[ui(content)]
+  child: Child,
+}
+
+/// A code type of the login view without content, written by hand.
+#[derive(Debug, UiType)]
+#[ui(view = login_view)]
+struct Badge {
+  #[ui(flatten)]
+  spacing: Spacing,
+  #[ui(required)]
+  #[expect(dead_code, reason = "its loads fail before anything reads it")]
+  ui: login_view::View,
+}
+
 static PLAIN_TEXT: [PropertyInfo; 1] = [PropertyInfo::new("Text", "text", "String")];
 
 /// A `Label` whose `Text` has no access, as a registry without the `access` feature gives.
@@ -151,7 +239,7 @@ static LOGIN: TypeInfo = TypeInfo::node("Login", "test_ui::Login", is_a::<Label>
 fn load_file(tree: &mut UiTree, language: &dyn Language) -> Result<LoadedView, Diagnostics> {
   let mut sources = SourceMap::new();
   let file = sources.add("view.view", "");
-  let registry = Registry::from_types(&[]).expect("no types, no duplicates");
+  let registry = Registry::from_types(&[Login::TYPE_INFO, Badge::TYPE_INFO, Label::TYPE_INFO]).expect("no duplicates");
   load(tree, &sources, file, language, &registry)
 }
 
@@ -515,24 +603,6 @@ fn failed_load_frees_every_node_it_created() {
   assert!(tree.contains(before));
 }
 
-// A view with a code type can't be loaded until code types reach the loader, and nothing stays
-// in the tree.
-#[test]
-fn code_type_is_reported() {
-  let mut tree = UiTree::new();
-
-  let diagnostics = load_with(&mut tree, |file| Document {
-    root: element(file, Label::TYPE_INFO, 0, vec![code_type(file, "app::views::Login", 1)]),
-  })
-  .expect_err("a code type");
-
-  assert!(
-    reported(&diagnostics).contains(&at("loading a view with a code type comes with #59", 1)),
-    "{diagnostics:?}"
-  );
-  assert!(tree.is_empty());
-}
-
 // A property without an access, as a registry without the `access` feature gives, is reported at
 // its value instead of set.
 #[test]
@@ -559,12 +629,12 @@ fn property_without_access_is_reported() {
 fn element_markup_cant_create_is_skipped() {
   let mut tree = UiTree::new();
 
-  let reported = load_with(&mut tree, |file| {
+  let diagnostics = load_with(&mut tree, |file| {
     stack(file, "1", vec![element(file, &LOGIN, 20, Vec::new())])
   })
-  .map_err(|diagnostics| reported(&diagnostics));
+  .expect_err("an element markup can't create");
 
-  assert_eq!(reported, Err(vec![at("`Login` can't be created from markup yet (#59)", 20)]));
+  assert_eq!(reported(&diagnostics), [at("`Login` can't be created from markup", 20)]);
   assert!(tree.is_empty());
 }
 
@@ -589,9 +659,15 @@ fn child_refused_after_a_clean_check_is_reported() {
     (
       diagnostic.message.as_str(),
       diagnostic.span.start,
-      diagnostic.label.as_deref()
+      diagnostic.label.as_deref(),
+      diagnostic.help.as_deref()
     ),
-    ("`Jam` refused this child", 21, Some("this element takes a single child"))
+    (
+      "`Jam` refused this child",
+      21,
+      Some("this element takes a single child"),
+      Some("its collection refused a child the check accepted, which `UiCollection::push_child` doesn't allow")
+    )
   );
   assert_eq!(diagnostics.len(), 1);
   assert!(tree.is_empty());
@@ -614,4 +690,406 @@ fn child_refused_after_a_failed_check_adds_nothing() {
   });
 
   assert_eq!(reported, [at("`Jam` has no property `Height`", 5)]);
+}
+
+/// A view of `root` with the code type `path`, its `Gap` set to `gap`, and `elements` as its children.
+fn coded(
+  file: SourceId,
+  root: &'static TypeInfo,
+  path: &str,
+  gap: &str,
+  elements: Vec<artic_view::document::Element>,
+) -> Document {
+  Document {
+    root: element(
+      file,
+      root,
+      0,
+      vec![
+        code_type(file, path, 1),
+        property(file, "Gap", 3, gap),
+        children(file, 10, elements),
+      ],
+    ),
+  }
+}
+
+/// A `Label` written at `at`, named `named` at `at + 2`.
+fn named_label(file: SourceId, named: &str, at: usize) -> artic_view::document::Element {
+  element(file, Label::TYPE_INFO, at, vec![name(file, named, at + 2)])
+}
+
+/// The login view as compiled: a `Card` holding a stack of the two named labels.
+fn login(file: SourceId) -> Document {
+  login_of(file, Login::TYPE_INFO)
+}
+
+/// The login view with the code type `code_type`.
+fn login_of(file: SourceId, code_type: &'static TypeInfo) -> Document {
+  coded(
+    file,
+    Card::TYPE_INFO,
+    code_type.rust_path,
+    "8",
+    vec![element(
+      file,
+      Stack::TYPE_INFO,
+      20,
+      vec![children(
+        file,
+        30,
+        vec![named_label(file, "title", 40), named_label(file, "type", 50)],
+      )],
+    )],
+  )
+}
+
+// The code type takes the root's place: it's built from the named nodes, the root's property is set
+// on it, the root's child is linked under it in both trees, and its descriptor and names come back.
+#[test]
+fn code_type_takes_the_roots_place() {
+  let mut tree = UiTree::new();
+
+  let loaded = load_with(&mut tree, login).expect("a valid view");
+
+  let login = tree.get_as::<Login>(loaded.root).expect("the code type at the root");
+  assert_eq!(login.spacing.gap.get(), 8.0);
+  assert_eq!(login.spacing.gap.effective_source(), Precedence::Local);
+  assert_eq!(Some(login.ui.title.id()), loaded.names.get("title"));
+  assert_eq!(Some(login.ui.r#type.id()), loaded.names.get("type"));
+  let logical: Vec<NodeId> = tree.children(TreeKind::Logical, loaded.root).collect();
+  let visual: Vec<NodeId> = tree.children(TreeKind::Visual, loaded.root).collect();
+  assert_eq!(logical, visual);
+  assert!(matches!(logical.as_slice(), [stack] if tree.get_as::<Stack>(*stack).is_some()));
+  assert!(loaded.code_type.is_some_and(|info| std::ptr::eq(info, Login::TYPE_INFO)));
+  let names: Vec<&str> = loaded.names.iter().map(|(name, _)| name).collect();
+  assert_eq!(names, ["title", "type"]);
+  assert_eq!(tree.len(), 4);
+}
+
+// A view without a code type loads without one.
+#[test]
+fn view_without_a_code_type_has_none() {
+  let loaded = load_with(&mut UiTree::new(), |file| stack(file, "1", Vec::new())).expect("a valid view");
+
+  assert!(loaded.code_type.is_none());
+}
+
+// A code type the registry doesn't hold, or holds without a way to build it from its view, is
+// reported at its path, and nothing stays in the tree.
+#[test]
+fn unregistered_code_type_is_reported() {
+  for path in ["app::views::Missing", Label::TYPE_INFO.rust_path] {
+    let mut tree = UiTree::new();
+
+    let diagnostics = load_with(&mut tree, |file| {
+      coded(file, Card::TYPE_INFO, path, "8", vec![named_label(file, "title", 40)])
+    })
+    .expect_err("an unregistered code type");
+
+    assert_eq!(
+      reported(&diagnostics),
+      [at(&format!("`{path}` isn't a registered type"), 1)],
+      "{path}"
+    );
+    let help = diagnostics.iter().next().and_then(|diagnostic| diagnostic.help.as_deref());
+    assert_eq!(
+      help,
+      Some("a code type is built from its view only when its crate is linked with artic-registry's `access` feature"),
+      "{path}"
+    );
+    assert!(tree.is_empty(), "{path}");
+  }
+}
+
+// The root's values are still checked when its code type isn't registered: a value the root's
+// type refuses is reported beside the code type, and nothing stays in the tree.
+#[test]
+fn root_value_is_checked_when_the_code_type_is_unregistered() {
+  let mut tree = UiTree::new();
+
+  let diagnostics = load_with(&mut tree, |file| {
+    coded(
+      file,
+      Card::TYPE_INFO,
+      "app::views::Missing",
+      "wide",
+      vec![named_label(file, "title", 40)],
+    )
+  })
+  .expect_err("an unregistered code type");
+
+  assert_eq!(
+    reported(&diagnostics),
+    [
+      at("`app::views::Missing` isn't a registered type", 1),
+      at("invalid float literal", 4)
+    ]
+  );
+  assert!(tree.is_empty());
+}
+
+// The root's values are still checked when its code type can't be built from the view: a value the
+// root's type refuses is reported beside the missing name, and nothing stays in the tree.
+#[test]
+fn root_value_is_checked_when_a_name_is_missing() {
+  let mut tree = UiTree::new();
+
+  let diagnostics = load_with(&mut tree, |file| {
+    coded(
+      file,
+      Card::TYPE_INFO,
+      Login::TYPE_INFO.rust_path,
+      "wide",
+      vec![named_label(file, "title", 40)],
+    )
+  })
+  .expect_err("a missing name and a refused value");
+
+  assert_eq!(
+    reported(&diagnostics),
+    [
+      at(&ViewError::Missing { field: "r#type" }.to_string(), 1),
+      at("invalid float literal", 4)
+    ]
+  );
+  assert!(tree.is_empty());
+}
+
+// Every field the view names no node for is reported at the code type, in the fields' order, and
+// nothing stays in the tree.
+#[test]
+fn every_missing_name_is_reported_at_the_code_type() {
+  let mut tree = UiTree::new();
+
+  let diagnostics = load_with(&mut tree, |file| {
+    coded(
+      file,
+      Card::TYPE_INFO,
+      Login::TYPE_INFO.rust_path,
+      "8",
+      vec![element(
+        file,
+        Stack::TYPE_INFO,
+        20,
+        vec![children(
+          file,
+          30,
+          vec![
+            element(file, Label::TYPE_INFO, 40, Vec::new()),
+            element(file, Label::TYPE_INFO, 50, Vec::new()),
+          ],
+        )],
+      )],
+    )
+  })
+  .expect_err("two missing names");
+
+  assert_eq!(
+    reported(&diagnostics),
+    [
+      at(&ViewError::Missing { field: "title" }.to_string(), 1),
+      at(&ViewError::Missing { field: "r#type" }.to_string(), 1)
+    ]
+  );
+  assert!(tree.is_empty());
+}
+
+// A field the view names no node for is reported at the code type, and nothing stays in the tree.
+#[test]
+fn missing_name_is_reported_at_the_code_type() {
+  let mut tree = UiTree::new();
+
+  let diagnostics = load_with(&mut tree, |file| {
+    coded(
+      file,
+      Card::TYPE_INFO,
+      Login::TYPE_INFO.rust_path,
+      "8",
+      vec![named_label(file, "title", 40)],
+    )
+  })
+  .expect_err("a missing name");
+
+  assert_eq!(
+    reported(&diagnostics),
+    [at(&ViewError::Missing { field: "r#type" }.to_string(), 1)]
+  );
+  assert!(tree.is_empty());
+}
+
+// A name whose node isn't of its field's type is reported at the name, found by its raw field,
+// and nothing stays in the tree.
+#[test]
+fn wrong_type_is_reported_at_the_name() {
+  let mut tree = UiTree::new();
+
+  let diagnostics = load_with(&mut tree, |file| {
+    coded(
+      file,
+      Page::TYPE_INFO,
+      Login::TYPE_INFO.rust_path,
+      "8",
+      vec![
+        named_label(file, "title", 40),
+        element(file, Stack::TYPE_INFO, 50, vec![name(file, "type", 52)]),
+      ],
+    )
+  })
+  .expect_err("a name of the wrong type");
+
+  assert_eq!(
+    reported(&diagnostics),
+    [at(
+      &ViewError::WrongType {
+        field: "r#type",
+        expected: "Label"
+      }
+      .to_string(),
+      52
+    )]
+  );
+  assert!(tree.is_empty());
+}
+
+// A named element whose type wasn't found reports only that: the code type isn't built, so its
+// field isn't reported missing.
+#[test]
+fn unknown_named_element_reports_only_its_type() {
+  let mut tree = UiTree::new();
+
+  let diagnostics = load_with(&mut tree, |file| {
+    coded(
+      file,
+      Page::TYPE_INFO,
+      Login::TYPE_INFO.rust_path,
+      "8",
+      vec![
+        named_label(file, "title", 40),
+        unknown(file, 50, vec![name(file, "type", 52)]),
+      ],
+    )
+  })
+  .expect_err("an unknown type");
+
+  assert_eq!(reported(&diagnostics), [at("no type `Gauge`", 51)]);
+  assert!(tree.is_empty());
+}
+
+// A value refused before the code type is built fails the load without building it, so its
+// fields aren't reported missing.
+#[test]
+fn refused_value_skips_the_code_type() {
+  let mut tree = UiTree::new();
+
+  let diagnostics = load_with(&mut tree, |file| {
+    coded(
+      file,
+      Card::TYPE_INFO,
+      Login::TYPE_INFO.rust_path,
+      "8",
+      vec![element(file, Label::TYPE_INFO, 40, vec![property(file, "Size", 41, "big")])],
+    )
+  })
+  .expect_err("a refused value");
+
+  assert_eq!(reported(&diagnostics), [at("invalid float literal", 42)]);
+  assert!(tree.is_empty());
+}
+
+// The root's values are still checked when an earlier value error skips the code type: both
+// refused values are reported, no field is reported missing, and nothing stays in the tree.
+#[test]
+fn root_value_is_checked_when_an_earlier_error_skips_the_code_type() {
+  let mut tree = UiTree::new();
+
+  let diagnostics = load_with(&mut tree, |file| {
+    coded(
+      file,
+      Card::TYPE_INFO,
+      Login::TYPE_INFO.rust_path,
+      "wide",
+      vec![element(file, Label::TYPE_INFO, 40, vec![property(file, "Size", 41, "big")])],
+    )
+  })
+  .expect_err("two refused values");
+
+  assert_eq!(
+    reported(&diagnostics),
+    [at("invalid float literal", 4), at("invalid float literal", 42)]
+  );
+  assert!(tree.is_empty());
+}
+
+// A value the root's property refuses on the code type is reported, and the code type is freed
+// with every other node.
+#[test]
+fn refused_root_value_frees_the_code_type() {
+  let mut tree = UiTree::new();
+
+  let diagnostics = load_with(&mut tree, |file| {
+    let mut view = login(file);
+    view.root.members[1] = property(file, "Gap", 3, "wide");
+    view
+  })
+  .expect_err("a refused value");
+
+  assert_eq!(reported(&diagnostics), [at("invalid float literal", 4)]);
+  assert!(tree.is_empty());
+}
+
+// A root whose content the code type doesn't take, as when the view's root type changed after it
+// was compiled, is refused by the code type, and nothing stays in the tree.
+#[test]
+fn child_the_code_type_refuses_is_reported() {
+  let mut tree = UiTree::new();
+
+  let diagnostics = load_with(&mut tree, |file| {
+    coded(
+      file,
+      Page::TYPE_INFO,
+      Login::TYPE_INFO.rust_path,
+      "8",
+      vec![named_label(file, "title", 40), named_label(file, "type", 50)],
+    )
+  })
+  .expect_err("a refused child");
+
+  let diagnostic = diagnostics.iter().next().expect("a diagnostic");
+  assert_eq!(
+    (
+      diagnostic.message.as_str(),
+      diagnostic.span.start,
+      diagnostic.label.as_deref(),
+      diagnostic.help.as_deref()
+    ),
+    (
+      "`Login` refused this child",
+      51,
+      Some("this element takes a single child"),
+      Some("a code type takes the content of the root its view was compiled with")
+    )
+  );
+  assert_eq!(diagnostics.len(), 1);
+  assert!(tree.is_empty());
+}
+
+// A code type without content refuses the root's child, and nothing stays in the tree.
+#[test]
+fn code_type_without_content_refuses_the_child() {
+  let mut tree = UiTree::new();
+
+  let diagnostics = load_with(&mut tree, |file| login_of(file, Badge::TYPE_INFO)).expect_err("a refused child");
+
+  let diagnostic = diagnostics.iter().next().expect("a diagnostic");
+  assert_eq!(
+    (
+      diagnostic.message.as_str(),
+      diagnostic.span.start,
+      diagnostic.label.as_deref()
+    ),
+    ("`Badge` refused this child", 21, Some("it takes no children"))
+  );
+  assert_eq!(diagnostics.len(), 1);
+  assert!(tree.is_empty());
 }

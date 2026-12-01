@@ -33,6 +33,7 @@ pub fn analyze(input: &DeriveInput) -> syn::Result<TypeAnalysis<'_>> {
   }))?;
   check_positional(&input.ident, &attributes, &members)?;
   check_code_type_root(&attributes, &members)?;
+  check_view(&attributes, &members)?;
   Ok(TypeAnalysis {
     ident: &input.ident,
     members,
@@ -41,8 +42,8 @@ pub fn analyze(input: &DeriveInput) -> syn::Result<TypeAnalysis<'_>> {
 }
 
 /// Rejects, on a value, the settings only a node type has: a value has no element of its own in
-/// the tree, so it owns no attached property, is no value provider or view root, and keeps its
-/// text as its content gives it.
+/// the tree, so it owns no attached property, is no value provider, view root or code type, and
+/// keeps its text as its content gives it.
 fn check_value(attributes: &TypeAttributes) -> syn::Result<()> {
   let Some(span) = attributes.value else {
     return Ok(());
@@ -51,11 +52,12 @@ fn check_value(attributes: &TypeAttributes) -> syn::Result<()> {
     || attributes.value_provider.is_some()
     || attributes.override_defaults
     || attributes.code_type_root
+    || attributes.view.is_some()
     || attributes.whitespace != Whitespace::Collapse;
   if node_only {
     return Err(Error::new(
       span,
-      "a value takes no `attached`, `value_provider`, `override_defaults`, `code_type_root` or `whitespace`",
+      "a value takes no `attached`, `value_provider`, `override_defaults`, `code_type_root`, `view` or `whitespace`",
     ));
   }
   Ok(())
@@ -85,6 +87,18 @@ fn check_code_type_root(attributes: &TypeAttributes, members: &Members) -> syn::
     Some(Content::Collection { ty, .. }) if attributes.code_type_root && named_collection(ty).is_none() => Err(
       Error::new_spanned(ty, "a `code_type_root` type's content must be a `Child` or `Children` field"),
     ),
+    _ => Ok(()),
+  }
+}
+
+/// Rejects `view` on a type whose required fields aren't `ui` alone: its thunk creates the type with
+/// `new` from the view's named nodes and nothing else.
+fn check_view(attributes: &TypeAttributes, members: &Members) -> syn::Result<()> {
+  match (&attributes.view, &members.required[..]) {
+    (Some(view), required) if !matches!(required, [field] if field.ident == "ui") => Err(Error::new_spanned(
+      view,
+      "`view` needs `ui`, the view's named nodes, as the only `required` field",
+    )),
     _ => Ok(()),
   }
 }
@@ -121,6 +135,36 @@ mod tests {
   /// The error `analyze` gives for `input`.
   fn error(input: &DeriveInput) -> String {
     analyze(input).err().expect("a name clash").to_string()
+  }
+
+  // `view` needs the struct's required fields to be `ui` alone, the view's named nodes, which its
+  // thunk passes to `new`.
+  #[test]
+  fn view_needs_ui_as_the_only_required_field() {
+    let fits: DeriveInput = parse_quote! {
+      #[ui(view = login_view)]
+      struct Login { #[ui(required)] ui: login_view::View, attempts: u32 }
+    };
+    let extra: DeriveInput = parse_quote! {
+      #[ui(view = login_view)]
+      struct Login { #[ui(required)] ui: login_view::View, #[ui(required)] session: u32 }
+    };
+    let other: DeriveInput = parse_quote! {
+      #[ui(view = login_view)]
+      struct Login { #[ui(required)] session: login_view::View }
+    };
+    let none: DeriveInput = parse_quote! {
+      #[ui(view = login_view)]
+      struct Login { attempts: u32 }
+    };
+
+    assert!(analyze(&fits).is_ok());
+    for input in [extra, other, none] {
+      assert_eq!(
+        error(&input),
+        "`view` needs `ui`, the view's named nodes, as the only `required` field"
+      );
+    }
   }
 
   // A property named like the builder's start or finish is rejected: its method would clash.

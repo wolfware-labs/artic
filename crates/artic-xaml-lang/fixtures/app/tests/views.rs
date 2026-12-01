@@ -1,17 +1,23 @@
 // The compiled card builds the tree its markup describes, its handles reach the named nodes, and
-// a control crate the map names keeps its types in the registry though no view uses it.
+// a control crate the map names keeps its types in the registry though no view uses it. The login
+// view's code type is also built from its named nodes, and the runtime loader builds the view as
+// its compiled `create` does.
 
-use artic::controls::TextElement;
+use artic::UiType as _;
+use artic::controls::{StackPanel, TextElement};
 use artic::element::Surface;
 use artic::layout::Thickness;
 use artic::prelude::UiTree;
-use artic_core::tree::TreeKind;
-use artic_registry::Registry;
+use artic::view::SourceMap;
+use artic::xaml::{Loader, namespaces};
+use artic_core::tree::{NodeId, TreeKind};
+use artic_registry::{Registry, ViewError};
 use artic_xaml_compiler_fixture_app::email;
 use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
-use artic_xaml_compiler_fixture_app::views::login::LoginView;
+use artic_xaml_compiler_fixture_app::views::login::{LoginView, login_view};
 use artic_xaml_compiler_fixture_app::views::{card, docking};
 use artic_xaml_compiler_fixture_docking::Dock;
+use std::any::{Any, TypeId};
 
 // The view builds a border around a panel of two texts, with the markup's values.
 #[test]
@@ -63,22 +69,107 @@ fn build_returns_code_type_root() {
 
 // The code type's handles are the panel's children, in document order, with the markup's text:
 // one reached from another module through its `pub(crate)` field, one through the code type's
-// own module.
+// own module, and one `pub` field named by a keyword.
 #[test]
 fn code_type_handles_are_the_named_nodes() {
   let mut tree = UiTree::new();
   let login = LoginView::create(&mut tree);
   let view = login.get(&tree);
-  let (email, status) = (email(view), view.status());
+  let (email, status, kind) = (email(view), view.status(), view.ui.r#type);
 
   let panel = tree
     .children(TreeKind::Logical, login.id())
     .next()
     .expect("the root's content");
   let named = tree.children(TreeKind::Logical, panel).collect::<Vec<_>>();
-  assert_eq!(named, [email.id(), status.id()]);
+  assert_eq!(named, [email.id(), status.id(), kind.id()]);
   assert_eq!(email.get(&tree).text.get(), "Email");
   assert_eq!(status.get(&tree).text.get(), "Signed out");
+  assert_eq!(kind.get(&tree).text.get(), "Sign in");
+}
+
+/// The login view's built panel and its named nodes, by raw field name as `from_nodes` looks
+/// them up, from a fresh `create`.
+fn login_nodes(tree: &mut UiTree) -> (NodeId, [(&'static str, NodeId); 3]) {
+  let login = LoginView::create(tree);
+  let view = login.get(tree);
+  let names = [
+    ("email", email(view).id()),
+    ("status", view.status().id()),
+    ("r#type", view.ui.r#type.id()),
+  ];
+  let panel = tree
+    .children(TreeKind::Logical, login.id())
+    .next()
+    .expect("the root's content");
+  (panel, names)
+}
+
+/// The node `names` gives `field`, as a loader's lookup finds it.
+fn named(names: &[(&str, NodeId)], field: &str) -> Option<NodeId> {
+  names.iter().find(|(name, _)| *name == field).map(|(_, node)| *node)
+}
+
+// `from_nodes` fills the view with the node each field's raw name finds.
+#[test]
+fn from_nodes_fills_every_field() {
+  let mut tree = UiTree::new();
+  let (_, names) = login_nodes(&mut tree);
+  let lookup = |field: &str| named(&names, field);
+
+  let view = login_view::View::from_nodes(&tree, &lookup).expect("every name is found");
+
+  assert_eq!(view.r#type.id(), names[2].1);
+  assert_eq!(view.r#type.get(&tree).text.get(), "Sign in");
+}
+
+// `from_nodes` reports a field no node is named for, and only that one.
+#[test]
+fn from_nodes_reports_a_missing_name() {
+  let mut tree = UiTree::new();
+  let (_, names) = login_nodes(&mut tree);
+  let lookup = |field: &str| named(&names[..1], field).or(named(&names[2..], field));
+
+  let errors = login_view::View::from_nodes(&tree, &lookup).expect_err("status is missing");
+
+  assert_eq!(errors, [ViewError::Missing { field: "status" }]);
+}
+
+// `from_nodes` reports a named node that isn't of its field's type, naming the type it takes.
+#[test]
+fn from_nodes_reports_a_node_of_another_type() {
+  let mut tree = UiTree::new();
+  let (panel, names) = login_nodes(&mut tree);
+  assert!(tree.get_as::<StackPanel>(panel).is_some());
+  let lookup = |field: &str| match field {
+    "email" => Some(panel),
+    _ => named(&names, field),
+  };
+
+  let errors = login_view::View::from_nodes(&tree, &lookup).expect_err("email isn't a text");
+
+  assert_eq!(
+    errors,
+    [ViewError::WrongType {
+      field: "email",
+      expected: "TextBlock",
+    }]
+  );
+}
+
+// A field named by a keyword is looked up by its raw name, never by the name as written.
+#[test]
+fn from_nodes_looks_up_the_raw_name() {
+  let mut tree = UiTree::new();
+  let (_, names) = login_nodes(&mut tree);
+  let lookup = |field: &str| match field {
+    "type" => Some(names[2].1),
+    _ => named(&names[..2], field),
+  };
+
+  let errors = login_view::View::from_nodes(&tree, &lookup).expect_err("the raw name finds nothing");
+
+  assert_eq!(errors, [ViewError::Missing { field: "r#type" }]);
 }
 
 // The registry knows the code type by the path that defines it, and can't create it from markup.
@@ -91,6 +182,63 @@ fn code_type_has_no_new() {
     .expect("registered");
 
   assert!(info.new.is_none());
+}
+
+// The registry builds the code type from its view's named nodes, found by raw field name, with its
+// own fields at their defaults, as a runtime loader does.
+#[test]
+fn code_type_builds_from_its_view() {
+  let registry = Registry::from_link_time().expect("no duplicate types");
+  let info = registry
+    .type_by_rust_path("artic_xaml_compiler_fixture_app::views::login::LoginView")
+    .expect("registered");
+  let from_view = info.from_view.expect("the access feature is on");
+  let mut tree = UiTree::new();
+  let (_, names) = login_nodes(&mut tree);
+
+  let built = from_view(&mut tree, &|field| named(&names, field)).expect("every name is found");
+
+  let login = tree.get_as::<LoginView>(built).expect("a login view");
+  assert_eq!(login.ui.r#type.id(), names[2].1);
+  assert_eq!(login.attempts, 0);
+}
+
+/// The type of each node from `root` down, depth first, children in order.
+fn shape(tree: &UiTree, root: NodeId) -> Vec<TypeId> {
+  let mut types = Vec::new();
+  let mut pending = vec![root];
+  while let Some(node) = pending.pop() {
+    let object = tree.get(node).expect("a live node");
+    types.push((object as &dyn Any).type_id());
+    let children: Vec<NodeId> = tree.children(TreeKind::Logical, node).collect();
+    pending.extend(children.into_iter().rev());
+  }
+  types
+}
+
+// The runtime loader builds `login.xaml` as the compiled `create` does: the code type at the root
+// with the root's attributes, the same node types under it, and each name finding the node its
+// field holds, the one named by a keyword included.
+#[test]
+fn loaded_login_matches_the_compiled_one() {
+  let loader = Loader::new(namespaces()).expect("no duplicate types");
+  let mut sources = SourceMap::new();
+  let file = sources.add("login.xaml", include_str!("../src/views/login.xaml"));
+  let mut tree = UiTree::new();
+
+  let loaded = loader
+    .load(&mut tree, &sources, file)
+    .unwrap_or_else(|diagnostics| panic!("login.xaml loads:\n{}", diagnostics.render(&sources)));
+
+  let compiled = LoginView::create(&mut tree);
+  assert_eq!(shape(&tree, loaded.root), shape(&tree, compiled.id()));
+  assert!(loaded.code_type.is_some_and(|info| std::ptr::eq(info, LoginView::TYPE_INFO)));
+  let login = tree.get_as::<LoginView>(loaded.root).expect("the code type at the root");
+  assert_eq!(login.layout.margin.get(), Thickness::uniform(16.0));
+  assert_eq!(login.attempts, 0);
+  assert_eq!(loaded.names.get("email"), Some(email(login).id()));
+  assert_eq!(loaded.names.get("status"), Some(login.status().id()));
+  assert_eq!(loaded.names.get("type"), Some(login.ui.r#type.id()));
 }
 
 // A code type on an Application is one by kind, so App::new takes its `create`, and it builds with

@@ -1,0 +1,5 @@
+error: `view` needs `ui`, the view's named nodes, as the only `required` field
+ --> tests/ui/view_without_ui.rs:9:13
+  |
+9 | #[ui(view = login_view)]
+  |             ^^^^^^^^^^

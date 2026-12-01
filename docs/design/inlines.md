@@ -100,7 +100,6 @@ A content property, such as `<Run>  two  spaces </Run>`, follows the same rules 
 
 | Feature | Tracked in |
 | --- | --- |
-| The loader wrapping text and keeping the space between inlines | #59 |
 | Hyperlinks and other inline types | not in v1 |
 | Right-to-left runs | #170 |
 

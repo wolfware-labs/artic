@@ -5,7 +5,7 @@ use artic_registry::{
   AttachedPropertyInfo, AttachedTarget, ContentInfo, ContentMethod, PropertyRef, TypeInfo, TypeKind, Whitespace,
 };
 use artic_view::document::{Content, Element, Member, Problem};
-use artic_view::testing::{LABEL, TEXT, add_child, info, no_object, span};
+use artic_view::testing::{LABEL, TEXT, add_child, from_view, info, no_object, span};
 
 /// Takes one child.
 pub static FRAME: TypeInfo = info("Frame", "test_ui::Frame").with_content(ContentInfo::Collection {
@@ -114,8 +114,12 @@ pub static BAG: TypeInfo = info("Bag", "test_ui::Bag")
   })
   .with_code_type_root(true);
 
+/// A view's code type: it takes no content and is built from its view, so it can't be created
+/// from markup.
+pub static LOGIN: TypeInfo = TypeInfo::node("Login", "test_ui::Login", no_object).with_from_view(from_view);
+
 /// Takes no content and has a required field, so it can't be created from markup.
-pub static LOGIN: TypeInfo = TypeInfo::node("Login", "test_ui::Login", no_object);
+pub static SESSION: TypeInfo = TypeInfo::node("Session", "test_ui::Session", no_object);
 
 /// A value: staged only while its members are set, never a node of the tree.
 pub static TINT: TypeInfo = info("Tint", "test_ui::Tint").with_kind(TypeKind::Value);

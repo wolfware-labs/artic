@@ -50,6 +50,8 @@ pub(crate) struct CodeType {
   /// The root's content field, which the code type takes in the root's place: its name and its
   /// `Child` or `Children` type. `None` for a root with no content.
   pub content: Option<(Ident, Path)>,
+  /// The path of `ViewError`, which `View::from_nodes` returns, through `artic_element`'s path.
+  pub view_error: Path,
 }
 
 /// One element: its type, the builder methods that set its properties, and its children.
@@ -120,11 +122,19 @@ pub(crate) fn lower(view: &CheckedView, paths: &CratePaths, crates: &[&str]) -> 
     let content = view
       .root
       .and_then(|root| root_content(view.elements[root].ty.info, paths, view.span, &mut lower.diagnostics));
-    code_type_path(written, &mut lower.diagnostics).map(|path| CodeType {
-      path,
-      written: written.text.clone(),
-      content,
-    })
+    let view_error = parse_path(
+      &format!("{}::ViewError", paths.module("artic_element::__private")),
+      view.span,
+      &mut lower.diagnostics,
+    );
+    code_type_path(written, &mut lower.diagnostics)
+      .zip(view_error)
+      .map(|(path, view_error)| CodeType {
+        path,
+        written: written.text.clone(),
+        content,
+        view_error,
+      })
   });
   let names = view.names.iter().map(|name| field(name, code_type.is_some())).collect();
   let elements: Option<Vec<Element>> = elements.into_iter().collect();

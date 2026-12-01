@@ -59,8 +59,8 @@ pub fn compile_dir(dir: impl AsRef<std::path::Path>, namespaces: &NamespaceMap) 
 
 /// Loads XAML views into a tree at run time, as a compiled view builds them: each element created
 /// from its type's descriptor, each property set from its text through the registry, and every
-/// problem reported in the compiler's words. A load returns the view's root and the node of each
-/// name it writes with `x:Name`.
+/// problem reported in the compiler's words. A load returns the view's root, the node of each name
+/// it writes with `x:Name`, and its code type (`x:Class`), built in the root element's place.
 ///
 /// It finds types in the crates linked into the app, through the URIs of the map it's made with,
 /// and keeps the registry it builds for every load. Load only files from a trusted source: limits
@@ -108,15 +108,18 @@ impl Loader {
     })
   }
 
-  /// Loads the XAML file `file` of `sources` into `tree` and returns the loaded view: its root
-  /// and the node of each name it writes with `x:Name`.
+  /// Loads the XAML file `file` of `sources` into `tree` and returns the loaded view: its root,
+  /// the node of each name it writes with `x:Name`, and its code type. A view with a code type
+  /// (`x:Class`) builds it at the root in the root element's place, from the named nodes, as its
+  /// compiled `create` does; the code type's crate must be linked into the app.
   ///
   /// # Errors
   ///
   /// Returns every problem the view has, in source order, which render against `sources` as
-  /// `file:line:col`. A view with a code type (`x:Class`) is still refused: building the code
-  /// type comes with #59.
-  /// `tree` then holds no node this call created.
+  /// `file:line:col`, a code type that isn't linked into the app among them, and each `x:Name` the
+  /// code type's compiled view has that this file no longer writes, or writes on another type.
+  /// When the code type isn't built, after its own error or an earlier one, the root element's
+  /// attributes are still checked against its own type. `tree` then holds no node this call created.
   pub fn load(&self, tree: &mut UiTree, sources: &SourceMap, file: SourceId) -> Result<LoadedView, Diagnostics> {
     artic_view_loader::load(tree, sources, file, &self.xaml, &self.registry)
   }

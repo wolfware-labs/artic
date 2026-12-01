@@ -261,13 +261,87 @@ fn code_type_on_a_root_without_content_has_no_members() {
   }
 }
 
-// A view without a code type has no `Root` or `Members`, since no code type reads them.
+// A view with a code type fills its `View` from nodes found by field name, each checked to be of
+// its field's type, naming `ViewError` through `artic_element`'s path, and every field's error
+// reported.
+#[test]
+fn code_type_view_fills_its_view_from_nodes() {
+  let rust = compile(
+    |file| login(file, "app::views::login::Login"),
+    |paths| paths.path("artic_element", "::facade::element"),
+  )
+  .expect("a valid view");
+
+  syn::parse_file(&rust).expect("the output parses");
+  let rust = squashed(&rust);
+  for expected in [
+    "use::artic_core::tree::{Handle,NodeId,UiTree};",
+    "#[allow(dead_code,reason=\"onlyacodetype'smacroreadsit\")]pubfnfrom_nodes(tree:&UiTree,lookup:&dynFn(&str)->Option<NodeId>,)->Result<View,Vec<::facade::element::__private::ViewError>>{",
+    "let__n0=lookup(\"title\").ok_or(::facade::element::__private::ViewError::Missing{field:\"title\",})",
+    ".and_then(|node|{tree.handle::<::ui::Label>(node).ok_or(::facade::element::__private::ViewError::WrongType{field:\"title\",expected:\"Label\",})});",
+    "lookup(\"subtitle\")",
+    "lookup(\"body\")",
+    "(Ok(__n0),Ok(__n1),Ok(__n2))=>{Ok(View{title:__n0,subtitle:__n1,body:__n2,})}",
+    "(__n0,__n1,__n2)=>{Err([__n0.err(),__n1.err(),__n2.err()].into_iter().flatten().collect())}",
+  ] {
+    assert!(rust.contains(expected), "{expected} in {rust}");
+  }
+}
+
+// A name that is a keyword is looked up by its raw field name, as the code type writes it.
+#[test]
+fn from_nodes_looks_up_the_raw_field_name() {
+  let rust = compile(
+    |file| Document {
+      root: element(
+        file,
+        &HOST,
+        0,
+        vec![
+          code_type(file, "app::Tag", 1),
+          children(file, 9, vec![element(file, &LABEL, 10, vec![name(file, "type", 11)])]),
+        ],
+      ),
+    },
+    |_| {},
+  )
+  .expect("a valid view");
+
+  let rust = squashed(&rust);
+  for expected in ["lookup(\"r#type\")", "field:\"r#type\"", "Ok(View{r#type:__n0})"] {
+    assert!(rust.contains(expected), "{expected} in {rust}");
+  }
+}
+
+// A view with a code type and no names fills an empty `View`, with its parameters unused and
+// marked so.
+#[test]
+fn code_type_view_without_names_fills_an_empty_view() {
+  let rust = compile(
+    |file| Document {
+      root: element(file, &BADGE, 0, vec![code_type(file, "app::Tag", 1)]),
+    },
+    |_| {},
+  )
+  .expect("a valid view");
+
+  let rust = squashed(&rust);
+  assert!(
+    rust.contains("pubfnfrom_nodes(_tree:&UiTree,_lookup:&dynFn(&str)->Option<NodeId>,)->Result<View,Vec<::artic_element::__private::ViewError>>{Ok(View{})}"),
+    "an empty View in {rust}"
+  );
+}
+
+// A view without a code type has no `Root`, `Members` or `from_nodes`, since no code type reads
+// them.
 #[test]
 fn view_without_a_code_type_has_no_members() {
   let rust = squashed(&compile(form, |_| {}).expect("a valid view"));
 
   assert!(!rust.contains("typeRoot"), "no Root in {rust}");
   assert!(!rust.contains("structMembers"), "no Members in {rust}");
+  assert!(!rust.contains("from_nodes"), "no from_nodes in {rust}");
+  assert!(!rust.contains("NodeId"), "no NodeId in {rust}");
 }
 
 // A view without a code type keeps its root in `View`, every field `pub` unless it writes

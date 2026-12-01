@@ -10,6 +10,7 @@ pub mod login_view {
 }
 #[derive(::artic_element::__private::UiType)]
 #[derive(Debug)]
+#[ui(view = login_view)]
 #[ui(crate = "::artic_element")]
 pub struct LoginView {
     ///Where the element sits and how big it is.

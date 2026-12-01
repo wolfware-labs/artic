@@ -252,10 +252,14 @@ fn resource_key_is_refused() {
   );
 }
 
-// A view with a code type is refused at its `x:Class` value until #59, and leaves the tree empty.
+// A view whose code type isn't linked into the app is reported at its `x:Class` value, and leaves
+// the tree empty.
 #[test]
-fn code_type_views_wait_for_59() {
-  for (name, at) in [("user_control.xaml", "2:85"), ("application.xaml", "2:85")] {
+fn unregistered_code_type_is_reported() {
+  for (name, at, path) in [
+    ("user_control.xaml", "2:85", "app::views::LoginView"),
+    ("application.xaml", "2:85", "app::HelloApp"),
+  ] {
     let mut tree = UiTree::new();
 
     let (result, sources) = load_view(&mut tree, name);
@@ -264,7 +268,7 @@ fn code_type_views_wait_for_59() {
     let rendered = diagnostics.render(&sources);
     assert_eq!(
       rendered.lines().next(),
-      Some(format!("{name}:{at}: error: loading a view with a code type comes with #59").as_str()),
+      Some(format!("{name}:{at}: error: `{path}` isn't a registered type").as_str()),
       "{rendered}"
     );
     assert_eq!(diagnostics.len(), 1, "{rendered}");

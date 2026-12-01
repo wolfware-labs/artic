@@ -6,8 +6,10 @@
 //! through the registry's property access, its children added through its content, and its
 //! attached properties set before its parent adds it. Every problem the view has is reported
 //! in one call, in the compiler's words, and a view that fails leaves the tree as it was. A view
-//! that loads comes back as a [`LoadedView`]: its root and, in [`Names`], the node of each name it
-//! writes.
+//! with a code type builds it in the root's place, as a compiled view does: the registry finds the
+//! code type by its Rust path, its descriptor creates it from the nodes the view names, and the
+//! root's members are set on it. A view that loads comes back as a [`LoadedView`]: its root, in
+//! [`Names`] the node of each name it writes, and its code type's descriptor.
 
 mod load;
 mod loaded;

@@ -367,6 +367,18 @@ impl UiTree {
     self.get(id)?.downcast_ref()
   }
 
+  /// Returns a handle to the node referred to by `id`, as [`alloc_typed`](UiTree::alloc_typed)
+  /// returns one.
+  ///
+  /// Returns `None` if `id` is stale or if the node isn't a `T`.
+  #[must_use]
+  pub fn handle<T>(&self, id: NodeId) -> Option<Handle<T>>
+  where
+    T: Object,
+  {
+    self.get_as::<T>(id).map(|_| Handle::new(id))
+  }
+
   /// Returns a mutable reference to the node referred to by `id`, or `None` if `id` is stale.
   ///
   /// Use [`get_as_mut`](UiTree::get_as_mut) to get the node as its concrete type. Write a

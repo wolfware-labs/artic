@@ -21,6 +21,10 @@ use syn::{DeriveInput, parse_macro_input};
 ///   space instead of nothing, as between a text's inlines.
 /// - `code_type_root`: a view's code type can take the type's place at the root of the view. A
 ///   collection content must then be a `Child` or `Children` field.
+/// - `view = module`: the type is the code type of the compiled view in `module`. With
+///   artic-registry's `access` feature, its `TypeInfo::from_view` fills `module::View` with the
+///   view's named nodes through `View::from_nodes` and creates the type with `new`, so its only
+///   `required` field must be `ui`. `#[ui_class]` writes it.
 /// - `crate = "path"`: where generated code finds artic, if neither `artic` nor `artic-registry`
 ///   is a direct dependency under its usual name.
 /// - `attached(name = "Row", ty = usize, default = 0, affects = layout, target = children)`, once

@@ -106,3 +106,41 @@ fn get_mut_on_a_freed_node_panics() {
 
   let _ = label.get_mut(&mut tree);
 }
+
+#[derive(Debug)]
+struct Button;
+
+impl Object for Button {
+  fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+}
+
+// The tree hands out a handle to a live node of the asked type.
+#[test]
+fn tree_hands_out_a_handle_to_a_node_of_its_type() {
+  let mut tree = UiTree::new();
+  let id = tree.alloc(Box::new(Label("hi")));
+
+  let label = tree.handle::<Label>(id).expect("a live label");
+
+  assert_eq!(label.id(), id);
+  assert_eq!(label.get(&tree), &Label("hi"));
+}
+
+// The tree hands out no handle when the node is of another type.
+#[test]
+fn tree_hands_out_no_handle_for_another_type() {
+  let mut tree = UiTree::new();
+  let id = tree.alloc(Box::new(Label("hi")));
+
+  assert_eq!(tree.handle::<Button>(id), None);
+}
+
+// The tree hands out no handle for a freed node.
+#[test]
+fn tree_hands_out_no_handle_for_a_freed_node() {
+  let mut tree = UiTree::new();
+  let id = tree.alloc(Box::new(Label("hi")));
+  tree.free(id);
+
+  assert_eq!(tree.handle::<Label>(id), None);
+}
