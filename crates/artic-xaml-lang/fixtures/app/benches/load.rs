@@ -14,9 +14,16 @@
 // as a file edited after it was compiled: `from_nodes` reports the missing field, and the root's
 // values are checked on a `UserControl` the loader frees.
 //
+// `not_a_code_type` loads the view with `x:Class` naming `TextBlock`, a registered element type:
+// the registry finds it without `from_view`, the loader reports it isn't a view's code type, and
+// the root's values are checked on a `UserControl` the loader frees.
+//
 // The bench checks once, before it's timed, that the view loads with its code type at the root,
-// and that the edited view reports both problems and leaves the tree empty.
+// that the edited view reports both problems, that the view naming `TextBlock` reports it alone,
+// and that each failed load leaves the tree empty.
 
+use artic::UiType as _;
+use artic::controls::TextBlock;
 use artic::core::tree::UiTree;
 use artic::view::SourceMap;
 use artic::xaml::{Loader, namespaces};
@@ -71,6 +78,28 @@ fn load(c: &mut Criterion) {
       UiTree::new,
       |mut tree| {
         black_box(loader.load(&mut tree, &sources, black_box(refused))).expect_err("the edited view fails");
+        tree
+      },
+      BatchSize::SmallInput,
+    );
+  });
+  let element = TextBlock::TYPE_INFO.rust_path;
+  let not_a_code_type = sources.add(
+    "not_a_code_type.xaml",
+    LOGIN.replacen("artic_xaml_compiler_fixture_app::views::login::LoginView", element, 1),
+  );
+  let mut tree = UiTree::new();
+  let diagnostics = loader
+    .load(&mut tree, &sources, not_a_code_type)
+    .expect_err("an element type isn't a code type");
+  let reported: Vec<&str> = diagnostics.iter().map(|diagnostic| diagnostic.message.as_str()).collect();
+  assert_eq!(reported, [format!("`{element}` isn't a view's code type")]);
+  assert!(tree.is_empty());
+  group.bench_function("not_a_code_type", |b| {
+    b.iter_batched(
+      UiTree::new,
+      |mut tree| {
+        black_box(loader.load(&mut tree, &sources, black_box(not_a_code_type))).expect_err("an element type isn't a code type");
         tree
       },
       BatchSize::SmallInput,
