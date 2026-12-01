@@ -118,8 +118,8 @@ impl Build<'_> {
 
   /// Sets the values of the view's root on a node of the root's own type, reporting what it refuses,
   /// then frees that node: the root's values are checked when its code type isn't built. Its
-  /// children aren't added, since the root's type holds content of another type than the code
-  /// type's.
+  /// children aren't added: the checker already checked them against the root's type, and freeing
+  /// the node would free them with it.
   fn check_root_values(&mut self, view: &CheckedView) {
     let Some(root) = view.root else {
       return;
