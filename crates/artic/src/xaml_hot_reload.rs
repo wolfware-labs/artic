@@ -60,9 +60,11 @@ pub struct Reload {
 /// `.xaml` file, once 100 ms pass with no other, posts a task to the UI thread, where the file
 /// loads through a [`Loader`] and `on_reload` gets the result.
 ///
-/// It holds no value: the service lives on the UI thread from [`start`](HotReload::start).
+/// It holds nothing and isn't built: the service lives on the UI thread from
+/// [`start`](HotReload::start).
 #[derive(Debug)]
-pub enum HotReload {}
+#[non_exhaustive]
+pub struct HotReload;
 
 impl HotReload {
   /// Starts watching `dir` and everything under it on the current thread, the UI thread, loading
