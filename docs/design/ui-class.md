@@ -111,7 +111,7 @@ Such a type has no node to create from the tree alone, so `TypeInfo::new` become
 
 The loader builds a code type the way the compiled `build` does instead, through `TypeInfo::from_view: Option<fn(&mut UiTree, &dyn Fn(&str) -> Option<NodeId>) -> Result<NodeId, Vec<ViewError>>>`. `#[ui_class]` passes the compiled module to the derive (`#[ui(view = login_view)]`), whose thunk calls the compiled `View::from_nodes(tree, lookup)`, then `LoginView::new(ui)`, then allocates the node; every other type keeps `None`, and so does every type without artic-registry's `access` feature, as `PropertyInfo::access` does. `from_nodes` looks each field up by its raw name (`email`, `r#type`), takes a typed handle with `UiTree::handle::<T>`, and returns a `ViewError` for every field with no node (`Missing`) or a node of another type (`WrongType`). The loader:
 
-1. finds the code type with `Registry::type_by_rust_path`, and reports "`<path>` isn't a registered type" at the code type when the registry doesn't hold it or holds it without `from_view` (its crate isn't linked, or `access` is off);
+1. finds the code type with `Registry::type_by_rust_path`, and reports "`<path>` isn't a registered type" at the code type when the registry doesn't hold it (its crate isn't linked into the app), and "`<path>` isn't a view's code type" when it holds it without `from_view` (a type `#[ui_class]` didn't make, such as an element; artic-view-loader turns `access` on, so every code type it can find has `from_view`);
 2. builds every element but the root, children first;
 3. only when nothing failed so far, calls `from_view` with a lookup over the view's names, reporting a missing field at the code type and a node of another type at its name;
 4. sets the root element's properties on the code-type node through the root type's property access, adds the root's children through the code type's own content, whose refusal says a code type takes the content of the root its view was compiled with, then sets the attached properties; when the code type isn't built (step 1 or 3 reported an error, or an earlier error skipped step 3), it sets the same properties and attached properties on a node of the root element's own type instead, without its children, reports what that node refuses and frees it, so the root's values are still checked;
@@ -193,7 +193,7 @@ Two checks keep the struct and the file together:
 | An item beside the struct already named like its module (`login_view`) | rustc, as a duplicate name | the struct |
 | No compiled file, a crate without a build script, or a view outside the crate | `#[ui_class]` | the path string |
 | A type whose `TypeInfo::new` is `None` used as an element: a code type as built from its own view, any other type with a help line saying it has a required field | view checker | the element |
-| A code type the registry doesn't hold, or holds without `from_view` | runtime loader | the code type |
+| A code type the registry doesn't hold (its crate isn't linked), or a registered type that isn't a code type (no `from_view`) | runtime loader | the code type |
 | A field of the code type the loaded view names no node for | runtime loader | the code type |
 | A name whose node isn't of its field's type | runtime loader | the name |
 | A root value its type refuses, also when the code type can't be built (checked on a node of the root's type) | runtime loader | the value |

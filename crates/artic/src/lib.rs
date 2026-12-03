@@ -17,8 +17,8 @@
 //! - `view-compiler`: `view::compile_dir` and `view::crate_paths()`, which compile a directory of
 //!   views of any UI language to Rust from `build.rs`.
 //! - `view-loader`: the `view` types a runtime loader of any UI language takes, returns, reports
-//!   and fails with: `SourceMap`, `SourceId`, `LoadedView` with its `Names`, `Diagnostics` and
-//!   `RegistryError`.
+//!   and fails with: `SourceMap`, `SourceId`, `LoadedView` with its `Names` and the code type's
+//!   descriptor, `TypeInfo`, `Diagnostics` and `RegistryError`.
 //! - `xaml`: `xaml::namespaces()`, the namespace URIs XAML views use, for `build.rs`.
 //! - `xaml-compiler`: `xaml::compile_dir`, the short form for XAML views. Turns `xaml` and
 //!   `view-compiler` on.
