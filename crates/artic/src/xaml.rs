@@ -160,6 +160,10 @@ macro_rules! __hot_reload {
 /// build script compiled, with `HotReload::start`, so each save of a view loads it again and hands
 /// it to `on_reload`. An app calls it once, in its build closure before it creates a view.
 ///
+/// `on_reload` owns a loaded view's nodes: until #64 swaps it on screen, it attaches the root to
+/// the tree or frees it with `UiTree::free`, as the example does; a view it drops stays in the
+/// tree.
+///
 /// Without the `xaml-hot-reload` feature it evaluates `namespaces` and does nothing else, so an
 /// app builds with the feature off and every view compiled. `on_reload` isn't compiled then, since
 /// the types of its arguments exist only with the feature, which keeps an app without
@@ -172,7 +176,11 @@ macro_rules! __hot_reload {
 /// use artic::xaml::{hot_reload, namespaces};
 ///
 /// let app = artic::App::new(|tree| {
-///   hot_reload!(namespaces(), |_tree, _reload| {});
+///   hot_reload!(namespaces(), |tree, reload| {
+///     if let Ok(view) = reload.result {
+///       tree.free(view.root);
+///     }
+///   });
 ///   artic::element::Application::new().build(tree)
 /// });
 /// # drop(app);
