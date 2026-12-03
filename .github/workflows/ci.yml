@@ -418,6 +418,12 @@ jobs:
         run: |
           scripts/test-check-cargo-locked.sh
           scripts/check-cargo-locked.sh
+      # An app built without `xaml-hot-reload` gets none of hot reload's dependencies.
+      - name: Hot reload dependencies only with their feature
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/test-check-hot-reload-deps.sh
+          scripts/check-hot-reload-deps.sh
       - name: Clippy
         if: ${{ !cancelled() }}
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
