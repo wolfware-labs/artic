@@ -22,7 +22,7 @@ All in `artic-platform`, which depends on `artic-element` to drive the tree as `
 | `Pipeline` | One surface, no host: `prepare` runs layout, the accessibility pass ([accessibility design](accessibility.md), #54) and composition for the surface's root and returns a `Frame`; `present` hands it to the renderer. Owns the surface's `LayoutManager`, `Compositor` and `AccessTree`, and the last `Scene` it presented |
 | `Frame` | The surface's `SurfaceId`, size and scale, the owned `Scene`, and the stats so far. `Send` |
 | `FrameStats` | `{ measured: u32, arranged: u32, recorded: u32, rendered: bool }`, `Copy + Eq + Default` |
-| `Hooks` | Per-stage lists of boxed closures: `before_layout`, `after_present`, `wants_frame`, and `on_error` for a frame that failed |
+| `Hooks` | Lists of boxed closures: per frame stage `before_layout`, `after_present`, `wants_frame`, and `on_error` for a frame that failed; and `after_drain`, which every host call runs when it settles |
 | `Runner<R: Renderer>` | `impl AppHandler`. Owns the `UiTree`, the renderer, the text engine, the `Hooks` and the `ElementTypes` cast table, built once and lent with the engine to every pipeline as `FrameServices`, and per surface its root, latest `SurfaceInfo`, a `needs_frame` mark, and its `Pipeline` |
 | `run(host, runner) -> Result<(), Error>` | Checks `renderer.accepts(host.targets())`, then `host.run(runner)`; returns the first error a frame failed with, if any, or else the host's own error, when the host's `run` returns |
 | `Error` | `Unsupported(TargetKind)`: the renderer can't draw on what the host offers; `Render(RenderError)`: a frame failed; `Host(Box<dyn Error + Send + Sync>)`: the host's loop failed |
@@ -38,12 +38,13 @@ impl Hooks {
   pub fn after_present(&mut self, hook: impl FnMut(&UiTree, NodeId, &FrameStats) + 'static);
   pub fn wants_frame(&mut self, hook: impl FnMut() -> bool + 'static);
   pub fn on_error(&mut self, hook: impl FnMut(&Error) + 'static);
+  pub fn after_drain(&mut self, hook: impl FnMut(&mut UiTree) + 'static);
 }
 ```
 
 The runner owns the tree and lends it to each stage and hook in turn, so the tree, a surface's pipeline and the renderer are borrowed as separate fields, never as one struct, and no hook needs a `RefCell` to reach the tree.
 
-Only stages that run inside a frame are hooks. Features that react to host events, such as the OS color scheme (#118), safe-area and keyboard insets (#147, #150) and platform defaults (#152, #156), arrive with their `HostEvent` variants and their own handlers.
+Hooks are stages of a frame, with one exception: `after_drain` runs at the end of every host call, after its drain, so work another thread posted can reach the tree there, as view hot reload (#63) does: its posted task only records which file changed, and its after-drain hook loads it. Features that react to host events, such as the OS color scheme (#118), safe-area and keyboard insets (#147, #150) and platform defaults (#152, #156), arrive with their `HostEvent` variants and their own handlers.
 
 Each surface has a pipeline of its own because each cache is cleaned per root: `LayoutManager::run` drops what it knew about nodes outside the root it lays out, and `Compositor::compose` drops the fragments it didn't visit, so two windows sharing one would discard each other's work on every frame.
 
@@ -57,7 +58,7 @@ A property write records that work exists and calls nothing: the `HostContext` t
 
 The runner ends every `AppHandler` call by **settling**:
 
-1. **Drain**: `Dispatcher::run_pending()`, then `flush_effects()`, repeated until the queue is empty. `run_pending` flushes effects only after each task it runs, so a write made directly in a callback or a hook, with no task queued, needs the explicit flush; an effect can post a task, hence the repeat.
+1. **Drain**: `Dispatcher::run_pending()`, then `flush_effects()`, repeated until the queue is empty. `run_pending` flushes effects only after each task it runs, so a write made directly in a callback or a hook, with no task queued, needs the explicit flush; an effect can post a task, hence the repeat. Then the `after_drain` hooks run with the tree, and the runner drains again, so their writes and the tasks they post settle in this call.
 2. If `tree.take_pending()` is true, every live surface gets `needs_frame` and a `cx.request_frame`.
 3. **Reconcile**: when `UiTree::structure_generation()` moved since the last check, the runner first checks the `Application`'s shape (only `Surface` children, each a visual child of it, none inside another) and lists its surfaces again; then the host is made to match those surfaces, opening, updating and closing them ([surface design](surface.md) §4), so an `IsOpen` or `Desktop` write from any call reaches the host in the same settle.
 
@@ -105,13 +106,13 @@ A node that isn't an element gets default layers and records nothing. A node lay
 
 | Call | The runner |
 | --- | --- |
-| `started` | settles, so the first reconcile opens each open `Surface` through `cx.windows()` and binds its `SurfaceId` to it ([surface design](surface.md) §4). A host without `Windows`, such as a framebuffer, gets the open surfaces bound in tree order to the surfaces `surface_changed` reports |
+| `started` | installs the host's `Waker` as the dispatcher's wake hook (`Dispatcher::set_wake`), so a `Dispatcher::post` from another thread wakes the loop and its task runs on this thread, then settles, so the first reconcile opens each open `Surface` through `cx.windows()` and binds its `SurfaceId` to it ([surface design](surface.md) §4). A host without `Windows`, such as a framebuffer, gets the open surfaces bound in tree order to the surfaces `surface_changed` reports |
 | `surface_changed` | keeps the new `SurfaceInfo`, marks the surface and requests a frame for it, even when nothing differs from the last report: a surface reported again after `surface_lost`, such as on resume, has lost what the renderer kept for it and must be drawn again. It marks no node layout-dirty: a size change measures the root again because its logical size changed, and a scale change arranges the surface again from its root, snapped to the new device-pixel grid; measures answer from their caches unless the logical size (device size over scale) changed too, which measures the root again like any resize ([surface design](surface.md) §5) |
 | `surface_lost` | calls `renderer.surface_lost`. A `Suspended` loss flags the surface lost and keeps its root, since a resume reports it again; a `Gone` loss forgets it, and when no window but closing ones is left, the runner exits |
 | `event(CloseRequested)` | closes the window and flags the surface closing, so it gets no more frames; the `Gone` loss the host reports after a close releases the renderer's resources and forgets it. The last window closing exits |
 | `event(Suspended)`, `event(Resumed)` | nothing beyond settling; the surfaces come and go through `surface_lost` and `surface_changed` |
 | `event(AccessibilityRequested)` | marks the surface and requests a frame for it, and tells its pipeline that the next accessibility update is full ([accessibility design](accessibility.md) §5) |
-| `woken` | settles; #79 connects the dispatcher's cross-thread `post` here |
+| `woken` | settles, which runs the tasks other threads posted with `Dispatcher::post` |
 
 `AppHandler` calls can't return errors. On `RenderError::SurfaceLost` the runner calls `renderer.surface_lost(id)`, which drops what the renderer kept for the surface (`artic-vello`'s swapchain), then marks the surface and asks for a frame, so the next one rebuilds it. On `RenderError::SurfaceTooLarge`, a surface longer on a side than the renderer can draw (`artic-vello` asks the GPU for its own texture limit rather than wgpu's default of 8192), the runner skips the frame and keeps running: the `on_error` hooks hear of it once, and again only after a frame of that surface has succeeded, so a window dragged back to a size that fits draws again. A frame with no pixels, as in a minimized window, succeeds too, so a too-large window that is minimized and restored is reported again. While a surface is too large, the `wants_frame` hooks ask for no frame for it: a frame skipped at once has no vsync to wait on, so a hook that wants one every frame would spin the loop. A change of the surface's size or content still asks for a frame. Any other render error is passed to every `on_error` hook, and the runner calls `cx.exit()`. `Host::run` returns the host's own error, such as a lost connection to the display server, so `run` hands the host a small private handler around the runner that passes every call on and keeps the first frame error. When the host's `run` returns, `run` returns that error as `Error::Render`, or else the host's error as `Error::Host`, or `Ok(())`: the frame's error wins because it ended the loop. A host whose `run` returns at once, such as a browser's, returns `Ok(())`, so `on_error` is how an app on it learns of a failure. A launcher that wraps the runner in its own handler and calls `Host::run` itself, as the `frames` example does, gets the host's error from it and frame errors through `on_error`.
 

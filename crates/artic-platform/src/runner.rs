@@ -206,6 +206,10 @@ impl<R: Renderer> Runner<R> {
 
   fn settle(&mut self, cx: &mut dyn HostContext) {
     Self::drain();
+    for hook in &mut self.hooks.after_drain {
+      hook(&mut self.tree);
+    }
+    Self::drain();
     if self.tree.take_pending() {
       self.mark_all(cx, None);
     }
@@ -476,7 +480,8 @@ impl<R: Renderer> Runner<R> {
 }
 
 impl<R: Renderer> AppHandler for Runner<R> {
-  fn started(&mut self, cx: &mut dyn HostContext, _waker: Waker) {
+  fn started(&mut self, cx: &mut dyn HostContext, waker: Waker) {
+    Dispatcher::set_wake(move || waker.wake());
     self.settle(cx);
   }
 

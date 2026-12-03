@@ -2,6 +2,7 @@
 
 mod common;
 
+use artic_core::dispatcher::Dispatcher;
 use artic_core::property::Property;
 use artic_core::reactive::{Signal, effect};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
@@ -297,6 +298,70 @@ fn two_hooks_wanting_frames_request_one() {
 
   fixture.frame();
 
+  assert_eq!(fixture.cx.frames, [FIRST]);
+}
+
+// An after-drain hook runs in every host call, once the tasks queued before it have run, and gets
+// the tree.
+#[test]
+fn after_drain_hook_runs_after_each_drain_with_the_tree() {
+  let seen = Rc::new(RefCell::new(Vec::new()));
+  let task_ran = Rc::new(Cell::new(false));
+  let watched = Rc::new(Cell::new(None));
+  let (hook_seen, hook_task_ran, hook_watched) = (Rc::clone(&seen), Rc::clone(&task_ran), Rc::clone(&watched));
+  let mut fixture = Fixture::new(|runner| {
+    runner.hooks().after_drain(move |tree| {
+      let in_tree = hook_watched.get().is_some_and(|node| tree.contains(node));
+      hook_seen.borrow_mut().push((hook_task_ran.get(), in_tree));
+    });
+  });
+  watched.set(Some(fixture.top.id));
+  seen.borrow_mut().clear();
+  let ran = Rc::clone(&task_ran);
+  Dispatcher::post_local(move || ran.set(true));
+
+  fixture.settle();
+
+  assert_eq!(*seen.borrow(), [(true, true)]);
+}
+
+// A write an after-drain hook makes asks for a frame in the same call.
+#[test]
+fn after_drain_write_requests_a_frame() {
+  let color = Rc::new(Cell::new(None));
+  let hook_color = Rc::clone(&color);
+  let mut fixture = Fixture::new(|runner| {
+    runner.hooks().after_drain(move |_| {
+      if let Some(property) = hook_color.take() {
+        common::set_color(property, 0x00ff00);
+      }
+    });
+  });
+  color.set(Some(fixture.top.color));
+
+  fixture.settle();
+
+  assert_eq!(fixture.cx.frames, [FIRST]);
+}
+
+// A task an after-drain hook posts runs in the same call, and its write asks for a frame.
+#[test]
+fn task_posted_by_an_after_drain_hook_runs_in_the_same_call() {
+  let color = Rc::new(Cell::new(None::<Property<u32>>));
+  let hook_color = Rc::clone(&color);
+  let mut fixture = Fixture::new(|runner| {
+    runner.hooks().after_drain(move |_| {
+      if let Some(property) = hook_color.take() {
+        Dispatcher::post_local(move || property.set(0x00ff00));
+      }
+    });
+  });
+  color.set(Some(fixture.top.color));
+
+  fixture.settle();
+
+  assert_eq!(fixture.top.color.get(), 0x00ff00);
+  assert!(Dispatcher::is_idle());
   assert_eq!(fixture.cx.frames, [FIRST]);
 }
 
