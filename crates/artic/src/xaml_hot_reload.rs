@@ -74,8 +74,13 @@ impl HotReload {
   /// Hot reload is a development aid that never stops the app: with no `dir`, or when the loader
   /// or the watcher can't be made, nothing is watched, the reason is logged, and every view builds
   /// through its compiled `build`.
+  ///
+  /// It runs in debug builds only: in a release build `start` watches nothing, as with no `dir`.
+  /// That's the facade's own build, which Cargo builds with the app's profile; a custom profile
+  /// that turns `debug_assertions` on for the app and off for its dependencies, or the reverse,
+  /// follows the facade's.
   pub fn start(namespaces: NamespaceMap, dir: Option<impl AsRef<Path>>, on_reload: impl FnMut(&mut UiTree, Reload) + 'static) {
-    let service = match dir {
+    let service = match dir.filter(|_| cfg!(debug_assertions)) {
       Some(dir) => match Service::new(namespaces, dir.as_ref(), Box::new(on_reload)) {
         Ok(service) => Some(service),
         Err(error) => {
@@ -84,7 +89,7 @@ impl HotReload {
         }
       },
       None => {
-        log::debug!("view hot reload is off: the app's build script compiled no views folder");
+        log::debug!("view hot reload is off: this is a release build, or no views folder was compiled");
         None
       }
     };

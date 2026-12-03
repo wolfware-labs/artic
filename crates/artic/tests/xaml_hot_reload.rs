@@ -522,7 +522,7 @@ fn without_a_folder_start_logs_why() {
     logged(),
     [(
       Level::Debug,
-      "view hot reload is off: the app's build script compiled no views folder".to_owned()
+      "view hot reload is off: this is a release build, or no views folder was compiled".to_owned()
     )]
   );
 }
