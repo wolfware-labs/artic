@@ -385,6 +385,7 @@ dependencies = [
  "artic-render",
  "artic-test-fonts",
  "artic-text",
+ "codspeed-criterion-compat",
  "pretty_assertions",
  "static_assertions",
  "thiserror 2.0.21",

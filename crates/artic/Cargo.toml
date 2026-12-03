@@ -53,5 +53,10 @@ name = "xaml_load"
 harness = false
 required-features = ["xaml-runtime"]
 
+[[bench]]
+name = "xaml_hot_reload"
+harness = false
+required-features = ["xaml-hot-reload"]
+
 [lints]
 workspace = true

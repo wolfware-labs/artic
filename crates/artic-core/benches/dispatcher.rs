@@ -1,0 +1,52 @@
+// What another thread's work costs the UI thread on its way in: `Dispatcher::post` of a batch of
+// 100 tasks, then the `run_pending` that moves them onto the local queue and runs them, each one
+// followed by an effects flush. The bench posts from the thread that installed the wake hook, so
+// the posting thread's handoff is timed without a second thread's scheduling noise.
+//
+// Compare against main as the reactive benches do:
+//
+//   cargo bench -p artic-core --bench dispatcher -- --save-baseline main
+//   cargo bench -p artic-core --bench dispatcher -- --baseline main
+//
+// The bench installs its own wake hook, since under CodSpeed each bench runs in a process of its
+// own, and checks once, before it's timed, that a batch runs every task and wakes once per post.
+
+use artic_core::dispatcher::Dispatcher;
+use criterion::{Criterion, criterion_group, criterion_main};
+use std::hint::black_box;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// The tasks one batch posts.
+const BATCH: u64 = 100;
+
+/// Posts a batch of tasks that each bump `ran`, then runs them.
+fn post_batch(ran: &Arc<AtomicU64>) {
+  for _ in 0..BATCH {
+    let ran = Arc::clone(ran);
+    Dispatcher::post(move || {
+      ran.fetch_add(1, Ordering::Relaxed);
+    });
+  }
+  Dispatcher::run_pending();
+}
+
+/// A batch of posted tasks run on the thread that owns them.
+fn post(c: &mut Criterion) {
+  let wakes = Arc::new(AtomicU64::new(0));
+  let hook_wakes = Arc::clone(&wakes);
+  Dispatcher::set_wake(move || {
+    hook_wakes.fetch_add(1, Ordering::Relaxed);
+  });
+  let ran = Arc::new(AtomicU64::new(0));
+  post_batch(&ran);
+  assert_eq!(ran.load(Ordering::Relaxed), BATCH);
+  assert_eq!(wakes.load(Ordering::Relaxed), BATCH);
+
+  let mut group = c.benchmark_group("dispatcher");
+  group.bench_function("post", |b| b.iter(|| post_batch(black_box(&ran))));
+  group.finish();
+}
+
+criterion_group!(dispatcher, post);
+criterion_main!(dispatcher);
