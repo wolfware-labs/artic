@@ -297,7 +297,7 @@ The loader is `artic::xaml::Loader`, which the facade's `xaml-runtime` feature a
 
 ### Hot reload
 
-- With `--features xaml-hot-reload`, the app watches its `views/` directory (`notify` crate): the folder its build script compiled, whose absolute path `compile_dir` hands the app as `ARTIC_VIEWS_DIR`. An app starts `artic::xaml::HotReload` once, with `artic::xaml::hot_reload!(namespaces, on_reload)` in its build closure before it creates a view; without the feature the call does nothing. At startup a code type's `create` builds a view under the folder from its file, through the loader, and through its compiled `build` when the view is outside the folder or its load fails, which `on_reload` hears of.
+- With `--features xaml-hot-reload`, the app watches its `views/` directory (`notify` crate): the folder its build script compiled, whose absolute path `compile_dir` hands the app as `ARTIC_VIEWS_DIR`. An app starts `artic::xaml::HotReload` once, with `artic::xaml::hot_reload!(namespaces, on_reload)` in its build closure before it creates a view; without the feature the call does nothing. Hot reload runs in debug builds only: in a release build with the feature on, the call does nothing either and a code type's `create` names no source file, so the binary holds no path of the machine it was built on. At startup a code type's `create` builds a view under the folder from its file, through the loader, and through its compiled `build` when the view is outside the folder or its load fails, which `on_reload` hears of.
 - The watcher thread holds only paths. Each burst of writes to a `.xaml` file, once 100 ms pass with no other write to it, posts a task with `Dispatcher::post` that marks the file due; the runner's after-drain hook then loads it on the UI thread and hands `on_reload` a `Reload`: the file, its own `SourceMap`, and the loaded view or every problem it has. A failed load, or one whose root is no longer the view's code type, leaves no node in the tree. Each load is logged at debug level (`log` crate) with the file and its time.
 - Putting a reloaded view on screen comes with #64: it rebuilds only that view's subtree, re-attaches the same view-model instance and `x:Name` bindings, restores focus and scroll offsets where the named element still exists, and swaps the subtree in place. On parse/resolve failure the old subtree stays and the diagnostic is shown in an overlay (#65).
 - Reload is view-scoped, not tree-scoped: parent state (navigation, other views) is untouched.
@@ -310,7 +310,7 @@ The loader is `artic::xaml::Loader`, which the facade's `xaml-runtime` feature a
 | --- | --- | --- | --- |
 | `cargo run` (debug, default features) | compiled | typed | off |
 | `cargo run --features xaml-hot-reload` | interpreted for files under watch; compiled fallback | accessor tables, all view-models | on |
-| `cargo build --release` | compiled | typed | off; `xaml-runtime` can still load external files, binding only to exposed view-models |
+| `cargo build --release` | compiled | typed | off, with `xaml-hot-reload` too (debug builds only); `xaml-runtime` can still load external files, binding only to exposed view-models |
 
 ### Open questions
 

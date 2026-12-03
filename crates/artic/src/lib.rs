@@ -26,8 +26,8 @@
 //!   `view-loader` on. Load only files from a trusted source: limits on untrusted input come with
 //!   #72.
 //! - `xaml-hot-reload`: turns `xaml-runtime` on and adds `xaml::HotReload` and `xaml::hot_reload!`,
-//!   which watch the app's views folder and load each view saved there again, for development
-//!   builds.
+//!   which watch the app's views folder and load each view saved there again, in debug builds
+//!   only: release builds compile it out.
 //!
 //! The `testing` feature adds hot reload's watcher parts and a count of its watcher threads, for
 //! the facade's own tests and benches; it isn't part of the stable API.
