@@ -9,6 +9,7 @@
 use super::{Loader, NamespaceMap};
 use crate::view::{Diagnostics, LoadedView, SourceMap};
 use artic_core::dispatcher::Dispatcher;
+use artic_core::error::Chain;
 use artic_core::tree::{Handle, NodeId, UiTree};
 use artic_diagnostics::{Diagnostic, SourceId, Span};
 use artic_element::ElementKind;
@@ -79,7 +80,7 @@ impl HotReload {
       Some(dir) => match Service::new(namespaces, dir.as_ref(), Box::new(on_reload)) {
         Ok(service) => Some(service),
         Err(error) => {
-          log::warn!("view hot reload is off for {}: {error}", dir.as_ref().display());
+          log::warn!("view hot reload is off for {}: {}", dir.as_ref().display(), Chain(&*error));
           None
         }
       },
@@ -285,7 +286,7 @@ pub fn watch(events: &Receiver<notify::Result<Event>>, mut post: impl FnMut(Path
           debounce.push(file, now);
         }
       }
-      Ok(Err(error)) => log::debug!("watching views failed: {error}"),
+      Ok(Err(error)) => log::debug!("watching views failed: {}", Chain(&error)),
       Err(RecvTimeoutError::Timeout) => {}
       Err(RecvTimeoutError::Disconnected) => return,
     }

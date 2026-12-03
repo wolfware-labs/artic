@@ -10,7 +10,8 @@ repository.workspace = true
 
 [features]
 default = []
-# Adds hot reload's watcher parts, when hot reload is on, for the facade's own tests and benches.
+# Adds hot reload's watcher parts and a count of its watcher threads, when hot reload is on, for the
+# facade's own tests and benches.
 testing = []
 xaml = ["dep:artic-xaml"]
 view-compiler = ["dep:artic-view-compiler", "dep:artic-diagnostics"]
