@@ -123,6 +123,10 @@ jobs:
       # itself; the fixture app alone builds it off, as an app does by default.
       - name: Test the fixture app with hot reload off
         run: cargo test --locked -p artic-xaml-compiler-fixture-app
+      # Hot reload runs only in an app's debug builds: in release, with the feature on, the fixture
+      # app's test binary must hold neither its views folder nor a view's source path.
+      - name: Test a release build with hot reload
+        run: cargo test --locked --release -p artic -p artic-xaml-compiler-fixture-app --test release
       - name: Keep the golden diffs
         if: failure()
         uses: ./.github/actions/keep-goldens

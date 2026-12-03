@@ -136,14 +136,18 @@ pub use reload::testing;
 pub use reload::{HotReload, Reload};
 
 /// `hot_reload!` with the `xaml-hot-reload` feature: starts [`HotReload`] on the app's views
-/// folder.
+/// folder in the app's debug builds, and evaluates `namespaces` only in its release builds. The
+/// `cfg` attributes are part of the expansion, so the app's profile decides.
 #[cfg(feature = "xaml-hot-reload")]
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __hot_reload {
-  ($namespaces:expr, $on_reload:expr $(,)?) => {
-    $crate::xaml::HotReload::start($namespaces, ::core::option_env!("ARTIC_VIEWS_DIR"), $on_reload)
-  };
+  ($namespaces:expr, $on_reload:expr $(,)?) => {{
+    #[cfg(debug_assertions)]
+    $crate::xaml::HotReload::start($namespaces, ::core::option_env!("ARTIC_VIEWS_DIR"), $on_reload);
+    #[cfg(not(debug_assertions))]
+    let _ = $namespaces;
+  }};
 }
 
 /// `hot_reload!` without the `xaml-hot-reload` feature: evaluates `namespaces` only.
@@ -159,6 +163,10 @@ macro_rules! __hot_reload {
 /// Starts view hot reload: `hot_reload!(namespaces, on_reload)` watches the views folder the app's
 /// build script compiled, with `HotReload::start`, so each save of a view loads it again and hands
 /// it to `on_reload`. An app calls it once, in its build closure before it creates a view.
+///
+/// Hot reload runs in debug builds only: in the app's release builds, with the feature on, the call
+/// evaluates `namespaces` and does nothing else, as without the feature, and its views name no
+/// source file, so the binary holds no path of the machine it was built on.
 ///
 /// `on_reload` owns a loaded view's nodes: until #64 swaps it on screen, it attaches the root to
 /// the tree or frees it with `UiTree::free`, as the example does; a view it drops stays in the

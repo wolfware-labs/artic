@@ -15,12 +15,18 @@ pub fn create_view<T: ElementKind>(tree: &mut UiTree, file: &str, build: fn(&mut
 }
 
 /// The source file of the view at `$view`, a path in the crate, for [`create_view`]: its absolute
-/// path, which hot reload loads it from.
+/// path, which hot reload loads it from, in the app's debug builds, and empty in its release
+/// builds, so they hold no path of the machine they were built on. The `cfg` attributes are part
+/// of the expansion, so the app's profile decides.
 #[cfg(feature = "xaml-hot-reload")]
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __view_file {
-  ($view:literal) => {
-    ::core::concat!(::core::env!("CARGO_MANIFEST_DIR"), "/", $view)
-  };
+  ($view:literal) => {{
+    #[cfg(debug_assertions)]
+    const FILE: &str = ::core::concat!(::core::env!("CARGO_MANIFEST_DIR"), "/", $view);
+    #[cfg(not(debug_assertions))]
+    const FILE: &str = "";
+    FILE
+  }};
 }

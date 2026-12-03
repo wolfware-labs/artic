@@ -27,6 +27,7 @@ CI runs these on every pull request. Run them locally before pushing:
 | Facade lints | `cargo clippy -p artic --all-targets --all-features -- -D warnings`, then the same without `--all-features` (the runtime loader without `view-compiler`), then `cargo clippy -p artic --features view-compiler -- -D warnings` and the same with `--features view-loader` (each back end's feature alone) | Lint |
 | Facade features | `cargo test -p artic --all-features` | Test (Ubuntu) |
 | Hot reload off | `cargo test -p artic-xaml-compiler-fixture-app` and `cargo clippy -p artic-xaml-compiler-fixture-app --all-targets -- -D warnings` (the workspace runs turn the facade's `xaml-hot-reload` on; the fixture app alone builds it off, as an app does by default) | Test (Ubuntu), Lint |
+| Hot reload in release (hot reload runs only in debug builds: a release test binary with the feature on holds no views path) | `cargo test --release -p artic -p artic-xaml-compiler-fixture-app --test release` | Test (Ubuntu) |
 | Host examples | `cargo run -p artic-examples --example smoke` (with `ARTIC_SMOKE_FRAMES=60`), `--example frames` and `--example hello` (with `ARTIC_HELLO_SECONDS=3`) | Test (Windows, macOS, Ubuntu: under X11 and Wayland) |
 | Layering | `cargo test -p docs-check --test layers` and `cargo deny check bans` | Docs, Test, Deny |
 | UI-language neutral | `scripts/check-ui-neutral.sh` and its self-test, `scripts/test-check-ui-neutral.sh` | Lint |
