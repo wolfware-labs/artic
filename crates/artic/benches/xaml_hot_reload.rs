@@ -27,10 +27,11 @@ use artic::controls::Border;
 use artic::core::tree::{Handle, UiTree};
 use artic::element::Application;
 use artic::layout::geometry::Thickness;
-use artic::render::{RenderError, Renderer, Scene, SurfaceId, SurfaceView, TargetKind};
+use artic::render::TargetKind;
 use artic::xaml::testing::Debounce;
 use artic::xaml::{HotReload, namespaces};
-use artic_platform::{AppHandler, Host, HostContext, Waker};
+use artic_platform::{AppHandler, Host, Waker};
+use common::{Blank, Idle, padding};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use std::cell::Cell;
 use std::convert::Infallible;
@@ -38,6 +39,9 @@ use std::hint::black_box;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+
+#[path = "../tests/common/mod.rs"]
+mod common;
 
 const BORDER: &str = include_str!("../../artic-xaml-lang/tests/fixtures/border.xaml");
 
@@ -49,11 +53,6 @@ fn compiled_card(tree: &mut UiTree) -> Handle<Border> {
 /// Builds the view of `file` as a code type's generated `create` does.
 fn create_card(tree: &mut UiTree, file: &str) -> Handle<Border> {
   artic::__private::create_view(tree, file, compiled_card)
-}
-
-/// The padding of the border at `handle`.
-fn padding(tree: &UiTree, handle: Handle<Border>) -> Thickness {
-  tree.get_as::<Border>(handle.id()).expect("a border").padding.get()
 }
 
 /// A view under the watched folder and one outside it, built through `create`.
@@ -101,15 +100,6 @@ struct Timing<'a> {
   reloads: Rc<Cell<u32>>,
 }
 
-/// The timing host's context, which nothing is asked of.
-struct Context;
-
-impl HostContext for Context {
-  fn request_frame(&mut self, _surface: SurfaceId) {}
-
-  fn exit(&mut self) {}
-}
-
 impl Host for Timing<'_> {
   type Error = Infallible;
 
@@ -118,30 +108,14 @@ impl Host for Timing<'_> {
   }
 
   fn run(self, mut app: impl AppHandler + 'static) -> Result<(), Infallible> {
-    app.started(&mut Context, Waker::new(|| {}));
-    app.woken(&mut Context);
+    app.started(&mut Idle, Waker::new(|| {}));
+    app.woken(&mut Idle);
     assert_eq!(self.reloads.get(), 0, "an idle settle hands on_reload nothing");
     let mut group = self.criterion.benchmark_group("xaml_hot_reload");
-    group.bench_function("idle_settle", |b| b.iter(|| app.woken(&mut Context)));
+    group.bench_function("idle_settle", |b| b.iter(|| app.woken(&mut Idle)));
     group.finish();
     Ok(())
   }
-}
-
-/// A renderer that draws nothing.
-#[derive(Debug)]
-struct Nothing;
-
-impl Renderer for Nothing {
-  fn accepts(&self, kind: TargetKind) -> bool {
-    kind == TargetKind::Pixels
-  }
-
-  fn render(&mut self, _scene: &Scene, _surface: SurfaceView<'_>) -> Result<(), RenderError> {
-    Ok(())
-  }
-
-  fn surface_lost(&mut self, _surface: SurfaceId) {}
 }
 
 /// The settle of an app that runs hot reload with no file due.
@@ -155,7 +129,7 @@ fn idle_settle(c: &mut Criterion) {
     Application::new().build(tree)
   });
   let host = Timing { criterion: c, reloads };
-  artic::run(host, Nothing, app).expect("the run ends");
+  artic::run(host, Blank, app).expect("the run ends");
 }
 
 /// The files of one burst.

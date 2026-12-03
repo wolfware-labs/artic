@@ -6,14 +6,17 @@
 
 #![cfg(feature = "xaml-hot-reload")]
 
+mod common;
+
 use artic::App;
 use artic::controls::Border;
 use artic::core::tree::{Handle, UiTree};
 use artic::element::Application;
 use artic::layout::geometry::Thickness;
-use artic::render::{RenderError, Renderer, Scene, SurfaceView, TargetKind};
+use artic::render::TargetKind;
 use artic::xaml::{HotReload, Reload, namespaces};
-use artic_platform::{AppHandler, Host, HostContext, Waker};
+use artic_platform::{AppHandler, Host, Waker};
+use common::{Blank, Idle, padding};
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
 use std::convert::Infallible;
@@ -60,11 +63,6 @@ fn compiled() -> usize {
 /// its `build`.
 fn create_card(tree: &mut UiTree, file: &Path) -> Handle<Border> {
   artic::__private::create_view(tree, file.to_str().expect("a UTF-8 path"), compiled_card)
-}
-
-/// The padding of the border at `handle`.
-fn padding(tree: &UiTree, handle: Handle<Border>) -> Thickness {
-  tree.get_as::<Border>(handle.id()).expect("a border").padding.get()
 }
 
 /// A temporary folder holding `views/`, with the file `name` in each of them written as `text`.
@@ -120,6 +118,16 @@ fn only_views_under_the_watched_folder_build_from_their_files() {
   assert_eq!(padding(&tree, inside), Thickness::uniform(8.0));
 }
 
+// With hot reload, the facade's `view_file!` gives a view's path under the crate's folder, in place
+// of artic-element's empty one, so `create` can find the file.
+#[test]
+fn view_file_is_under_the_crate_folder() {
+  assert_eq!(
+    Path::new(artic::__private::view_file!("src/views/card.ui")),
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/views/card.ui")
+  );
+}
+
 // Without a views folder, as in an app whose build script compiles none, every view builds through
 // its compiled `build`.
 #[test]
@@ -168,15 +176,6 @@ struct Watching {
   script: Box<dyn FnOnce(&mut Loop<'_>)>,
 }
 
-/// The watching host's context, which nothing is asked of.
-struct Context;
-
-impl HostContext for Context {
-  fn request_frame(&mut self, _surface: artic::render::SurfaceId) {}
-
-  fn exit(&mut self) {}
-}
-
 /// The loop a script drives: the app, and the wakes its waker sent.
 struct Loop<'a> {
   app: &'a mut dyn AppHandler,
@@ -193,7 +192,7 @@ impl Loop<'_> {
         return;
       }
       if self.woken.recv_timeout(left).is_ok() {
-        self.app.woken(&mut Context);
+        self.app.woken(&mut Idle);
       }
     }
   }
@@ -209,7 +208,7 @@ impl Host for Watching {
   fn run(self, mut app: impl AppHandler + 'static) -> Result<(), Infallible> {
     let (wake, woken) = mpsc::channel();
     app.started(
-      &mut Context,
+      &mut Idle,
       Waker::new(move || {
         let _ = wake.send(());
       }),
@@ -217,22 +216,6 @@ impl Host for Watching {
     (self.script)(&mut Loop { app: &mut app, woken });
     Ok(())
   }
-}
-
-/// A renderer that draws nothing.
-#[derive(Debug)]
-struct Nothing;
-
-impl Renderer for Nothing {
-  fn accepts(&self, kind: TargetKind) -> bool {
-    kind == TargetKind::Pixels
-  }
-
-  fn render(&mut self, _scene: &Scene, _surface: SurfaceView<'_>) -> Result<(), RenderError> {
-    Ok(())
-  }
-
-  fn surface_lost(&mut self, _surface: artic::render::SurfaceId) {}
 }
 
 /// Runs an app that watches `views` and builds the card `views/card.xaml`, with `on_reload` and
@@ -258,7 +241,7 @@ fn run_watching(
   let host = Watching {
     script: Box::new(move |main| script(main, &seen)),
   };
-  artic::run(host, Nothing, app).expect("the run ends");
+  artic::run(host, Blank, app).expect("the run ends");
 }
 
 /// Writes `text` to `file` `times` times, 10 ms apart.

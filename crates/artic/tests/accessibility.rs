@@ -2,18 +2,19 @@
 // reader reads it, over headless frames. Every update goes through accesskit_consumer, which panics
 // on an update the OS adapters would reject.
 
+mod common;
+
 use accesskit::{Node, Role, TreeUpdate};
 use accesskit_consumer::{NodeRef, TreeChangeHandler};
 use artic::controls::{Border, StackPanel, TextBlock};
 use artic::element::{Application, Surface, Visibility};
 use artic::prelude::*;
-use artic::render::{
-  Color, PhysicalSize, PixelBuffer, PixelFormat, RenderError, Renderer, Scene, SurfaceId, SurfaceView, Target, TargetKind,
-};
+use artic::render::{Color, PhysicalSize, PixelBuffer, PixelFormat, SurfaceId, Target};
 use artic::{NodeId, Property};
 use artic_platform::{
   Accessibility, AppHandler, DisplayId, FrameStats, HostContext, HostEvent, Runner, SurfaceInfo, Waker, WindowDesc, Windows,
 };
+use common::Blank;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
@@ -61,21 +62,6 @@ impl Accessibility for Reader {
   fn update(&mut self, _surface: SurfaceId, update: TreeUpdate) {
     self.updates.push(update);
   }
-}
-
-/// A renderer that draws nothing, on pixel buffers.
-struct Blank;
-
-impl Renderer for Blank {
-  fn accepts(&self, kind: TargetKind) -> bool {
-    kind == TargetKind::Pixels
-  }
-
-  fn render(&mut self, _scene: &Scene, _surface: SurfaceView<'_>) -> Result<(), RenderError> {
-    Ok(())
-  }
-
-  fn surface_lost(&mut self, _surface: SurfaceId) {}
 }
 
 /// Takes the consumer's change notices and does nothing with them: the consumer's own checks are

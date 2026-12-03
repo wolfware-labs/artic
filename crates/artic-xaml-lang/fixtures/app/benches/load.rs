@@ -18,9 +18,12 @@
 // the registry finds it without `from_view`, the loader reports it isn't a view's code type, and
 // the root's values are checked on a `UserControl` the loader frees.
 //
-// `create/compiled` builds the same view through its code type's generated `create`, the compiled
-// path an app without hot reload runs: `create` calls the `create_view` of `artic::__private`,
-// which passes straight to the compiled `build`.
+// `create/compiled` builds the same view through its code type's generated `create`, which calls
+// the `create_view` of `artic::__private` and builds through the compiled `build`, as an app does
+// with no views folder watched. A build of this package alone gets the facade without hot reload,
+// whose `create_view` passes straight to `build`; a build of the whole workspace, as CodSpeed's
+// `cargo codspeed build` is, gets it with `xaml-hot-reload` through the facade's dependency on
+// itself, so `create_view` first finds that no hot reload runs on the thread.
 //
 // The bench checks once, before it's timed, that the view loads with its code type at the root,
 // that the edited view reports both problems, that the view naming `TextBlock` reports it alone,

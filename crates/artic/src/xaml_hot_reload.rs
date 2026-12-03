@@ -142,7 +142,12 @@ impl HotReload {
     };
     match &result {
       Ok(_) => log::debug!("loaded {} in {:?}", file.display(), started.elapsed()),
-      Err(diagnostics) => log::debug!("{} has {} problems", file.display(), diagnostics.len()),
+      Err(diagnostics) => log::debug!(
+        "{} has {} problems, found in {:?}",
+        file.display(),
+        diagnostics.len(),
+        started.elapsed()
+      ),
     }
     Reload { file, sources, result }
   }
@@ -196,10 +201,10 @@ pub(crate) fn create_view<T: ElementKind>(tree: &mut UiTree, file: &str, build: 
   let Some(reload) = reload else {
     return build(tree);
   };
-  if let Ok(view) = &reload.result
-    && let Some(handle) = tree.handle::<T>(view.root)
-  {
-    return handle;
+  if let Ok(view) = &reload.result {
+    return tree
+      .handle::<T>(view.root)
+      .expect("`check_root` keeps only a view whose root is a `T`");
   }
   report(tree, reload);
   build(tree)
@@ -320,17 +325,10 @@ impl Debounce {
     self.due.values().min().copied()
   }
 
-  /// Removes and returns the files due at `now`.
+  /// Removes and returns the files due at `now`, in path order.
   pub fn take_due(&mut self, now: Instant) -> Vec<PathBuf> {
-    let due: Vec<PathBuf> = self
-      .due
-      .iter()
-      .filter(|(_, at)| **at <= now)
-      .map(|(path, _)| path.clone())
-      .collect();
-    for path in &due {
-      self.due.remove(path);
-    }
+    let mut due: Vec<PathBuf> = self.due.extract_if(|_, at| *at <= now).map(|(path, _)| path).collect();
+    due.sort();
     due
   }
 }
@@ -394,6 +392,20 @@ mod tests {
     assert_eq!(debounce.take_due(start + Duration::from_millis(100)), [card]);
     assert_eq!(debounce.next_due().map(|due| millis(start, due)), Some(190));
     assert_eq!(debounce.take_due(start + Duration::from_millis(190)), [list]);
+  }
+
+  // Files due together come out in path order, whatever order they changed in.
+  #[test]
+  fn files_due_together_come_in_path_order() {
+    let start = Instant::now();
+    let files: Vec<PathBuf> = (0..8).map(|index| PathBuf::from(format!("views/{index}.xaml"))).collect();
+    let mut debounce = Debounce::default();
+
+    for file in files.iter().rev() {
+      debounce.push(file.clone(), start);
+    }
+
+    assert_eq!(debounce.take_due(start + INTERVAL), files);
   }
 
   // With nothing changed, nothing is due and the thread has no deadline to wait for.
