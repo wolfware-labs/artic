@@ -25,6 +25,9 @@
 //! - `xaml-runtime`: `xaml::Loader`, which loads XAML views at run time. Turns `xaml` and
 //!   `view-loader` on. Load only files from a trusted source: limits on untrusted input come with
 //!   #72.
+//! - `xaml-hot-reload`: turns `xaml-runtime` on and adds `xaml::HotReload` and `xaml::hot_reload!`,
+//!   which watch the app's views folder and load each view saved there again, for development
+//!   builds.
 
 #![deny(unused_crate_dependencies)]
 
