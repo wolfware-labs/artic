@@ -76,7 +76,13 @@ impl HotReload {
   /// or the watcher can't be made, nothing is watched, the reason is logged, and every view builds
   /// through its compiled `build`.
   pub fn start(namespaces: NamespaceMap, dir: Option<impl AsRef<Path>>, on_reload: impl FnMut(&mut UiTree, Reload) + 'static) {
-    let service = dir.and_then(|dir| HotReload::new(namespaces, dir.as_ref(), Box::new(on_reload)));
+    let service = match dir {
+      Some(dir) => HotReload::new(namespaces, dir.as_ref(), Box::new(on_reload)),
+      None => {
+        log::debug!("view hot reload is off: the app's build script compiled no views folder");
+        None
+      }
+    };
     SERVICE.with(|current| current.replace(service));
   }
 
