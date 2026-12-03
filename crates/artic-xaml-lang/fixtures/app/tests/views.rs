@@ -76,6 +76,31 @@ fn build_returns_code_type_root() {
   assert_eq!(login.get(&tree).attempts, 0);
 }
 
+// An app that calls `hot_reload!` before `create` gets the same view with the facade's hot reload
+// on, as in a workspace build, where the service loads it from the compiled folder, and off, as in
+// this crate's own build, where the call does nothing and the view builds compiled.
+#[test]
+fn create_after_hot_reload_builds_the_same_view() {
+  thread_local! {
+    static RELOADS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+  }
+  let mut tree = UiTree::new();
+  artic::xaml::hot_reload!(namespaces(), |_tree, _reload| RELOADS
+    .with(|count| count.set(count.get() + 1)));
+
+  let login = LoginView::create(&mut tree);
+
+  assert_eq!(tree.len(), 5);
+  assert_eq!(tree.children(TreeKind::Logical, login.id()).count(), 1);
+  assert_eq!(login.get(&tree).layout.margin.get(), Thickness::uniform(16.0));
+  assert_eq!(email(login.get(&tree)).get(&tree).text.get(), "Email");
+  assert_eq!(
+    RELOADS.with(std::cell::Cell::get),
+    0,
+    "the view loads, so nothing is reported"
+  );
+}
+
 // The code type's handles are the panel's children, in document order, with the markup's text:
 // one reached from another module through its `pub(crate)` field, one through the code type's
 // own module, and one `pub` field named by a keyword.
