@@ -80,21 +80,28 @@ impl HotReload {
   /// that turns `debug_assertions` on for the app and off for its dependencies, or the reverse,
   /// follows the facade's.
   pub fn start(namespaces: NamespaceMap, dir: Option<impl AsRef<Path>>, on_reload: impl FnMut(&mut UiTree, Reload) + 'static) {
-    let service = match dir.filter(|_| cfg!(debug_assertions)) {
-      Some(dir) => match Service::new(namespaces, dir.as_ref(), Box::new(on_reload)) {
-        Ok(service) => Some(service),
-        Err(error) => {
-          log::warn!("view hot reload is off for {}: {}", dir.as_ref().display(), Chain(&error));
-          None
-        }
-      },
-      None => {
-        log::debug!("view hot reload is off: this is a release build, or no views folder was compiled");
+    let dir = dir.as_ref().map(AsRef::as_ref).filter(|_| cfg!(debug_assertions));
+    start_service(namespaces, dir, Box::new(on_reload));
+  }
+}
+
+/// Puts the service watching `dir` on the current thread, in place of the last one, or none when
+/// there's no `dir` or the service can't be made, logging why.
+fn start_service(namespaces: NamespaceMap, dir: Option<&Path>, on_reload: OnReload) {
+  let service = match dir {
+    Some(dir) => match Service::new(namespaces, dir, on_reload) {
+      Ok(service) => Some(service),
+      Err(error) => {
+        log::warn!("view hot reload is off for {}: {}", dir.display(), Chain(&error));
         None
       }
-    };
-    SERVICE.with(|current| current.replace(service));
-  }
+    },
+    None => {
+      log::debug!("view hot reload is off: this is a release build, or no views folder was compiled");
+      None
+    }
+  };
+  SERVICE.with(|current| current.replace(service));
 }
 
 /// Why hot reload can't start on a folder: which step failed, with its cause.
@@ -364,7 +371,16 @@ impl Debounce {
 pub mod testing {
   use std::sync::atomic::{AtomicUsize, Ordering};
 
+  use super::{NamespaceMap, Reload, UiTree, start_service};
+  use std::path::Path;
+
   pub use super::{Debounce, changed_views, mark_due, watch};
+
+  /// Starts hot reload as [`HotReload::start`](super::HotReload::start) does, in every build: the
+  /// benches run in the `bench` profile, which has no debug assertions.
+  pub fn start(namespaces: NamespaceMap, dir: Option<impl AsRef<Path>>, on_reload: impl FnMut(&mut UiTree, Reload) + 'static) {
+    start_service(namespaces, dir.as_ref().map(AsRef::as_ref), Box::new(on_reload));
+  }
 
   /// The watcher threads running; nothing else depends on it, so it's counted relaxed.
   static WATCHERS: AtomicUsize = AtomicUsize::new(0);

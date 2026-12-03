@@ -21,15 +21,15 @@ fn watchers_reach(count: usize) -> bool {
   true
 }
 
-// Restarting hot reload on another folder ends the replaced service's watcher thread, and stopping
-// it ends the last one.
+// Restarting hot reload on another folder, here through `testing::start`, which starts it as
+// `start` does, ends the replaced service's watcher thread, and stopping it ends the last one.
 #[test]
 fn restarting_and_stopping_end_the_watcher_threads() {
   let [first, second] = [(); 2].map(|()| tempfile::tempdir().expect("a temporary folder"));
 
   HotReload::start(namespaces(), Some(first.path()), |_, _| {});
   assert!(watchers_reach(1), "{} running", testing::watchers());
-  HotReload::start(namespaces(), Some(second.path()), |_, _| {});
+  testing::start(namespaces(), Some(second.path()), |_, _| {});
   assert!(watchers_reach(1), "{} running", testing::watchers());
   HotReload::start(namespaces(), None::<&Path>, |_, _| {});
 

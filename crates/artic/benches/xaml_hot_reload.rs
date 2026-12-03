@@ -1,5 +1,4 @@
-// What view hot reload costs the UI thread, through `artic::xaml::HotReload` started on a temporary
-// views folder:
+// What view hot reload costs the UI thread, with the service started on a temporary views folder:
 //
 // - `create_watched`: a code type's `create` for a view under the folder, which builds it from its
 //   file: the path made canonical, the file read, loaded through the `Loader` and its root checked
@@ -18,7 +17,8 @@
 //   then all taken once due, through the `testing` feature's `xaml::testing::Debounce`.
 //
 // The views are the compiler's card fixture, a border holding a text block, and a compiled stand-in
-// that builds an empty border. The loader is built once, by `HotReload::start`, as an app's is.
+// that builds an empty border. The loader is built once, by `testing::start`, as an app's is by
+// `HotReload::start`, which watches nothing in the `bench` profile, where debug assertions are off.
 // Compare against main as the core benches do:
 //
 //   cargo bench -p artic --bench xaml_hot_reload -- --save-baseline main
@@ -33,8 +33,8 @@ use artic::core::tree::{Handle, UiTree};
 use artic::element::Application;
 use artic::layout::geometry::Thickness;
 use artic::render::TargetKind;
-use artic::xaml::testing::{Debounce, changed_views, mark_due};
-use artic::xaml::{HotReload, namespaces};
+use artic::xaml::namespaces;
+use artic::xaml::testing::{self, Debounce, changed_views, mark_due};
 use artic_platform::{AppHandler, Host, Waker};
 use common::{Blank, Idle, padding};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
@@ -72,7 +72,7 @@ fn create(c: &mut Criterion) {
     std::fs::write(file, BORDER).expect("a view file");
   }
   let [watched, unwatched] = [&watched, &unwatched].map(|file| file.to_str().expect("a UTF-8 path").to_owned());
-  HotReload::start(namespaces(), Some(&views), |_, _| panic!("the card loads"));
+  testing::start(namespaces(), Some(&views), |_, _| panic!("the card loads"));
 
   let mut tree = UiTree::new();
   let card = create_card(&mut tree, &watched);
@@ -147,7 +147,7 @@ fn time_settles(c: &mut Criterion, views: &Path, name: &'static str, step: Box<d
   let counted = Rc::clone(&heard);
   let views = views.to_path_buf();
   let app = artic::App::new(move |tree| {
-    HotReload::start(namespaces(), Some(&views), move |tree, reload| {
+    testing::start(namespaces(), Some(&views), move |tree, reload| {
       counted.set(counted.get() + 1);
       if let Ok(view) = reload.result {
         tree.free(view.root);
