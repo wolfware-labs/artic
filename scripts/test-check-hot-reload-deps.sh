@@ -3,7 +3,7 @@
 # copied into a workspace of its own with a lockfile made offline (manifests are kept as
 # Cargo.toml.in, so no tool takes them for packages): it passes clean, whose facade pulls notify and
 # log only with `xaml-hot-reload`; names both for leaks, whose `xaml-runtime` pulls notify and whose
-# macOS build pulls log; and exits 2 on no-feature, whose facade has no `xaml-runtime`, and on a
+# macOS build pulls log, and notify for testing-leaks, whose `testing` pulls it; and exits 2 on no-feature, whose facade has no `xaml-runtime`, and on a
 # workspace that doesn't exist. A case whose workspace can't be set up fails.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -37,6 +37,8 @@ check() {
 check clean 0 ""
 check leaks 1 "The facade pulls these hot reload dependencies without \`xaml-hot-reload\`:
 log
+notify"
+check testing-leaks 1 "The facade pulls these hot reload dependencies without \`xaml-hot-reload\`:
 notify"
 check no-feature 2 "cargo tree failed with status 101"
 

@@ -302,26 +302,26 @@ fn changed_views(event: Event) -> impl Iterator<Item = PathBuf> {
     .filter(|file| file.extension().is_some_and(|extension| extension == "xaml"))
 }
 
-/// The changed files the watcher thread waits on, each until [`INTERVAL`] has passed since its
-/// last change.
+/// The changed files the watcher thread waits on, each until 100 ms have passed since its last
+/// change.
 #[derive(Debug, Default)]
-struct Debounce {
+pub struct Debounce {
   due: HashMap<PathBuf, Instant>,
 }
 
 impl Debounce {
   /// Records that `path` changed at `now`, which puts its load off to `INTERVAL` after it.
-  fn push(&mut self, path: PathBuf, now: Instant) {
+  pub fn push(&mut self, path: PathBuf, now: Instant) {
     self.due.insert(path, now + INTERVAL);
   }
 
   /// When the next file is due, if any is waiting.
-  fn next_due(&self) -> Option<Instant> {
+  pub fn next_due(&self) -> Option<Instant> {
     self.due.values().min().copied()
   }
 
   /// Removes and returns the files due at `now`.
-  fn take_due(&mut self, now: Instant) -> Vec<PathBuf> {
+  pub fn take_due(&mut self, now: Instant) -> Vec<PathBuf> {
     let due: Vec<PathBuf> = self
       .due
       .iter()
@@ -333,6 +333,12 @@ impl Debounce {
     }
     due
   }
+}
+
+/// The watcher thread's debounce, for the facade's benches. Not part of the stable API.
+#[cfg(feature = "testing")]
+pub mod testing {
+  pub use super::Debounce;
 }
 
 #[cfg(test)]

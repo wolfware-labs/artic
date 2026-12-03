@@ -10,6 +10,8 @@ repository.workspace = true
 
 [features]
 default = []
+# Adds hot reload's debounce, when hot reload is on, for the facade's own benches.
+testing = []
 xaml = ["dep:artic-xaml"]
 view-compiler = ["dep:artic-view-compiler", "dep:artic-diagnostics"]
 view-loader = ["dep:artic-view-loader", "dep:artic-diagnostics"]
@@ -36,7 +38,7 @@ log = { workspace = true, optional = true }
 notify = { workspace = true, optional = true }
 
 [dev-dependencies]
-artic = { workspace = true, features = ["xaml-runtime", "xaml-hot-reload"] }
+artic = { workspace = true, features = ["testing", "xaml-runtime", "xaml-hot-reload"] }
 accesskit.workspace = true
 accesskit_consumer.workspace = true
 criterion.workspace = true

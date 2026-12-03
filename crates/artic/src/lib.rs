@@ -28,6 +28,9 @@
 //! - `xaml-hot-reload`: turns `xaml-runtime` on and adds `xaml::HotReload` and `xaml::hot_reload!`,
 //!   which watch the app's views folder and load each view saved there again, for development
 //!   builds.
+//!
+//! The `testing` feature adds hot reload's debounce, for the facade's own benches; it isn't part of
+//! the stable API.
 
 #![deny(unused_crate_dependencies)]
 

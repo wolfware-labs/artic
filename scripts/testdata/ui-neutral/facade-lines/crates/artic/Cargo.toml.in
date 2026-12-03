@@ -9,7 +9,7 @@ artic-xaml = { workspace = true, optional = true }
 artic-xaml-lang = { workspace = true, optional = true }
 
 [dev-dependencies]
-artic = { workspace = true, features = ["xaml-runtime", "xaml-hot-reload"] }
+artic = { workspace = true, features = ["testing", "xaml-runtime", "xaml-hot-reload"] }
 
 [[bench]]
 name = "xaml_load"

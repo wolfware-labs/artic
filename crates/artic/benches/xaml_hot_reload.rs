@@ -9,6 +9,8 @@
 //   same path check, so what hot reload adds to a compiled view.
 // - `idle_settle`: the end of a host call in an app that runs hot reload with nothing due: the
 //   runner's settle with the facade's after-drain hook, which finds no file to load.
+// - `debounce`: the watcher thread's bookkeeping for a burst of 100 changed files, each recorded,
+//   then all taken once due, through the `testing` feature's `xaml::testing::Debounce`.
 //
 // The views are the compiler's card fixture, a border holding a text block, and a compiled stand-in
 // that builds an empty border. The loader is built once, by `HotReload::start`, as an app's is.
@@ -17,21 +19,25 @@
 //   cargo bench -p artic --bench xaml_hot_reload -- --save-baseline main
 //   cargo bench -p artic --bench xaml_hot_reload -- --baseline main
 //
-// Each bench checks once, before it's timed, that its view builds the way it says, and the settle
-// that it hands `on_reload` nothing.
+// Each bench checks once, before it's timed, that its view builds the way it says, the settle
+// that it hands `on_reload` nothing, and the debounce that no file is due before its interval and
+// every one is after it.
 
 use artic::controls::Border;
 use artic::core::tree::{Handle, UiTree};
 use artic::element::Application;
 use artic::layout::geometry::Thickness;
 use artic::render::{RenderError, Renderer, Scene, SurfaceId, SurfaceView, TargetKind};
+use artic::xaml::testing::Debounce;
 use artic::xaml::{HotReload, namespaces};
 use artic_platform::{AppHandler, Host, HostContext, Waker};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use std::cell::Cell;
 use std::convert::Infallible;
 use std::hint::black_box;
+use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 const BORDER: &str = include_str!("../../artic-xaml-lang/tests/fixtures/border.xaml");
 
@@ -152,5 +158,41 @@ fn idle_settle(c: &mut Criterion) {
   artic::run(host, Nothing, app).expect("the run ends");
 }
 
-criterion_group!(benches, create, idle_settle);
+/// The files of one burst.
+const FILES: usize = 100;
+
+/// Records each of `files` as changed at `now`, then takes the ones due a second later.
+fn debounce_burst(files: Vec<PathBuf>, now: Instant) -> Vec<PathBuf> {
+  let mut debounce = Debounce::default();
+  for file in files {
+    debounce.push(file, now);
+  }
+  debounce.take_due(now + Duration::from_secs(1))
+}
+
+/// A burst of changed files recorded and taken once due.
+fn debounce(c: &mut Criterion) {
+  let files: Vec<PathBuf> = (0..FILES)
+    .map(|index| PathBuf::from(format!("views/view{index}.xaml")))
+    .collect();
+  let now = Instant::now();
+  let mut early = Debounce::default();
+  for file in &files {
+    early.push(file.clone(), now);
+  }
+  assert_eq!(early.take_due(now), Vec::<PathBuf>::new());
+  assert_eq!(debounce_burst(files.clone(), now).len(), FILES);
+
+  let mut group = c.benchmark_group("xaml_hot_reload");
+  group.bench_function("debounce", |b| {
+    b.iter_batched(
+      || files.clone(),
+      |files| black_box(debounce_burst(files, black_box(now))),
+      BatchSize::SmallInput,
+    );
+  });
+  group.finish();
+}
+
+criterion_group!(benches, create, idle_settle, debounce);
 criterion_main!(benches);

@@ -129,6 +129,9 @@ impl Loader {
 #[cfg(feature = "xaml-hot-reload")]
 #[path = "xaml_hot_reload.rs"]
 pub(crate) mod reload;
+#[cfg(all(feature = "xaml-hot-reload", feature = "testing"))]
+#[doc(hidden)]
+pub use reload::testing;
 #[cfg(feature = "xaml-hot-reload")]
 pub use reload::{HotReload, Reload};
 

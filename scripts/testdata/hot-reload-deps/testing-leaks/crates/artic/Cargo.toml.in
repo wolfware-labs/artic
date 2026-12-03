@@ -1,0 +1,13 @@
+[package]
+name = "artic"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+testing = ["dep:notify"]
+xaml-runtime = []
+xaml-hot-reload = ["xaml-runtime", "dep:notify", "dep:log"]
+
+[dependencies]
+log = { path = "../log", optional = true }
+notify = { path = "../notify", optional = true }

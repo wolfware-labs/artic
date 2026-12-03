@@ -6,3 +6,4 @@ required-features = ["xaml-runtime"] # and more
 artic = { workspace = true, features = ["xaml-runtime"] } # and more
 artic = { workspace = true, features = ["xaml-runtime"] }
 name = "xaml_hot_reload" # and more
+artic = { workspace = true, features = ["xaml-runtime", "xaml-hot-reload"] }

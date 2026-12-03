@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Fails when the facade, `artic`, depends on notify or log without its `xaml-hot-reload` feature:
-# hot reload's dependencies must not reach an app built without it. Lists every package of the
-# facade's normal dependency graph with `--no-default-features --features xaml-runtime`, for every
-# target platform, and names each hot reload dependency it holds. Fails closed: a cargo error, or a
-# list without the facade itself, exits 2. Reads the workspace of the manifest given as the first
+# hot reload's dependencies must not reach an app built without it, nor the facade's `testing`
+# feature on its own. Lists every package of the facade's normal dependency graph with
+# `--no-default-features --features xaml-runtime,testing`, for every target platform, and names
+# each hot reload dependency it holds. Fails closed: a cargo error, or a list without the facade
+# itself, exits 2. Reads the workspace of the manifest given as the first
 # argument, or the repository's (scripts/test-check-hot-reload-deps.sh passes its fixtures).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 manifest=${1:-Cargo.toml}
 packages=$(cargo tree --locked --manifest-path "$manifest" -p artic -e normal --no-default-features \
-  --features xaml-runtime --target all --prefix none --format '{p}')
+  --features xaml-runtime,testing --target all --prefix none --format '{p}')
 status=$?
 if [ "$status" -ne 0 ]; then
   echo "cargo tree failed with status $status"
