@@ -244,6 +244,7 @@ dependencies = [
  "notify",
  "pretty_assertions",
  "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

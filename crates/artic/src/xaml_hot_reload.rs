@@ -7,7 +7,7 @@
 //! result to the app's `on_reload`.
 
 use super::{Loader, NamespaceMap};
-use crate::view::{Diagnostics, LoadedView, SourceMap};
+use crate::view::{Diagnostics, LoadedView, RegistryError, SourceMap};
 use artic_core::dispatcher::Dispatcher;
 use artic_core::error::Chain;
 use artic_core::tree::{Handle, NodeId, UiTree};
@@ -17,7 +17,6 @@ use notify::event::{ModifyKind, RenameMode};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
@@ -80,7 +79,7 @@ impl HotReload {
       Some(dir) => match Service::new(namespaces, dir.as_ref(), Box::new(on_reload)) {
         Ok(service) => Some(service),
         Err(error) => {
-          log::warn!("view hot reload is off for {}: {}", dir.as_ref().display(), Chain(&*error));
+          log::warn!("view hot reload is off for {}: {}", dir.as_ref().display(), Chain(&error));
           None
         }
       },
@@ -91,6 +90,20 @@ impl HotReload {
     };
     SERVICE.with(|current| current.replace(service));
   }
+}
+
+/// Why hot reload can't start on a folder: which step failed, with its cause.
+#[derive(Debug, thiserror::Error)]
+enum StartError {
+  /// The registry of the linked types has duplicates.
+  #[error("the view loader can't be made")]
+  Loader(#[from] RegistryError),
+  /// The OS can't watch the folder, as when it doesn't exist.
+  #[error("the folder can't be watched")]
+  Watch(#[from] notify::Error),
+  /// The thread that debounces the watcher's events can't be spawned.
+  #[error("the watcher thread can't start")]
+  Thread(#[from] std::io::Error),
 }
 
 /// The UI thread's hot reload: the watched folder, its loader, the code type each view was first
@@ -107,7 +120,7 @@ struct Service {
 impl Service {
   /// The service watching `dir`, or the reason it can't: the loader, the watcher or its thread
   /// can't be made.
-  fn new(namespaces: NamespaceMap, dir: &Path, on_reload: OnReload) -> Result<Service, Box<dyn Error>> {
+  fn new(namespaces: NamespaceMap, dir: &Path, on_reload: OnReload) -> Result<Service, StartError> {
     let dir = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     let loader = Loader::new(namespaces)?;
     let (sender, events) = mpsc::channel();

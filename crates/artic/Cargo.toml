@@ -18,7 +18,7 @@ view-compiler = ["dep:artic-view-compiler", "dep:artic-diagnostics"]
 view-loader = ["dep:artic-view-loader", "dep:artic-diagnostics"]
 xaml-compiler = ["xaml", "view-compiler", "dep:artic-xaml-lang"]
 xaml-runtime = ["xaml", "view-loader", "dep:artic-xaml-lang"]
-xaml-hot-reload = ["xaml-runtime", "dep:notify", "dep:log"]
+xaml-hot-reload = ["xaml-runtime", "dep:notify", "dep:log", "dep:thiserror"]
 
 [dependencies]
 artic-core.workspace = true
@@ -37,6 +37,7 @@ artic-xaml = { workspace = true, optional = true }
 artic-xaml-lang = { workspace = true, optional = true }
 log = { workspace = true, optional = true }
 notify = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
 
 [dev-dependencies]
 artic = { workspace = true, features = ["testing", "xaml-runtime", "xaml-hot-reload"] }

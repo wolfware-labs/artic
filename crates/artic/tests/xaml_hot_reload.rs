@@ -197,7 +197,7 @@ fn an_unreadable_view_at_startup_builds_compiled() {
 }
 
 // A folder that can't be watched, here one that doesn't exist, turns hot reload off with a warning
-// that names it, and its views build through their compiled `build`.
+// that names it and the step that failed, and its views build through their compiled `build`.
 #[test]
 fn a_folder_that_cannot_be_watched_warns_and_builds_compiled() {
   capture_logs();
@@ -210,7 +210,10 @@ fn a_folder_that_cannot_be_watched_warns_and_builds_compiled() {
 
   assert_eq!(compiled(), 1);
   let lines = logged();
-  let off = format!("view hot reload is off for {}: ", missing.display());
+  let off = format!(
+    "view hot reload is off for {}: the folder can't be watched: ",
+    missing.display()
+  );
   assert!(
     lines
       .iter()
