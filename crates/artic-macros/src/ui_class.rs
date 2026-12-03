@@ -130,9 +130,9 @@ pub fn expand(argument: TokenStream, item: TokenStream, site: &Site) -> syn::Res
     impl #ident {
       #[doc = #create_doc]
       #[must_use = "the handle is needed to link or reach the node"]
+      #[allow(clippy::redundant_closure)]
       #vis fn create(tree: &mut #root::__private::UiTree) -> #root::__private::Handle<Self> {
-        let build: fn(&mut #root::__private::UiTree) -> #root::__private::Handle<Self> = #module::build;
-        #root::__private::create_view(tree, #root::__private::view_file!(#view), build)
+        #root::__private::create_view(tree, #root::__private::view_file!(#view), |tree| -> #root::__private::Handle<Self> { #module::build(tree) })
       }
     }
 

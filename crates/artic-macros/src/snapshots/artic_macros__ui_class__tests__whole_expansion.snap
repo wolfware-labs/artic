@@ -114,16 +114,16 @@ impl ::artic_element::__private::ElementImpl for LoginView {}
 impl LoginView {
     ///Builds `src/views/login.ui` in `tree`, with this type at the root.
     #[must_use = "the handle is needed to link or reach the node"]
+    #[allow(clippy::redundant_closure)]
     pub fn create(
         tree: &mut ::artic_element::__private::UiTree,
     ) -> ::artic_element::__private::Handle<Self> {
-        let build: fn(
-            &mut ::artic_element::__private::UiTree,
-        ) -> ::artic_element::__private::Handle<Self> = login_view::build;
         ::artic_element::__private::create_view(
             tree,
             ::artic_element::__private::view_file!("src/views/login.ui"),
-            build,
+            |tree| -> ::artic_element::__private::Handle<Self> {
+                login_view::build(tree)
+            },
         )
     }
 }

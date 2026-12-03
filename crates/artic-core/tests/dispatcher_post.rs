@@ -3,6 +3,7 @@
 
 use artic_core::dispatcher::Dispatcher;
 use pretty_assertions::assert_eq;
+use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -85,4 +86,39 @@ fn wake_hook_runs_once_per_post_and_may_post_again() {
 
   assert_eq!(wakes.load(Ordering::Relaxed), 2);
   assert_eq!(*log.lock().unwrap(), ["posted", "posted by the hook"]);
+}
+
+/// Set in the child that `task_posted_before_any_wake_hook_waits_for_the_first` runs.
+const NO_HOOK_CHILD: &str = "ARTIC_NO_HOOK_CHILD";
+
+// A task posted before any thread installed a wake hook waits, and runs on the first thread that
+// installs one, at its next `run_pending`. No other test may have installed a hook first, so the
+// test runs itself again as a child process, alone.
+#[test]
+fn task_posted_before_any_wake_hook_waits_for_the_first() {
+  if std::env::var_os(NO_HOOK_CHILD).is_some() {
+    let log = Log::default();
+    post_from_another_thread(append(&log, "posted"));
+    Dispatcher::run_pending();
+    assert!(log.lock().unwrap().is_empty(), "a posted task ran before any wake hook");
+
+    Dispatcher::set_wake(|| {});
+    assert!(log.lock().unwrap().is_empty(), "installing the hook ran a posted task");
+    Dispatcher::run_pending();
+    assert_eq!(*log.lock().unwrap(), ["posted"]);
+    return;
+  }
+  let output = Command::new(std::env::current_exe().expect("the test binary"))
+    .args([
+      "task_posted_before_any_wake_hook_waits_for_the_first",
+      "--exact",
+      "--test-threads=1",
+    ])
+    .env(NO_HOOK_CHILD, "1")
+    .output()
+    .expect("the test binary runs");
+  let stdout = String::from_utf8_lossy(&output.stdout);
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(output.status.success(), "{stdout}\n{stderr}");
+  assert!(stdout.contains("1 passed"), "the child ran no test: {stdout}");
 }
