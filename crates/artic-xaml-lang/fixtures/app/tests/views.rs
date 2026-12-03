@@ -18,6 +18,7 @@ use artic_xaml_compiler_fixture_app::views::login::{LoginView, login_view};
 use artic_xaml_compiler_fixture_app::views::{card, docking};
 use artic_xaml_compiler_fixture_docking::Dock;
 use std::any::{Any, TypeId};
+use std::cell::Cell;
 use std::path::Path;
 
 // The view builds a border around a panel of two texts, with the markup's values.
@@ -84,7 +85,7 @@ fn build_returns_code_type_root() {
 #[test]
 fn create_after_hot_reload_builds_the_same_view() {
   thread_local! {
-    static RELOADS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static RELOADS: Cell<u32> = const { Cell::new(0) };
   }
   let mut tree = UiTree::new();
   artic::xaml::hot_reload!(namespaces(), |_tree, _reload| RELOADS
@@ -96,11 +97,7 @@ fn create_after_hot_reload_builds_the_same_view() {
   assert_eq!(tree.children(TreeKind::Logical, login.id()).count(), 1);
   assert_eq!(login.get(&tree).layout.margin.get(), Thickness::uniform(16.0));
   assert_eq!(email(login.get(&tree)).get(&tree).text.get(), "Email");
-  assert_eq!(
-    RELOADS.with(std::cell::Cell::get),
-    0,
-    "the view loads, so nothing is reported"
-  );
+  assert_eq!(RELOADS.with(Cell::get), 0, "the view loads, so nothing is reported");
 }
 
 // The code type's handles are the panel's children, in document order, with the markup's text:
