@@ -69,3 +69,22 @@ impl Debug for Hooks {
       .finish()
   }
 }
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  // A hooks list prints how many closures each stage holds, not the closures.
+  #[test]
+  fn debug_counts_each_stage() {
+    let mut hooks = Hooks::default();
+    hooks.wants_frame(|| false);
+    hooks.after_drain(|_| {});
+    hooks.after_drain(|_| {});
+
+    assert_eq!(
+      format!("{hooks:?}"),
+      "Hooks { before_layout: 0, after_present: 0, wants_frame: 1, on_error: 0, after_drain: 2 }"
+    );
+  }
+}
