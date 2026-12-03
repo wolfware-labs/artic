@@ -1,0 +1,438 @@
+//! View hot reload: [`HotReload`] watches the app's views folder from a thread of its own, and
+//! each view file saved there loads again on the UI thread.
+//!
+//! The watcher thread holds only paths. For each file whose writes have stopped for
+//! [`INTERVAL`], it posts a task with [`Dispatcher::post`] that records the file as due; the
+//! runner's after-drain hook, [`reload_due`], then loads each due file into the tree and hands the
+//! result to the app's `on_reload`.
+
+use super::{Loader, NamespaceMap};
+use crate::view::{Diagnostics, LoadedView, SourceMap};
+use artic_core::dispatcher::Dispatcher;
+use artic_core::tree::{Handle, NodeId, UiTree};
+use artic_diagnostics::{Diagnostic, SourceId, Span};
+use artic_element::ElementKind;
+use notify::event::{ModifyKind, RenameMode};
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::fmt::{self, Debug};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
+use std::{fs, thread};
+
+/// How long a view file must go unwritten before it loads again: editors write a file several
+/// times in one save, and each burst of writes loads it once.
+const INTERVAL: Duration = Duration::from_millis(100);
+
+type OnReload = Box<dyn FnMut(&mut UiTree, Reload)>;
+
+/// Whether the node is of the code type a view was first built as.
+type IsRoot = fn(&UiTree, NodeId) -> bool;
+
+thread_local! {
+  /// The UI thread's service, from the last [`HotReload::start`].
+  static SERVICE: RefCell<Option<HotReload>> = const { RefCell::new(None) };
+}
+
+/// A view file loaded again after it changed, as the app's `on_reload` gets it.
+#[derive(Debug)]
+pub struct Reload {
+  /// The file, under the watched folder.
+  pub file: PathBuf,
+  /// The file's source, which the diagnostics render against.
+  pub sources: SourceMap,
+  /// The view, built in the tree and in nothing else, or every problem the file has, after which
+  /// the tree holds no node the load made.
+  pub result: Result<LoadedView, Diagnostics>,
+}
+
+/// Watches the app's views folder, and loads each view file saved there again on the UI thread,
+/// handing it to the app.
+///
+/// An app starts it with [`hot_reload!`](crate::xaml::hot_reload) in its build closure, before it
+/// creates a view, so its code types' `create` build the views under the folder from their files:
+/// a view outside it, or one whose file fails to load, builds through its compiled `build`.
+///
+/// The watcher runs on a thread of its own and holds only paths; each burst of writes to a
+/// `.xaml` file, once 100 ms pass with no other, posts a task to the UI thread, where the file
+/// loads through a [`Loader`] and `on_reload` gets the result.
+pub struct HotReload {
+  dir: PathBuf,
+  loader: Loader,
+  roots: HashMap<PathBuf, IsRoot>,
+  due: Vec<PathBuf>,
+  on_reload: Option<OnReload>,
+  _watcher: RecommendedWatcher,
+}
+
+impl HotReload {
+  /// Starts watching `dir` and everything under it on the current thread, the UI thread, loading
+  /// views with the URIs of `namespaces` and handing each reload to `on_reload`. A later call
+  /// replaces this one and stops its watcher.
+  ///
+  /// Hot reload is a development aid that never stops the app: with no `dir`, or when the loader
+  /// or the watcher can't be made, nothing is watched, the reason is logged, and every view builds
+  /// through its compiled `build`.
+  pub fn start(namespaces: NamespaceMap, dir: Option<impl AsRef<Path>>, on_reload: impl FnMut(&mut UiTree, Reload) + 'static) {
+    let service = dir.and_then(|dir| HotReload::new(namespaces, dir.as_ref(), Box::new(on_reload)));
+    SERVICE.with(|current| current.replace(service));
+  }
+
+  /// The service watching `dir`, or `None`, logged, when it can't be made.
+  fn new(namespaces: NamespaceMap, dir: &Path, on_reload: OnReload) -> Option<HotReload> {
+    let dir = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let loader = Loader::new(namespaces)
+      .inspect_err(|error| log::warn!("view hot reload is off: the view loader can't be made: {error}"))
+      .ok()?;
+    let (sender, events) = mpsc::channel();
+    let watcher = notify::recommended_watcher(sender)
+      .and_then(|mut watcher| watcher.watch(&dir, RecursiveMode::Recursive).map(|()| watcher))
+      .inspect_err(|error| log::warn!("view hot reload is off: {} can't be watched: {error}", dir.display()))
+      .ok()?;
+    thread::Builder::new()
+      .name("artic-hot-reload".to_owned())
+      .spawn(move || watch(&events))
+      .inspect_err(|error| log::warn!("view hot reload is off: its thread can't start: {error}"))
+      .ok()?;
+    log::debug!("watching views in {}", dir.display());
+    Some(HotReload {
+      dir,
+      loader,
+      roots: HashMap::new(),
+      due: Vec::new(),
+      on_reload: Some(on_reload),
+      _watcher: watcher,
+    })
+  }
+
+  /// The canonical path of `file` when it's under the watched folder.
+  fn watched(&self, file: &str) -> Option<PathBuf> {
+    if file.is_empty() {
+      return None;
+    }
+    let path = fs::canonicalize(file).unwrap_or_else(|_| PathBuf::from(file));
+    if path.starts_with(&self.dir) { Some(path) } else { None }
+  }
+
+  /// Loads `file` into `tree`, checking that its root is still the code type it was first built
+  /// as, and logs how it went.
+  fn load(&self, tree: &mut UiTree, file: PathBuf) -> Reload {
+    let started = Instant::now();
+    let mut sources = SourceMap::new();
+    let result = match fs::read_to_string(&file) {
+      Ok(text) => {
+        let source = sources.add(&file, text);
+        self
+          .loader
+          .load(tree, &sources, source)
+          .and_then(|view| self.check_root(tree, &file, source, view))
+      }
+      Err(error) => {
+        let source = sources.add(&file, "");
+        Err(problem(source, format!("the view can't be read: {error}")))
+      }
+    };
+    match &result {
+      Ok(_) => log::debug!("loaded {} in {:?}", file.display(), started.elapsed()),
+      Err(diagnostics) => log::debug!("{} has {} problems", file.display(), diagnostics.len()),
+    }
+    Reload { file, sources, result }
+  }
+
+  /// `view`, when its root is of the code type `file` was first built as; otherwise its nodes are
+  /// freed and the mismatch is the problem.
+  fn check_root(&self, tree: &mut UiTree, file: &Path, source: SourceId, view: LoadedView) -> Result<LoadedView, Diagnostics> {
+    match self.roots.get(file) {
+      Some(is_root) if !is_root(tree, view.root) => {
+        tree.free(view.root);
+        Err(problem(
+          source,
+          "the view's root is no longer the code type it was built as; restart the app to build the new one",
+        ))
+      }
+      _ => Ok(view),
+    }
+  }
+}
+
+impl Debug for HotReload {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.debug_struct("HotReload")
+      .field("dir", &self.dir)
+      .field("due", &self.due)
+      .finish_non_exhaustive()
+  }
+}
+
+/// One error at the start of `source`.
+fn problem(source: SourceId, message: impl Into<String>) -> Diagnostics {
+  Diagnostic::error(Span::new(source, 0, 0), message).into()
+}
+
+/// Whether `node` is a `T`.
+fn is_root<T: ElementKind>(tree: &UiTree, node: NodeId) -> bool {
+  tree.get_as::<T>(node).is_some()
+}
+
+/// Builds a code type's view in `tree`: from its source `file` when the current thread's service
+/// watches it, or else, and whenever that load fails, with its compiled `build`. A failed load is
+/// handed to `on_reload` and leaves no node in the tree.
+pub(crate) fn create_view<T: ElementKind>(tree: &mut UiTree, file: &str, build: fn(&mut UiTree) -> Handle<T>) -> Handle<T> {
+  let reload = SERVICE.with(|service| {
+    let mut service = service.borrow_mut();
+    let service = service.as_mut()?;
+    let path = service.watched(file)?;
+    service.roots.insert(path.clone(), is_root::<T>);
+    Some(service.load(tree, path))
+  });
+  let Some(reload) = reload else {
+    return build(tree);
+  };
+  if let Ok(view) = &reload.result
+    && let Some(handle) = tree.handle::<T>(view.root)
+  {
+    return handle;
+  }
+  report(tree, reload);
+  build(tree)
+}
+
+/// Hands `reload` to the service's `on_reload`, unless it's running already.
+fn report(tree: &mut UiTree, reload: Reload) {
+  let on_reload = SERVICE.with(|service| service.borrow_mut().as_mut().and_then(|service| service.on_reload.take()));
+  if let Some(mut on_reload) = on_reload {
+    on_reload(tree, reload);
+    give_back(on_reload);
+  }
+}
+
+/// Puts `on_reload` back in the service, unless `on_reload` itself started another one.
+fn give_back(on_reload: OnReload) {
+  SERVICE.with(|service| {
+    if let Some(service) = service.borrow_mut().as_mut() {
+      service.on_reload.get_or_insert(on_reload);
+    }
+  });
+}
+
+/// The runner's after-drain hook: loads each file the watcher found due and hands it to
+/// `on_reload`, which may create views itself, since the service lends it out meanwhile.
+pub(crate) fn reload_due(tree: &mut UiTree) {
+  let taken = SERVICE.with(|service| {
+    let mut service = service.borrow_mut();
+    let service = service.as_mut().filter(|service| !service.due.is_empty())?;
+    let on_reload = service.on_reload.take()?;
+    Some((std::mem::take(&mut service.due), on_reload))
+  });
+  let Some((due, mut on_reload)) = taken else {
+    return;
+  };
+  for file in due {
+    if !file.is_file() {
+      continue;
+    }
+    let reload = SERVICE.with(|service| service.borrow().as_ref().map(|service| service.load(tree, file)));
+    let Some(reload) = reload else {
+      break;
+    };
+    on_reload(tree, reload);
+  }
+  give_back(on_reload);
+}
+
+/// Records `file` as due on the UI thread, when the current service watches it.
+fn mark_due(file: PathBuf) {
+  SERVICE.with(|service| {
+    if let Some(service) = service.borrow_mut().as_mut()
+      && file.starts_with(&service.dir)
+      && !service.due.contains(&file)
+    {
+      service.due.push(file);
+    }
+  });
+}
+
+/// The watcher thread: debounces the changed view files of `events` and posts each due one to the
+/// UI thread, until the watcher is dropped.
+fn watch(events: &Receiver<notify::Result<Event>>) {
+  let mut debounce = Debounce::default();
+  loop {
+    let received = match debounce.next_due() {
+      Some(due) => events.recv_timeout(due.saturating_duration_since(Instant::now())),
+      None => events.recv().map_err(|_| RecvTimeoutError::Disconnected),
+    };
+    match received {
+      Ok(Ok(event)) => {
+        let now = Instant::now();
+        for file in changed_views(event) {
+          debounce.push(file, now);
+        }
+      }
+      Ok(Err(error)) => log::debug!("watching views failed: {error}"),
+      Err(RecvTimeoutError::Timeout) => {}
+      Err(RecvTimeoutError::Disconnected) => return,
+    }
+    for file in debounce.take_due(Instant::now()) {
+      Dispatcher::post(move || mark_due(file));
+    }
+  }
+}
+
+/// The `.xaml` files `event` created, wrote or renamed to; removals, renames away and metadata
+/// changes don't count.
+fn changed_views(event: Event) -> impl Iterator<Item = PathBuf> {
+  let files = match event.kind {
+    EventKind::Create(_)
+    | EventKind::Modify(ModifyKind::Any | ModifyKind::Data(_) | ModifyKind::Other | ModifyKind::Name(RenameMode::To)) => {
+      event.paths
+    }
+    EventKind::Modify(ModifyKind::Name(RenameMode::Both)) => event.paths.into_iter().skip(1).collect(),
+    _ => Vec::new(),
+  };
+  files
+    .into_iter()
+    .filter(|file| file.extension().is_some_and(|extension| extension == "xaml"))
+}
+
+/// The changed files the watcher thread waits on, each until [`INTERVAL`] has passed since its
+/// last change.
+#[derive(Debug, Default)]
+struct Debounce {
+  due: HashMap<PathBuf, Instant>,
+}
+
+impl Debounce {
+  /// Records that `path` changed at `now`, which puts its load off to `INTERVAL` after it.
+  fn push(&mut self, path: PathBuf, now: Instant) {
+    self.due.insert(path, now + INTERVAL);
+  }
+
+  /// When the next file is due, if any is waiting.
+  fn next_due(&self) -> Option<Instant> {
+    self.due.values().min().copied()
+  }
+
+  /// Removes and returns the files due at `now`.
+  fn take_due(&mut self, now: Instant) -> Vec<PathBuf> {
+    let due: Vec<PathBuf> = self
+      .due
+      .iter()
+      .filter(|(_, at)| **at <= now)
+      .map(|(path, _)| path.clone())
+      .collect();
+    for path in &due {
+      self.due.remove(path);
+    }
+    due
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use notify::event::{CreateKind, DataChange, MetadataKind, RemoveKind};
+  use pretty_assertions::assert_eq;
+
+  /// The milliseconds `at` is after `start`.
+  fn millis(start: Instant, at: Instant) -> u128 {
+    at.duration_since(start).as_millis()
+  }
+
+  /// The view files an event of `kind` on `paths` counts as changed.
+  fn changed(kind: EventKind, paths: &[&str]) -> Vec<PathBuf> {
+    let event = paths
+      .iter()
+      .fold(Event::new(kind), |event, path| event.add_path(PathBuf::from(path)));
+    changed_views(event).collect()
+  }
+
+  // Three changes 40 ms apart make the file due once, 100 ms after the last, and not before.
+  #[test]
+  fn a_burst_of_changes_is_due_once_after_the_last() {
+    let start = Instant::now();
+    let file = PathBuf::from("views/card.xaml");
+    let mut debounce = Debounce::default();
+
+    for step in 0..3 {
+      debounce.push(file.clone(), start + Duration::from_millis(40 * step));
+    }
+
+    assert_eq!(debounce.next_due().map(|due| millis(start, due)), Some(180));
+    assert_eq!(debounce.take_due(start + Duration::from_millis(179)), Vec::<PathBuf>::new());
+    assert_eq!(debounce.take_due(start + Duration::from_millis(180)), [file]);
+    assert_eq!(debounce.next_due(), None);
+    assert_eq!(debounce.take_due(start + Duration::from_millis(500)), Vec::<PathBuf>::new());
+  }
+
+  // Each file waits on its own changes: a change to one doesn't put the other off.
+  #[test]
+  fn files_are_due_apart() {
+    let start = Instant::now();
+    let card = PathBuf::from("views/card.xaml");
+    let list = PathBuf::from("views/list.xaml");
+    let mut debounce = Debounce::default();
+
+    debounce.push(card.clone(), start);
+    debounce.push(list.clone(), start + Duration::from_millis(50));
+    debounce.push(list.clone(), start + Duration::from_millis(90));
+
+    assert_eq!(debounce.next_due().map(|due| millis(start, due)), Some(100));
+    assert_eq!(debounce.take_due(start + Duration::from_millis(100)), [card]);
+    assert_eq!(debounce.next_due().map(|due| millis(start, due)), Some(190));
+    assert_eq!(debounce.take_due(start + Duration::from_millis(190)), [list]);
+  }
+
+  // With nothing changed, nothing is due and the thread has no deadline to wait for.
+  #[test]
+  fn nothing_changed_is_nothing_due() {
+    let mut debounce = Debounce::default();
+
+    assert_eq!(debounce.next_due(), None);
+    assert_eq!(debounce.take_due(Instant::now()), Vec::<PathBuf>::new());
+  }
+
+  // Creating, writing and renaming to a view file count; other files, removals, renames away and
+  // metadata changes don't.
+  #[test]
+  fn only_written_view_files_count() {
+    let write = EventKind::Modify(ModifyKind::Data(DataChange::Content));
+
+    assert_eq!(
+      changed(EventKind::Create(CreateKind::File), &["a.xaml"]),
+      [PathBuf::from("a.xaml")]
+    );
+    assert_eq!(changed(write, &["a.xaml", "a.xaml~", "b.rs"]), [PathBuf::from("a.xaml")]);
+    assert_eq!(
+      changed(EventKind::Modify(ModifyKind::Name(RenameMode::To)), &["a.xaml"]),
+      [PathBuf::from("a.xaml")]
+    );
+    assert_eq!(
+      changed(
+        EventKind::Modify(ModifyKind::Name(RenameMode::Both)),
+        &["a.xaml.tmp", "a.xaml"]
+      ),
+      [PathBuf::from("a.xaml")]
+    );
+    assert_eq!(
+      changed(
+        EventKind::Modify(ModifyKind::Name(RenameMode::Both)),
+        &["a.xaml", "a.xaml.bak"]
+      ),
+      Vec::<PathBuf>::new()
+    );
+    assert_eq!(
+      changed(EventKind::Modify(ModifyKind::Name(RenameMode::From)), &["a.xaml"]),
+      Vec::<PathBuf>::new()
+    );
+    assert_eq!(
+      changed(EventKind::Remove(RemoveKind::File), &["a.xaml"]),
+      Vec::<PathBuf>::new()
+    );
+    assert_eq!(
+      changed(EventKind::Modify(ModifyKind::Metadata(MetadataKind::Any)), &["a.xaml"]),
+      Vec::<PathBuf>::new()
+    );
+  }
+}

@@ -126,6 +126,53 @@ impl Loader {
   }
 }
 
+#[cfg(feature = "xaml-hot-reload")]
+#[path = "xaml_hot_reload.rs"]
+pub(crate) mod reload;
+#[cfg(feature = "xaml-hot-reload")]
+pub use reload::{HotReload, Reload};
+
+/// `hot_reload!` with the `xaml-hot-reload` feature: starts [`HotReload`] on the app's views
+/// folder.
+#[cfg(feature = "xaml-hot-reload")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __hot_reload {
+  ($namespaces:expr, $on_reload:expr $(,)?) => {
+    $crate::xaml::HotReload::start($namespaces, ::core::option_env!("ARTIC_VIEWS_DIR"), $on_reload)
+  };
+}
+
+/// `hot_reload!` without the `xaml-hot-reload` feature: evaluates `namespaces` only.
+#[cfg(not(feature = "xaml-hot-reload"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __hot_reload {
+  ($namespaces:expr, $on_reload:expr $(,)?) => {{
+    let _ = $namespaces;
+  }};
+}
+
+/// Starts view hot reload: `hot_reload!(namespaces, on_reload)` watches the views folder the app's
+/// build script compiled, with `HotReload::start`, so each save of a view loads it again and hands
+/// it to `on_reload`. An app calls it once, in its build closure before it creates a view.
+///
+/// Without the `xaml-hot-reload` feature it evaluates `namespaces` and does nothing else, so an
+/// app builds with the feature off and every view compiled. `on_reload` isn't expanded then, since
+/// the types of its arguments exist only with the feature.
+///
+/// ```
+/// use artic::xaml::{hot_reload, namespaces};
+///
+/// let app = artic::App::new(|tree| {
+///   hot_reload!(namespaces(), |_tree, _reload| {});
+///   artic::element::Application::new().build(tree)
+/// });
+/// # drop(app);
+/// ```
+#[doc(inline)]
+pub use crate::__hot_reload as hot_reload;
+
 // The registry only knows linked crates, and a crate nothing refers to is left out of the link:
 // these keep the crates `ARTIC_UI` names in every app that uses this module.
 use artic_controls as _;

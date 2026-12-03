@@ -15,6 +15,7 @@ view-compiler = ["dep:artic-view-compiler", "dep:artic-diagnostics"]
 view-loader = ["dep:artic-view-loader", "dep:artic-diagnostics"]
 xaml-compiler = ["xaml", "view-compiler", "dep:artic-xaml-lang"]
 xaml-runtime = ["xaml", "view-loader", "dep:artic-xaml-lang"]
+xaml-hot-reload = ["xaml-runtime", "dep:notify", "dep:log"]
 
 [dependencies]
 artic-core.workspace = true
@@ -31,14 +32,17 @@ artic-view-compiler = { workspace = true, optional = true }
 artic-view-loader = { workspace = true, optional = true }
 artic-xaml = { workspace = true, optional = true }
 artic-xaml-lang = { workspace = true, optional = true }
+log = { workspace = true, optional = true }
+notify = { workspace = true, optional = true }
 
 [dev-dependencies]
-artic = { workspace = true, features = ["xaml-runtime"] }
+artic = { workspace = true, features = ["xaml-runtime", "xaml-hot-reload"] }
 accesskit.workspace = true
 accesskit_consumer.workspace = true
 criterion.workspace = true
 insta = { workspace = true, features = ["glob"] }
 pretty_assertions.workspace = true
+tempfile.workspace = true
 
 [[bench]]
 name = "accessibility"

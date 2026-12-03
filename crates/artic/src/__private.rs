@@ -6,17 +6,38 @@ pub use artic_element::__private::*;
 
 /// Builds a code type's view in `tree` with its compiled `build`, as artic-element's
 /// `create_view` does.
+#[cfg(not(feature = "xaml-hot-reload"))]
 #[inline]
 pub fn create_view<T: ElementKind>(tree: &mut UiTree, file: &str, build: fn(&mut UiTree) -> Handle<T>) -> Handle<T> {
   artic_element::__private::create_view(tree, file, build)
 }
 
+/// Builds a code type's view in `tree`: from its source `file` when hot reload watches it, or else,
+/// and whenever that load fails, with its compiled `build`.
+#[cfg(feature = "xaml-hot-reload")]
+#[inline]
+pub fn create_view<T: ElementKind>(tree: &mut UiTree, file: &str, build: fn(&mut UiTree) -> Handle<T>) -> Handle<T> {
+  crate::xaml::reload::create_view(tree, file, build)
+}
+
 /// The source file of the view at `$view`, a path in the crate, for [`create_view`]: empty, as
 /// artic-element's is.
+#[cfg(not(feature = "xaml-hot-reload"))]
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __view_file {
   ($view:literal) => {
     ""
+  };
+}
+
+/// The source file of the view at `$view`, a path in the crate, for [`create_view`]: its absolute
+/// path, which hot reload loads it from.
+#[cfg(feature = "xaml-hot-reload")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __view_file {
+  ($view:literal) => {
+    ::core::concat!(::core::env!("CARGO_MANIFEST_DIR"), "/", $view)
   };
 }
