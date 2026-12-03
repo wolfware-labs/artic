@@ -223,7 +223,7 @@ fn a_folder_that_cannot_be_watched_warns_and_builds_compiled() {
 }
 
 // The watcher thread hands on each changed view once it's due, logs an error the watcher reports,
-// and returns once the watcher's side of the channel is gone.
+// and returns, within the deadline, once the watcher's side of the channel is gone.
 #[test]
 fn the_watcher_thread_posts_due_views_logs_errors_and_ends_with_its_watcher() {
   capture_logs();
@@ -239,13 +239,22 @@ fn the_watcher_thread_posts_due_views_logs_errors_and_ends_with_its_watcher() {
       .expect("the watcher thread listens");
     thread::sleep(QUIET);
   });
-  let mut posted = Vec::new();
+  let (done, returned) = mpsc::channel();
+  thread::spawn(move || {
+    let mut posted = Vec::new();
+    testing::watch(&events, |file| posted.push(file));
+    let _ = done.send((posted, logged()));
+  });
 
-  testing::watch(&events, |file| posted.push(file));
-
+  let (posted, lines) = returned
+    .recv_timeout(DEADLINE)
+    .expect("the watcher thread returns once its watcher is gone");
   feeder.join().expect("the events");
   assert_eq!(posted, [PathBuf::from("views/a.xaml")]);
-  assert!(logged().contains(&(Level::Debug, "watching views failed: lost".to_owned())));
+  assert!(
+    lines.contains(&(Level::Debug, "watching views failed: lost".to_owned())),
+    "{lines:?}"
+  );
 }
 
 /// A host with no windows whose loop calls `woken` each time the waker runs, as `script` asks.
