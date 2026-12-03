@@ -28,16 +28,60 @@
 //! ```
 //!
 //! The queue belongs to the thread that posts to it. Posting from another thread with `post_local`
-//! fills that thread's own queue, which the UI never runs; work from other threads will reach the
-//! UI through a separate, thread-safe `post`.
+//! fills that thread's own queue, which the UI never runs. Work from other threads reaches the UI
+//! through [`Dispatcher::post`], which takes only `Send` tasks: they wait in one process-wide queue
+//! for the thread that installed the wake hook with [`Dispatcher::set_wake`], the UI thread, whose
+//! next `run_pending` runs them. Each post calls the hook, which wakes the UI thread's loop.
 
 use crate::defer::defer;
 use crate::reactive::flush_effects;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::marker::PhantomData;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::{self, ThreadId};
 
 type Task = Box<dyn FnOnce()>;
+type SendTask = Box<dyn FnOnce() + Send>;
+type Wake = Arc<dyn Fn() + Send + Sync>;
+
+/// Tasks posted from any thread, waiting for the thread that installed `wake` to run them.
+struct Posted {
+  tasks: VecDeque<SendTask>,
+  wake: Option<Wake>,
+  owner: Option<ThreadId>,
+}
+
+static POSTED: Mutex<Posted> = Mutex::new(Posted {
+  tasks: VecDeque::new(),
+  wake: None,
+  owner: None,
+});
+
+/// Locks the posted queue. A panic can't leave it half changed, since no code runs under the lock
+/// but pushes, pops and assignments, so a poisoned lock is still sound to use.
+fn posted() -> MutexGuard<'static, Posted> {
+  POSTED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Moves the posted tasks onto the current thread's queue, if it owns them, and returns whether
+/// any moved.
+fn receive_posted() -> bool {
+  let tasks = {
+    let mut posted = posted();
+    if posted.tasks.is_empty() || posted.owner != Some(thread::current().id()) {
+      return false;
+    }
+    std::mem::take(&mut posted.tasks)
+  };
+  QUEUE.with(|queue| {
+    queue
+      .tasks
+      .borrow_mut()
+      .extend(tasks.into_iter().map(|task| -> Task { task }));
+  });
+  true
+}
 
 struct Queue {
   tasks: RefCell<VecDeque<Task>>,
@@ -76,6 +120,62 @@ impl Dispatcher {
     QUEUE.with(|queue| queue.tasks.borrow_mut().push_back(Box::new(task)));
   }
 
+  /// Adds `task` to the UI thread's work from any thread, and calls the wake hook so the UI
+  /// thread's loop runs it.
+  ///
+  /// The task runs on the thread that installed the hook with [`set_wake`](Dispatcher::set_wake),
+  /// in that thread's next [`run_pending`](Dispatcher::run_pending), after the tasks already in its
+  /// queue. Until a hook is installed, posted tasks wait. The hook runs after the task is queued and
+  /// the queue released, on the posting thread, so a hook may post again.
+  ///
+  /// The task must be `Send`, so it can't carry the tree, signals or anything else that belongs to
+  /// the UI thread:
+  ///
+  /// ```compile_fail,E0277
+  /// use artic_core::dispatcher::Dispatcher;
+  /// use std::rc::Rc;
+  ///
+  /// let shared = Rc::new(1);
+  /// Dispatcher::post(move || drop(shared));
+  /// ```
+  ///
+  /// # Examples
+  ///
+  /// ```
+  /// use artic_core::dispatcher::Dispatcher;
+  /// use std::sync::Arc;
+  /// use std::sync::atomic::{AtomicBool, Ordering};
+  ///
+  /// Dispatcher::set_wake(|| {});
+  /// let done = Arc::new(AtomicBool::new(false));
+  /// let done_in_task = Arc::clone(&done);
+  /// std::thread::spawn(move || Dispatcher::post(move || done_in_task.store(true, Ordering::Relaxed)))
+  ///   .join()
+  ///   .unwrap();
+  ///
+  /// Dispatcher::run_pending();
+  /// assert!(done.load(Ordering::Relaxed));
+  /// ```
+  pub fn post(task: impl FnOnce() + Send + 'static) {
+    let wake = {
+      let mut posted = posted();
+      posted.tasks.push_back(Box::new(task));
+      posted.wake.clone()
+    };
+    if let Some(wake) = wake {
+      wake();
+    }
+  }
+
+  /// Makes the current thread the one that runs tasks [`post`](Dispatcher::post)ed from any thread,
+  /// and `wake` the hook each post calls to wake its loop. The runner calls it with the host's
+  /// waker when the loop starts; a later call replaces both the hook and the thread.
+  pub fn set_wake(wake: impl Fn() + Send + Sync + 'static) {
+    let mut posted = posted();
+    posted.wake = Some(Arc::new(wake));
+    posted.owner = Some(thread::current().id());
+  }
+
   /// Runs the current thread's tasks in the order they were posted, flushing effects after each one,
   /// until the queue is empty.
   ///
@@ -83,6 +183,10 @@ impl Dispatcher {
   /// ran inside [`batch`](crate::reactive::batch). A task posted while the queue runs joins the end
   /// of the queue and runs in the same call, so a task that always posts itself again keeps this
   /// call from returning.
+  ///
+  /// On the thread that installed the wake hook, the tasks [`post`](Dispatcher::post)ed from other
+  /// threads join the end of the queue when the call starts, and again each time the queue empties.
+  /// Other threads leave them queued.
   ///
   /// Calling `run_pending` from inside a task does nothing: the call already running drains the
   /// queue.
@@ -115,7 +219,14 @@ impl Dispatcher {
       return;
     }
     let _running = defer(|| QUEUE.with(|queue| queue.is_running.set(false)));
-    while let Some(task) = QUEUE.with(|queue| queue.tasks.borrow_mut().pop_front()) {
+    receive_posted();
+    loop {
+      let Some(task) = QUEUE.with(|queue| queue.tasks.borrow_mut().pop_front()) else {
+        if receive_posted() {
+          continue;
+        }
+        break;
+      };
       task();
       flush_effects();
     }
