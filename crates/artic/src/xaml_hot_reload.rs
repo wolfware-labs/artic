@@ -16,7 +16,7 @@ use notify::event::{ModifyKind, RenameMode};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::fmt::{self, Debug};
+use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
@@ -33,7 +33,7 @@ type IsRoot = fn(&UiTree, NodeId) -> bool;
 
 thread_local! {
   /// The UI thread's service, from the last [`HotReload::start`].
-  static SERVICE: RefCell<Option<HotReload>> = const { RefCell::new(None) };
+  static SERVICE: RefCell<Option<Service>> = const { RefCell::new(None) };
 }
 
 /// A view file loaded again after it changed, as the app's `on_reload` gets it.
@@ -44,7 +44,8 @@ pub struct Reload {
   /// The file's source, which the diagnostics render against.
   pub sources: SourceMap,
   /// The view, built in the tree and in nothing else, or every problem the file has, after which
-  /// the tree holds no node the load made.
+  /// the tree holds no node the load made. `on_reload` owns a loaded view's nodes: it attaches the
+  /// root to the tree or frees it with [`UiTree::free`]; a dropped one stays in the tree.
   pub result: Result<LoadedView, Diagnostics>,
 }
 
@@ -58,14 +59,10 @@ pub struct Reload {
 /// The watcher runs on a thread of its own and holds only paths; each burst of writes to a
 /// `.xaml` file, once 100 ms pass with no other, posts a task to the UI thread, where the file
 /// loads through a [`Loader`] and `on_reload` gets the result.
-pub struct HotReload {
-  dir: PathBuf,
-  loader: Loader,
-  roots: HashMap<PathBuf, IsRoot>,
-  due: Vec<PathBuf>,
-  on_reload: Option<OnReload>,
-  _watcher: RecommendedWatcher,
-}
+///
+/// It holds no value: the service lives on the UI thread from [`start`](HotReload::start).
+#[derive(Debug)]
+pub enum HotReload {}
 
 impl HotReload {
   /// Starts watching `dir` and everything under it on the current thread, the UI thread, loading
@@ -77,7 +74,13 @@ impl HotReload {
   /// through its compiled `build`.
   pub fn start(namespaces: NamespaceMap, dir: Option<impl AsRef<Path>>, on_reload: impl FnMut(&mut UiTree, Reload) + 'static) {
     let service = match dir {
-      Some(dir) => HotReload::new(namespaces, dir.as_ref(), Box::new(on_reload)),
+      Some(dir) => match Service::new(namespaces, dir.as_ref(), Box::new(on_reload)) {
+        Ok(service) => Some(service),
+        Err(error) => {
+          log::warn!("view hot reload is off for {}: {error}", dir.as_ref().display());
+          None
+        }
+      },
       None => {
         log::debug!("view hot reload is off: the app's build script compiled no views folder");
         None
@@ -85,25 +88,33 @@ impl HotReload {
     };
     SERVICE.with(|current| current.replace(service));
   }
+}
 
-  /// The service watching `dir`, or `None`, logged, when it can't be made.
-  fn new(namespaces: NamespaceMap, dir: &Path, on_reload: OnReload) -> Option<HotReload> {
+/// The UI thread's hot reload: the watched folder, its loader, the code type each view was first
+/// built as, the files due, the app's `on_reload`, and the watcher, whose drop ends its thread.
+struct Service {
+  dir: PathBuf,
+  loader: Loader,
+  roots: HashMap<PathBuf, IsRoot>,
+  due: Vec<PathBuf>,
+  on_reload: Option<OnReload>,
+  _watcher: RecommendedWatcher,
+}
+
+impl Service {
+  /// The service watching `dir`, or the reason it can't: the loader, the watcher or its thread
+  /// can't be made.
+  fn new(namespaces: NamespaceMap, dir: &Path, on_reload: OnReload) -> Result<Service, Box<dyn Error>> {
     let dir = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-    let loader = Loader::new(namespaces)
-      .inspect_err(|error| log::warn!("view hot reload is off: the view loader can't be made: {error}"))
-      .ok()?;
+    let loader = Loader::new(namespaces)?;
     let (sender, events) = mpsc::channel();
-    let watcher = notify::recommended_watcher(sender)
-      .and_then(|mut watcher| watcher.watch(&dir, RecursiveMode::Recursive).map(|()| watcher))
-      .inspect_err(|error| log::warn!("view hot reload is off: {} can't be watched: {error}", dir.display()))
-      .ok()?;
+    let mut watcher = notify::recommended_watcher(sender)?;
+    watcher.watch(&dir, RecursiveMode::Recursive)?;
     thread::Builder::new()
       .name("artic-hot-reload".to_owned())
-      .spawn(move || watch(&events))
-      .inspect_err(|error| log::warn!("view hot reload is off: its thread can't start: {error}"))
-      .ok()?;
+      .spawn(move || watch(&events, |file| Dispatcher::post(move || mark_due(file))))?;
     log::debug!("watching views in {}", dir.display());
-    Some(HotReload {
+    Ok(Service {
       dir,
       loader,
       roots: HashMap::new(),
@@ -113,11 +124,9 @@ impl HotReload {
     })
   }
 
-  /// The canonical path of `file` when it's under the watched folder.
+  /// The canonical path of `file` when it's under the watched folder; an empty `file`, as a view
+  /// built with no source has, never is.
   fn watched(&self, file: &str) -> Option<PathBuf> {
-    if file.is_empty() {
-      return None;
-    }
     let path = fs::canonicalize(file).unwrap_or_else(|_| PathBuf::from(file));
     if path.starts_with(&self.dir) { Some(path) } else { None }
   }
@@ -165,15 +174,6 @@ impl HotReload {
       }
       _ => Ok(view),
     }
-  }
-}
-
-impl Debug for HotReload {
-  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    f.debug_struct("HotReload")
-      .field("dir", &self.dir)
-      .field("due", &self.due)
-      .finish_non_exhaustive()
   }
 }
 
@@ -230,6 +230,7 @@ fn give_back(on_reload: OnReload) {
 
 /// The runner's after-drain hook: loads each file the watcher found due and hands it to
 /// `on_reload`, which may create views itself, since the service lends it out meanwhile.
+/// Once `on_reload` stops hot reload, the files still due load no more.
 pub(crate) fn reload_due(tree: &mut UiTree) {
   let taken = SERVICE.with(|service| {
     let mut service = service.borrow_mut();
@@ -245,16 +246,15 @@ pub(crate) fn reload_due(tree: &mut UiTree) {
       continue;
     }
     let reload = SERVICE.with(|service| service.borrow().as_ref().map(|service| service.load(tree, file)));
-    let Some(reload) = reload else {
-      break;
-    };
-    on_reload(tree, reload);
+    if let Some(reload) = reload {
+      on_reload(tree, reload);
+    }
   }
   give_back(on_reload);
 }
 
 /// Records `file` as due on the UI thread, when the current service watches it.
-fn mark_due(file: PathBuf) {
+pub fn mark_due(file: PathBuf) {
   SERVICE.with(|service| {
     if let Some(service) = service.borrow_mut().as_mut()
       && file.starts_with(&service.dir)
@@ -265,9 +265,11 @@ fn mark_due(file: PathBuf) {
   });
 }
 
-/// The watcher thread: debounces the changed view files of `events` and posts each due one to the
-/// UI thread, until the watcher is dropped.
-fn watch(events: &Receiver<notify::Result<Event>>) {
+/// The watcher thread: debounces the changed view files of `events` and hands each due one to
+/// `post`, which posts it to the UI thread, until the watcher is dropped.
+pub fn watch(events: &Receiver<notify::Result<Event>>, mut post: impl FnMut(PathBuf)) {
+  #[cfg(feature = "testing")]
+  let _running = testing::Running::new();
   let mut debounce = Debounce::default();
   loop {
     let received = match debounce.next_due() {
@@ -286,7 +288,7 @@ fn watch(events: &Receiver<notify::Result<Event>>) {
       Err(RecvTimeoutError::Disconnected) => return,
     }
     for file in debounce.take_due(Instant::now()) {
-      Dispatcher::post(move || mark_due(file));
+      post(file);
     }
   }
 }
@@ -294,7 +296,7 @@ fn watch(events: &Receiver<notify::Result<Event>>) {
 /// The `.xaml` files `event` created, wrote or renamed to; removals, renames away and metadata
 /// changes don't count. A rename whose side is unknown, as macOS reports each one, counts both
 /// paths: the one renamed away is no longer a file when it's due, and isn't loaded.
-fn changed_views(event: Event) -> impl Iterator<Item = PathBuf> {
+pub fn changed_views(event: Event) -> impl Iterator<Item = PathBuf> {
   let files = match event.kind {
     EventKind::Create(_)
     | EventKind::Modify(
@@ -334,10 +336,38 @@ impl Debounce {
   }
 }
 
-/// The watcher thread's debounce, for the facade's benches. Not part of the stable API.
+/// The watcher thread's parts, for the facade's own tests and benches, and how many watcher threads
+/// run. Not part of the stable API.
 #[cfg(feature = "testing")]
 pub mod testing {
-  pub use super::Debounce;
+  use std::sync::atomic::{AtomicUsize, Ordering};
+
+  pub use super::{Debounce, changed_views, mark_due, watch};
+
+  /// The watcher threads running; nothing else depends on it, so it's counted relaxed.
+  static WATCHERS: AtomicUsize = AtomicUsize::new(0);
+
+  /// How many watcher threads run, in the process.
+  pub fn watchers() -> usize {
+    WATCHERS.load(Ordering::Relaxed)
+  }
+
+  /// Counts a watcher thread while it lives.
+  pub(super) struct Running;
+
+  impl Running {
+    /// Counts the current thread as a watcher until the guard drops.
+    pub(super) fn new() -> Running {
+      WATCHERS.fetch_add(1, Ordering::Relaxed);
+      Running
+    }
+  }
+
+  impl Drop for Running {
+    fn drop(&mut self) {
+      WATCHERS.fetch_sub(1, Ordering::Relaxed);
+    }
+  }
 }
 
 #[cfg(test)]
