@@ -103,7 +103,7 @@ enum StartError {
   Watch(#[from] notify::Error),
   /// The thread that debounces the watcher's events can't be spawned.
   #[error("the watcher thread can't start")]
-  Thread(#[from] std::io::Error),
+  Thread(#[source] std::io::Error),
 }
 
 /// The UI thread's hot reload: the watched folder, its loader, the code type each view was first
@@ -128,7 +128,8 @@ impl Service {
     watcher.watch(&dir, RecursiveMode::Recursive)?;
     thread::Builder::new()
       .name("artic-hot-reload".to_owned())
-      .spawn(move || watch(&events, |file| Dispatcher::post(move || mark_due(file))))?;
+      .spawn(move || watch(&events, |file| Dispatcher::post(move || mark_due(file))))
+      .map_err(StartError::Thread)?;
     log::debug!("watching views in {}", dir.display());
     Ok(Service {
       dir,
@@ -514,5 +515,25 @@ mod tests {
       changed(EventKind::Modify(ModifyKind::Metadata(MetadataKind::Any)), &["a.xaml"]),
       Vec::<PathBuf>::new()
     );
+  }
+
+  // Each step that keeps hot reload from starting names itself, and its cause is the source.
+  #[test]
+  fn a_start_error_names_its_step_and_keeps_its_cause() {
+    let errors = [
+      StartError::Loader(RegistryError { duplicates: Vec::new() }),
+      StartError::Watch(notify::Error::generic("no folder")),
+      StartError::Thread(std::io::Error::other("no thread")),
+    ];
+
+    assert_eq!(
+      errors.iter().map(ToString::to_string).collect::<Vec<_>>(),
+      [
+        "the view loader can't be made",
+        "the folder can't be watched",
+        "the watcher thread can't start"
+      ]
+    );
+    assert!(errors.iter().all(|error| std::error::Error::source(error).is_some()));
   }
 }
