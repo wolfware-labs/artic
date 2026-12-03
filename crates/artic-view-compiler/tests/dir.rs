@@ -206,6 +206,40 @@ fn compile_dir_needs_out_dir() {
   assert!(matches!(result, Err(CompileError::NoOutDir)), "{result:?}");
 }
 
+/// Set in the child that `compile_dir_tells_cargo_the_views_folder` runs, which then compiles.
+const VIEWS_DIR_CHILD: &str = "ARTIC_VIEWS_DIR_CHILD";
+
+// `compile_dir` sets `ARTIC_VIEWS_DIR` for the crate it builds to the views folder's absolute path,
+// though the build script names it relative to the crate. The test runs itself again as a child,
+// in a crate folder of its own with `OUT_DIR` set, and reads what the child prints for Cargo.
+#[test]
+fn compile_dir_tells_cargo_the_views_folder() {
+  if std::env::var_os(VIEWS_DIR_CHILD).is_some() {
+    compile_dir("views", &Named, &CratePaths::new()).expect("an empty directory compiles");
+    return;
+  }
+  let root = setup("views_dir", &[]);
+  fs::create_dir_all(root.join("views")).expect("a writable temp dir");
+  let output = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+    .args([
+      "compile_dir_tells_cargo_the_views_folder",
+      "--exact",
+      "--nocapture",
+      "--test-threads=1",
+    ])
+    .current_dir(&root)
+    .env(VIEWS_DIR_CHILD, "1")
+    .env("CARGO_MANIFEST_DIR", &root)
+    .env("OUT_DIR", root.join("out"))
+    .output()
+    .expect("the test binary runs");
+  let stdout = String::from_utf8_lossy(&output.stdout);
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(output.status.success(), "{stdout}\n{stderr}");
+  let expected = format!("cargo:rustc-env=ARTIC_VIEWS_DIR={}", root.join("views").display());
+  assert!(stdout.lines().any(|line| line.ends_with(&expected)), "{stdout}");
+}
+
 /// Set in the child that `exit_reports_and_fails_the_build_script` runs, which then calls `exit`.
 const EXIT_CHILD: &str = "ARTIC_EXIT_CHILD";
 

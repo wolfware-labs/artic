@@ -18,6 +18,7 @@ use artic_xaml_compiler_fixture_app::views::login::{LoginView, login_view};
 use artic_xaml_compiler_fixture_app::views::{card, docking};
 use artic_xaml_compiler_fixture_docking::Dock;
 use std::any::{Any, TypeId};
+use std::path::Path;
 
 // The view builds a border around a panel of two texts, with the markup's values.
 #[test]
@@ -50,6 +51,14 @@ fn named_crate_is_linked() {
       .type_by_rust_path("artic_xaml_compiler_fixture_controls::Gauge")
       .is_some()
   );
+}
+
+// The build script's `compile_dir` sets `ARTIC_VIEWS_DIR` to the folder it compiled, so the app
+// can find its views' sources at run time.
+#[test]
+fn views_dir_names_the_compiled_folder() {
+  let dir = option_env!("ARTIC_VIEWS_DIR").map(Path::new);
+  assert_eq!(dir, Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/views").as_path()));
 }
 
 // `create` puts the code type at the root of the tree, with the view's root content as its only
