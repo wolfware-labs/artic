@@ -66,6 +66,21 @@ fn another_threads_run_pending_leaves_posted_tasks_queued() {
   assert_eq!(*log.lock().unwrap(), ["posted"]);
 }
 
+// A task posted while the owning thread's queue runs, here by one of its local tasks, joins the
+// queue once it empties and runs in the same `run_pending`.
+#[test]
+fn task_posted_while_the_queue_runs_runs_in_the_same_call() {
+  let _turn = take_turn();
+  Dispatcher::set_wake(|| {});
+  let log = Log::default();
+  let posted = append(&log, "posted while running");
+  Dispatcher::post_local(move || Dispatcher::post(posted));
+
+  Dispatcher::run_pending();
+
+  assert_eq!(*log.lock().unwrap(), ["posted while running"]);
+}
+
 // The wake hook runs once for each post, after the queue is released, so a hook that posts again
 // doesn't deadlock.
 #[test]
