@@ -17,14 +17,15 @@ use artic::render::TargetKind;
 use artic::xaml::{HotReload, Reload, namespaces};
 use artic_platform::{AppHandler, Host, Waker};
 use common::{Blank, Idle, padding};
+use log::{Level, LevelFilter, Log, Metadata, Record};
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver};
-use std::sync::{Mutex, PoisonError};
-use std::thread;
+use std::sync::{Mutex, Once, PoisonError};
+use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
@@ -332,4 +333,106 @@ fn on_reload_may_create_a_watched_view() {
   );
 
   assert_eq!(created.get(), Some(Thickness::uniform(4.0)));
+}
+
+/// The log lines every thread wrote, each with its thread and level.
+static LINES: Mutex<Vec<(ThreadId, Level, String)>> = Mutex::new(Vec::new());
+
+/// A logger that keeps every line in `LINES`, installed once for this process.
+struct Capture;
+
+impl Log for Capture {
+  fn enabled(&self, _metadata: &Metadata<'_>) -> bool {
+    true
+  }
+
+  fn log(&self, record: &Record<'_>) {
+    let line = (thread::current().id(), record.level(), record.args().to_string());
+    LINES.lock().unwrap_or_else(PoisonError::into_inner).push(line);
+  }
+
+  fn flush(&self) {}
+}
+
+/// Installs `Capture` as the process's logger, the first time it's called.
+fn capture_logs() {
+  static INSTALL: Once = Once::new();
+  INSTALL.call_once(|| {
+    log::set_logger(&Capture).expect("no other logger in this process");
+    log::set_max_level(LevelFilter::Trace);
+  });
+}
+
+/// The lines the current thread logged.
+fn logged() -> Vec<(Level, String)> {
+  let current = thread::current().id();
+  LINES
+    .lock()
+    .unwrap_or_else(PoisonError::into_inner)
+    .iter()
+    .filter(|(thread, _, _)| *thread == current)
+    .map(|(_, level, line)| (*level, line.clone()))
+    .collect()
+}
+
+/// Whether `text` is a duration as `Debug` prints one, such as `1.25ms` or `830ns`.
+fn is_duration(text: &str) -> bool {
+  ["ns", "\u{b5}s", "ms", "s"]
+    .iter()
+    .find_map(|unit| text.strip_suffix(unit))
+    .is_some_and(|number| number.parse::<f64>().is_ok())
+}
+
+// Each load is logged at debug level: a view that loads with its file and the time it took, and a
+// view that fails with its file, its problem count and the time it took.
+#[test]
+fn loads_are_logged_with_their_file_count_and_time() {
+  capture_logs();
+  let (_root, views) = folder(&[("views/card.xaml", &card(8)), ("views/broken.xaml", "<Border")]);
+  let problems = Rc::new(Cell::new(None));
+  let reported = Rc::clone(&problems);
+  let mut tree = UiTree::new();
+  HotReload::start(namespaces(), Some(&views), move |_, reload| {
+    reported.set(reload.result.err().map(|diagnostics| diagnostics.len()));
+  });
+
+  create_card(&mut tree, &views.join("card.xaml"));
+  create_card(&mut tree, &views.join("broken.xaml"));
+
+  let [card, broken] = ["card.xaml", "broken.xaml"].map(|name| {
+    std::fs::canonicalize(views.join(name))
+      .expect("a view file")
+      .display()
+      .to_string()
+  });
+  let lines = logged();
+  let loaded: Vec<&str> = lines
+    .iter()
+    .filter(|(level, _)| *level == Level::Debug)
+    .filter_map(|(_, line)| line.strip_prefix(&format!("loaded {card} in ")))
+    .collect();
+  assert!(matches!(loaded.as_slice(), [time] if is_duration(time)), "{lines:?}");
+  let count = problems.get().expect("the broken view's problems");
+  let failed: Vec<&str> = lines
+    .iter()
+    .filter(|(level, _)| *level == Level::Debug)
+    .filter_map(|(_, line)| line.strip_prefix(&format!("{broken} has {count} problems, found in ")))
+    .collect();
+  assert!(matches!(failed.as_slice(), [time] if is_duration(time)), "{lines:?}");
+}
+
+// Starting with no views folder says why hot reload is off, at debug level.
+#[test]
+fn without_a_folder_start_logs_why() {
+  capture_logs();
+
+  HotReload::start(namespaces(), None::<&Path>, |_, _| {});
+
+  assert_eq!(
+    logged(),
+    [(
+      Level::Debug,
+      "view hot reload is off: the app's build script compiled no views folder".to_owned()
+    )]
+  );
 }
