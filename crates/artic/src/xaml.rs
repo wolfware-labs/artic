@@ -161,8 +161,12 @@ macro_rules! __hot_reload {
 /// it to `on_reload`. An app calls it once, in its build closure before it creates a view.
 ///
 /// Without the `xaml-hot-reload` feature it evaluates `namespaces` and does nothing else, so an
-/// app builds with the feature off and every view compiled. `on_reload` isn't expanded then, since
-/// the types of its arguments exist only with the feature.
+/// app builds with the feature off and every view compiled. `on_reload` isn't compiled then, since
+/// the types of its arguments exist only with the feature, which keeps an app without
+/// `xaml-runtime` from paying for them (D23). So the callback is checked only in builds with the
+/// feature: write it as a closure, since a named fn would name `Reload`, which builds without the
+/// feature don't have, and give what it uses a use outside it too, since a variable or a static
+/// that only the callback uses warns as unused in builds without the feature.
 ///
 /// ```
 /// use artic::xaml::{hot_reload, namespaces};

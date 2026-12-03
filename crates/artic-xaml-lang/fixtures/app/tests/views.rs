@@ -78,7 +78,9 @@ fn build_returns_code_type_root() {
 
 // An app that calls `hot_reload!` before `create` gets the same view with the facade's hot reload
 // on, as in a workspace build, where the service loads it from the compiled folder, and off, as in
-// this crate's own build, where the call does nothing and the view builds compiled.
+// this crate's own build, where the call does nothing and the view builds compiled. The callback
+// counts through a thread-local, not a capture: with the feature off it isn't compiled, so a
+// captured variable would warn as unused.
 #[test]
 fn create_after_hot_reload_builds_the_same_view() {
   thread_local! {
