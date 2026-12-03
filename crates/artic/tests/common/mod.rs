@@ -36,3 +36,15 @@ impl HostContext for Idle {
 pub fn padding(tree: &UiTree, handle: Handle<Border>) -> Thickness {
   tree.get_as::<Border>(handle.id()).expect("a border").padding.get()
 }
+
+/// Whether `read` returns `count` within two seconds, read every 10 ms.
+pub fn reaches(count: usize, read: fn() -> usize) -> bool {
+  let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+  while read() != count {
+    if std::time::Instant::now() >= deadline {
+      return false;
+    }
+    std::thread::sleep(std::time::Duration::from_millis(10));
+  }
+  true
+}

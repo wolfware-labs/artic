@@ -5,12 +5,15 @@
 
 #![cfg(all(feature = "xaml-hot-reload", not(debug_assertions)))]
 
+mod common;
+
 use artic::controls::Border;
 use artic::core::tree::{Handle, UiTree};
 use artic::xaml::{HotReload, namespaces, testing};
+use common::{padding, reaches};
 use std::path::Path;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A card's compiled view: an empty border.
 fn compiled_card(tree: &mut UiTree) -> Handle<Border> {
@@ -31,8 +34,7 @@ fn start_watches_nothing_in_a_release_build() {
   thread::sleep(Duration::from_millis(300));
 
   assert_eq!(testing::watchers(), 0);
-  let padding = tree.get_as::<Border>(handle.id()).expect("a border").padding.get();
-  assert_eq!(padding, Default::default(), "the view built compiled");
+  assert_eq!(padding(&tree, handle), Default::default(), "the view built compiled");
 }
 
 // `testing::start`, which the benches use in the `bench` profile, watches in a release build too,
@@ -42,21 +44,9 @@ fn testing_start_watches_in_a_release_build() {
   let views = tempfile::tempdir().expect("a temporary folder");
 
   testing::start(namespaces(), Some(views.path()), |_, _| {});
-  let started = watchers_reach(1);
+  let started = reaches(1, testing::watchers);
   HotReload::start(namespaces(), None::<&Path>, |_, _| {});
 
   assert!(started, "{} running", testing::watchers());
-  assert!(watchers_reach(0), "{} running", testing::watchers());
-}
-
-/// Whether the running watcher threads reach `count` within two seconds.
-fn watchers_reach(count: usize) -> bool {
-  let deadline = Instant::now() + Duration::from_secs(2);
-  while testing::watchers() != count {
-    if Instant::now() >= deadline {
-      return false;
-    }
-    thread::sleep(Duration::from_millis(10));
-  }
-  true
+  assert!(reaches(0, testing::watchers), "{} running", testing::watchers());
 }

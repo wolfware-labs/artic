@@ -32,7 +32,7 @@ type OnReload = Box<dyn FnMut(&mut UiTree, Reload)>;
 type IsRoot = fn(&UiTree, NodeId) -> bool;
 
 thread_local! {
-  /// The UI thread's service, from the last [`HotReload::start`].
+  /// The UI thread's service, from the last [`start_service`].
   static SERVICE: RefCell<Option<Service>> = const { RefCell::new(None) };
 }
 
@@ -369,10 +369,9 @@ impl Debounce {
 /// run. Not part of the stable API.
 #[cfg(feature = "testing")]
 pub mod testing {
-  use std::sync::atomic::{AtomicUsize, Ordering};
-
   use super::{NamespaceMap, Reload, UiTree, start_service};
   use std::path::Path;
+  use std::sync::atomic::{AtomicUsize, Ordering};
 
   pub use super::{Debounce, changed_views, mark_due, watch};
 

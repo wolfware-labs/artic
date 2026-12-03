@@ -29,8 +29,9 @@
 //!   which watch the app's views folder and load each view saved there again, in debug builds
 //!   only: release builds compile it out.
 //!
-//! The `testing` feature adds hot reload's watcher parts and a count of its watcher threads, for
-//! the facade's own tests and benches; it isn't part of the stable API.
+//! The `testing` feature adds hot reload's watcher parts, a start that watches in release builds
+//! too, and a count of its watcher threads, for the facade's own tests and benches; it isn't part of
+//! the stable API.
 
 #![deny(unused_crate_dependencies)]
 
