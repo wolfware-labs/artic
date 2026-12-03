@@ -33,7 +33,7 @@
 use {accesskit as _, accesskit_consumer as _, artic as _, criterion as _, insta as _, pretty_assertions as _};
 
 #[doc(hidden)]
-pub use artic_element::__private;
+pub mod __private;
 
 /// The controls and the panel group.
 pub use artic_controls as controls;

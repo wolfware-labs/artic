@@ -131,7 +131,8 @@ pub fn expand(argument: TokenStream, item: TokenStream, site: &Site) -> syn::Res
       #[doc = #create_doc]
       #[must_use = "the handle is needed to link or reach the node"]
       #vis fn create(tree: &mut #root::__private::UiTree) -> #root::__private::Handle<Self> {
-        #module::build(tree)
+        let build: fn(&mut #root::__private::UiTree) -> #root::__private::Handle<Self> = #module::build;
+        #root::__private::create_view(tree, #root::__private::view_file!(#view), build)
       }
     }
 

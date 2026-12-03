@@ -117,7 +117,14 @@ impl LoginView {
     pub fn create(
         tree: &mut ::artic_element::__private::UiTree,
     ) -> ::artic_element::__private::Handle<Self> {
-        login_view::build(tree)
+        let build: fn(
+            &mut ::artic_element::__private::UiTree,
+        ) -> ::artic_element::__private::Handle<Self> = login_view::build;
+        ::artic_element::__private::create_view(
+            tree,
+            ::artic_element::__private::view_file!("src/views/login.ui"),
+            build,
+        )
     }
 }
 const _: () = ::core::assert!(
