@@ -292,13 +292,14 @@ fn watch(events: &Receiver<notify::Result<Event>>) {
 }
 
 /// The `.xaml` files `event` created, wrote or renamed to; removals, renames away and metadata
-/// changes don't count.
+/// changes don't count. A rename whose side is unknown, as macOS reports each one, counts both
+/// paths: the one renamed away is no longer a file when it's due, and isn't loaded.
 fn changed_views(event: Event) -> impl Iterator<Item = PathBuf> {
   let files = match event.kind {
     EventKind::Create(_)
-    | EventKind::Modify(ModifyKind::Any | ModifyKind::Data(_) | ModifyKind::Other | ModifyKind::Name(RenameMode::To)) => {
-      event.paths
-    }
+    | EventKind::Modify(
+      ModifyKind::Any | ModifyKind::Data(_) | ModifyKind::Other | ModifyKind::Name(RenameMode::To | RenameMode::Any),
+    ) => event.paths,
     EventKind::Modify(ModifyKind::Name(RenameMode::Both)) => event.paths.into_iter().skip(1).collect(),
     _ => Vec::new(),
   };
@@ -417,11 +418,20 @@ mod tests {
     assert_eq!(debounce.take_due(Instant::now()), Vec::<PathBuf>::new());
   }
 
-  // Creating, writing and renaming to a view file count; other files, removals, renames away and
+  // Creating, writing and renaming to a view file count, as do the writes Windows reports without
+  // a kind and macOS's renames, whose side it doesn't say; other files, removals, renames away and
   // metadata changes don't.
   #[test]
   fn only_written_view_files_count() {
     let write = EventKind::Modify(ModifyKind::Data(DataChange::Content));
+    let one = [PathBuf::from("a.xaml")];
+
+    assert_eq!(changed(EventKind::Modify(ModifyKind::Any), &["a.xaml", "b.rs"]), one);
+    assert_eq!(changed(EventKind::Modify(ModifyKind::Other), &["a.xaml", "b.rs"]), one);
+    assert_eq!(
+      changed(EventKind::Modify(ModifyKind::Name(RenameMode::Any)), &["a.xaml", "b.rs"]),
+      one
+    );
 
     assert_eq!(
       changed(EventKind::Create(CreateKind::File), &["a.xaml"]),
