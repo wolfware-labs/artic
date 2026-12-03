@@ -1,7 +1,8 @@
 // Hot reload's watcher threads end with the services they belong to. Watcher threads are counted
-// process-wide, so this file runs as a process of its own.
+// process-wide, so this file runs as a process of its own. No watcher starts in a release build, so
+// the file builds in debug builds alone.
 
-#![cfg(feature = "xaml-hot-reload")]
+#![cfg(all(feature = "xaml-hot-reload", debug_assertions))]
 
 use artic::xaml::{HotReload, namespaces, testing};
 use std::path::Path;

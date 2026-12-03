@@ -460,6 +460,10 @@ jobs:
       - name: Clippy, the fixture app with hot reload off
         if: ${{ !cancelled() }}
         run: cargo clippy --locked -p artic-xaml-compiler-fixture-app --all-targets -- -D warnings
+      # The release-only tests build in no debug run, so the runs above never lint them.
+      - name: Clippy, the release-only hot reload tests
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --release -p artic -p artic-xaml-compiler-fixture-app --test release --test xaml_hot_reload_release -- -D warnings
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         if: ${{ !cancelled() }}
         with:

@@ -2,9 +2,10 @@
 // files at startup, and each save of one loads it again on the UI thread, once per burst of writes.
 //
 // The dispatcher's posted queue belongs to the last thread that started a runner, so this file runs
-// as a process of its own, and its tests that run one take `RUNNER` first.
+// as a process of its own, and its tests that run one take `RUNNER` first. Hot reload runs in debug
+// builds only, so the file builds in them alone; `xaml_hot_reload_release.rs` checks release builds.
 
-#![cfg(feature = "xaml-hot-reload")]
+#![cfg(all(feature = "xaml-hot-reload", debug_assertions))]
 
 mod common;
 
