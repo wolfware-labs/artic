@@ -4,3 +4,5 @@ xaml-preview = ["xaml"]
 name = "xaml_load" # and more
 required-features = ["xaml-runtime"] # and more
 artic = { workspace = true, features = ["xaml-runtime"] } # and more
+artic = { workspace = true, features = ["xaml-runtime"] }
+name = "xaml_hot_reload" # and more

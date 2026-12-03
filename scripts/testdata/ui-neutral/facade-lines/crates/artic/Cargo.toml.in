@@ -2,14 +2,19 @@
 xaml = ["dep:artic-xaml"]
 xaml-compiler = ["xaml", "view-compiler", "dep:artic-xaml-lang"]
 xaml-runtime = ["xaml", "dep:artic-xaml-lang"]
+xaml-hot-reload = ["xaml-runtime", "dep:notify", "dep:log"]
 
 [dependencies]
 artic-xaml = { workspace = true, optional = true }
 artic-xaml-lang = { workspace = true, optional = true }
 
 [dev-dependencies]
-artic = { workspace = true, features = ["xaml-runtime"] }
+artic = { workspace = true, features = ["xaml-runtime", "xaml-hot-reload"] }
 
 [[bench]]
 name = "xaml_load"
 required-features = ["xaml-runtime"]
+
+[[bench]]
+name = "xaml_hot_reload"
+required-features = ["xaml-hot-reload"]
