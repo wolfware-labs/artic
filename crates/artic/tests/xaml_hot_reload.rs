@@ -707,3 +707,60 @@ fn on_reload_restarting_hot_reload_ends_the_batch() {
 
   assert_eq!(*restarted.borrow(), []);
 }
+
+// A watched view `on_reload` creates while it runs for a reload, whose file can't be read, is
+// reported to it after it returns, not dropped.
+#[test]
+fn a_report_made_while_on_reload_runs_is_delivered_after_it_returns() {
+  let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
+  let card_file = views.join("card.xaml");
+  let missing = views.join("missing.xaml");
+  let first = Cell::new(true);
+
+  run_watching(
+    &views,
+    move |tree, _| {
+      if first.replace(false) {
+        create_card(tree, &missing);
+      }
+    },
+    move |main, seen| {
+      write_rapidly(&card_file, &card(4), 1);
+      main.run_until(DEADLINE, || seen.borrow().len() == 2);
+      main.run_until(QUIET, || false);
+
+      let seen = seen.borrow();
+      assert_eq!(
+        seen.iter().map(|seen| seen.file.as_str()).collect::<Vec<_>>(),
+        ["card.xaml", "missing.xaml"]
+      );
+    },
+  );
+}
+
+// The same for a view built while `on_reload` runs for a report, as at startup: the nested report
+// comes after the first returns, in order.
+#[test]
+fn a_report_made_while_on_reload_reports_is_delivered_after_it_returns() {
+  let (_root, views) = folder(&[("views/broken.xaml", "<Border")]);
+  let events = Rc::new(RefCell::new(Vec::new()));
+  let logged = Rc::clone(&events);
+  let missing = views.join("missing.xaml");
+  let first = Cell::new(true);
+  let mut tree = UiTree::new();
+  HotReload::start(namespaces(), Some(&views), move |tree, reload| {
+    let file = reload.file.file_name().expect("a file name").to_string_lossy().into_owned();
+    logged.borrow_mut().push(format!("{file} in"));
+    if first.replace(false) {
+      create_card(tree, &missing);
+    }
+    logged.borrow_mut().push(format!("{file} out"));
+  });
+
+  create_card(&mut tree, &views.join("broken.xaml"));
+
+  assert_eq!(
+    *events.borrow(),
+    ["broken.xaml in", "broken.xaml out", "missing.xaml in", "missing.xaml out"]
+  );
+}

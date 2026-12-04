@@ -16,7 +16,7 @@ use artic_element::ElementKind;
 use notify::event::{ModifyKind, RenameMode};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -123,8 +123,8 @@ enum StartError {
 }
 
 /// The UI thread's hot reload: its id, the watched folder, its loader, the code type each view was
-/// first built as, the files due, the app's `on_reload`, and the watcher, whose drop ends its
-/// thread.
+/// first built as, the files due, the app's `on_reload` (none while it's lent out) and the reports
+/// made meanwhile, and the watcher, whose drop ends its thread.
 struct Service {
   id: u64,
   dir: PathBuf,
@@ -132,6 +132,7 @@ struct Service {
   roots: HashMap<PathBuf, IsRoot>,
   due: Vec<PathBuf>,
   on_reload: Option<OnReload>,
+  pending: VecDeque<Reload>,
   _watcher: RecommendedWatcher,
 }
 
@@ -156,6 +157,7 @@ impl Service {
       roots: HashMap::new(),
       due: Vec::new(),
       on_reload: Some(on_reload),
+      pending: VecDeque::new(),
       _watcher: watcher,
     })
   }
@@ -256,22 +258,45 @@ pub(crate) fn create_view<T: ElementKind>(tree: &mut UiTree, file: &str, build: 
   build(tree)
 }
 
-/// Hands `reload` to the service's `on_reload`, unless it's running already.
+/// Hands `reload` to the service's `on_reload`, or, while the service has lent it out, queues it
+/// for whoever holds it, which hands it on once it returns.
 fn report(tree: &mut UiTree, reload: Reload) {
-  let on_reload = SERVICE.with(|service| service.borrow_mut().as_mut().and_then(|service| service.on_reload.take()));
-  if let Some(mut on_reload) = on_reload {
-    on_reload(tree, reload);
-    give_back(on_reload);
+  let lent = SERVICE.with(|service| {
+    let mut service = service.borrow_mut();
+    let service = service.as_mut()?;
+    match service.on_reload.take() {
+      Some(on_reload) => Some((service.id, on_reload, reload)),
+      None => {
+        service.pending.push_back(reload);
+        None
+      }
+    }
+  });
+  if let Some((id, mut on_reload, reload)) = lent {
+    deliver(tree, id, &mut on_reload, reload);
+    give_back(id, on_reload);
   }
 }
 
-/// Puts `on_reload` back in the service, unless `on_reload` itself started another one.
-fn give_back(on_reload: OnReload) {
-  SERVICE.with(|service| {
-    if let Some(service) = service.borrow_mut().as_mut() {
-      service.on_reload.get_or_insert(on_reload);
-    }
-  });
+/// Calls `on_reload`, which the service `id` lent out, with `reload`, then with each report made
+/// while it ran, in order. The reports of a service that `on_reload` stopped or replaced are left
+/// with it.
+fn deliver(tree: &mut UiTree, id: u64, on_reload: &mut OnReload, reload: Reload) {
+  let mut next = Some(reload);
+  while let Some(reload) = next {
+    on_reload(tree, reload);
+    next = with_service(id, |service| service.pending.pop_front()).flatten();
+  }
+}
+
+/// Puts `on_reload` back in the service `id`, unless `on_reload` stopped or replaced it.
+fn give_back(id: u64, on_reload: OnReload) {
+  with_service(id, |service| service.on_reload = Some(on_reload));
+}
+
+/// Runs `f` on the current service, when it's the one with `id`.
+fn with_service<R>(id: u64, f: impl FnOnce(&mut Service) -> R) -> Option<R> {
+  SERVICE.with(|service| service.borrow_mut().as_mut().filter(|service| service.id == id).map(f))
 }
 
 /// The runner's after-drain hook: loads each file the watcher found due and hands it to
@@ -292,19 +317,12 @@ pub(crate) fn reload_due(tree: &mut UiTree) {
     if !file.is_file() {
       continue;
     }
-    let reload = SERVICE.with(|service| {
-      let service = service.borrow();
-      service
-        .as_ref()
-        .filter(|service| service.id == id)
-        .map(|service| service.load(tree, file))
-    });
-    let Some(reload) = reload else {
+    let Some(reload) = with_service(id, |service| service.load(tree, file)) else {
       break;
     };
-    on_reload(tree, reload);
+    deliver(tree, id, &mut on_reload, reload);
   }
-  give_back(on_reload);
+  give_back(id, on_reload);
 }
 
 /// Records `file` as due on the UI thread, when the current service watches it.
