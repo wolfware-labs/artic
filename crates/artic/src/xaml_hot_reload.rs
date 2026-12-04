@@ -156,7 +156,7 @@ impl Service {
   /// The canonical path of `file` when it's under the watched folder; an empty `file`, as a view
   /// built with no source has, never is.
   fn watched(&self, file: &str) -> Option<PathBuf> {
-    let path = fs::canonicalize(file).unwrap_or_else(|_| PathBuf::from(file));
+    let path = canonical(Path::new(file));
     if path.starts_with(&self.dir) { Some(path) } else { None }
   }
 
@@ -204,6 +204,16 @@ impl Service {
       _ => Ok(view),
     }
   }
+}
+
+/// The canonical path of `path`; of a file that doesn't exist, its folder's canonical path with
+/// the file's name, so a missing view is found under the watched folder as an existing one is.
+/// `path` itself when neither can be resolved.
+fn canonical(path: &Path) -> PathBuf {
+  fs::canonicalize(path)
+    .ok()
+    .or_else(|| Some(fs::canonicalize(path.parent()?).ok()?.join(path.file_name()?)))
+    .unwrap_or_else(|| path.to_path_buf())
 }
 
 /// One error at the start of `source`.

@@ -174,15 +174,13 @@ fn a_view_that_fails_at_startup_builds_compiled() {
   assert!(seen[1].result.as_ref().unwrap_err().contains("panel.xaml:1:1"), "{seen:?}");
 }
 
-// A watched view whose file can't be read at startup, here one that doesn't exist, is reported to
-// `on_reload` with the read error and built through its compiled `build`.
-#[test]
-fn an_unreadable_view_at_startup_builds_compiled() {
-  let (_root, views) = folder(&[]);
+/// Starts hot reload on `views` and builds the view `missing.xaml` under it, which doesn't exist;
+/// asserts it's reported with the read error and built through its compiled `build`.
+fn assert_missing_view_reported(views: &Path) {
   let seen = Rc::new(RefCell::new(Vec::new()));
   let reported = Rc::clone(&seen);
   let mut tree = UiTree::new();
-  HotReload::start(namespaces(), Some(&views), move |tree, reload| {
+  HotReload::start(namespaces(), Some(views), move |tree, reload| {
     reported.borrow_mut().push(Seen::new(tree, &reload));
   });
 
@@ -195,6 +193,28 @@ fn an_unreadable_view_at_startup_builds_compiled() {
       if file == "missing.xaml" && problem.contains("the view can't be read")),
     "{seen:?}"
   );
+}
+
+// A watched view whose file can't be read at startup, here one that doesn't exist, is reported to
+// `on_reload` with the read error and built through its compiled `build`.
+#[test]
+fn an_unreadable_view_at_startup_builds_compiled() {
+  let (_root, views) = folder(&[]);
+
+  assert_missing_view_reported(&views);
+}
+
+// A missing view is reported when the folder is reached through a link, as macOS's `/var` and
+// Windows' paths without a `\\?\` prefix reach it: its path isn't the canonical one the watched
+// folder is kept as.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_view_under_a_linked_folder_builds_compiled() {
+  let (root, _views) = folder(&[]);
+  let link = root.path().join("link");
+  std::os::unix::fs::symlink(root.path(), &link).expect("a link to the folder");
+
+  assert_missing_view_reported(&link.join("views"));
 }
 
 // A folder that can't be watched, here one that doesn't exist, turns hot reload off with a warning
