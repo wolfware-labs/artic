@@ -1,7 +1,9 @@
 // A release build with the facade's hot reload on holds no path of the machine it was built on:
 // `hot_reload!` doesn't start watching the compiled views folder, and a code type's `create` names
 // no source file. Run it with `cargo test --release -p artic -p artic-xaml-compiler-fixture-app
-// --test release`, where the facade's dev-dependency on itself turns the feature on.
+// --test release`, where the facade's dev-dependency on itself turns the feature on, and again with
+// `--profile release-o0` in place of `--release`: at opt-level 3 the optimizer deletes the folder's
+// string even when `hot_reload!`'s gate is gone, so only that run catches it.
 
 #![cfg(not(debug_assertions))]
 
