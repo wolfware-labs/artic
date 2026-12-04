@@ -675,3 +675,35 @@ fn on_reload_may_stop_hot_reload() {
     },
   );
 }
+
+// An `on_reload` that restarts hot reload while files are due ends the batch: the next file is
+// neither loaded through the new service nor handed to the old callback.
+#[test]
+fn on_reload_restarting_hot_reload_ends_the_batch() {
+  let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
+  let [first, second] = [views.join("a.xaml"), views.join("b.xaml")];
+  let restart = views.clone();
+  let restarted = Rc::new(RefCell::new(Vec::new()));
+  let into_restarted = Rc::clone(&restarted);
+
+  run_watching(
+    &views,
+    move |_, _| {
+      let into = Rc::clone(&into_restarted);
+      HotReload::start(namespaces(), Some(&restart), move |tree, reload| {
+        into.borrow_mut().push(Seen::new(tree, &reload));
+      });
+    },
+    move |main, seen| {
+      std::fs::write(&first, card(1)).expect("a view file");
+      std::fs::write(&second, card(2)).expect("a view file");
+      thread::sleep(QUIET);
+      main.run_until(QUIET + QUIET, || false);
+
+      let seen = seen.borrow();
+      assert_eq!(seen.iter().map(|seen| seen.file.as_str()).collect::<Vec<_>>(), ["a.xaml"]);
+    },
+  );
+
+  assert_eq!(*restarted.borrow(), []);
+}

@@ -18,6 +18,7 @@ use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 use std::{fs, thread};
@@ -25,6 +26,9 @@ use std::{fs, thread};
 /// How long a view file must go unwritten before it loads again: editors write a file several
 /// times in one save, and each burst of writes loads it once.
 const INTERVAL: Duration = Duration::from_millis(100);
+
+/// The id of the next service, which tells it from the one it replaces.
+static NEXT_SERVICE: AtomicU64 = AtomicU64::new(0);
 
 type OnReload = Box<dyn FnMut(&mut UiTree, Reload)>;
 
@@ -118,9 +122,11 @@ enum StartError {
   Thread(#[source] std::io::Error),
 }
 
-/// The UI thread's hot reload: the watched folder, its loader, the code type each view was first
-/// built as, the files due, the app's `on_reload`, and the watcher, whose drop ends its thread.
+/// The UI thread's hot reload: its id, the watched folder, its loader, the code type each view was
+/// first built as, the files due, the app's `on_reload`, and the watcher, whose drop ends its
+/// thread.
 struct Service {
+  id: u64,
   dir: PathBuf,
   loader: Loader,
   roots: HashMap<PathBuf, IsRoot>,
@@ -144,6 +150,7 @@ impl Service {
       .map_err(StartError::Thread)?;
     log::debug!("watching views in {}", dir.display());
     Ok(Service {
+      id: NEXT_SERVICE.fetch_add(1, Ordering::Relaxed),
       dir,
       loader,
       roots: HashMap::new(),
@@ -269,25 +276,33 @@ fn give_back(on_reload: OnReload) {
 
 /// The runner's after-drain hook: loads each file the watcher found due and hands it to
 /// `on_reload`, which may create views itself, since the service lends it out meanwhile.
-/// Once `on_reload` stops hot reload, the files still due load no more.
+/// Once `on_reload` stops hot reload or starts it again, the files still due load no more: they
+/// belong to the service the batch came from.
 pub(crate) fn reload_due(tree: &mut UiTree) {
   let taken = SERVICE.with(|service| {
     let mut service = service.borrow_mut();
     let service = service.as_mut().filter(|service| !service.due.is_empty())?;
     let on_reload = service.on_reload.take()?;
-    Some((std::mem::take(&mut service.due), on_reload))
+    Some((service.id, std::mem::take(&mut service.due), on_reload))
   });
-  let Some((due, mut on_reload)) = taken else {
+  let Some((id, due, mut on_reload)) = taken else {
     return;
   };
   for file in due {
     if !file.is_file() {
       continue;
     }
-    let reload = SERVICE.with(|service| service.borrow().as_ref().map(|service| service.load(tree, file)));
-    if let Some(reload) = reload {
-      on_reload(tree, reload);
-    }
+    let reload = SERVICE.with(|service| {
+      let service = service.borrow();
+      service
+        .as_ref()
+        .filter(|service| service.id == id)
+        .map(|service| service.load(tree, file))
+    });
+    let Some(reload) = reload else {
+      break;
+    };
+    on_reload(tree, reload);
   }
   give_back(on_reload);
 }
