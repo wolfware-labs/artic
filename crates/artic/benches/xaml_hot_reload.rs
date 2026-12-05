@@ -8,6 +8,12 @@
 // - `reload_marked_twice`: the same with the card marked due twice before the settle, as two saves
 //   the watcher posts before the UI thread drains, so the hook loads it once and maps the second
 //   path to it.
+// - `register_held`: what `artic::run` adds to the runner of an app whose build started hot reload,
+//   through the `testing` feature's `register`: the hook registered and the runner's hold taken,
+//   then the runner dropped, which ends the service. Each run starts a service of its own first,
+//   untimed, so the inputs are made one at a time.
+// - `register_unheld`: the same for the runner of an app whose build started none, while an earlier
+//   app's runner holds a running service, which the drop leaves alone.
 // - `changed_views`: the watcher thread sorting one write event's three paths, a view, an editor's
 //   backup and a Rust file, into the views that changed.
 // - `debounce`: the watcher thread's bookkeeping for a burst of 100 changed files, each recorded,
@@ -25,14 +31,16 @@
 //   cargo bench -p artic --bench xaml_hot_reload -- --baseline main
 //
 // Each bench checks once, before it's timed, the idle settle that it hands `on_reload` nothing and
-// each reload that it hands it the card once, the debounce that no file is due before its interval and
+// each reload that it hands it the card once, the held runner's drop that the card no longer reloads
+// and the unheld one's that it still does, the debounce that no file is due before its interval and
 // every one is after it, and the event that one view changed.
 
+use artic::core::tree::UiTree;
 use artic::element::Application;
 use artic::render::TargetKind;
 use artic::xaml::namespaces;
-use artic::xaml::testing::{self, Debounce, changed_views, mark_due};
-use artic_platform::{AppHandler, Host, Waker};
+use artic::xaml::testing::{self, Debounce, changed_views, mark_due, reload_due};
+use artic_platform::{AppHandler, Host, Runner, Waker};
 use artic_test::doubles::{Blank, Idle};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use notify::event::{DataChange, Event, EventKind, ModifyKind};
@@ -42,6 +50,7 @@ use std::hint::black_box;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use tempfile::TempDir;
 
 const BORDER: &str = include_str!("../../artic-xaml-lang/tests/fixtures/border.xaml");
 
@@ -93,12 +102,7 @@ fn time_settles(c: &mut Criterion, views: &Path, name: &'static str, step: Box<d
   let counted = Rc::clone(&heard);
   let views = views.to_path_buf();
   let app = artic::App::new(move |tree| {
-    testing::start(namespaces(), Some(&views), move |tree, reload| {
-      counted.set(counted.get() + 1);
-      if let Ok(view) = reload.result {
-        tree.free(view.root);
-      }
-    });
+    start_counting(&views, counted);
     Application::new().build(tree)
   });
   let host = Timing {
@@ -111,6 +115,26 @@ fn time_settles(c: &mut Criterion, views: &Path, name: &'static str, step: Box<d
   artic::run(host, Blank, app).expect("the run ends");
 }
 
+/// Starts hot reload on `views` as an app does, with an `on_reload` that counts in `heard` the views
+/// it hears of and frees each.
+fn start_counting(views: &Path, heard: Rc<Cell<u32>>) {
+  testing::start(namespaces(), Some(views), move |tree, reload| {
+    heard.set(heard.get() + 1);
+    if let Ok(view) = reload.result {
+      tree.free(view.root);
+    }
+  });
+}
+
+/// A temporary views folder holding the card, and the card's path as the watcher reports it.
+fn card_folder() -> (TempDir, PathBuf) {
+  let root = tempfile::tempdir().expect("a temporary folder");
+  let card = root.path().join("card.xaml");
+  std::fs::write(&card, BORDER).expect("a view file");
+  let card = std::fs::canonicalize(card).expect("the view file");
+  (root, card)
+}
+
 /// The settle of an app that runs hot reload with no file due.
 fn idle_settle(c: &mut Criterion) {
   let root = tempfile::tempdir().expect("a temporary folder");
@@ -119,24 +143,92 @@ fn idle_settle(c: &mut Criterion) {
 
 /// A reload of the card on the UI thread: marked due, then loaded by the settle's hook.
 fn reload(c: &mut Criterion) {
-  let root = tempfile::tempdir().expect("a temporary folder");
-  let card = root.path().join("card.xaml");
-  std::fs::write(&card, BORDER).expect("a view file");
-  let card = std::fs::canonicalize(card).expect("the view file");
+  let (root, card) = card_folder();
   time_settles(c, root.path(), "reload", Box::new(move || mark_due(card.clone())), 1);
 }
 
 /// A reload of the card marked due twice before the settle, which loads it once.
 fn reload_marked_twice(c: &mut Criterion) {
-  let root = tempfile::tempdir().expect("a temporary folder");
-  let card = root.path().join("card.xaml");
-  std::fs::write(&card, BORDER).expect("a view file");
-  let card = std::fs::canonicalize(card).expect("the view file");
+  let (root, card) = card_folder();
   let step = move || {
     mark_due(card.clone());
     mark_due(card.clone());
   };
   time_settles(c, root.path(), "reload_marked_twice", Box::new(step), 1);
+}
+
+/// The runner of an app with no windows, as [`artic::run`] makes it, with no hook registered.
+fn runner() -> Runner<Blank> {
+  let mut tree = UiTree::new();
+  let root = Application::new().build(&mut tree);
+  Runner::new(tree, Blank, Box::new(artic_text::Engine::without_fonts()), root.id())
+}
+
+/// Whether the thread's service runs: the card, marked due and drained, reaches `on_reload`, which
+/// counts it in `heard`.
+fn reloads(card: &Path, heard: &Cell<u32>) -> bool {
+  let before = heard.get();
+  mark_due(card.to_path_buf());
+  reload_due(&mut UiTree::new());
+  heard.get() > before
+}
+
+/// Registering the hook on the runner of an app whose build started hot reload, then dropping it,
+/// which ends the service.
+fn register_held(c: &mut Criterion) {
+  let (root, card) = card_folder();
+  let heard = Rc::new(Cell::new(0_u32));
+  start_counting(root.path(), Rc::clone(&heard));
+  let mut held = runner();
+  testing::register(&mut held);
+  assert!(reloads(&card, &heard), "the started service runs");
+  drop(held);
+  assert!(!reloads(&card, &heard), "the holding runner's drop ends the service");
+
+  let mut group = c.benchmark_group("xaml_hot_reload");
+  group.bench_function("register_held", |b| {
+    b.iter_batched(
+      || {
+        start_counting(root.path(), Rc::clone(&heard));
+        runner()
+      },
+      |mut runner| {
+        testing::register(&mut runner);
+        drop(runner);
+      },
+      BatchSize::PerIteration,
+    );
+  });
+  group.finish();
+}
+
+/// Registering the hook on the runner of an app whose build started no hot reload, then dropping
+/// it, while an earlier app's runner holds a running service, which the drop leaves alone.
+fn register_unheld(c: &mut Criterion) {
+  let (root, card) = card_folder();
+  let heard = Rc::new(Cell::new(0_u32));
+  start_counting(root.path(), Rc::clone(&heard));
+  let mut holder = runner();
+  testing::register(&mut holder);
+  let mut unheld = runner();
+  testing::register(&mut unheld);
+  drop(unheld);
+  assert!(reloads(&card, &heard), "the service runs past the drop");
+
+  let mut group = c.benchmark_group("xaml_hot_reload");
+  group.bench_function("register_unheld", |b| {
+    b.iter_batched(
+      runner,
+      |mut runner| {
+        testing::register(&mut runner);
+        drop(runner);
+      },
+      BatchSize::SmallInput,
+    );
+  });
+  group.finish();
+  drop(holder);
+  assert!(!reloads(&card, &heard), "the holder's drop ends the service");
 }
 
 /// One write event's paths sorted into the views that changed.
@@ -197,5 +289,14 @@ fn debounce(c: &mut Criterion) {
   group.finish();
 }
 
-criterion_group!(benches, idle_settle, reload, reload_marked_twice, debounce, changed);
+criterion_group!(
+  benches,
+  idle_settle,
+  reload,
+  reload_marked_twice,
+  register_held,
+  register_unheld,
+  debounce,
+  changed
+);
 criterion_main!(benches);

@@ -576,7 +576,7 @@ impl Debounce {
 /// of the stable API.
 #[cfg(feature = "testing")]
 pub mod testing {
-  use super::{NamespaceMap, Reload, UiTree, start_service};
+  use super::{NamespaceMap, Reload, Renderer, Runner, UiTree, start_service};
   use log::{Level, LevelFilter, Log, Metadata, Record};
   use std::path::Path;
   use std::sync::atomic::{AtomicUsize, Ordering};
@@ -589,6 +589,12 @@ pub mod testing {
   /// benches run in the `bench` profile, which has no debug assertions.
   pub fn start(namespaces: NamespaceMap, dir: Option<impl AsRef<Path>>, on_reload: impl FnMut(&mut UiTree, Reload) + 'static) {
     start_service(namespaces, dir.as_ref().map(AsRef::as_ref), Box::new(on_reload));
+  }
+
+  /// Registers hot reload's after-drain hook on `runner` as [`run`](crate::run) does, so a bench
+  /// can time the registration and the runner's drop apart from the run.
+  pub fn register<R: Renderer>(runner: &mut Runner<R>) {
+    super::register(runner);
   }
 
   /// The watcher threads running; nothing else depends on it, so it's counted relaxed.
