@@ -4,8 +4,9 @@
 # names exactly the lines of names-xaml, writes-directive and unlisted-facade-line that name XAML or
 # write a directive (a facade line that runs on past an allowed one included), passes allowed-paths and
 # facade-lines, and exits 2 on a repository that doesn't exist. A case whose repository can't be set up
-# fails, since a repository with nothing indexed passes the check.
+# fails, since a repository with nothing indexed passes the check (scripts/fixture-case.sh).
 set -uo pipefail
+source "$(dirname "$0")/fixture-case.sh"
 cd "$(dirname "$0")/.."
 data=scripts/testdata/ui-neutral
 work=$(mktemp -d)
@@ -13,27 +14,12 @@ trap 'rm -rf "$work"' EXIT
 failed=0
 heading="These lines name XAML or write its directives below the XAML layer:"
 
-check() {
-  local case=$1 expected_status=$2 expected=$3
-  local repository="$work/$case"
-  if ! { cp -R "$data/$case" "$repository" &&
-    find "$repository" -name 'Cargo.toml.in' -exec sh -c 'for file; do mv "$file" "${file%.in}" || exit; done' _ {} + &&
-    git -C "$repository" init -q &&
-    git -C "$repository" add .; }; then
-    echo "$case: setting up its repository failed"
-    failed=1
-    return
-  fi
-  local output status
-  output=$(scripts/check-ui-neutral.sh "$repository")
-  status=$?
-  if [ "$status" -ne "$expected_status" ] || [ "$output" != "$expected" ]; then
-    echo "$case: expected exit $expected_status with:"
-    echo "$expected"
-    echo "got exit $status with:"
-    echo "$output"
-    failed=1
-  fi
+prepare_case() {
+  git -C "$1" init -q && git -C "$1" add .
+}
+
+run_check() {
+  scripts/check-ui-neutral.sh "$1"
 }
 
 check names-xaml 1 "$heading
@@ -51,7 +37,8 @@ crates/artic/Cargo.toml:7:artic = { workspace = true, features = [\"xaml-runtime
 crates/artic/Cargo.toml:8:name = \"xaml_hot_reload\" # and more
 crates/artic/Cargo.toml:9:artic = { workspace = true, features = [\"xaml-runtime\", \"xaml-hot-reload\"] }
 crates/artic/src/__private.rs:1:#[cfg(feature = \"xaml-hot-reload\")] // and more
-crates/artic/src/__private.rs:2:  crate::xaml::reload::create_view(tree, file, other)
+crates/artic/src/__private.rs:2:  crate::xaml::reload::create_view(tree, other)
+crates/artic/src/__private.rs:3:  crate::xaml::reload::create_view(tree, file, build)
 crates/artic/src/hooks.rs:1:#[cfg(not(feature = \"xaml-hot-reload\"))] fn register() {}
 crates/artic/src/hooks.rs:2:  runner.hooks().after_drain(crate::xaml::reload::other);
 crates/artic/src/lib.rs:1:pub mod xaml_preview;
