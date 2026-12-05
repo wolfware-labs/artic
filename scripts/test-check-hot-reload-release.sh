@@ -3,7 +3,8 @@
 # copied into a workspace of its own with a lockfile made offline (the manifest is kept as
 # Cargo.toml.in, so no tool takes it for a package): it passes clean, a facade whose release build
 # holds no hot reload service; names the file and the thread name for leaks, whose release build
-# holds it; and exits 2 on no-lib, whose build makes no libartic.rlib, and on a workspace that
+# holds it; and exits 2 on no-lib, whose build makes no libartic.rlib, on no-control, whose build with
+# `testing` holds no thread name, so a clean result would mean nothing, and on a workspace that
 # doesn't exist. A case whose workspace can't be set up fails (scripts/fixture-case.sh).
 set -uo pipefail
 source "$(dirname "$0")/fixture-case.sh"
@@ -23,6 +24,7 @@ run_check() {
 
 check clean 0 ""
 check leaks 1 "libartic.rlib holds \"artic-hot-reload\", the hot reload service's thread name"
+check no-control 2 "the control build, with the service compiled in, holds no \"artic-hot-reload\": the marker no longer names the service's thread"
 check no-lib 2 "no libartic.rlib in $work/no-lib/target/release"
 
 CARGO_TARGET_DIR="$work/missing/target" scripts/check-hot-reload-release.sh "$work/missing/Cargo.toml" >/dev/null 2>&1

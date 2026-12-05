@@ -5,6 +5,7 @@ edition = "2021"
 
 [features]
 xaml-hot-reload = []
+testing = []
 
 [lib]
 name = "other"
