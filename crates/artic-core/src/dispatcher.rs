@@ -67,13 +67,12 @@ fn posted() -> MutexGuard<'static, Posted> {
   POSTED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Moves the posted tasks onto the current thread's queue, if it owns them, and returns whether
-/// any moved.
-fn receive_posted() -> bool {
+/// Moves the posted tasks onto the current thread's queue, if it owns them.
+fn receive_posted() {
   let tasks = {
     let mut posted = posted();
     if posted.tasks.is_empty() || posted.owner != Some(thread::current().id()) {
-      return false;
+      return;
     }
     std::mem::take(&mut posted.tasks)
   };
@@ -83,7 +82,6 @@ fn receive_posted() -> bool {
       .borrow_mut()
       .extend(tasks.into_iter().map(|task| -> Task { task }));
   });
-  true
 }
 
 struct Queue {
@@ -239,13 +237,11 @@ impl Dispatcher {
     }
     let _running = defer(|| QUEUE.with(|queue| queue.is_running.set(false)));
     receive_posted();
-    loop {
-      let Some(task) = QUEUE.with(|queue| queue.tasks.borrow_mut().pop_front()) else {
-        if receive_posted() {
-          continue;
-        }
-        break;
-      };
+    let next = || QUEUE.with(|queue| queue.tasks.borrow_mut().pop_front());
+    while let Some(task) = next().or_else(|| {
+      receive_posted();
+      next()
+    }) {
       task();
       flush_effects();
     }
