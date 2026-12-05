@@ -733,6 +733,9 @@ Implementation of `artic-web`: `web-sys` and `wasm-bindgen` directly, not winit'
 
 - [x] Rely on `winit` for iOS/Android in v1, or own the platform glue there (winit's mobile support has gaps around IME and safe areas)? Decided: winit with patches, own glue only for IME (D6).
 - [x] Support GLES-only Android devices at all in v1 (needs the `skia` backend or a `vello` CPU fallback)? Decided: no. Require Vulkan 1.1 and document the gap (D6).
+- [ ] Web lifecycle: does a hidden tab report `Suspended`, as a backgrounded mobile app does, though its canvas keeps the GPU surface? Open in #461.
+- [ ] Web canvas size: does the page's CSS or the `Surface`'s size set it? Open in #461.
+- [ ] Web renderer fallback: does WebGL2 also take over when WebGPU exists but vello's pipelines fail? Open in #462.
 
 ## 11. Threading and async
 
@@ -865,7 +868,7 @@ Release 0.1 ships M0 to M4. After it, each milestone is a release of its own unt
 
 ### Consolidated open questions
 
-All open questions are closed. Decision IDs refer to issue #1.
+The web's questions are still open in their M8 issues; every other open question is closed. Decision IDs refer to issue #1.
 
 - [x] Registry carries docs for tooling (§3): yes, `registry-docs` feature (D6).
 - [x] Debug builds interpreted by default: no. `cargo artic check`: yes, on the source index (§5, D6, D22).
@@ -878,6 +881,7 @@ All open questions are closed. Decision IDs refer to issue #1.
 - [x] Render thread in v1: no, UI-thread rendering with a channel boundary (§11, D6).
 - [x] fluent-rs localizer in v1: optional `artic-i18n` crate (§12, D6).
 - [x] Mobile navigation: a minimal page stack with push/pop, Android back and iOS swipe-back; no tab bar or drawer (D7, M7-14).
+- [ ] Web lifecycle events, canvas sizing and the WebGL2 fallback's scope (§10): open in #461 and #462.
 - [x] Rust-only view API shape for v2: builder (`Button::new().content("Hi").on_click(…)`); the derive generates builder methods and the compiler emits builder calls in v1 (D8, M0-20).
 - [x] `xaml-runtime` in release builds: kept, opt-in, bindings limited to `#[view_model(expose)]` view-models (D23).
 - [x] Keeping a later web target possible without app changes: target-neutral app-facing APIs and a wasm32 check in CI (D24, M1-25). Superseded: the web is a v1 target, milestone M8 Web (D29).
