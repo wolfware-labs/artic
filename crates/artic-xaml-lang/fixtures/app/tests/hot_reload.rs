@@ -261,6 +261,32 @@ fn the_scan_finds_subfolders_and_does_not_follow_links() {
   assert_eq!(status(&tree, built), "From file");
 }
 
+// A folder reached through two paths inside the watched folder is one file: a save the watcher
+// reports under the link's path loads the file once, and the code type keeps its one file, with no
+// warning that two files name it.
+#[cfg(unix)]
+#[test]
+fn a_folder_reached_through_a_link_is_one_file() {
+  capture_logs();
+  let (_root, views) = folder(&[]);
+  let real = views.join("a");
+  std::fs::create_dir(&real).expect("a subfolder");
+  std::fs::write(real.join("signin.xaml"), login("From file")).expect("a view file");
+  std::os::unix::fs::symlink(&real, views.join("b")).expect("a link to the subfolder");
+  let heard = start(&views);
+  let mut tree = UiTree::new();
+
+  std::fs::write(real.join("signin.xaml"), login("Saved")).expect("a view file");
+  mark_due(std::fs::canonicalize(&views).expect("the views folder").join("b/signin.xaml"));
+  reload_due(&mut tree);
+  let built = LoginView::create(&mut tree);
+
+  assert_eq!(status(&tree, built), "Saved");
+  assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), true)]);
+  let warnings: Vec<_> = logged().into_iter().filter(|(level, _)| *level == Level::Warn).collect();
+  assert_eq!(warnings, []);
+}
+
 // A save that makes a file name another code type moves it: the reload is delivered as loaded, with
 // the code type the file builds now, the old code type builds compiled, and the new one builds from
 // the file.

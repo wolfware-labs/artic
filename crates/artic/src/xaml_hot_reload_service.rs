@@ -108,10 +108,11 @@ impl Service {
   /// The service watching `dir`, with the view file of each code type the files under it name, or
   /// the reason it can't: the loader, the watcher or its thread can't be made.
   fn new(namespaces: NamespaceMap, dir: &Path, on_reload: OnReload) -> Result<Service, StartError> {
-    let dir = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let dir = canonical(dir);
     let loader = Loader::new(namespaces)?;
     let mut code_types = CodeTypes::default();
     for file in find_views(&dir) {
+      let file = canonical(&file);
       let mut sources = SourceMap::new();
       if let Ok(source) = read(&mut sources, &file) {
         code_types.map(&file, code_type(&loader, &sources, source));
@@ -141,6 +142,7 @@ impl Service {
   /// `expected`, the path of the code type the caller is building, a view that builds another one,
   /// or none, is freed and the mismatch is the problem.
   fn load(&mut self, tree: &mut UiTree, file: PathBuf, expected: Option<&str>) -> Reload {
+    let file = canonical(&file);
     let started = Instant::now();
     let mut sources = SourceMap::new();
     let result = match read(&mut sources, &file) {
@@ -227,6 +229,12 @@ impl CodeTypes {
 /// can't be read as one.
 fn code_type(loader: &Loader, sources: &SourceMap, file: SourceId) -> Result<Option<&'static TypeInfo>, Diagnostics> {
   artic_view_loader::code_type(sources, file, &loader.xaml, &loader.registry)
+}
+
+/// `path` with its links resolved, so a file reached through two paths is one file; `path` as given
+/// when it can't be resolved, as when it was removed.
+fn canonical(path: &Path) -> PathBuf {
+  fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// Reads `file` into `sources`, returning its id.
