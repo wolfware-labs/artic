@@ -173,7 +173,7 @@ impl Service {
     for file in find_views(&dir) {
       let mut sources = SourceMap::new();
       if let Ok(source) = read(&mut sources, &file) {
-        code_types.map(&file, code_type(&loader, &sources, source));
+        code_types.map(&file, loader.check(&sources, source).code_type());
       }
     }
     log::debug!("watching views in {}", dir.display());
@@ -197,11 +197,9 @@ impl Service {
     let mut sources = SourceMap::new();
     let result = match read(&mut sources, &file) {
       Ok(source) => {
-        self.code_types.map(&file, code_type(&self.loader, &sources, source));
-        self
-          .loader
-          .load(tree, &sources, source)
-          .and_then(|view| expecting(tree, view, source, expected))
+        let checked = self.loader.check(&sources, source);
+        self.code_types.map(&file, checked.code_type());
+        checked.build(tree).and_then(|view| expecting(tree, view, source, expected))
       }
       Err(error) => {
         let source = sources.add(&file, "");
@@ -324,13 +322,6 @@ impl CodeTypes {
     let path = present.next()?;
     present.next().is_none().then(|| path.clone())
   }
-}
-
-/// The code type the file `file` of `sources` names, as [`artic_view_loader::code_type`] reads it
-/// with `loader`'s language and registry, without building the view; the diagnostics when the file
-/// can't be read as one, or names a code type the registry can't build.
-fn code_type(loader: &Loader, sources: &SourceMap, file: SourceId) -> Result<Option<&'static TypeInfo>, Diagnostics> {
-  artic_view_loader::code_type(sources, file, &loader.xaml, &loader.registry)
 }
 
 /// `path` with its links resolved, so a file reached through two paths is one file; `path` as given

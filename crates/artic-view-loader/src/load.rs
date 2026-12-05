@@ -1,4 +1,5 @@
-//! [`load`]: a checked view built in a tree, element by element, children first.
+//! [`load`]: a view read and checked by [`check`], then built in a tree, element by element,
+//! children first.
 
 use crate::{LoadedView, Names};
 use artic_core::error::Chain;
@@ -36,91 +37,129 @@ pub fn load(
   language: &(impl Language + ?Sized),
   registry: &Registry,
 ) -> Result<LoadedView, Diagnostics> {
-  let (document, mut diagnostics) = language.read(sources, file, registry);
-  let Some(document) = document else {
-    diagnostics.sort_by_start();
-    return Err(diagnostics);
-  };
-  let (view, checked) = artic_view::check(&document);
-  diagnostics.extend(checked);
-  let mut build = Build {
-    tree,
-    nodes: Vec::with_capacity(view.elements.len()),
-    check_passed: !diagnostics.has_errors(),
-    diagnostics,
-  };
-  let code_type_root = view.root.filter(|_| view.code_type.is_some());
-  for (index, element) in view.elements.iter().enumerate() {
-    let node = if code_type_root == Some(index) {
-      None
-    } else {
-      build.element(&view, element, children(element))
-    };
-    build.nodes.push(node);
-  }
-  let code_type = view.code_type.as_ref().and_then(|path| {
-    let built = build.code_type(&view, path, registry);
-    if built.is_none() {
-      build.check_root_values(&view);
-    }
-    built
-  });
-  let Build {
-    tree,
-    nodes,
-    mut diagnostics,
-    ..
-  } = build;
-  diagnostics.sort_by_start();
-  match view.root.and_then(|root| nodes[root]) {
-    Some(root) if !diagnostics.has_errors() => {
-      let names = view
-        .names
-        .into_iter()
-        .map(|name| {
-          let node = nodes[name.element].expect("a load without errors built every named element");
-          (name.name.text, node)
-        })
-        .collect();
-      Ok(LoadedView::new(root, Names::new(names), code_type))
-    }
-    _ => {
-      for node in nodes.into_iter().rev().flatten() {
-        if tree.contains(node) {
-          tree.free(node);
-        }
-      }
-      Err(diagnostics)
-    }
-  }
+  check(sources, file, language, registry).build(tree)
 }
 
-/// The code type the view `file` of `language` names, found in `registry` without building the
-/// view: the reader and the checker run as [`load()`] runs them, and no node is created. `Ok(None)`
-/// for a view without a code type; a view that has other problems still names its code type.
-///
-/// # Errors
-///
-/// Returns the language's diagnostics for a file it can't read as a document, which names no code
-/// type, however the file was meant, and, for a view that names a type the registry doesn't hold
-/// or can't build from a view, the problem [`load()`] reports for it.
-pub fn code_type(
+/// Reads the file `file` of `language` and checks the document as [`load()`] does, once, keeping
+/// the result for [`Checked::code_type`] and [`Checked::build`], so a caller that needs the view's
+/// code type before it builds the view reads the file once.
+pub fn check<'r>(
   sources: &SourceMap,
   file: SourceId,
   language: &(impl Language + ?Sized),
-  registry: &Registry,
-) -> Result<Option<&'static TypeInfo>, Diagnostics> {
-  let (document, diagnostics) = language.read(sources, file, registry);
-  let Some(document) = document else {
-    return Err(diagnostics);
-  };
-  let (view, _) = artic_view::check(&document);
-  let Some(path) = view.code_type else {
-    return Ok(None);
-  };
-  view_type(registry, &path)
-    .map(|(info, _)| Some(info))
-    .map_err(|problem| Diagnostics::from(*problem))
+  registry: &'r Registry,
+) -> Checked<'r> {
+  let (document, mut diagnostics) = language.read(sources, file, registry);
+  let view = document.map(|document| {
+    let (view, checked) = artic_view::check(&document);
+    diagnostics.extend(checked);
+    view
+  });
+  Checked {
+    registry,
+    view,
+    diagnostics,
+  }
+}
+
+/// A view file read and checked by [`check()`], with the registry it was read with: the checked
+/// view, unless the language couldn't read the file as a document, and the problems found so far.
+#[derive(Debug)]
+pub struct Checked<'r> {
+  registry: &'r Registry,
+  view: Option<CheckedView>,
+  diagnostics: Diagnostics,
+}
+
+impl Checked<'_> {
+  /// The code type the view names, found in the registry without building the view, and no node
+  /// is created. `Ok(None)` for a view without a code type; a view that has other problems still
+  /// names its code type.
+  ///
+  /// # Errors
+  ///
+  /// Returns the language's diagnostics for a file it can't read as a document, which names no code
+  /// type, however the file was meant, and, for a view that names a type the registry doesn't hold
+  /// or can't build from a view, the problem [`build`](Checked::build) reports for it.
+  pub fn code_type(&self) -> Result<Option<&'static TypeInfo>, Diagnostics> {
+    let Some(view) = &self.view else {
+      return Err(self.diagnostics.clone());
+    };
+    let Some(path) = &view.code_type else {
+      return Ok(None);
+    };
+    view_type(self.registry, path)
+      .map(|(info, _)| Some(info))
+      .map_err(|problem| Diagnostics::from(*problem))
+  }
+
+  /// Builds the view into `tree` and returns the loaded view, as [`load()`] does.
+  ///
+  /// # Errors
+  ///
+  /// As [`load()`]: every problem found, in source order. `tree` then holds no node this call
+  /// created.
+  pub fn build(self, tree: &mut UiTree) -> Result<LoadedView, Diagnostics> {
+    let Checked {
+      registry,
+      view,
+      mut diagnostics,
+    } = self;
+    let Some(view) = view else {
+      diagnostics.sort_by_start();
+      return Err(diagnostics);
+    };
+    let mut build = Build {
+      tree,
+      nodes: Vec::with_capacity(view.elements.len()),
+      check_passed: !diagnostics.has_errors(),
+      diagnostics,
+    };
+    let code_type_root = view.root.filter(|_| view.code_type.is_some());
+    for (index, element) in view.elements.iter().enumerate() {
+      let node = if code_type_root == Some(index) {
+        None
+      } else {
+        build.element(&view, element, children(element))
+      };
+      build.nodes.push(node);
+    }
+    let code_type = view.code_type.as_ref().and_then(|path| {
+      let built = build.code_type(&view, path, registry);
+      if built.is_none() {
+        build.check_root_values(&view);
+      }
+      built
+    });
+    let Build {
+      tree,
+      nodes,
+      mut diagnostics,
+      ..
+    } = build;
+    diagnostics.sort_by_start();
+    match view.root.and_then(|root| nodes[root]) {
+      Some(root) if !diagnostics.has_errors() => {
+        let names = view
+          .names
+          .into_iter()
+          .map(|name| {
+            let node = nodes[name.element].expect("a load without errors built every named element");
+            (name.name.text, node)
+          })
+          .collect();
+        Ok(LoadedView::new(root, Names::new(names), code_type))
+      }
+      _ => {
+        for node in nodes.into_iter().rev().flatten() {
+          if tree.contains(node) {
+            tree.free(node);
+          }
+        }
+        Err(diagnostics)
+      }
+    }
+  }
 }
 
 /// The code type `path` names in `registry` and the function that creates it from a view's nodes, or

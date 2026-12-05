@@ -74,7 +74,7 @@ Each layer builds on the ones below it. The exact dependency edges and the rules
 | `artic-view` | The view every UI language reads its files into (`Document`), the checks on it, and the trait a language implements | `Document`, `check()`, `CheckedView`, `Language` |
 | `artic-xaml` | Parser: XML → XAML Infoset (MS-XAML §5), markup-extension grammar | `XamlDocument`, `XamlNode`, `MarkupExtensionAst` |
 | `artic-view-compiler` | Checked view → Rust source for any UI language (`build.rs` API), reached through the facade's `view-compiler` feature | `compile_str()`, `compile_dir()`, `CratePaths` |
-| `artic-view-loader` | Checked view → live object tree at run time for any UI language, through the registry's property access | `load()`, `LoadedView`, `Names` |
+| `artic-view-loader` | Checked view → live object tree at run time for any UI language, through the registry's property access | `load()`, `check()`, `Checked`, `LoadedView`, `Names` |
 | `artic-xaml-lang` | XAML as a UI language: infoset → `Document`, reached through the facade's `xaml-compiler` feature | `Xaml` |
 | `artic-xaml-macros` (planned) | `xaml!`: a view written inline in XAML, compiled like a `.xaml` file. It sits beside the XAML compiler, so no generic crate names XAML | proc macro |
 | `artic-layout` | Measure/arrange protocol, invalidation; the text values layout and renderers share, and the `TextEngine` seam | `Layoutable`, `MeasureCx`, `ArrangeCx`, `LayoutManager`, `Size`, `Rect`, `Thickness`, `TextEngine`, `FontFamily`, `TextStyle`, `Paragraph` |

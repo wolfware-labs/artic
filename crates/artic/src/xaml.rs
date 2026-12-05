@@ -122,7 +122,13 @@ impl Loader {
   /// its own error or an earlier one, the root element's attributes are still checked against its
   /// own type. `tree` then holds no node this call created.
   pub fn load(&self, tree: &mut UiTree, sources: &SourceMap, file: SourceId) -> Result<LoadedView, Diagnostics> {
-    artic_view_loader::load(tree, sources, file, &self.xaml, &self.registry)
+    self.check(sources, file).build(tree)
+  }
+
+  /// Reads and checks the XAML file `file` of `sources` once, for its code type and then its build,
+  /// which [`Loader::load`] makes in one call.
+  pub(crate) fn check(&self, sources: &SourceMap, file: SourceId) -> artic_view_loader::Checked<'_> {
+    artic_view_loader::check(sources, file, &self.xaml, &self.registry)
   }
 }
 
