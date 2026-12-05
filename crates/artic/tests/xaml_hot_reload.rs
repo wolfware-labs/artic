@@ -432,6 +432,21 @@ fn start_counting(views: &Path) -> Rc<Cell<u32>> {
   heard
 }
 
+// `testing::start` starts hot reload as `HotReload::start` does: a due view under its folder loads
+// and is handed to its `on_reload`.
+#[test]
+fn testing_start_starts_hot_reload() {
+  let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
+  let heard = Rc::new(Cell::new(0));
+  let counted = Rc::clone(&heard);
+  testing::start(namespaces(), Some(&views), move |_, _| counted.set(counted.get() + 1));
+
+  mark_due(reported_path(&views, "card.xaml"));
+  reload_due(&mut UiTree::new());
+
+  assert_eq!(heard.get(), 1);
+}
+
 // A file the watcher marks due twice before the UI thread drains loads once.
 #[test]
 fn two_marks_before_a_drain_reload_once() {

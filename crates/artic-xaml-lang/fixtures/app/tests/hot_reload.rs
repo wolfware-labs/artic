@@ -106,6 +106,19 @@ fn note(reload: &Reload) -> (String, bool) {
   (name, reload.result.is_ok())
 }
 
+/// The name of the reloaded file, and the messages of its problems, none when it loaded.
+fn problems(reload: &Reload) -> (String, Vec<String>) {
+  let (name, _) = note(reload);
+  let messages = reload
+    .result
+    .as_ref()
+    .err()
+    .into_iter()
+    .flat_map(|diagnostics| diagnostics.iter().map(|diagnostic| diagnostic.message.clone()))
+    .collect();
+  (name, messages)
+}
+
 /// The warnings the current thread logged since [`capture_logs`].
 fn warnings() -> Vec<(Level, String)> {
   logged().into_iter().filter(|(level, _)| *level == Level::Warn).collect()
@@ -213,12 +226,12 @@ fn a_view_that_fails_at_creation_builds_compiled() {
 }
 
 // A mapped file that now writes another code type is reported, since it no longer builds the one
-// asked for, and the code type builds compiled; the map has moved, so the other code type builds
-// from the file.
+// asked for, with the code type it no longer names, and the code type builds compiled; the map has
+// moved, so the other code type builds from the file.
 #[test]
 fn a_view_that_now_names_another_code_type_builds_compiled() {
   let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
-  let heard = start(&views);
+  let heard = start_noting(&views, problems);
   std::fs::write(views.join("signin.xaml"), app("From file")).expect("a view file");
   let mut tree = UiTree::new();
 
@@ -226,7 +239,11 @@ fn a_view_that_now_names_another_code_type_builds_compiled() {
 
   assert_eq!(status(&tree, login), COMPILED);
   assert_eq!(tree.len(), 5);
-  assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), false)]);
+  let mismatch = format!(
+    "the view no longer names `{}` as its code type",
+    LoginView::TYPE_INFO.rust_path
+  );
+  assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), vec![mismatch])]);
   let app = FixtureApp::create(&mut tree);
   assert_eq!(greeting(&tree, app), "From file");
 }
@@ -680,17 +697,22 @@ fn two_files_naming_one_code_type_build_it_compiled() {
 }
 
 // `on_reload` may create a watched view itself: it builds from its file, with no reentrant borrow.
+// It creates the view once, so a load that failed and came back to it as a reload would end the
+// test instead of looping.
 #[test]
 fn on_reload_may_create_a_watched_view() {
   let (_root, views) = folder(&[("signin.xaml", login("From file")), ("plain.xaml", plain())]);
   let created = Rc::new(RefCell::new(None));
   let into = Rc::clone(&created);
+  let first = Cell::new(true);
   HotReload::start(namespaces(), Some(&views), move |tree, reload| {
     if let Ok(view) = reload.result {
       tree.free(view.root);
     }
-    let built = LoginView::create(tree);
-    *into.borrow_mut() = Some(status(tree, built));
+    if first.replace(false) {
+      let built = LoginView::create(tree);
+      *into.borrow_mut() = Some(status(tree, built));
+    }
   });
   let mut tree = UiTree::new();
 
