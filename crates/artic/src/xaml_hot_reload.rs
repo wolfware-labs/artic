@@ -20,8 +20,8 @@ pub(crate) use service::{create_view, register};
 /// A view file loaded again after it changed, as the app's `on_reload` gets it.
 #[derive(Debug)]
 pub struct Reload {
-  /// The file, with its links resolved: one path for a file the watched folder reaches by two, and
-  /// the file itself, wherever it is, for a link in the folder to a view file.
+  /// The file's path under the watched folder, where the watcher or the start scan found it: a link
+  /// there is the link's path, not the file it names.
   pub file: PathBuf,
   /// The file's source, which the diagnostics render against.
   pub sources: SourceMap,

@@ -105,14 +105,14 @@ struct Service {
 }
 
 impl Service {
-  /// The service watching `dir`, with the view file of each code type the files under it name, or
-  /// the reason it can't: the loader, the watcher or its thread can't be made.
+  /// The service watching `dir` by its resolved path, as the watcher reports it, with the view file
+  /// of each code type the files under it name, or the reason it can't: the loader, the watcher or
+  /// its thread can't be made.
   fn new(namespaces: NamespaceMap, dir: &Path, on_reload: OnReload) -> Result<Service, StartError> {
     let dir = canonical(dir);
     let loader = Loader::new(namespaces)?;
     let mut code_types = CodeTypes::default();
     for file in find_views(&dir) {
-      let file = canonical(&file);
       let mut sources = SourceMap::new();
       if let Ok(source) = read(&mut sources, &file) {
         code_types.map(&file, code_type(&loader, &sources, source));
@@ -138,9 +138,9 @@ impl Service {
     })
   }
 
-  /// Loads `file`, a resolved path, into `tree`, maps the code type it names to it, and logs how it
-  /// went. With `expected`, the path of the code type the caller is building, a view that builds
-  /// another one, or none, is freed and the mismatch is the problem.
+  /// Loads `file`, a view's path under the folder, into `tree`, maps the code type it names to it,
+  /// and logs how it went. With `expected`, the path of the code type the caller is building, a view
+  /// that builds another one, or none, is freed and the mismatch is the problem.
   fn load(&mut self, tree: &mut UiTree, file: PathBuf, expected: Option<&str>) -> Reload {
     let started = Instant::now();
     let mut sources = SourceMap::new();
@@ -170,7 +170,9 @@ impl Service {
   }
 }
 
-/// The view file of each code type: the files under the watched folder whose `x:Class` names it.
+/// The view file of each code type: the paths under the watched folder, where the scan or the
+/// watcher found them, of the files whose `x:Class` names it. Two paths of one file, through a link,
+/// are one file, kept by the path it was last found at.
 #[derive(Debug, Default)]
 struct CodeTypes {
   files: HashMap<&'static str, Vec<PathBuf>>,
@@ -186,12 +188,12 @@ impl CodeTypes {
     }
   }
 
-  /// Records that `file` names `code_type`, or no code type, in place of what it named before.
-  /// Another file of that type that is no longer a file, as after a rename, is forgotten; when one
-  /// that still is remains, the type has no one file, which is logged.
+  /// Records that `file`, under any of its paths, names `code_type`, or no code type, in place of
+  /// what it named before. Another file of that type that is no longer a file, as after a rename, is
+  /// forgotten; when one that still is remains, the type has no one file, which is logged.
   fn set(&mut self, file: &Path, code_type: Option<&'static TypeInfo>) {
     self.files.retain(|_, files| {
-      files.retain(|known| known != file);
+      files.retain(|known| !same_file(known, file));
       !files.is_empty()
     });
     let Some(code_type) = code_type else {
@@ -234,6 +236,11 @@ fn code_type(loader: &Loader, sources: &SourceMap, file: SourceId) -> Result<Opt
 /// when it can't be resolved, as when it was removed.
 fn canonical(path: &Path) -> PathBuf {
   fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Whether the paths `a` and `b` reach one file, with their links resolved.
+fn same_file(a: &Path, b: &Path) -> bool {
+  canonical(a) == canonical(b)
 }
 
 /// Reads `file` into `sources`, returning its id.
@@ -377,17 +384,14 @@ pub fn reload_due(tree: &mut UiTree) {
 }
 
 /// Records `file`, a path the watcher reported, as due on the UI thread, when the current service
-/// watches it. The file is kept by its resolved path, so two paths of one file are due once, and a
-/// link in the folder to a file outside it is due as the file it names, as the scan maps it.
+/// watches it. The file is kept by that path, and is due once when it's reported under two paths.
 pub fn mark_due(file: PathBuf) {
   SERVICE.with(|service| {
     if let Some(service) = service.borrow_mut().as_mut()
       && file.starts_with(&service.dir)
+      && !service.due.iter().any(|due| same_file(due, &file))
     {
-      let file = canonical(&file);
-      if !service.due.contains(&file) {
-        service.due.push(file);
-      }
+      service.due.push(file);
     }
   });
 }

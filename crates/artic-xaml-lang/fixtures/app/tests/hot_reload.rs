@@ -96,6 +96,11 @@ fn note(reload: &Reload) -> (String, bool) {
   (name, reload.result.is_ok())
 }
 
+/// The warnings the current thread logged since [`capture_logs`].
+fn warnings() -> Vec<(Level, String)> {
+  logged().into_iter().filter(|(level, _)| *level == Level::Warn).collect()
+}
+
 /// Marks `file` due and runs the runner's after-drain hook on `tree`.
 fn reload(tree: &mut UiTree, file: &Path) {
   mark_due(std::fs::canonicalize(file).expect("a view file"));
@@ -268,6 +273,52 @@ fn an_unreadable_view_under_a_linked_folder_builds_compiled() {
   assert_removed_view_reported(&link.join("views"));
 }
 
+// The same when the view is a link in the folder to a file outside it: removing the link removes the
+// view, though the file it named is still there.
+#[cfg(unix)]
+#[test]
+fn a_removed_link_to_a_view_builds_compiled() {
+  let (root, views) = folder(&[]);
+  let outside = root.path().join("signin.xaml");
+  std::fs::write(&outside, login("From file")).expect("a view file");
+  std::os::unix::fs::symlink(&outside, views.join("signin.xaml")).expect("a link to the view file");
+
+  assert_removed_view_reported(&views);
+}
+
+// A save the watcher reports under the resolved path of a folder started through a link, as macOS
+// reports `/private/var` for `/var`, loads: the service watches the folder by its resolved path.
+#[cfg(unix)]
+#[test]
+fn a_save_under_a_linked_folder_reloads() {
+  let (root, _views) = folder(&[("signin.xaml", login("From file"))]);
+  let link = root.path().join("link");
+  std::os::unix::fs::symlink(root.path(), &link).expect("a link to the folder");
+  let heard = start(&link.join("views"));
+  let mut tree = UiTree::new();
+
+  reload(&mut tree, &link.join("views/signin.xaml"));
+
+  assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), true)]);
+}
+
+// A view file and a link in the folder to it are one file: the code type builds from it, with no
+// warning that two files name it.
+#[cfg(unix)]
+#[test]
+fn a_view_and_a_link_to_it_are_one_file() {
+  capture_logs();
+  let (_root, views) = folder(&[("a.xaml", login("From file"))]);
+  std::os::unix::fs::symlink(views.join("a.xaml"), views.join("b.xaml")).expect("a link to the view file");
+  start(&views);
+  let mut tree = UiTree::new();
+
+  let built = LoginView::create(&mut tree);
+
+  assert_eq!(status(&tree, built), "From file");
+  assert_eq!(warnings(), []);
+}
+
 // The scan at start finds views in subfolders, and doesn't follow a link to a folder, so a link back
 // to an ancestor can't loop.
 #[cfg(unix)]
@@ -308,8 +359,7 @@ fn a_folder_reached_through_a_link_is_one_file() {
 
   assert_eq!(status(&tree, built), "Saved");
   assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), true)]);
-  let warnings: Vec<_> = logged().into_iter().filter(|(level, _)| *level == Level::Warn).collect();
-  assert_eq!(warnings, []);
+  assert_eq!(warnings(), []);
 }
 
 // A save the watcher reports under two paths of one file, the folder and a link to it, is due once:
@@ -392,8 +442,7 @@ fn a_renamed_view_reloads_without_a_warning() {
   assert_eq!(*heard.borrow(), [("renamed.xaml".to_owned(), true)]);
   let built = LoginView::create(&mut tree);
   assert_eq!(status(&tree, built), "Renamed");
-  let warnings: Vec<_> = logged().into_iter().filter(|(level, _)| *level == Level::Warn).collect();
-  assert_eq!(warnings, []);
+  assert_eq!(warnings(), []);
 }
 
 // Two files that name one code type are not guessed between: the service warns, naming both, and
