@@ -220,6 +220,27 @@ fn task_posted_after_the_hook_dropped_waits_for_the_next_hook() {
   .unwrap();
 }
 
+// A task posted before the hook dropped, which its thread never ran, waits for the next hook and
+// runs on that hook's thread, at its next `run_pending`.
+#[test]
+fn task_posted_before_the_hook_dropped_waits_for_the_next_hook() {
+  let _turn = take_turn();
+  let hook = Dispatcher::set_wake(|| {});
+  let log = Log::default();
+  post_from_another_thread(append(&log, "posted"));
+
+  drop(hook);
+
+  let next_log = Arc::clone(&log);
+  thread::spawn(move || {
+    let _hook = Dispatcher::set_wake(|| {});
+    Dispatcher::run_pending();
+    assert_eq!(*next_log.lock().unwrap(), ["posted"]);
+  })
+  .join()
+  .unwrap();
+}
+
 // A dropped hook is released outside the posted queue's lock, so its captures may post as they drop.
 #[test]
 fn dropped_hook_is_released_outside_the_lock() {

@@ -177,8 +177,9 @@ impl Dispatcher {
   /// lives; a later call replaces both the hook and the thread, and drops the replaced hook outside
   /// the queue's lock, so its captures may post.
   ///
-  /// Once the hook drops, posts wake no one and their tasks wait, with any the thread didn't run,
-  /// for the next thread that installs a hook, whose next `run_pending` runs them.
+  /// Once the hook drops, posts wake no one and their tasks wait, with those still in the posted
+  /// queue, for the next thread that installs a hook, whose next `run_pending` runs them. Tasks the
+  /// thread already took into its own queue, such as those after a task that panicked, stay there.
   pub fn set_wake(wake: impl Fn() + Send + Sync + 'static) -> WakeHook {
     let (hook, replaced) = {
       let mut posted = posted();
@@ -261,7 +262,10 @@ impl Dispatcher {
 ///
 /// Dropping it removes the hook and the thread that runs posted tasks, unless a later `set_wake`
 /// replaced them, and drops the hook outside the queue's lock, so the hook's captures may post.
-/// Tasks posted after it drops, and those its thread didn't run, wait for the next hook.
+/// Tasks posted after it drops, and those still in the posted queue, wait for the next hook; those
+/// its thread already took into its own queue stay there. A post already under way when it drops
+/// may still call the hook once afterwards, and may then release the hook's captures on the
+/// posting thread.
 #[derive(Debug)]
 #[must_use = "the hook is removed when this drops"]
 pub struct WakeHook {
