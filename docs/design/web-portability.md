@@ -46,5 +46,5 @@ Native-only by design, and never checked: `artic-winit` (a backend adapter, [arc
 | Timers | Not built. They must read the host's time, as frames do, not `Instant::now`. | #79, #467 |
 | File paths in resource loading | Not built. `Image` sources and `ResourceDictionary` sources must load through the host, not `std::fs`, which has no files in a browser. | #71, #111, #471 |
 | Type registry and element lookup | Not on wasm: `linkme` (above). | #241, #459 |
-| Hot reload | Not built. `notify` watches files the browser doesn't have; the dev server watches them instead. | #63, #472 |
+| Hot reload | Not built. `notify` watches files the browser doesn't have; the dev server watches them instead. | #63 (closed), #472 |
 | Panics | A panic aborts the wasm instance: nothing unwinds, so the app stops. The web host logs the message. | #461 |
