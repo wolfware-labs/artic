@@ -1,13 +1,13 @@
-// What view hot reload costs, with the service started on a temporary views folder that holds a copy
-// of the login view:
+// What view hot reload costs, with the service started on a temporary views folder:
 //
 // - `start`: starting the service on an empty folder: the loader's registry, the watcher and its
 //   thread, and the end of the service it replaces.
 // - `start_scan`: the same on a folder of 100 views, the login view among them, which the service
 //   reads once to map each view's code type to its file, so the difference to `start` is the scan.
-// - `create_watched`: `LoginView::create`, whose file the service mapped at start: the file read,
-//   loaded through the `Loader`, and its root taken as the code type. A reload loads a saved file
-//   through the same steps, so this times it too, less the hook's handing of it to `on_reload`.
+// - `create_watched`: `LoginView::create`, whose file, a copy of the login view, the service mapped at
+//   start: the file read, loaded through the `Loader`, and its root taken as the code type. A reload
+//   loads a saved file through the same steps, so this times it too, less the hook's handing of it to
+//   `on_reload`.
 // - `create_unwatched`: `FixtureApp::create`, which no file in the folder names: the service's
 //   lookup finds nothing and the view builds through its compiled `build`, so what hot reload adds
 //   to a compiled view.
@@ -89,7 +89,7 @@ fn starting(c: &mut Criterion) {
 fn create(c: &mut Criterion) {
   let root = tempfile::tempdir().expect("a temporary folder");
   std::fs::write(root.path().join("login.xaml"), LOGIN.replace(COMPILED, FROM_FILE)).expect("a view file");
-  testing::start(namespaces(), Some(root.path()), |_, _| panic!("the login view loads"));
+  start(root.path());
 
   let mut tree = UiTree::new();
   let login = LoginView::create(&mut tree);

@@ -1,11 +1,10 @@
 // A release build with the facade's hot reload on holds no path of the machine it was built on:
 // `hot_reload!`'s `cfg(debug_assertions)` pair keeps the compiled views folder out of the binary,
 // and the macro starts no watching of it. A code type's `create` names no file, so the folder is the
-// one path there is to keep out. Run it with `cargo test --release -p artic
-// -p artic-xaml-compiler-fixture-app --test release`, where the facade's dev-dependency on itself
-// turns the feature on, and again with `--profile release-o0` in place of `--release`: at opt-level 3
-// the optimizer deletes the folder's string even when `hot_reload!`'s gate is gone, so only that run
-// catches it.
+// one path there is to keep out. Run it with `cargo test --release -p artic-xaml-compiler-fixture-app
+// --test release`, where the app's default `hot-reload` feature turns the facade's on, and again with
+// `--profile release-o0` in place of `--release`: at opt-level 3 the optimizer deletes the folder's
+// string even when `hot_reload!`'s gate is gone, so only that run catches it.
 
 #![cfg(not(debug_assertions))]
 
