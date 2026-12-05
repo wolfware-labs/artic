@@ -573,8 +573,8 @@ impl Debounce {
 }
 
 /// The service's parts, for the facade's own tests and benches and an app's: the watcher thread's,
-/// the after-drain hook, how many watcher threads run, and the log lines a thread wrote. Not part
-/// of the stable API.
+/// the path it reports for a view, the after-drain hook, how many watcher threads run, and the log
+/// lines a thread wrote. Not part of the stable API.
 #[cfg(feature = "testing")]
 pub mod testing {
   use super::{NamespaceMap, Reload, Renderer, Runner, UiTree, start_service};
