@@ -727,7 +727,7 @@ Implementation of `artic-web`: `web-sys` and `wasm-bindgen` directly, not winit'
 - Desktop: plain executables; `cargo bundle`-style packaging is out of scope for v1 (documented, not automated).
 - iOS: static lib linked into an Xcode-generated app shell; `cargo artic ios` writes the shell project and `Info.plist`.
 - Android: `cargo-ndk` + a Gradle shell project with a `NativeActivity` (via `android-activity` crate); `cargo artic android` writes the shell.
-- Web: `cargo artic web build` writes a static folder (`index.html`, the JavaScript glue, the optimized `.wasm`, assets) that any static host serves; `cargo artic web serve` serves it locally with rebuilds and view hot reload. No cross-origin isolation headers are needed, since v1 uses no wasm threads (§11). The dev server is reachable only from this machine or from a LAN address the developer names, and serves only the build's output; its reload client stays out of release builds, under the same `debug_assertions` gate as native hot reload (#458). #474 and #472 hold the exact checks.
+- Web: `cargo artic web build` writes a static folder (`index.html`, the JavaScript glue, the optimized `.wasm`, assets) that any static host serves; `cargo artic web serve` serves it locally with rebuilds and view hot reload. No cross-origin isolation headers are needed, since v1 uses no wasm threads (§11). The dev server listens only on loopback or on a LAN address the developer names, answers only requests addressed to it and reload connections from pages it served, and serves only the build's output; its reload clients stay out of release builds, under the same `debug_assertions` gate as native hot reload (#458). #474 and #472 hold the exact checks.
 
 ### Open questions
 
