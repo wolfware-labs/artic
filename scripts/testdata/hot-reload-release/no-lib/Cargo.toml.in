@@ -1,0 +1,10 @@
+[package]
+name = "artic"
+version = "0.0.0"
+edition = "2021"
+
+[features]
+xaml-hot-reload = []
+
+[lib]
+name = "other"
