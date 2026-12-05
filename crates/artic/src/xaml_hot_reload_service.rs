@@ -149,17 +149,11 @@ struct Service {
 impl Service {
   /// The service watching `dir` by its resolved path, as the watcher reports it, and following no
   /// link to a folder under it, with the view file of each code type the files under it name, or the
-  /// reason it can't: the loader, the watcher or its thread can't be made.
+  /// reason it can't: the loader, the watcher or its thread can't be made. It watches before it
+  /// reads the files, so a save made while it reads them reloads once the service runs.
   fn new(namespaces: NamespaceMap, dir: &Path, on_reload: OnReload) -> Result<Service, StartError> {
     let dir = canonical(dir);
     let loader = Loader::new(namespaces)?;
-    let mut code_types = CodeTypes::default();
-    for file in find_views(&dir) {
-      let mut sources = SourceMap::new();
-      if let Ok(source) = read(&mut sources, &file) {
-        code_types.map(&file, code_type(&loader, &sources, source));
-      }
-    }
     let (sender, events) = mpsc::channel();
     let mut watcher = RecommendedWatcher::new(sender, Config::default().with_follow_symlinks(false))?;
     watcher.watch(&dir, RecursiveMode::Recursive)?;
@@ -167,6 +161,13 @@ impl Service {
       .name("artic-hot-reload".to_owned())
       .spawn(move || watch(&events, |file| Dispatcher::post(move || mark_due(file))))
       .map_err(StartError::Thread)?;
+    let mut code_types = CodeTypes::default();
+    for file in find_views(&dir) {
+      let mut sources = SourceMap::new();
+      if let Ok(source) = read(&mut sources, &file) {
+        code_types.map(&file, code_type(&loader, &sources, source));
+      }
+    }
     log::debug!("watching views in {}", dir.display());
     Ok(Service {
       id: NEXT_SERVICE.fetch_add(1, Ordering::Relaxed),
