@@ -130,7 +130,7 @@ cast: |object| (object as &dyn ::core::any::Any).downcast_ref::<Border>().map(|b
 cast_mut: |object| (object as &mut dyn ::core::any::Any).downcast_mut::<Border>().map(|border| border as &mut dyn __artic::Element),
 ```
 
-The pipeline builds a `TypeId → ElementType` map once. `cast` answers `LayoutNodes` and the render `Nodes`; `cast_mut` serves input dispatch, which calls `on_event(&mut self)`. A hand-written `Element` registers with `element_type!(TestElement)`, the line `#[element]` emits. App controls need no registration call, as spec §7 requires. `linkme` doesn't support wasm yet; the registry has the same limit, and #241 fixes both.
+The pipeline builds a `TypeId → ElementType` map once. `cast` answers `LayoutNodes` and the render `Nodes`; `cast_mut` serves input dispatch, which calls `on_event(&mut self)`. A hand-written `Element` registers with `element_type!(TestElement)`, the line `#[element]` emits. App controls need no registration call, as spec §7 requires. `linkme` doesn't support wasm yet; the registry has the same limit, and #241 decides the wasm mechanism and #459 implements it.
 
 ## 5. The property groups
 
@@ -155,7 +155,7 @@ The properties every control has come in four groups, each in the field `#[eleme
 | `identity` | `Classes` | `Classes` (space-separated names) | empty | style, through its signal (#107) | |
 | `identity` | `Name` | `Option<String>` | `None` | style, through its signal (#107) | |
 
-`DataContext` arrives with data binding (M5), whose `DataRef` is its type and which makes it inherit. An `Option<NodeId>` now would make it a child-element slot, since that's what a `NodeId` property means to the registry.
+`DataContext` arrives with typed bindings in M3 (#94), as a `Property<Option<NodeId>>` pointing at a view-model node, typed through `x:DataType`, and inherited ([spec §6](../spec/technical_spec.md#6-reactivity-signals-properties-bindings-mvvm)). Until then `ElementBase` has no `DataContext`: the registry reads a `NodeId` property as a child-element slot, which #94 has to account for.
 
 `RenderTransform` is written as CSS transform functions: `translate(x, y)` or `translate(x)`, `rotate(degrees)`, `scale(s)` or `scale(x, y)`, such as `RenderTransform="translate(10, 0) rotate(45)"`. As in CSS, whitespace between functions is optional, none may come between a name and its parenthesis, and the rightmost function applies to the element first: that example rotates, then moves.
 

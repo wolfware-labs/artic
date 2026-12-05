@@ -5,7 +5,7 @@
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 [![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://app.codspeed.io/wolfware-labs/artic?utm_source=badge)
 
-A cross-platform UI framework for Rust. Views are written in a UI language, XAML for now, all logic is Rust, and one GPU renderer draws the same pixels on Windows, macOS, Linux, iOS and Android.
+A cross-platform UI framework for Rust. Views are written in a UI language, XAML for now, all logic is Rust, and one scene model draws the same pixels on Windows, macOS, Linux, iOS, Android and the web (in browsers without WebGPU, a WebGL2 renderer draws it within the golden tests' tolerance).
 
 ## Goals
 
@@ -14,7 +14,7 @@ A cross-platform UI framework for Rust. Views are written in a UI language, XAML
 - Bindings are typed and checked at compile time. There is no runtime reflection.
 - Release builds compile XAML to plain Rust in `build.rs`, so there is no parsing at startup. Hot reload, planned behind the facade's `xaml-hot-reload` feature, will reload views from disk while the app runs.
 - Signals propagate every change. View-models and `{Binding}` are built on them.
-- `vello` on `wgpu` draws every platform. Layouts adapt to screen size and input mode, not to the OS.
+- `vello` draws every platform: on `wgpu`, or on `vello_gpu`'s WebGL2 backend in browsers without WebGPU. Layouts adapt to screen size and input mode, not to the OS.
 - Every control exposes an `accesskit` node.
 - Host, renderer and UI language are each pluggable. XAML is the first language; [the contract](docs/spec/dsl.md) says what another one follows.
 
@@ -124,8 +124,9 @@ flowchart BT
 | Linux | X11 and Wayland |
 | iOS | 15 |
 | Android | 8 (API 26) with Vulkan 1.1 |
+| Web | Current Chrome, Edge, Firefox and Safari, desktop and mobile (WebGPU, or WebGL2 without it) |
 
-App-facing APIs are target-neutral, so new targets such as the web can be added without changes to app code.
+App-facing APIs are target-neutral, so one app crate runs on every platform above, the web included, without changes to app code (D29).
 
 ## Building
 

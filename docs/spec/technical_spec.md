@@ -2,23 +2,23 @@
 
 Sep 23, 2026 · @Mariano
 
-This revision applies the v1 planning decisions D1 to D28 recorded in issue #1. Decision IDs appear next to the text they changed. Work is tracked in the milestones M0 to M8 (§13).
+This revision applies the v1 planning decisions D1 to D29 recorded in issue #1. Decision IDs appear next to the text they changed. Work is tracked in the milestones M0 to M10 (§13).
 
 ## 1. Overview and locked decisions
 
-A cross-platform desktop and mobile UI framework where views are written in XAML (a defined subset of [MS-XAML 2012](https://learn.microsoft.com/en-us/openspecs/microsoft_domain_specific_languages/MS-MSDLLP/69a08c4f-e943-4729-be0d-1b33d4ad967e) with an Avalonia-style vocabulary) and all logic is Rust. **The framework is named artic (artic.rs); crates are prefixed artic-**. XAML is artic's first UI language. The layers below it don't depend on it or name it, and [the UI language contract](dsl.md) states what any other language follows.
+A cross-platform desktop, mobile and web UI framework where views are written in XAML (a defined subset of [MS-XAML 2012](https://learn.microsoft.com/en-us/openspecs/microsoft_domain_specific_languages/MS-MSDLLP/69a08c4f-e943-4729-be0d-1b33d4ad967e) with an Avalonia-style vocabulary) and all logic is Rust. **The framework is named artic (artic.rs); crates are prefixed artic-**. XAML is artic's first UI language. The layers below it don't depend on it or name it, and [the UI language contract](dsl.md) states what any other language follows.
 
 ### Goals
 
 - XAML that a WPF/Avalonia developer can read and mostly write without retraining.
 - Rust-native, not .NET-on-Rust: composition and traits instead of class hierarchies, generics and concrete enums instead of `dyn Any`, std traits (`FromStr`, `TryFrom`, `Result`) instead of framework-specific converter and exception APIs, tree ids instead of shared mutable references. String-keyed lookup exists only where a UI language needs it, in the runtime loader (`view-loader`, which `xaml-runtime` turns on and hot reload builds on).
-- Same pixels on Windows, macOS, Linux, iOS, and Android via one GPU renderer; layouts adapt to screen class and input mode, not to OS.
+- Same pixels on Windows, macOS, Linux, iOS, Android and the web via one scene model, drawn by vello on the GPU; in browsers without WebGPU, `vello_gpu` on WebGL2 draws the same scene within the golden tests' tolerance, with its own goldens where it differs (#462); layouts adapt to screen class and input mode, not to OS.
+- The same app crate runs in a browser (D29, reversing D24): app-facing APIs never name `wgpu`, `vello`, `vello_gpu`, `skia-safe`, `winit` or `web-sys` types, the app entry point works on hosts whose event loop cannot block, services that are async on the web (clipboard reads, file dialogs, asset loading) are async on every target, a picked file is a portable handle rather than a path, and the app-facing crates are checked against `wasm32-unknown-unknown` in CI.
 - Compiled XAML for release (type-checked, zero parse cost at startup) and interpreted XAML in development (hot reload).
 - Fine-grained reactivity underneath; MVVM ergonomics (observable view-models, `{Binding}`) on top.
 
 ### Non-goals for v1
 
-- Web/WASM. No v1 work targets it, but a later version must be able to add it without changing app code (D24). App-facing APIs never name `wgpu`, `vello`, `skia-safe` or `winit` types, the app entry point works on hosts whose event loop cannot block, services that are async on the web (clipboard reads, file dialogs) are async from v1, and the portable crates are checked against `wasm32-unknown-unknown` in CI.
 - Native-looking widgets. Controls are templated and drawn by the framework; one default theme ships.
 - Full MS-XAML conformance. Unsupported constructs are listed in §4 and produce compile errors, not silent behavior.
 - DataGrid, TreeView, Menu bar controls, dialogs, `SplitView`, `Expander` (v2). A Rust-only view API (views built in code without XAML) is v2, but v1 must not preclude it: the control structs and `Property<T>` fields are the API. The v2 API is a builder (`Button::new().content("Hi").on_click(...)`); in v1 the derive already generates the builder methods and the XAML compiler emits builder calls (D8).
@@ -29,10 +29,10 @@ A cross-platform desktop and mobile UI framework where views are written in XAML
 | Area | Decision |
 | --- | --- |
 | XAML dialect | MS-XAML 2012 syntax; Avalonia-style vocabulary and CSS-like selectors |
-| Rendering | Behind a `Renderer` trait any adapter crate can implement; v1 ships `artic-vello` (`vello` on `wgpu`) |
-| Windowing | Behind a `Host` trait any adapter crate can implement; v1 ships `artic-winit` on all five targets; mobile lifecycle (suspend/resume, surface loss, safe areas) is part of that trait |
+| Rendering | Behind a `Renderer` trait any adapter crate can implement; v1 ships `artic-vello` (`vello` on `wgpu`) and, for browsers without WebGPU, `artic-vello-webgl` (`vello_gpu` on WebGL2) (D29) |
+| Windowing | Behind a `Host` trait any adapter crate can implement; v1 ships `artic-winit` on the five native targets and `artic-web` in browsers (D29); mobile lifecycle (suspend/resume, surface loss, safe areas) is part of that trait |
 | UI language | Pluggable, like the host and the renderer: a language builds the tree through the registry, following [the contract](dsl.md); v1 ships XAML. No crate below a language names it (#305) |
-| Platforms v1 | Windows 10+, macOS 12+, Linux (X11 + Wayland), iOS 15+, Android 8+ (API 26) with Vulkan 1.1; one app crate, one binary per target |
+| Platforms v1 | Windows 10+, macOS 12+, Linux (X11 + Wayland), iOS 15+, Android 8+ (API 26) with Vulkan 1.1, and the current releases of Chrome, Edge, Firefox and Safari on desktop and mobile (WebGPU where the browser has it, WebGL2 elsewhere); one app crate, one binary per target |
 | XAML loading | Both: build-time compiler (`build.rs`) and runtime loader, both driven by one generated type registry. The loader ships in release only with the opt-in `xaml-runtime` feature (D23) |
 | Reactivity | Signals (fine-grained, synchronous, glitch-free) as the primitive and public API; `#[derive(ViewModel)]` and typed `{Binding}` on top, with no reflection in any build (D1, D6) |
 | Styling | Avalonia-style selectors (`Button.primary:pointerover > TextBlock`) with `Setter`s, matching exact Rust types; no WPF triggers (D3) |
@@ -40,7 +40,7 @@ A cross-platform desktop and mobile UI framework where views are written in XAML
 | Control set v1 | Panels, TextBlock, TextBox, Button, ToggleButton, CheckBox, RadioButton, Slider, ScrollViewer, ItemsControl, ListBox, ComboBox, TabControl, Border, Image, ContentControl, page-stack navigation (D7) |
 | Events | Both `x:Class` code-behind handlers and MVVM commands/bindings |
 | Async | Runtime-agnostic: framework owns a single-threaded UI executor; `spawn_blocking`/background work goes to whatever the app chooses |
-| Accessibility | `accesskit` from day one; every visible control exposes a node (desktop adapter in M1, mobile in M7, D10) |
+| Accessibility | `accesskit` from day one; every visible control exposes a node (desktop adapter in M1, web DOM adapter in M8, mobile in M9, D10) |
 | Tooling | `cargo artic` CLI and the `artic-lsp` language server with a VS Code extension, both working from Rust source without a build (D21, D22) |
 | License | `MIT OR Apache-2.0` (D13) |
 | Minimum Rust | Stable, edition 2024 |
@@ -86,12 +86,14 @@ Each layer builds on the ones below it. The exact dependency edges and the rules
 | `artic-platform` | `Host`, `AppHandler` and `HostContext` with its capabilities, `artic_platform::run(host, runner)`, which the facade's `artic::run(host, renderer, app)` calls ([facade design](../design/facade.md)), frame pipeline (with facade-registered hooks). No backend dependencies | `Host`, `AppHandler`, `HostContext`, `SurfaceInfo` |
 | `artic-winit` | Adapter: the desktop and mobile `Host` on `winit`, with `muda`, `rfd`, `arboard`, `accesskit_winit` | `Host` |
 | `artic-vello` | Adapter: the default `Renderer`, `vello` on `wgpu` | `Renderer` |
+| `artic-web` (planned) | Adapter: the browser `Host` on `web-sys`: a canvas surface, DOM input, a hidden text agent for IME, the clipboard, history, and the DOM accessibility adapter (its crate is open, #466) | `Host` |
+| `artic-vello-webgl` (planned) | Adapter: a `Renderer` on `vello_gpu`'s WebGL2 backend; the web fallback when the browser has no usable WebGPU | `Renderer` |
 | `artic` | Facade re-exporting the public API with feature flags (`xaml`, `view-compiler`, `view-loader`, `xaml-compiler`, `xaml-runtime`; planned: `xaml-hot-reload`, whose file watcher and hot swap, `HotReload`, come with #63) | `App`, `run`, the items an app's code writes, `prelude`, `view::compile_dir`, `xaml::namespaces`, `xaml::compile_dir`, `xaml::Loader` |
 | `artic-theme` | Default theme: token dictionaries (light, dark, touch density) and the default `ControlTemplate` for every v1 control (D18) | `ArticTheme` |
 | `artic-i18n` | Optional fluent-rs implementation of the `Localizer` trait (D6) | `FluentLocalizer` |
 | `artic-test` | Dev-dependency test utilities: `TestHost`, headless tree helpers, tree serializer (D14) | `TestHost` |
 | `artic-test-fonts` | The test font's files and license as byte constants, with no dependencies, so `artic-text`'s tests and `artic-test` share one copy | `REGULAR`, `BOLD` |
-| `artic-cli` | `cargo-artic` binary: `check`, `new`, `schema`, `inspect`, `ios`, `android`, `lsp` (D15) | CLI |
+| `artic-cli` | `cargo-artic` binary: `check`, `new`, `schema`, `inspect`, `ios`, `android`, `web`, `lsp` (D15) | CLI |
 | `artic-lsp` | Language server: source-based type index, diagnostics, completion, hover, navigation, formatting, rename (D21, D22) | `Server` |
 
 ### Seams
@@ -100,8 +102,8 @@ An app picks three things. Each sits behind an interface no layer below it knows
 
 | Seam | Interface | v1 |
 | --- | --- | --- |
-| Host | `Host` in `artic-platform` | `artic-winit` |
-| Renderer | `Renderer` in `artic-render` | `artic-vello` |
+| Host | `Host` in `artic-platform` | `artic-winit`, `artic-web` (planned) |
+| Renderer | `Renderer` in `artic-render` | `artic-vello`, `artic-vello-webgl` (planned) |
 | UI language | `Document` and `Language` in `artic-view`, over the registry and the tree, as [the contract](dsl.md) states | XAML: `artic-xaml`, `artic-xaml-lang` |
 
 ### Object model in one paragraph
@@ -167,7 +169,7 @@ The loader path needs a way to turn a language's text and objects into typed pro
 5. Adding a type from any crate needs only the derive; no registration call.
 6. Nothing in the registry is required for a Rust-only view API (v2): the same structs and `Property<T>` fields are the API; a UI language is one front end to them.
 7. Attached properties and value providers are declared with the same derive on their owner type (M0-30): `#[ui(attached(name = "Row", ty = usize, target = children))]` on `Grid`, and `#[ui(value_provider(positional(key)))]` on a value provider whose properties are its arguments. An attached value is a `Property<T>` the target node creates on first use, keyed by an `AttachedKey<T>` (`Grid::ROW`), so styles and local values compete as for any property. `const` and `static` items become visible to value providers, such as XAML's `x:Static`, with `#[ui_static]` (D23).
-8. The registry is assembled with `linkme` distributed slices; M0-05 verifies them on iOS, Android and with LTO (D11).
+8. The registry is assembled with `linkme` distributed slices on native targets; M0-05 verifies them on iOS, Android and with LTO (D11). On wasm, #241 plans `inventory`-style static constructors behind the same macros, which #459 spikes and implements (D29).
 
 ### Open question
 
@@ -313,7 +315,7 @@ The loader is `artic::xaml::Loader`, which the facade's `xaml-runtime` feature a
 ### Open questions
 
 - [x] Should debug builds default to interpreted XAML so hot reload is on with no flag? Decided: no. Debug behavior stays identical to release unless asked, to avoid "works in dev only" bugs (D6).
-- [x] Compiler as a `build.rs` library only, or also a `cargo artic check` subcommand for editor diagnostics? Decided: both (D6). `cargo artic check` runs the compiler checks against the source-based type index, so it needs no build (D22, M8-18).
+- [x] Compiler as a `build.rs` library only, or also a `cargo artic check` subcommand for editor diagnostics? Decided: both (D6). `cargo artic check` runs the compiler checks against the source-based type index, so it needs no build (D22, M10-18).
 
 ## 6. Reactivity: signals, properties, bindings, MVVM
 
@@ -576,7 +578,7 @@ Templates are instantiated per use from their infoset (runtime) or from a genera
 ### Open questions
 
 - [x] Style inline in code-behind (`Style::new("Button.primary").setter(…)`) as a supported builder API in v1? Decided: yes; it is what the compiler emits anyway (D6).
-- [x] Media-style queries (`:screen(compact)` pseudo-class from window width) for adaptive layouts across desktop and phone? Decided: yes, as pseudo-classes on the root set by the platform layer (D6, M4-14).
+- [x] Media-style queries (`:screen(compact)` pseudo-class from window width) for adaptive layouts across desktop and phone? Decided: yes, as pseudo-classes on the root set by the platform layer (D6, M5-14).
 - [x] A CSS-syntax stylesheet format instead of, or next to, `<Style>`/`<Setter>` markup? Decided: next to it, in v2. The semantics stay as defined here (selectors, specificity, typed setters, precedence 4); only the syntax is new, and it compiles to the same builder calls as XAML styles. v1 keeps the public `Style`, `Selector` and `Setter` API free of XAML-specific types so the v2 parser can target it directly; the span and diagnostic types live in `artic-diagnostics`, below every UI language, so they serve both parsers ([architecture](../architecture.md)). The resource-reference syntax (`{DynamicResource}` equivalent) is decided with the v2 design (D28).
 
 ## 9. Events, routing, commands, code-behind
@@ -632,7 +634,7 @@ impl LoginView {
 
 ## 10. Rendering, windowing, platform layer
 
-Backends are adapters. A **`Host`** drives the screen (surfaces, input, the event loop) and a **`Renderer`** turns the `Scene` into pixels; an adapter crate implements one or both, and anyone can add one without changing app or artic code. The [backend design](../design/backends.md) (#240) fixes the seams. v1 ships two adapters, `artic-winit` (the host on all five targets) and `artic-vello` (the renderer). Each target has a launcher of a few lines naming a host, a renderer and the app:
+Backends are adapters. A **`Host`** drives the screen (surfaces, input, the event loop) and a **`Renderer`** turns the `Scene` into pixels; an adapter crate implements one or both, and anyone can add one without changing app or artic code. The [backend design](../design/backends.md) (#240) fixes the seams. v1 ships four adapters: `artic-winit` (the host on the five native targets), `artic-web` (the host in browsers), `artic-vello` (the renderer, on WebGPU in browsers) and `artic-vello-webgl` (the WebGL2 renderer, the web fallback). Each target has a launcher of a few lines naming a host, a renderer and the app; a web launcher is an `async` start function, since the GPU opens asynchronously in a browser:
 
 ```rust,ignore
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -641,13 +643,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+```rust,ignore
+#[wasm_bindgen(start)]
+async fn start() -> Result<(), JsError> {
+    let canvas = artic_web::canvas("app")?;
+    match artic_vello::Renderer::new_async().await {
+        Ok(gpu) => artic::run(artic_web::Host::new(canvas)?, gpu, my_app::app())?,
+        Err(_) => {
+            let gl = artic_vello_webgl::Renderer::new_async(&canvas).await?;
+            artic::run(artic_web::Host::new(canvas)?, gl, my_app::app())?
+        }
+    }
+    Ok(())
+}
+```
+
+The start function returns wasm-bindgen's `JsError`, which converts from any `std::error::Error`, so `?` passes artic's and the adapters' errors to the browser's console, though with the outer message only. The launcher in #461 shows every cause, through `artic_core::error::Chain` as [CONTRIBUTING.md](../../CONTRIBUTING.md#errors) asks. The sketch drops the WebGPU error for brevity; #462's launcher keeps it, and when WebGL2 fails too it shows a message in the page, set as text rather than through an HTML sink, naming what each renderer lacked, rather than leaving a blank canvas and only the WebGL2 error in the console. The names and arguments are proposals; #460, #461 and #462 settle them.
+
 ### Renderer
 
 - `Renderer` trait: `accepts(TargetKind)`, `render(&Scene, SurfaceView)` and an optional `surface_lost`. A `SurfaceView` is the host's id, its size in device pixels, its scale, and a `Target`: `Handles` (`raw-window-handle`: OS windows, DRM/GBM screens, canvases; lent as an `Arc` the renderer may keep until the surface is lost; the renderer presents), `Pixels` (a CPU buffer; the host presents) or `Custom` (a type one adapter's host and renderer agree on). A renderer that doesn't accept what the host offers is a startup error. Other renderers, such as skia or a CPU `tiny-skia`, are adapter crates, not features.
 - Retained `Scene`: each element owns a `SceneFragment` (a backend-neutral recording that each backend translates, D24) with an id unique in the process, and recording it again makes a new fragment with a new id, so a renderer may cache unchanged fragments; `render()` is called only for render-dirty nodes and the root composes fragments with transforms, clips, and opacity groups. Siblings are drawn in `ZIndex` order (ties in tree order), and a node that isn't `Visible` is skipped together with its subtree ([elements design](../design/element.md#7-accessibility-and-composition)). Untouched subtrees cost nothing per frame.
 - Primitives, all required of every renderer and all drawable on a CPU: paths (fill/stroke), rounded rects, images, glyph runs, linear/radial gradients, box shadows (blurred rect), clip (rect, rounded rect, path), layers with opacity and blend mode `Normal` only. Images are shared data (`Arc<ImageData>`) that a renderer uploads once and caches.
 - Text: artic shapes and breaks lines with `parley` in `artic-text`, with system font discovery via `fontique`, so layout doesn't depend on the renderer. The scene carries positioned glyph runs; a renderer only draws glyphs (`skrifa` outlines for CPU renderers) and caches them as it needs to; vello caches outlines itself, keyed by font identity, so fonts keep a stable identity. Emoji: `COLRv1` via `vello` where supported, bitmap fallback.
-- `wgpu` backends (the `artic-vello` adapter): DX12 on Windows, Metal on macOS and iOS, Vulkan on Linux and Android. Android requires Vulkan 1.1; GLES-only devices are not supported in v1 and the app reports the missing capability instead of starting (D6, M6-03).
+- `wgpu` backends (the `artic-vello` adapter): DX12 on Windows, Metal on macOS and iOS, Vulkan on Linux and Android, WebGPU in browsers. Android requires Vulkan 1.1; GLES-only devices are not supported in v1 and the app reports the missing capability instead of starting (D6, M7-03). vello needs compute shaders, so it can't run on WebGL2: in a browser without usable WebGPU the launcher uses `artic-vello-webgl` (`vello_gpu` on WebGL2) on the same canvas, and the page reports what is missing when neither starts (D29).
 - Frame pacing: render only when dirty or an animation is running. Frames are per surface, each paced by its host's frame callback (`CADisplayLink`, `Choreographer`, `DwmFlush`, Wayland frame callbacks), so displays with different refresh rates each run at their own rate.
 
 ### `Host` trait
@@ -682,22 +701,25 @@ pub trait HostContext {                                               // handed 
 
 Implementation of `artic-winit`: `winit` provides windows, input, DPI and lifecycle on all five targets, plus per-OS crates (`muda`, `rfd`, `arboard`, `accesskit_winit`, `jni`/`ndk` on Android, `objc2` on iOS/macOS).
 
+Implementation of `artic-web`: `web-sys` and `wasm-bindgen` directly, not winit's web backend, because artic's input vocabulary is already the DOM's (§9), and the host needs the `requestAnimationFrame` timestamp, IME through a hidden text element, and focus inside the user's gesture (iOS raises the keyboard only then), which winit's runner can't guarantee (D29).
+
 ### Lifecycle events
 
-| Event | Desktop | Mobile |
-| --- | --- | --- |
-| `Resumed` | after `Suspended` (the first start is `AppHandler::started`) | app foregrounded; GPU surface must be (re)created here |
-| `Suspended` | — | backgrounded; surface destroyed, rendering stops, timers pause |
-| `MemoryWarning` | — | drop glyph/image caches |
-| `SafeAreaChanged`, `KeyboardInsetChanged` | — | root re-layout with new insets |
-| `ColorSchemeChanged` | yes | yes |
-| `OrientationChanged` | — | yes (surfaces as `SizeChanged` + root pseudo-class) |
-| `BackPressed` | — | Android; routed as a `Back` key event first, then `App::on_back` |
+| Event | Desktop | Mobile | Web |
+| --- | --- | --- | --- |
+| `Resumed` | after `Suspended` (the first start is `AppHandler::started`) | app foregrounded; GPU surface must be (re)created here | open (#461) |
+| `Suspended` | — | backgrounded; surface destroyed, rendering stops, timers pause | open (#461) |
+| `MemoryWarning` | — | drop glyph/image caches | — |
+| `SafeAreaChanged`, `KeyboardInsetChanged` | — | root re-layout with new insets | keyboard inset from `visualViewport` (#464); no safe-area event |
+| `ColorSchemeChanged` | yes | yes | yes (`prefers-color-scheme`) |
+| `OrientationChanged` | — | yes (surfaces as `SizeChanged` + root pseudo-class) | — |
+| `BackPressed` | — | Android; routed as a `Back` key event first, then `App::on_back` | browser Back (`popstate`), routed like Android's (#470) |
 
 ### Windows and popups
 
 - Desktop: each open `Surface` is a top-level window, with its own focus and render surface; popups (`ComboBox`, tooltips) are an overlay layer inside the owning window, not OS windows, so they render identically on all targets.
 - Mobile: one host surface, sized to the screen. The first open `Surface` fills it, its content inset by the safe area by default (`RespectSafeArea="True"`); on a host with the `Presenter` capability (added with the mobile hosts), a second is presented over it as a sheet and `Mobile.Presentation` chooses another presentation; without it, a second `Surface` stays unbound.
+- Web: one host surface, the canvas the page provides. The first open `Surface` takes it and a second stays unbound; several canvases on one page, each a surface, are v2 (#461). Whether the page's CSS or the `Surface`'s size sets the canvas's size is open (#461).
 - Window chrome: `Desktop.Chrome`, `System` (OS decorations) by default or `None`. An `Extended` value (content under the title bar, OS buttons kept) is #173, for Windows and macOS; Linux follows in v2.
 
 ### Packaging
@@ -705,11 +727,15 @@ Implementation of `artic-winit`: `winit` provides windows, input, DPI and lifecy
 - Desktop: plain executables; `cargo bundle`-style packaging is out of scope for v1 (documented, not automated).
 - iOS: static lib linked into an Xcode-generated app shell; `cargo artic ios` writes the shell project and `Info.plist`.
 - Android: `cargo-ndk` + a Gradle shell project with a `NativeActivity` (via `android-activity` crate); `cargo artic android` writes the shell.
+- Web: `cargo artic web build` writes a static folder (`index.html`, the JavaScript glue, the optimized `.wasm`, assets) that any static host serves; `cargo artic web serve` serves it locally with rebuilds and view hot reload. No cross-origin isolation headers are needed, since v1 uses no wasm threads (§11). The dev server listens only on loopback or on a LAN address the developer names, answers only requests addressed to it and reload connections from pages it served, and serves only the build's output; its reload clients stay out of release builds: the hot-reload client under the same `debug_assertions` gate as native hot reload (#458), the page-reload client because only the pages `serve` sends carry it. #474 and #472 hold the exact checks.
 
 ### Open questions
 
 - [x] Rely on `winit` for iOS/Android in v1, or own the platform glue there (winit's mobile support has gaps around IME and safe areas)? Decided: winit with patches, own glue only for IME (D6).
 - [x] Support GLES-only Android devices at all in v1 (needs the `skia` backend or a `vello` CPU fallback)? Decided: no. Require Vulkan 1.1 and document the gap (D6).
+- [ ] Web lifecycle: does a hidden tab report `Suspended`, as a backgrounded mobile app does, though its canvas keeps the GPU surface? Open in #461.
+- [ ] Web canvas size: does the page's CSS or the `Surface`'s size set it? Open in #461.
+- [ ] Web renderer fallback: does WebGL2 also take over when WebGPU exists but vello's pipelines fail? Open in #462.
 
 ## 11. Threading and async
 
@@ -723,18 +749,20 @@ The UI is single-threaded by construction: the tree, signals, and view-models ar
 | Render thread (post-v1) | `wgpu` device/queue, surface present | v1 renders on the UI thread after layout (D6). The `Scene` is still handed over through a channel boundary so a render thread can be enabled later without an API change |
 | App threads | whatever the app runs (tokio, rayon, std) | talk back only via `Dispatcher` |
 
+- On the web there is one thread. The UI thread is the browser's main thread and never waits on anything: `Dispatcher` timers fire from `setTimeout` and futures are polled from the host's callbacks. With no thread to hand it to, the default `BlockingSpawner` queues each `spawn_blocking` job and runs it to completion on the main thread between frames, so the `Task` still resolves but a long job freezes the page while it runs; `spawn_blocking`'s documentation says so (#467). Wasm threads need cross-origin isolation and a nightly toolchain, so v1 doesn't use them; an app may plug in its own Web Worker spawner through `with_blocking`, a pattern #467 documents (D29).
+
 ### Dispatcher
 
 - `Dispatcher::post(f: impl FnOnce() + Send + 'static)` and `Dispatcher::post_local(f: impl FnOnce())` enqueue onto the UI thread; posting wakes the event loop (`EventLoopProxy`).
 - Priorities: `Input > Render > Normal > Background` (background runs only when idle; used for virtualization prefetch).
-- `Dispatcher::spawn(fut: impl Future + 'static)` runs a `!Send` future on the UI executor: polled inside the event loop, wakes via the proxy. This is where async commands and async handlers run.
-- `Dispatcher::spawn_blocking(f) -> Task<T>` runs on a caller-supplied `BlockingPool` (`trait BlockingSpawner`); default implementation is a tiny std-thread pool, replaceable at `App` build time with tokio's or rayon's.
+- `Dispatcher::spawn(fut: impl Future + 'static)` runs a `!Send` future on the UI executor: polled inside the event loop, wakes via the proxy on native hosts (on the web, see Threads). This is where async commands and async handlers run.
+- `Dispatcher::spawn_blocking(f) -> Task<T>` runs on a caller-supplied `BlockingPool` (`trait BlockingSpawner`); default implementation is a tiny std-thread pool on native targets, and on the web runs jobs on the main thread (see Threads), replaceable at `App` build time with tokio's or rayon's.
 
 ### Runtime-agnostic contract
 
 - Framework futures use only `std::future` + `Waker`; no `tokio::` types in public APIs.
 - Integration with tokio: `App::new().with_blocking(TokioSpawner(handle))`; app code awaits tokio futures from a UI future by `spawn_blocking`-ing a `block_on`, or uses `tokio::task::spawn` and posts the result. Both patterns are shown in the docs; the second is preferred.
-- Timers: `Dispatcher::timer(Duration) -> impl Future` driven by the event loop's `ControlFlow::WaitUntil`, so no timer thread.
+- Timers: `Dispatcher::timer(Duration) -> impl Future` driven by the event loop's `ControlFlow::WaitUntil` on native hosts and by `setTimeout` on the web, so no timer thread.
 
 ### Rules for app code
 
@@ -752,18 +780,18 @@ Accessibility, text editing, and input are cross-cutting: every control implemen
 
 ### Accessibility
 
-- `accesskit` on all five targets (Windows UIA, macOS/iOS NSAccessibility/UIAccessibility, Linux AT-SPI, Android via `accesskit_android`). Each visible element's `accessibility()` returns a node with role, name, value, state, bounds, and actions; an element that isn't `Visible` gets no node (only the window's root keeps one, with no children), and neither do its descendants, whose nodes are rebuilt when it becomes `Visible` again; the tree is rebuilt incrementally from the nodes the compositor records again (render-dirty, resized, or given a new layout result), nodes whose arranged rectangle changed and nodes whose visible children changed, each placed by a transform in its parent's coordinates, and pushed at most once per frame, only when the tree changed or a screen reader asked for the whole tree, while a screen reader reads the window.
+- `accesskit` on all six targets (Windows UIA, macOS/iOS NSAccessibility/UIAccessibility, Linux AT-SPI, Android via `accesskit_android`, and browsers through artic's DOM adapter, which mirrors the tree into hidden ARIA elements over the canvas; accesskit has no web adapter of its own yet). App strings reach the DOM only as text, never through an HTML sink (#466, #464). Each visible element's `accessibility()` returns a node with role, name, value, state, bounds, and actions; an element that isn't `Visible` gets no node (only the window's root keeps one, with no children), and neither do its descendants, whose nodes are rebuilt when it becomes `Visible` again; the tree is rebuilt incrementally from the nodes the compositor records again (render-dirty, resized, or given a new layout result), nodes whose arranged rectangle changed and nodes whose visible children changed, each placed by a transform in its parent's coordinates, and pushed at most once per frame, only when the tree changed or a screen reader asked for the whole tree, while a screen reader reads the window.
 - Attached properties: `Accessibility.Name`, `.HelpText`, `.LabeledBy`, `.LiveRegion`, `.Role` override (D20, renamed from the WPF `AutomationProperties`).
 - Actions (`Click`, `Focus`, `SetValue`, `ScrollIntoView`) arrive through the host's `accessibility` capability and are routed to the element like input.
 - Reduced-motion and high-contrast OS settings surface as root pseudo-classes (`:reduced-motion`, `:high-contrast`) so themes react through selectors.
 
 ### Text
 
-- Fonts: `FontFamily` accepts a list (`"Inter, Segoe UI, sans-serif"`); resolution through `fontique`, falling back to the engine's default family (`system-ui`, which `fontique` maps per platform); app fonts bundled via `Source="crate://…"`.
+- Fonts: `FontFamily` accepts a list (`"Inter, Segoe UI, sans-serif"`); resolution through `fontique`, falling back to the engine's default family (`system-ui`, which `fontique` maps per platform); app fonts bundled via `Source="crate://…"`. In a browser artic can't read the system's fonts: `fontique` has no system backend on `wasm32-unknown-unknown`, and the Local Font Access API is Chromium-only behind a permission prompt (#469). So the web host ships one default Latin UI font under the SIL Open Font License, the app adds its own, and fallback fonts for other scripts and emoji are fetched from the app's own origin (never a third-party CDN) when a glyph is missing.
 - `TextBlock`: shaping, bidi, line breaking (UAX #14), `TextWrapping`, `TextTrimming`, `TextAlignment`, `MaxLines`, `LineHeight`, inline runs with per-run brush/weight/style. The font and `Foreground` inherit down the logical tree through `TextElement`'s attached properties.
 - `TextBox` editing model: `TextEditor` service (in `artic-core::text`) owns the rope-like buffer, selection, undo/redo, and word/line navigation; `TextBox` is a thin control over it. Grapheme-cluster cursor movement, `Ctrl/Alt+Arrow` word jumps, platform shortcut mapping (`Cmd` on Apple).
-- IME: composition events (`ImeStart/Update/Commit`) from the platform draw the preedit inline with underline styling; the control reports the cursor rect through `set_ime` so candidate windows and the mobile keyboard position correctly. `InputMode` (`Text`, `Numeric`, `Decimal`, `Tel`, `Email`, `Url`, `Search`, as HTML `inputmode`) maps to keyboard types on mobile.
-- Clipboard: plain text in v1; rich text v2. Reading is async so a web host can implement it (D24).
+- IME: composition events (`ImeStart/Update/Commit`) from the platform draw the preedit inline with underline styling; the control reports the cursor rect through `set_ime` so candidate windows and the mobile keyboard position correctly. `InputMode` (`Text`, `Numeric`, `Decimal`, `Tel`, `Email`, `Url`, `Search`, as HTML `inputmode`) maps to keyboard types on mobile. On the web the host owns the IME glue: a hidden text element at the caret receives composition events and raises the soft keyboard (D29), and takes app strings only as text, as the accessibility bullet says.
+- Clipboard: plain text in v1; rich text v2. Reading is async so the web host can implement it (D24, D29); keyboard paste on the web comes from the browser's `paste` event, which needs no permission prompt.
 
 ### Input
 
@@ -795,7 +823,7 @@ Build order follows the dependency graph in §2: nothing above a layer starts un
 
 ### Developer tooling
 
-- `cargo artic` subcommand: `check` (XAML diagnostics from the source-based index, no build), `new` (app template with a view, a view-model, and the theme), `ios`/`android` (shell projects), `schema` (XSD from the registry), `lsp` (starts the language server), `inspect` (attach to a running debug app over a local socket to browse the visual tree, effective property values, and matched styles).
+- `cargo artic` subcommand: `check` (XAML diagnostics from the source-based index, no build), `new` (app template with a view, a view-model, and the theme), `ios`/`android` (shell projects), `web` (build, optimize and serve the web launcher, with view hot reload), `schema` (XSD from the registry), `lsp` (starts the language server), `inspect` (attach to a running debug app over a local socket to browse the visual tree, effective property values, and matched styles).
 - Editor support: `artic-lsp` ships in v1 with an official VS Code extension and documented setup for Neovim, Helix and Zed (D21). It indexes controls and view-models from Rust source with `syn`, sharing the analysis code of the derive macros, so a new control is usable in the editor as soon as it is saved, without a build (D22). It provides diagnostics, completion (including binding paths), hover, go-to-definition, formatting and rename. An XSD generated from the registry (`cargo artic schema`) covers other XML-aware editors.
 - Debug overlay (`F12` / three-finger tap): layout bounds, dirty-region flashes, frame time, hot-reload diagnostics.
 
@@ -807,11 +835,13 @@ Build order follows the dependency graph in §2: nothing above a layer starts un
 | Compiler vs runtime | every fixture loaded both ways; object trees serialized and diffed — must be identical |
 | Signals | property-based tests (`proptest`) for glitch-freedom and disposal; leak checks via tree counts |
 | Layout | headless `UiTree` with no renderer: measure/arrange assertions per panel; fuzzed constraints |
-| Rendering | golden-image tests via `vello` to an offscreen `wgpu` texture; tolerance-based compare, per-platform goldens only where fonts differ |
+| Rendering | golden-image tests via `vello` to an offscreen `wgpu` texture; tolerance-based compare, per-platform goldens only where fonts differ; `artic-vello-webgl` runs the same scenes in a browser, with its own golden only where its output differs (#462) |
 | Controls | headless input simulation (`TestHost` implements `Host`, with a test renderer drawing to `Pixels`): click, type, tab, touch gestures; asserts on tree state and `accesskit` tree |
-| Platforms | CI matrix: Windows, macOS, Ubuntu (X11 + Wayland via `weston` headless), iOS simulator, Android emulator (API 26 and latest) |
+| Platforms | CI matrix: Windows, macOS, Ubuntu (X11 + Wayland via `weston` headless), iOS simulator, Android emulator (API 26 and latest), headless Chrome and Firefox (web tests, browser goldens, a size budget for the hello example) |
 
 ### Milestones
+
+Release 0.1 ships M0 to M4. After it, each milestone is a release of its own until 1.0: M5 is 0.2, M6 0.3, M7 0.4, M8 0.5, M9 0.6 and M10 0.7. Each issue's `release:0.N` label names its release. Milestones carry no dates (D16, amended by D30).
 
 | # | Milestone | Exit criteria |
 | --- | --- | --- |
@@ -819,22 +849,26 @@ Build order follows the dependency graph in §2: nothing above a layer starts un
 | M1 | First pixels | `winit` + `vello` window on the three desktops; `Border`, `TextBlock`, `StackPanel`; compiled XAML; layout protocol, golden images, desktop `accesskit` adapter |
 | M2 | Both paths | runtime loader, tree-diff test green, hot reload on desktop, `xaml-runtime` with hardened input, remaining panels and `Image` |
 | M3 | Interaction | routed events, focus, dispatcher and async, code-behind, `ControlTemplate`, `ContentControl`, `Button`, `TextBox` with desktop IME, `ScrollViewer`; minimal MVVM: typed bindings, `ViewModel` derive, commands, key bindings, app services, exposed view-models (D4, D5) |
-| M4 | Styling | selectors, setters, resources, `Application` object, `Transitions`, builder styles, screen-size pseudo-classes, `ArticTheme` light/dark |
-| M5 | Data | full typed binding surface, converters, `ObservableVec`, `ItemsControl`/`ListBox` with virtualization, `ComboBox`, `TabControl`, `Slider`, toggle/check/radio, `ToolTip` |
-| M6 | Mobile | iOS and Android shells, lifecycle, safe areas, soft keyboard with own IME glue, touch gestures, touch density theme, page-stack navigation, mobile CI |
-| M7 | Accessibility + polish | `accesskit` on all targets, `Accessibility.*` attached properties, `cargo artic inspect`/`new`/`schema`, debug overlay, localization and RTL, `skia` backend, desktop OS services, multi-window, docs, sample apps (todo, settings, master-detail) |
-| M8 | Language server | `artic-lsp` with source-based index, diagnostics, completion, hover, navigation, formatting, rename; VS Code extension; `cargo artic check` |
+| M4 | Styling | selectors, setters, pseudo-class state, resources (`StaticResource`, `DynamicResource`, merged dictionaries), `Application` object, builder styles, restyle on hot reload |
+| M5 | Theme | `ArticTheme` token set with light and dark dictionaries following the OS scheme, control templates with golden images, `Transitions`, screen-size pseudo-classes, shadows, dashed strokes, pixel-snapped chrome |
+| M6 | Data | full typed binding surface, converters, `ObservableVec`, `ItemsControl`/`ListBox` with virtualization, `ComboBox`, `TabControl`, `Slider`, toggle/check/radio, `ToolTip` |
+| M7 | Mobile | iOS and Android shells, lifecycle, safe areas, soft keyboard with own IME glue, touch gestures, touch density theme, page-stack navigation, mobile CI |
+| M8 | Web | `artic-web` host on a canvas, `artic-vello` on WebGPU with a WebGL2 fallback on `vello_gpu`, registries on wasm, input, IME and soft keyboard, clipboard, DOM accessibility adapter, async timers and work, web OS services, fonts and assets without a file system, browser back, runtime XAML and hot reload, `cargo artic web`, web CI (D29) |
+| M9 | Accessibility and polish | `accesskit` on all targets, `Accessibility.*` attached properties, `cargo artic inspect`/`new`/`schema`, debug overlay, localization and RTL, `skia` backend, desktop OS services, multi-window, docs, sample apps (todo, settings, master-detail) |
+| M10 | Language server | `artic-lsp` with source-based index, diagnostics, completion, hover, navigation, formatting, rename; VS Code extension; `cargo artic check` |
 
 ### Risks
 
-- `vello` is pre-1.0 and its text stack (`parley`) is moving; pin versions; a second renderer (an `artic-skia` or `artic-tiny-skia` adapter) is the insurance, and the backend seams make it possible without changing artic.
+- `vello` is pre-1.0 and its text stack (`parley`) is moving; pin versions; a second renderer is the insurance, and the backend seams make it possible without changing artic. `artic-vello-webgl` on `vello_gpu` (M8) is the first; upstream now calls compute vello experimental and plans `vello_gpu` as its main GPU renderer, so the default may change after v1 without app changes.
+- The web depends on browser WebGPU, which is missing from Firefox on Linux and Intel Macs and from Chrome on most Linux GPUs, and off by default in Firefox for Android (an `about:config` switch in Beta and Nightly) (gpuweb implementation status, October 2026), and vello's compute pipelines fail on some Android GPUs under Chrome ([linebender/vello#1957](https://github.com/linebender/vello/issues/1957)). The WebGL2 fallback covers the first; whether it also takes over when WebGPU exists but vello's pipelines fail is open in #462. Its frame time and startup are measured in M8. `vello_gpu` panics on mask layers, complex filters and some blend modes, which artic's primitives don't use.
+- The type registry on wasm depends on `inventory`-style static constructors (#241); until #459 proves them under wasm-bindgen, no wasm app can find its element types.
 - `winit` mobile gaps (IME, safe areas, Android lifecycle) may force platform-specific glue earlier than planned (§10 open question).
 - The compile-time registry across crates depends on `linkme` distributed slices, which need care on iOS (no dynamic linking), Android `cdylib` builds and with LTO; verified by the M0-05 spike (D11).
 - Two XAML paths double the surface for subtle divergence; the tree-diff test is the mitigation and must stay in CI.
 
 ### Consolidated open questions
 
-All open questions are closed. Decision IDs refer to issue #1.
+The web's questions are still open in their M8 issues; every other open question is closed. Decision IDs refer to issue #1.
 
 - [x] Registry carries docs for tooling (§3): yes, `registry-docs` feature (D6).
 - [x] Debug builds interpreted by default: no. `cargo artic check`: yes, on the source index (§5, D6, D22).
@@ -846,7 +880,10 @@ All open questions are closed. Decision IDs refer to issue #1.
 - [x] Mobile glue: winit with own IME glue. GLES-only Android: not supported (§10, D6).
 - [x] Render thread in v1: no, UI-thread rendering with a channel boundary (§11, D6).
 - [x] fluent-rs localizer in v1: optional `artic-i18n` crate (§12, D6).
-- [x] Mobile navigation: a minimal page stack with push/pop, Android back and iOS swipe-back; no tab bar or drawer (D7, M6-14).
+- [x] Mobile navigation: a minimal page stack with push/pop, Android back and iOS swipe-back; no tab bar or drawer (D7, M7-14).
+- [ ] Web lifecycle events, canvas sizing and the WebGL2 fallback's scope (§10): open in #461 and #462.
 - [x] Rust-only view API shape for v2: builder (`Button::new().content("Hi").on_click(…)`); the derive generates builder methods and the compiler emits builder calls in v1 (D8, M0-20).
 - [x] `xaml-runtime` in release builds: kept, opt-in, bindings limited to `#[view_model(expose)]` view-models (D23).
-- [x] Keeping a later web target possible without app changes: target-neutral app-facing APIs and a wasm32 check in CI (D24, M1-25).
+- [x] Keeping a later web target possible without app changes: target-neutral app-facing APIs and a wasm32 check in CI (D24, M1-25). Superseded: the web is a v1 target, milestone M8 Web (D29).
+- [x] Web host on winit's web backend or on `web-sys`: `web-sys`, as `artic-web` (D29).
+- [x] Browsers without WebGPU: a WebGL2 renderer on `vello_gpu`, `artic-vello-webgl`, picked at run time (D29).
