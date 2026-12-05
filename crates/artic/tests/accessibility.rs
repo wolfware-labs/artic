@@ -2,8 +2,6 @@
 // reader reads it, over headless frames. Every update goes through accesskit_consumer, which panics
 // on an update the OS adapters would reject.
 
-mod common;
-
 use accesskit::{Node, Role, TreeUpdate};
 use accesskit_consumer::{NodeRef, TreeChangeHandler};
 use artic::controls::{Border, StackPanel, TextBlock};
@@ -14,7 +12,7 @@ use artic::{NodeId, Property};
 use artic_platform::{
   Accessibility, AppHandler, DisplayId, FrameStats, HostContext, HostEvent, Runner, SurfaceInfo, Waker, WindowDesc, Windows,
 };
-use common::Blank;
+use artic_test::doubles::Blank;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;

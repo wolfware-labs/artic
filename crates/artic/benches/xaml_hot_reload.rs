@@ -33,7 +33,7 @@ use artic::render::TargetKind;
 use artic::xaml::namespaces;
 use artic::xaml::testing::{self, Debounce, changed_views, mark_due};
 use artic_platform::{AppHandler, Host, Waker};
-use common::{Blank, Idle};
+use artic_test::doubles::{Blank, Idle};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use notify::event::{DataChange, Event, EventKind, ModifyKind};
 use std::cell::Cell;
@@ -42,9 +42,6 @@ use std::hint::black_box;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-
-#[path = "../tests/common/mod.rs"]
-mod common;
 
 const BORDER: &str = include_str!("../../artic-xaml-lang/tests/fixtures/border.xaml");
 

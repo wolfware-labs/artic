@@ -44,6 +44,7 @@ thiserror = { workspace = true, optional = true }
 artic = { workspace = true, features = ["testing", "xaml-runtime", "xaml-hot-reload"] }
 accesskit.workspace = true
 accesskit_consumer.workspace = true
+artic-test.workspace = true
 criterion.workspace = true
 insta = { workspace = true, features = ["glob"] }
 pretty_assertions.workspace = true

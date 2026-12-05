@@ -1,33 +1,4 @@
-// A renderer, a host context and a wait for a count shared by the facade's tests and benches.
-#![allow(dead_code, reason = "each test binary uses part of it")]
-
-use artic::render::{RenderError, Renderer, Scene, SurfaceId, SurfaceView, TargetKind};
-use artic_platform::HostContext;
-
-/// A renderer that draws nothing, on pixel buffers.
-#[derive(Debug)]
-pub struct Blank;
-
-impl Renderer for Blank {
-  fn accepts(&self, kind: TargetKind) -> bool {
-    kind == TargetKind::Pixels
-  }
-
-  fn render(&mut self, _scene: &Scene, _surface: SurfaceView<'_>) -> Result<(), RenderError> {
-    Ok(())
-  }
-
-  fn surface_lost(&mut self, _surface: SurfaceId) {}
-}
-
-/// A host context with no capabilities, which nothing is asked of.
-pub struct Idle;
-
-impl HostContext for Idle {
-  fn request_frame(&mut self, _surface: SurfaceId) {}
-
-  fn exit(&mut self) {}
-}
+// A wait for a count shared by the facade's tests.
 
 /// Whether `read` returns `count` within two seconds, read every 10 ms.
 pub fn reaches(count: usize, read: fn() -> usize) -> bool {

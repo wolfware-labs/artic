@@ -17,10 +17,11 @@ use artic::UiType as _;
 use artic::controls::TextBlock;
 use artic::core::tree::{Handle, TreeKind, UiTree};
 use artic::element::Application;
-use artic::render::{RenderError, Renderer, Scene, SurfaceId, SurfaceView, TargetKind};
+use artic::render::TargetKind;
 use artic::xaml::testing::{capture_logs, logged, mark_due, reload_due};
 use artic::xaml::{HotReload, Reload, namespaces};
-use artic_platform::{AppHandler, Host, HostContext, Waker};
+use artic_platform::{AppHandler, Host, Waker};
+use artic_test::doubles::{Blank, Idle};
 use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
 use artic_xaml_compiler_fixture_app::views::login::LoginView;
 use log::Level;
@@ -695,30 +696,6 @@ fn a_report_made_while_on_reload_reports_is_delivered_after_it_returns() {
     *events.borrow(),
     ["signin.xaml in", "signin.xaml out", "signin.xaml in", "signin.xaml out"]
   );
-}
-
-/// A renderer that draws nothing, on pixel buffers.
-struct Blank;
-
-impl Renderer for Blank {
-  fn accepts(&self, kind: TargetKind) -> bool {
-    kind == TargetKind::Pixels
-  }
-
-  fn render(&mut self, _scene: &Scene, _surface: SurfaceView<'_>) -> Result<(), RenderError> {
-    Ok(())
-  }
-
-  fn surface_lost(&mut self, _surface: SurfaceId) {}
-}
-
-/// A host context with no capabilities, which nothing is asked of.
-struct Idle;
-
-impl HostContext for Idle {
-  fn request_frame(&mut self, _surface: SurfaceId) {}
-
-  fn exit(&mut self) {}
 }
 
 /// A host with no windows that starts the app, then hands it to `script` and returns.

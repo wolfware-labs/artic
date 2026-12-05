@@ -37,7 +37,10 @@
 
 // The integration tests' and benches' dev-dependencies, which the crate's own unit tests don't use.
 #[cfg(test)]
-use {accesskit as _, accesskit_consumer as _, artic as _, criterion as _, insta as _, pretty_assertions as _, tempfile as _};
+use {
+  accesskit as _, accesskit_consumer as _, artic as _, artic_test as _, criterion as _, insta as _, pretty_assertions as _,
+  tempfile as _,
+};
 
 #[doc(hidden)]
 pub mod __private;

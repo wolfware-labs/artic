@@ -8,8 +8,6 @@
 
 #![cfg(all(feature = "xaml-hot-reload", debug_assertions))]
 
-mod common;
-
 use artic::App;
 use artic::controls::Border;
 use artic::core::tree::UiTree;
@@ -19,7 +17,7 @@ use artic::render::TargetKind;
 use artic::xaml::testing::{self, capture_logs, logged, mark_due, reload_due};
 use artic::xaml::{HotReload, Reload, namespaces};
 use artic_platform::{AppHandler, Host, Waker};
-use common::{Blank, Idle};
+use artic_test::doubles::{Blank, Idle};
 use log::Level;
 use notify::event::{CreateKind, DataChange, Event, EventKind, ModifyKind};
 use pretty_assertions::assert_eq;
