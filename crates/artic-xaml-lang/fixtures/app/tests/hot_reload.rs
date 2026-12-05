@@ -189,13 +189,13 @@ fn a_file_saved_unparsable_stays_mapped_and_is_reported() {
   assert_eq!(status(&tree, fixed), "Fixed");
 }
 
-// A mapped file that has a problem when the code type is created, here a margin that isn't one, is
-// reported to `on_reload` and the view builds compiled, leaving none of the load's nodes.
-#[test]
-fn a_view_that_fails_at_creation_builds_compiled() {
+/// Starts hot reload on a folder whose one view `signin.xaml` is the login view, writes `content`
+/// over it, and checks that `create` reports the failed load to `on_reload` and builds compiled,
+/// leaving none of the load's nodes.
+fn assert_failed_view_reported(content: impl AsRef<[u8]>) {
   let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
   let heard = start(&views);
-  std::fs::write(views.join("signin.xaml"), with_bad_margin()).expect("a view file");
+  std::fs::write(views.join("signin.xaml"), content).expect("a view file");
   let mut tree = UiTree::new();
 
   let built = LoginView::create(&mut tree);
@@ -203,6 +203,13 @@ fn a_view_that_fails_at_creation_builds_compiled() {
   assert_eq!(status(&tree, built), COMPILED);
   assert_eq!(tree.len(), 5);
   assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), false)]);
+}
+
+// A mapped file that has a problem when the code type is created, here a margin that isn't one, is
+// reported to `on_reload` and the view builds compiled, leaving none of the load's nodes.
+#[test]
+fn a_view_that_fails_at_creation_builds_compiled() {
+  assert_failed_view_reported(with_bad_margin());
 }
 
 // A mapped file that now writes another code type is reported, since it no longer builds the one
@@ -250,19 +257,10 @@ fn a_file_saved_with_an_unknown_code_type_stays_mapped_and_is_reported() {
 }
 
 // A mapped file that can't be read when its code type is created, here because it isn't UTF-8, is
-// reported to `on_reload` and the view builds compiled.
+// reported to `on_reload` and the view builds compiled, leaving none of the load's nodes.
 #[test]
 fn an_unreadable_view_builds_compiled() {
-  let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
-  let heard = start(&views);
-  std::fs::write(views.join("signin.xaml"), [0xff, 0xfe]).expect("a view file");
-  let mut tree = UiTree::new();
-
-  let login = LoginView::create(&mut tree);
-
-  assert_eq!(status(&tree, login), COMPILED);
-  assert_eq!(tree.len(), 5);
-  assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), false)]);
+  assert_failed_view_reported([0xff, 0xfe]);
 }
 
 /// Starts hot reload on `views`, removes its one view `signin.xaml`, and checks that `create`
