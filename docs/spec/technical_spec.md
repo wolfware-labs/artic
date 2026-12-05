@@ -658,7 +658,7 @@ async fn start() -> Result<(), JsError> {
 }
 ```
 
-The start function returns wasm-bindgen's `JsError`, which converts from any `std::error::Error`, so `?` passes artic's and the adapters' errors to the browser's console. The names and arguments are proposals; #460, #461 and #462 settle them.
+The start function returns wasm-bindgen's `JsError`, which converts from any `std::error::Error`, so `?` passes artic's and the adapters' errors to the browser's console, though only the outer error's message: the conversion keeps `to_string()` and drops the `source()` chain. The launcher #461 settles shows the causes through `artic_core::error::Chain`, as [CONTRIBUTING.md](../../CONTRIBUTING.md#errors) asks. The names and arguments are proposals; #460, #461 and #462 settle them.
 
 ### Renderer
 
@@ -727,7 +727,7 @@ Implementation of `artic-web`: `web-sys` and `wasm-bindgen` directly, not winit'
 - Desktop: plain executables; `cargo bundle`-style packaging is out of scope for v1 (documented, not automated).
 - iOS: static lib linked into an Xcode-generated app shell; `cargo artic ios` writes the shell project and `Info.plist`.
 - Android: `cargo-ndk` + a Gradle shell project with a `NativeActivity` (via `android-activity` crate); `cargo artic android` writes the shell.
-- Web: `cargo artic web build` writes a static folder (`index.html`, the JavaScript glue, the optimized `.wasm`, assets) that any static host serves; `cargo artic web serve` serves it locally with rebuilds and view hot reload. No cross-origin isolation headers are needed, since v1 uses no wasm threads (§11). `cargo artic web serve` binds `127.0.0.1` by default, refuses requests whose `Host` isn't a loopback name and hot-reload connections whose `Origin` isn't the served origin, and serves only the build's output folder; the browser-side hot-reload client sits under the same `debug_assertions` gate as the native `xaml::hot_reload!` expansion (#458).
+- Web: `cargo artic web build` writes a static folder (`index.html`, the JavaScript glue, the optimized `.wasm`, assets) that any static host serves; `cargo artic web serve` serves it locally with rebuilds and view hot reload. No cross-origin isolation headers are needed, since v1 uses no wasm threads (§11). `cargo artic web serve` binds `127.0.0.1` by default, refuses requests whose `Host` isn't a loopback name or the address it was asked to bind, refuses page-reload and hot-reload connections whose `Origin` isn't the served origin, and serves only the build's output folder; the browser-side hot-reload client sits under the same `debug_assertions` gate as native hot reload (#458).
 
 ### Open questions
 
@@ -857,7 +857,7 @@ Release 0.1 ships M0 to M4. After it, each milestone is a release of its own unt
 ### Risks
 
 - `vello` is pre-1.0 and its text stack (`parley`) is moving; pin versions; a second renderer is the insurance, and the backend seams make it possible without changing artic. `artic-vello-webgl` on `vello_gpu` (M8) is the first; upstream now calls compute vello experimental and plans `vello_gpu` as its main GPU renderer, so the default may change after v1 without app changes.
-- The web depends on browser WebGPU, which is missing from Firefox on Linux and from Chrome on most Linux GPUs, and off by default in Firefox for Android (an `about:config` switch in Beta and Nightly), and vello's compute pipelines fail on some Android GPUs under Chrome ([linebender/vello#1957](https://github.com/linebender/vello/issues/1957)). The WebGL2 fallback covers the first; whether it also takes over when WebGPU exists but vello's pipelines fail is open in #462. Its frame time and startup are measured in M8. `vello_gpu` panics on mask layers, complex filters and some blend modes, which artic's primitives don't use.
+- The web depends on browser WebGPU, which is missing from Firefox on Linux and Intel Macs and from Chrome on most Linux GPUs, and off by default in Firefox for Android (an `about:config` switch in Beta and Nightly) (gpuweb implementation status, October 2026), and vello's compute pipelines fail on some Android GPUs under Chrome ([linebender/vello#1957](https://github.com/linebender/vello/issues/1957)). The WebGL2 fallback covers the first; whether it also takes over when WebGPU exists but vello's pipelines fail is open in #462. Its frame time and startup are measured in M8. `vello_gpu` panics on mask layers, complex filters and some blend modes, which artic's primitives don't use.
 - The type registry on wasm depends on `inventory`-style static constructors (#241); until #459 proves them under wasm-bindgen, no wasm app can find its element types.
 - `winit` mobile gaps (IME, safe areas, Android lifecycle) may force platform-specific glue earlier than planned (§10 open question).
 - The compile-time registry across crates depends on `linkme` distributed slices, which need care on iOS (no dynamic linking), Android `cdylib` builds and with LTO; verified by the M0-05 spike (D11).
