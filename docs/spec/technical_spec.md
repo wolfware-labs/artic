@@ -645,7 +645,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```rust,ignore
 #[wasm_bindgen(start)]
-async fn start() -> Result<(), JsValue> {
+async fn start() -> Result<(), JsError> {
     let canvas = artic_web::canvas("app")?;
     match artic_vello::Renderer::new_async().await {
         Ok(gpu) => artic::run(artic_web::Host::new(canvas)?, gpu, my_app::app())?,
@@ -658,7 +658,7 @@ async fn start() -> Result<(), JsValue> {
 }
 ```
 
-The names and arguments are proposals; #460, #461 and #462 settle them.
+The start function returns wasm-bindgen's `JsError`, which converts from any `std::error::Error`, so `?` passes artic's and the adapters' errors to the browser's console. The names and arguments are proposals; #460, #461 and #462 settle them.
 
 ### Renderer
 
@@ -701,7 +701,7 @@ pub trait HostContext {                                               // handed 
 
 Implementation of `artic-winit`: `winit` provides windows, input, DPI and lifecycle on all five targets, plus per-OS crates (`muda`, `rfd`, `arboard`, `accesskit_winit`, `jni`/`ndk` on Android, `objc2` on iOS/macOS).
 
-Implementation of `artic-web`: `web-sys` and `wasm-bindgen` directly, not winit's web backend, because artic's input vocabulary is already the DOM's (§9), and the host needs the `requestAnimationFrame` timestamp, IME through a hidden text element, and focus changes inside the user's gesture (iOS raises the keyboard only then), none of which winit's web backend provides (D29).
+Implementation of `artic-web`: `web-sys` and `wasm-bindgen` directly, not winit's web backend, because artic's input vocabulary is already the DOM's (§9), and the host needs the `requestAnimationFrame` timestamp, IME through a hidden text element, and focus inside the user's gesture (iOS raises the keyboard only then), which winit's runner can't guarantee (D29).
 
 ### Lifecycle events
 
@@ -719,6 +719,7 @@ Implementation of `artic-web`: `web-sys` and `wasm-bindgen` directly, not winit'
 
 - Desktop: each open `Surface` is a top-level window, with its own focus and render surface; popups (`ComboBox`, tooltips) are an overlay layer inside the owning window, not OS windows, so they render identically on all targets.
 - Mobile: one host surface, sized to the screen. The first open `Surface` fills it, its content inset by the safe area by default (`RespectSafeArea="True"`); on a host with the `Presenter` capability (added with the mobile hosts), a second is presented over it as a sheet and `Mobile.Presentation` chooses another presentation; without it, a second `Surface` stays unbound.
+- Web: one host surface, the canvas the page provides. The first open `Surface` takes it and a second stays unbound; several canvases on one page, each a surface, are v2 (#461). Whether the page's CSS or the `Surface`'s size sets the canvas's size is open (#461).
 - Window chrome: `Desktop.Chrome`, `System` (OS decorations) by default or `None`. An `Extended` value (content under the title bar, OS buttons kept) is #173, for Windows and macOS; Linux follows in v2.
 
 ### Packaging
@@ -726,7 +727,7 @@ Implementation of `artic-web`: `web-sys` and `wasm-bindgen` directly, not winit'
 - Desktop: plain executables; `cargo bundle`-style packaging is out of scope for v1 (documented, not automated).
 - iOS: static lib linked into an Xcode-generated app shell; `cargo artic ios` writes the shell project and `Info.plist`.
 - Android: `cargo-ndk` + a Gradle shell project with a `NativeActivity` (via `android-activity` crate); `cargo artic android` writes the shell.
-- Web: `cargo artic web build` writes a static folder (`index.html`, the JavaScript glue, the optimized `.wasm`, assets) that any static host serves; `cargo artic web serve` serves it locally with rebuilds and view hot reload. No cross-origin isolation headers are needed, since v1 uses no wasm threads (§11).
+- Web: `cargo artic web build` writes a static folder (`index.html`, the JavaScript glue, the optimized `.wasm`, assets) that any static host serves; `cargo artic web serve` serves it locally with rebuilds and view hot reload. No cross-origin isolation headers are needed, since v1 uses no wasm threads (§11). `cargo artic web serve` binds `127.0.0.1` by default, refuses requests whose `Host` isn't a loopback name and hot-reload connections whose `Origin` isn't the served origin, and serves only the build's output folder; the browser-side hot-reload client sits under the same `debug_assertions` gate as the native `xaml::hot_reload!` expansion (#458).
 
 ### Open questions
 
@@ -776,7 +777,7 @@ Accessibility, text editing, and input are cross-cutting: every control implemen
 
 ### Accessibility
 
-- `accesskit` on all six targets (Windows UIA, macOS/iOS NSAccessibility/UIAccessibility, Linux AT-SPI, Android via `accesskit_android`, and browsers through artic's DOM adapter, which mirrors the tree into hidden ARIA elements over the canvas; accesskit has no web adapter of its own yet). Each visible element's `accessibility()` returns a node with role, name, value, state, bounds, and actions; an element that isn't `Visible` gets no node (only the window's root keeps one, with no children), and neither do its descendants, whose nodes are rebuilt when it becomes `Visible` again; the tree is rebuilt incrementally from the nodes the compositor records again (render-dirty, resized, or given a new layout result), nodes whose arranged rectangle changed and nodes whose visible children changed, each placed by a transform in its parent's coordinates, and pushed at most once per frame, only when the tree changed or a screen reader asked for the whole tree, while a screen reader reads the window.
+- `accesskit` on all six targets (Windows UIA, macOS/iOS NSAccessibility/UIAccessibility, Linux AT-SPI, Android via `accesskit_android`, and browsers through artic's DOM adapter, which mirrors the tree into hidden ARIA elements over the canvas; accesskit has no web adapter of its own yet). The DOM adapter and the web host's hidden IME element write app strings only through `textContent`, `value`, or `setAttribute` on a fixed allowlist (`aria-*`, `role`), never an HTML sink such as `innerHTML`; the adapter's tests mirror a node whose name contains markup. Each visible element's `accessibility()` returns a node with role, name, value, state, bounds, and actions; an element that isn't `Visible` gets no node (only the window's root keeps one, with no children), and neither do its descendants, whose nodes are rebuilt when it becomes `Visible` again; the tree is rebuilt incrementally from the nodes the compositor records again (render-dirty, resized, or given a new layout result), nodes whose arranged rectangle changed and nodes whose visible children changed, each placed by a transform in its parent's coordinates, and pushed at most once per frame, only when the tree changed or a screen reader asked for the whole tree, while a screen reader reads the window.
 - Attached properties: `Accessibility.Name`, `.HelpText`, `.LabeledBy`, `.LiveRegion`, `.Role` override (D20, renamed from the WPF `AutomationProperties`).
 - Actions (`Click`, `Focus`, `SetValue`, `ScrollIntoView`) arrive through the host's `accessibility` capability and are routed to the element like input.
 - Reduced-motion and high-contrast OS settings surface as root pseudo-classes (`:reduced-motion`, `:high-contrast`) so themes react through selectors.
@@ -786,7 +787,7 @@ Accessibility, text editing, and input are cross-cutting: every control implemen
 - Fonts: `FontFamily` accepts a list (`"Inter, Segoe UI, sans-serif"`); resolution through `fontique`, falling back to the engine's default family (`system-ui`, which `fontique` maps per platform); app fonts bundled via `Source="crate://…"`. In a browser there are no system fonts: the web host ships one default Latin UI font under the SIL Open Font License, the app adds its own, and fallback fonts for other scripts and emoji are fetched from the app's own origin (never a third-party CDN) when a glyph is missing.
 - `TextBlock`: shaping, bidi, line breaking (UAX #14), `TextWrapping`, `TextTrimming`, `TextAlignment`, `MaxLines`, `LineHeight`, inline runs with per-run brush/weight/style. The font and `Foreground` inherit down the logical tree through `TextElement`'s attached properties.
 - `TextBox` editing model: `TextEditor` service (in `artic-core::text`) owns the rope-like buffer, selection, undo/redo, and word/line navigation; `TextBox` is a thin control over it. Grapheme-cluster cursor movement, `Ctrl/Alt+Arrow` word jumps, platform shortcut mapping (`Cmd` on Apple).
-- IME: composition events (`ImeStart/Update/Commit`) from the platform draw the preedit inline with underline styling; the control reports the cursor rect through `set_ime` so candidate windows and the mobile keyboard position correctly. `InputMode` (`Text`, `Numeric`, `Decimal`, `Tel`, `Email`, `Url`, `Search`, as HTML `inputmode`) maps to keyboard types on mobile. On the web the host owns the IME glue: a hidden text element at the caret receives composition events and raises the soft keyboard (D29).
+- IME: composition events (`ImeStart/Update/Commit`) from the platform draw the preedit inline with underline styling; the control reports the cursor rect through `set_ime` so candidate windows and the mobile keyboard position correctly. `InputMode` (`Text`, `Numeric`, `Decimal`, `Tel`, `Email`, `Url`, `Search`, as HTML `inputmode`) maps to keyboard types on mobile. On the web the host owns the IME glue: a hidden text element at the caret receives composition events and raises the soft keyboard (D29), and takes app strings only under the accessibility bullet's rule (`textContent`, `value`, or allowlisted attributes, never an HTML sink).
 - Clipboard: plain text in v1; rich text v2. Reading is async so the web host can implement it (D24, D29); keyboard paste on the web comes from the browser's `paste` event, which needs no permission prompt.
 
 ### Input
@@ -831,7 +832,7 @@ Build order follows the dependency graph in §2: nothing above a layer starts un
 | Compiler vs runtime | every fixture loaded both ways; object trees serialized and diffed — must be identical |
 | Signals | property-based tests (`proptest`) for glitch-freedom and disposal; leak checks via tree counts |
 | Layout | headless `UiTree` with no renderer: measure/arrange assertions per panel; fuzzed constraints |
-| Rendering | golden-image tests via `vello` to an offscreen `wgpu` texture; tolerance-based compare, per-platform goldens only where fonts differ |
+| Rendering | golden-image tests via `vello` to an offscreen `wgpu` texture; tolerance-based compare, per-platform goldens only where fonts differ; `artic-vello-webgl` runs the same scenes in a browser, with its own golden only where its output differs (#462) |
 | Controls | headless input simulation (`TestHost` implements `Host`, with a test renderer drawing to `Pixels`): click, type, tab, touch gestures; asserts on tree state and `accesskit` tree |
 | Platforms | CI matrix: Windows, macOS, Ubuntu (X11 + Wayland via `weston` headless), iOS simulator, Android emulator (API 26 and latest), headless Chrome and Firefox (web tests, browser goldens, a size budget for the hello example) |
 
@@ -856,7 +857,7 @@ Release 0.1 ships M0 to M4. After it, each milestone is a release of its own unt
 ### Risks
 
 - `vello` is pre-1.0 and its text stack (`parley`) is moving; pin versions; a second renderer is the insurance, and the backend seams make it possible without changing artic. `artic-vello-webgl` on `vello_gpu` (M8) is the first; upstream now calls compute vello experimental and plans `vello_gpu` as its main GPU renderer, so the default may change after v1 without app changes.
-- The web depends on browser WebGPU, which is missing on most Linux browsers and behind flags on Firefox for Android (gpuweb implementation status, October 2026), and vello's compute pipelines fail on some Android GPUs under Chrome ([linebender/vello#1957](https://github.com/linebender/vello/issues/1957)). The WebGL2 fallback covers the first; whether it also takes over when WebGPU exists but vello's pipelines fail is open in #462. Its frame time and startup are measured in M8. `vello_gpu` panics on mask layers, complex filters and some blend modes, which artic's primitives don't use.
+- The web depends on browser WebGPU, which is missing from Firefox on Linux and from Chrome on most Linux GPUs, and off by default in Firefox for Android (an `about:config` switch in Beta and Nightly), and vello's compute pipelines fail on some Android GPUs under Chrome ([linebender/vello#1957](https://github.com/linebender/vello/issues/1957)). The WebGL2 fallback covers the first; whether it also takes over when WebGPU exists but vello's pipelines fail is open in #462. Its frame time and startup are measured in M8. `vello_gpu` panics on mask layers, complex filters and some blend modes, which artic's primitives don't use.
 - The type registry on wasm depends on `inventory`-style static constructors (#241); until #459 proves them under wasm-bindgen, no wasm app can find its element types.
 - `winit` mobile gaps (IME, safe areas, Android lifecycle) may force platform-specific glue earlier than planned (§10 open question).
 - The compile-time registry across crates depends on `linkme` distributed slices, which need care on iOS (no dynamic linking), Android `cdylib` builds and with LTO; verified by the M0-05 spike (D11).
