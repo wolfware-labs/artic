@@ -7,46 +7,12 @@ use artic_core::tree::UiTree;
 use artic_element::{AccessCx, Element, ElementTypes, RenderCx};
 use artic_layout::geometry::{Rect, Size};
 use artic_layout::{ArrangeCx, Layoutable, MeasureCx};
-use artic_render::{
-  Brush, Color, Command, Layers, PhysicalSize, PixelFormat, RenderError, Renderer, Scene, SceneBuilder, SceneItem,
-  SolidColorBrush, SurfaceView, Target, TargetKind,
-};
+use artic_render::testing::FirstColor;
+use artic_render::{Color, Layers, PhysicalSize, RenderError, Renderer, Scene, SceneBuilder, SurfaceView, TargetKind};
 use artic_test::golden::{self, Image};
 use pretty_assertions::assert_eq;
 use std::cell::Cell;
 use std::path::Path;
-
-struct FirstColor;
-
-impl Renderer for FirstColor {
-  fn accepts(&self, kind: TargetKind) -> bool {
-    kind == TargetKind::Pixels
-  }
-
-  fn render(&mut self, scene: &Scene, surface: SurfaceView<'_>) -> Result<(), RenderError> {
-    let Target::Pixels(buffer) = surface.target else {
-      return Err(RenderError::Unsupported(surface.target.kind()));
-    };
-    if buffer.format != PixelFormat::Rgba8 {
-      return Err(RenderError::UnsupportedFormat(buffer.format));
-    }
-    let color = scene.items().iter().find_map(|item| match item {
-      SceneItem::Fragment(fragment) => fragment.commands().iter().find_map(|command| match command {
-        Command::Fill {
-          brush: Brush::Solid(SolidColorBrush { color, .. }),
-          ..
-        } => Some(*color),
-        _ => None,
-      }),
-      _ => None,
-    });
-    let Color { r, g, b, a } = color.unwrap_or_default();
-    for pixel in buffer.data.as_chunks_mut::<4>().0 {
-      *pixel = [r, g, b, a];
-    }
-    Ok(())
-  }
-}
 
 struct WindowsOnly;
 

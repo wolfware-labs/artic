@@ -5,6 +5,9 @@
 //! their nodes' transforms, clips and opacity, in visual order, to make one frame: a [`Scene`]. A
 //! renderer, from any adapter crate, draws the scene. This crate holds no backend: see the
 //! [backend design](https://github.com/wolfware-labs/artic/blob/main/docs/design/backends.md).
+//!
+//! The `testing` feature adds `testing`: a renderer that needs no GPU, for this crate's tests and
+//! those of the crates over it.
 
 mod brush;
 mod builder;
@@ -16,6 +19,9 @@ mod scene;
 mod shadow;
 mod shape;
 mod stroke;
+#[cfg(feature = "testing")]
+#[doc(hidden)]
+pub mod testing;
 mod text_brushes;
 
 pub use artic_layout::finite::NumberProblem;

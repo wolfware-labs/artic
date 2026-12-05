@@ -16,7 +16,12 @@ artic-registry.workspace = true
 raw-window-handle.workspace = true
 thiserror.workspace = true
 
+[features]
+# Adds the `testing` module, a renderer for tests that needs no GPU.
+testing = []
+
 [dev-dependencies]
+artic-render = { workspace = true, features = ["testing"] }
 pretty_assertions.workspace = true
 static_assertions.workspace = true
 

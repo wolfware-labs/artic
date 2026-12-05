@@ -438,6 +438,7 @@ dependencies = [
  "artic-layout",
  "artic-macros",
  "artic-registry",
+ "artic-render",
  "pretty_assertions",
  "raw-window-handle",
  "static_assertions",
