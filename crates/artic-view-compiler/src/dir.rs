@@ -124,10 +124,11 @@ pub fn compile_dir(dir: impl AsRef<Path>, language: &(impl Language + ?Sized), p
     .as_deref()
     .and_then(|manifest| dir.strip_prefix(manifest).ok())
     .unwrap_or(dir);
-  let views = compile_into(dir, &Path::new(&out).join("views"), language, &registry, paths)?;
   let absolute = manifest
     .as_deref()
     .map_or_else(|| dir.to_path_buf(), |manifest| manifest.join(dir));
+  checked(&absolute)?;
+  let views = compile_into(dir, &Path::new(&out).join("views"), language, &registry, paths)?;
   println!("cargo:rustc-env=ARTIC_VIEWS_DIR={}", absolute.display());
   println!("cargo:rerun-if-changed={}", dir.display());
   for view in views {

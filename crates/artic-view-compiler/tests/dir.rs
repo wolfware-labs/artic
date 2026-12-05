@@ -206,8 +206,26 @@ fn compile_dir_needs_out_dir() {
   assert!(matches!(result, Err(CompileError::NoOutDir)), "{result:?}");
 }
 
-/// Set in the child that `compile_dir_tells_cargo_the_views_folder` runs, which then compiles.
+/// Set in the child a `compile_dir` test runs through `run_as_build_script`, which then compiles.
 const VIEWS_DIR_CHILD: &str = "ARTIC_VIEWS_DIR_CHILD";
+
+/// Runs `test` again as a child, as Cargo runs a build script: in the crate folder `root`, with an
+/// empty `views/` in it and `OUT_DIR` set. Returns the child's stdout, after checking it passed.
+fn run_as_build_script(test: &str, root: &Path) -> String {
+  fs::create_dir_all(root.join("views")).expect("a writable temp dir");
+  let output = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+    .args([test, "--exact", "--nocapture", "--test-threads=1"])
+    .current_dir(root)
+    .env(VIEWS_DIR_CHILD, "1")
+    .env("CARGO_MANIFEST_DIR", root)
+    .env("OUT_DIR", root.join("out"))
+    .output()
+    .expect("the test binary runs");
+  let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(output.status.success(), "{stdout}\n{stderr}");
+  stdout
+}
 
 // `compile_dir` sets `ARTIC_VIEWS_DIR` for the crate it builds to the views folder's absolute path,
 // though the build script names it relative to the crate. The test runs itself again as a child,
@@ -219,25 +237,31 @@ fn compile_dir_tells_cargo_the_views_folder() {
     return;
   }
   let root = setup("views_dir", &[]);
-  fs::create_dir_all(root.join("views")).expect("a writable temp dir");
-  let output = std::process::Command::new(std::env::current_exe().expect("the test binary"))
-    .args([
-      "compile_dir_tells_cargo_the_views_folder",
-      "--exact",
-      "--nocapture",
-      "--test-threads=1",
-    ])
-    .current_dir(&root)
-    .env(VIEWS_DIR_CHILD, "1")
-    .env("CARGO_MANIFEST_DIR", &root)
-    .env("OUT_DIR", root.join("out"))
-    .output()
-    .expect("the test binary runs");
-  let stdout = String::from_utf8_lossy(&output.stdout);
-  let stderr = String::from_utf8_lossy(&output.stderr);
-  assert!(output.status.success(), "{stdout}\n{stderr}");
+  let stdout = run_as_build_script("compile_dir_tells_cargo_the_views_folder", &root);
   let expected = format!("cargo:rustc-env=ARTIC_VIEWS_DIR={}", root.join("views").display());
   assert!(stdout.lines().any(|line| line.ends_with(&expected)), "{stdout}");
+}
+
+// A crate folder whose path holds a control character is refused before `compile_dir` writes or
+// prints anything, since the views folder's absolute path goes into Cargo's output too. The test
+// runs itself again as a child in such a folder, which checks the error. Windows can't name a
+// folder so.
+#[cfg(not(windows))]
+#[test]
+fn compile_dir_refuses_a_control_character_in_the_crate_folder() {
+  if std::env::var_os(VIEWS_DIR_CHILD).is_some() {
+    let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("set by the parent"));
+    let result = compile_dir("views", &Named, &CratePaths::new());
+    assert!(
+      matches!(result, Err(CompileError::ControlCharacter { ref path }) if *path == manifest.join("views")),
+      "{result:?}"
+    );
+    return;
+  }
+  let root = setup("crate_folder\nx", &[]);
+  let stdout = run_as_build_script("compile_dir_refuses_a_control_character_in_the_crate_folder", &root);
+  assert!(!stdout.contains("cargo:"), "{stdout}");
+  assert!(!root.join("out").exists(), "nothing is written");
 }
 
 /// Set in the child that `exit_reports_and_fails_the_build_script` runs, which then calls `exit`.
