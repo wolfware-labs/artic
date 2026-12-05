@@ -129,6 +129,11 @@ jobs:
       # `HotReload::start` must start no watcher, and the benches' `testing::start` must start one.
       - name: Test a release build with hot reload
         run: cargo test --locked --release -p artic -p artic-xaml-compiler-fixture-app --test release --test xaml_hot_reload_release
+      # The runs above build the facade with `testing`, which compiles the real service; without
+      # the fixture app's default features the release build holds hot reload's stand-in, whose
+      # `create_view` must still build each view compiled.
+      - name: Test hot reload's release stand-in
+        run: cargo test --locked --release -p artic-xaml-compiler-fixture-app --no-default-features --features artic/xaml-hot-reload --test release
       # At opt-level 3 the optimizer deletes a string a `cfg!(debug_assertions)` check leaves dead, so the
       # run above passes even when a gate is gone; with the optimizer off (`release-o0`, which keeps
       # debug assertions off) the binary keeps what the code names, and the same tests fail without the gates.
