@@ -16,7 +16,7 @@ use artic::layout::geometry::Thickness;
 use artic::render::TargetKind;
 use artic::xaml::testing::{self, capture_logs, logged, mark_due, reload_due};
 use artic::xaml::{HotReload, Reload, namespaces};
-use artic_platform::{AppHandler, Host, Waker};
+use artic_platform::{AppHandler, Host, Runner, Waker};
 use artic_test::doubles::{Blank, Idle};
 use log::Level;
 use notify::event::{CreateKind, DataChange, Event, EventKind, ModifyKind};
@@ -548,4 +548,29 @@ fn on_reload_restarting_hot_reload_ends_the_batch() {
   );
 
   assert_eq!(*restarted.borrow(), []);
+}
+
+// The registration `artic::run` makes, here through `testing::register`, makes the runner of an app
+// that started hot reload its owner: the service runs until the runner drops, then a file marked due
+// isn't loaded.
+#[test]
+fn a_registered_runner_ends_the_service_it_holds_when_dropped() {
+  let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
+  let heard = Rc::new(Cell::new(0));
+  let counted = Rc::clone(&heard);
+  HotReload::start(namespaces(), Some(&views), move |_, _| counted.set(counted.get() + 1));
+  let card = std::fs::canonicalize(views.join("card.xaml")).expect("a view file");
+  let mut tree = UiTree::new();
+  let application = Application::new().build(&mut tree);
+  let mut runner = Runner::new(tree, Blank, Box::new(artic_text::Engine::without_fonts()), application.id());
+  testing::register(&mut runner);
+
+  mark_due(card.clone());
+  reload_due(&mut UiTree::new());
+  assert_eq!(heard.get(), 1);
+  drop(runner);
+  mark_due(card);
+  reload_due(&mut UiTree::new());
+
+  assert_eq!(heard.get(), 1);
 }

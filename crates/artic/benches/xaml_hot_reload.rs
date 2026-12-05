@@ -157,7 +157,8 @@ fn reload_marked_twice(c: &mut Criterion) {
   time_settles(c, root.path(), "reload_marked_twice", Box::new(step), 1);
 }
 
-/// The runner of an app with no windows, as [`artic::run`] makes it, with no hook registered.
+/// The runner of an app with no windows, as [`artic::run`] makes it but with no fonts, and with no
+/// hook registered.
 fn runner() -> Runner<Blank> {
   let mut tree = UiTree::new();
   let root = Application::new().build(&mut tree);
