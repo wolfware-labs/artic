@@ -4,7 +4,9 @@
 // one path there is to keep out. Run it with `cargo test --release -p artic-xaml-compiler-fixture-app
 // --test release`, where the app's default `hot-reload` feature turns the facade's on, and again with
 // `--profile release-o0` in place of `--release`: at opt-level 3 the optimizer deletes the folder's
-// string even when `hot_reload!`'s gate is gone, so only that run catches it.
+// string even when `hot_reload!`'s gate is gone, so only that run catches it. With
+// `--no-default-features --features artic/xaml-hot-reload` the facade builds without `testing`, and
+// the login view builds through hot reload's release stand-in, which no other test runs.
 
 #![cfg(not(debug_assertions))]
 
