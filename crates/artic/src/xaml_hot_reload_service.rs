@@ -247,8 +247,9 @@ fn is_view(file: &Path) -> bool {
   file.extension().is_some_and(|extension| extension == "xaml")
 }
 
-/// The views under `dir`, in path order. A folder that can't be read has none, and a link to a
-/// folder isn't followed, so a link back to an ancestor can't loop.
+/// The views under `dir`, in path order: the regular files, as [`reload_due`] loads. A folder that
+/// can't be read has none, and a link to a folder isn't followed, so a link back to an ancestor
+/// can't loop.
 fn find_views(dir: &Path) -> Vec<PathBuf> {
   let Ok(entries) = fs::read_dir(dir) else {
     return Vec::new();
@@ -262,7 +263,7 @@ fn find_views(dir: &Path) -> Vec<PathBuf> {
   for (path, is_dir) in entries {
     if is_dir {
       views.extend(find_views(&path));
-    } else if is_view(&path) {
+    } else if is_view(&path) && path.is_file() {
       views.push(path);
     }
   }

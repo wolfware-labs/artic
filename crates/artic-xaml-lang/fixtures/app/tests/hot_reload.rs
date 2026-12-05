@@ -312,6 +312,24 @@ fn a_folder_reached_through_a_link_is_one_file() {
   assert_eq!(warnings, []);
 }
 
+// The scan at start reads regular files only, as the reload does: a `.xaml` entry that isn't one, here
+// a named pipe, which a read would wait on for ever, is skipped, and the real view is still mapped.
+#[cfg(unix)]
+#[test]
+fn the_scan_skips_a_xaml_entry_that_is_not_a_regular_file() {
+  let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+  let pipe = views.join("a.xaml");
+  let made = std::process::Command::new("mkfifo").arg(&pipe).status().expect("mkfifo runs");
+  assert!(made.success(), "a named pipe");
+  let heard = start(&views);
+  let mut tree = UiTree::new();
+
+  let built = LoginView::create(&mut tree);
+
+  assert_eq!(status(&tree, built), "From file");
+  assert_eq!(*heard.borrow(), []);
+}
+
 // A save that makes a file name another code type moves it: the reload is delivered as loaded, with
 // the code type the file builds now, the old code type builds compiled, and the new one builds from
 // the file.
