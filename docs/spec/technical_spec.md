@@ -841,7 +841,7 @@ Build order follows the dependency graph in §2: nothing above a layer starts un
 
 ### Milestones
 
-Release 0.1 ships M0 to M4. After it, each milestone is a release of its own until 1.0: M5 is 0.2, M6 0.3, M7 0.4, M8 0.5, M9 0.6 and M10 0.7. Each issue's `release:0.N` label names its release.
+Release 0.1 ships M0 to M4. After it, each milestone is a release of its own until 1.0: M5 is 0.2, M6 0.3, M7 0.4, M8 0.5, M9 0.6 and M10 0.7. Each issue's `release:0.N` label names its release. Milestones carry no dates (D16, amended by D30).
 
 | # | Milestone | Exit criteria |
 | --- | --- | --- |
