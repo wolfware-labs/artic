@@ -3,6 +3,7 @@
 
 mod common;
 
+use artic_core::testing::{rerun, run_child};
 use artic_view::testing::Silent;
 use artic_view_compiler::{CompileError, CratePaths, compile_dir, compile_into};
 use common::{Named, registry};
@@ -206,16 +207,6 @@ fn compile_dir_needs_out_dir() {
   assert!(matches!(result, Err(CompileError::NoOutDir)), "{result:?}");
 }
 
-/// The test binary set to run `test` alone as a child, with `child` set so the test knows it's the
-/// child.
-fn rerun(test: &str, child: &str) -> std::process::Command {
-  let mut command = std::process::Command::new(std::env::current_exe().expect("the test binary"));
-  command
-    .args([test, "--exact", "--nocapture", "--test-threads=1"])
-    .env(child, "1");
-  command
-}
-
 /// Set in the child a `compile_dir` test runs through `run_as_build_script`, which then compiles.
 const VIEWS_DIR_CHILD: &str = "ARTIC_VIEWS_DIR_CHILD";
 
@@ -224,17 +215,12 @@ const VIEWS_DIR_CHILD: &str = "ARTIC_VIEWS_DIR_CHILD";
 /// passed.
 fn run_as_build_script(test: &str, root: &Path) -> String {
   fs::create_dir_all(root.join("views")).expect("a writable temp dir");
-  let output = rerun(test, VIEWS_DIR_CHILD)
-    .current_dir(root)
-    .env("CARGO_MANIFEST_DIR", root)
-    .env("OUT_DIR", root.join("out"))
-    .output()
-    .expect("the test binary runs");
-  let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-  let stderr = String::from_utf8_lossy(&output.stderr);
-  assert!(output.status.success(), "{stdout}\n{stderr}");
-  assert!(stdout.contains("1 passed"), "the child ran no test: {stdout}");
-  stdout
+  run_child(
+    rerun(test, VIEWS_DIR_CHILD)
+      .current_dir(root)
+      .env("CARGO_MANIFEST_DIR", root)
+      .env("OUT_DIR", root.join("out")),
+  )
 }
 
 // `compile_dir` sets `ARTIC_VIEWS_DIR` for the crate it builds to the views folder's absolute path,

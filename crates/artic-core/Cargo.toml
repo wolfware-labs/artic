@@ -12,6 +12,7 @@ repository.workspace = true
 thiserror.workspace = true
 
 [features]
+# Adds the `testing` module and `reactive::assert_no_reactive_leaks`, for tests.
 testing = []
 
 [dev-dependencies]

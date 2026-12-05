@@ -2,8 +2,8 @@
 // posted queue is process-wide, so these tests live in a file of their own and take turns.
 
 use artic_core::dispatcher::Dispatcher;
+use artic_core::testing::{rerun, run_child};
 use pretty_assertions::assert_eq;
-use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -123,17 +123,8 @@ fn task_posted_before_any_wake_hook_waits_for_the_first() {
     assert_eq!(*log.lock().unwrap(), ["posted"]);
     return;
   }
-  let output = Command::new(std::env::current_exe().expect("the test binary"))
-    .args([
-      "task_posted_before_any_wake_hook_waits_for_the_first",
-      "--exact",
-      "--test-threads=1",
-    ])
-    .env(NO_HOOK_CHILD, "1")
-    .output()
-    .expect("the test binary runs");
-  let stdout = String::from_utf8_lossy(&output.stdout);
-  let stderr = String::from_utf8_lossy(&output.stderr);
-  assert!(output.status.success(), "{stdout}\n{stderr}");
-  assert!(stdout.contains("1 passed"), "the child ran no test: {stdout}");
+  run_child(&mut rerun(
+    "task_posted_before_any_wake_hook_waits_for_the_first",
+    NO_HOOK_CHILD,
+  ));
 }
