@@ -39,7 +39,7 @@ use artic::core::tree::UiTree;
 use artic::element::Application;
 use artic::render::TargetKind;
 use artic::xaml::namespaces;
-use artic::xaml::testing::{self, Debounce, changed_views, mark_due, reload_due};
+use artic::xaml::testing::{self, Debounce, changed_views, mark_due, reload_due, reported_path};
 use artic_platform::{AppHandler, Host, Runner, Waker};
 use artic_test::doubles::{Blank, Idle};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
@@ -129,9 +129,8 @@ fn start_counting(views: &Path, heard: Rc<Cell<u32>>) {
 /// A temporary views folder holding the card, and the card's path as the watcher reports it.
 fn card_folder() -> (TempDir, PathBuf) {
   let root = tempfile::tempdir().expect("a temporary folder");
-  let card = root.path().join("card.xaml");
-  std::fs::write(&card, BORDER).expect("a view file");
-  let card = std::fs::canonicalize(card).expect("the view file");
+  std::fs::write(root.path().join("card.xaml"), BORDER).expect("a view file");
+  let card = reported_path(root.path(), "card.xaml");
   (root, card)
 }
 

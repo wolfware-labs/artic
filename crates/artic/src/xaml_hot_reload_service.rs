@@ -579,7 +579,8 @@ impl Debounce {
 pub mod testing {
   use super::{NamespaceMap, Reload, Renderer, Runner, UiTree, start_service};
   use log::{Level, LevelFilter, Log, Metadata, Record};
-  use std::path::Path;
+  use std::fs;
+  use std::path::{Path, PathBuf};
   use std::sync::atomic::{AtomicUsize, Ordering};
   use std::sync::{Mutex, Once, PoisonError};
   use std::thread::{self, ThreadId};
@@ -596,6 +597,18 @@ pub mod testing {
   /// can time the registration and the runner's drop apart from the run.
   pub fn register<R: Renderer>(runner: &mut Runner<R>) {
     super::register(runner);
+  }
+
+  /// The path the watcher reports for the view `name` under `views`, as [`mark_due`] expects it:
+  /// under the folder's resolved path, which the service watches, with `name` as given, so a link
+  /// there stays the link's path.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `views` can't be resolved, as when it doesn't exist.
+  #[must_use]
+  pub fn reported_path(views: &Path, name: &str) -> PathBuf {
+    fs::canonicalize(views).expect("the views folder").join(name)
   }
 
   /// The watcher threads running; nothing else depends on it, so it's counted relaxed.

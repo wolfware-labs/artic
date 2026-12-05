@@ -20,7 +20,7 @@ use artic::controls::TextBlock;
 use artic::core::tree::{Handle, TreeKind, UiTree};
 use artic::element::Application;
 use artic::render::TargetKind;
-use artic::xaml::testing::{capture_logs, logged, mark_due, reload_due};
+use artic::xaml::testing::{capture_logs, logged, mark_due, reload_due, reported_path};
 use artic::xaml::{HotReload, Reload, namespaces};
 use artic_platform::{AppHandler, Host, Waker};
 use artic_test::doubles::{Blank, Idle};
@@ -111,16 +111,10 @@ fn warnings() -> Vec<(Level, String)> {
   logged().into_iter().filter(|(level, _)| *level == Level::Warn).collect()
 }
 
-/// The path of `name` under `views` as the watcher reports it: under the folder's resolved path,
-/// which the service watches, with the rest as given, so a link there stays the link's path.
-fn reported(views: &Path, name: &str) -> PathBuf {
-  std::fs::canonicalize(views).expect("the views folder").join(name)
-}
-
 /// Marks the view `name` under `views` due, as the watcher reports it, and runs the runner's
 /// after-drain hook on `tree`.
 fn reload(tree: &mut UiTree, views: &Path, name: &str) {
-  mark_due(reported(views, name));
+  mark_due(reported_path(views, name));
   reload_due(tree);
 }
 
@@ -453,8 +447,8 @@ fn a_file_reported_under_two_paths_in_one_batch_reloads_once() {
   let heard = start(&views);
   let mut tree = UiTree::new();
 
-  mark_due(reported(&views, "a.xaml"));
-  mark_due(reported(&views, "b.xaml"));
+  mark_due(reported_path(&views, "a.xaml"));
+  mark_due(reported_path(&views, "b.xaml"));
   reload_due(&mut tree);
 
   assert_eq!(*heard.borrow(), [("a.xaml".to_owned(), true)]);
@@ -483,7 +477,7 @@ fn a_link_made_again_to_a_view_file_outside_the_folder_reloads() {
   reload(&mut tree, &views, "signin.xaml");
   let built = LoginView::create(&mut tree);
 
-  assert_eq!(*heard.borrow(), [(reported(&views, "signin.xaml"), true)]);
+  assert_eq!(*heard.borrow(), [(reported_path(&views, "signin.xaml"), true)]);
   assert_eq!(status(&tree, built), "Moved");
 }
 
@@ -521,8 +515,8 @@ fn two_links_made_in_one_batch_are_both_kept() {
   std::os::unix::fs::symlink(&outside, views.join("v1.xaml")).expect("a link");
   std::os::unix::fs::symlink(&outside, views.join("v2.xaml")).expect("a link");
   let mut tree = UiTree::new();
-  mark_due(reported(&views, "v1.xaml"));
-  mark_due(reported(&views, "v2.xaml"));
+  mark_due(reported_path(&views, "v1.xaml"));
+  mark_due(reported_path(&views, "v2.xaml"));
   reload_due(&mut tree);
   std::fs::remove_file(views.join("v1.xaml")).expect("the link");
 
@@ -737,7 +731,7 @@ fn start_restarting(views: &Path, restarted: Rc<RefCell<Option<Heard>>>) {
 
 /// Marks the login view under `views` due, as the watcher reports it, and settles `app`.
 fn mark_login_due(views: &Path, app: &mut dyn AppHandler) {
-  mark_due(reported(views, "signin.xaml"));
+  mark_due(reported_path(views, "signin.xaml"));
   app.woken(&mut Idle);
 }
 

@@ -14,7 +14,7 @@ use artic::core::tree::UiTree;
 use artic::element::Application;
 use artic::layout::geometry::Thickness;
 use artic::render::TargetKind;
-use artic::xaml::testing::{self, capture_logs, logged, mark_due, reload_due};
+use artic::xaml::testing::{self, capture_logs, logged, mark_due, reload_due, reported_path};
 use artic::xaml::{HotReload, Reload, namespaces};
 use artic_platform::{AppHandler, Host, Runner, Waker};
 use artic_test::doubles::{Blank, Idle};
@@ -434,12 +434,6 @@ fn start_counting(views: &Path) -> Rc<Cell<u32>> {
   let counted = Rc::clone(&heard);
   HotReload::start(namespaces(), Some(views), move |_, _| counted.set(counted.get() + 1));
   heard
-}
-
-/// The path of `name` under `views` as the watcher reports it: under the folder's resolved path,
-/// which the service watches.
-fn reported_path(views: &Path, name: &str) -> PathBuf {
-  std::fs::canonicalize(views).expect("the views folder").join(name)
 }
 
 // A file the watcher marks due twice before the UI thread drains loads once.
