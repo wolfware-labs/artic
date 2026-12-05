@@ -263,11 +263,12 @@ fn an_unreadable_view_builds_compiled() {
   assert_failed_view_reported([0xff, 0xfe]);
 }
 
-/// Starts hot reload on `views`, removes its one view `signin.xaml`, and checks that `create`
-/// builds compiled, with nothing reported: a removed view is no longer mapped.
-fn assert_removed_view_unmapped(views: &Path) {
+/// Starts hot reload on `views`, removes `file`, its one view or the file that view links to, and
+/// checks that `create` builds compiled, with nothing reported: a view that can't be read is no
+/// longer mapped.
+fn assert_removed_view_unmapped(views: &Path, file: &Path) {
   let heard = start(views);
-  std::fs::remove_file(views.join("signin.xaml")).expect("the view file");
+  std::fs::remove_file(file).expect("the view file");
   let mut tree = UiTree::new();
 
   let login = LoginView::create(&mut tree);
@@ -282,7 +283,7 @@ fn assert_removed_view_unmapped(views: &Path) {
 fn a_removed_view_builds_compiled_unreported() {
   let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
 
-  assert_removed_view_unmapped(&views);
+  assert_removed_view_unmapped(&views, &views.join("signin.xaml"));
 }
 
 // The same when the folder is reached through a link, as macOS's `/var` and Windows' paths without a
@@ -294,7 +295,9 @@ fn a_removed_view_under_a_linked_folder_builds_compiled_unreported() {
   let link = root.path().join("link");
   std::os::unix::fs::symlink(root.path(), &link).expect("a link to the folder");
 
-  assert_removed_view_unmapped(&link.join("views"));
+  let views = link.join("views");
+
+  assert_removed_view_unmapped(&views, &views.join("signin.xaml"));
 }
 
 // The same when the view is a link in the folder to a file outside it: removing the link removes the
@@ -304,7 +307,27 @@ fn a_removed_view_under_a_linked_folder_builds_compiled_unreported() {
 fn a_removed_link_to_a_view_builds_compiled_unreported() {
   let (_root, views) = folder_linking_outside();
 
-  assert_removed_view_unmapped(&views);
+  assert_removed_view_unmapped(&views, &views.join("signin.xaml"));
+}
+
+// The same when the file outside the folder goes and the link stays, naming nothing: the view goes
+// with the file.
+#[cfg(unix)]
+#[test]
+fn a_link_left_dangling_builds_compiled_unreported() {
+  let (root, views) = folder_linking_outside();
+
+  assert_removed_view_unmapped(&views, &root.path().join("outside.xaml"));
+}
+
+/// Removes the view `signin.xaml` under `views`, creates the login view in `tree` while it's gone,
+/// and writes the view again with a status line that says `again`. Returns the view created while
+/// the file was gone.
+fn remove_and_write_again(tree: &mut UiTree, views: &Path, again: &str) -> Handle<LoginView> {
+  std::fs::remove_file(views.join("signin.xaml")).expect("the view file");
+  let removed = LoginView::create(tree);
+  std::fs::write(views.join("signin.xaml"), login(again)).expect("a view file");
+  removed
 }
 
 // A removed view file written again at its path, as the watcher reports it, builds its code type from
@@ -313,10 +336,8 @@ fn a_removed_link_to_a_view_builds_compiled_unreported() {
 fn a_removed_view_written_again_builds_from_it() {
   let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
   let heard = start(&views);
-  std::fs::remove_file(views.join("signin.xaml")).expect("the view file");
   let mut tree = UiTree::new();
-  let removed = LoginView::create(&mut tree);
-  std::fs::write(views.join("signin.xaml"), login("Again")).expect("a view file");
+  let removed = remove_and_write_again(&mut tree, &views, "Again");
 
   reload(&mut tree, &views, "signin.xaml");
   let again = LoginView::create(&mut tree);
@@ -324,6 +345,22 @@ fn a_removed_view_written_again_builds_from_it() {
   assert_eq!(status(&tree, removed), COMPILED);
   assert_eq!(status(&tree, again), "Again");
   assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), true)]);
+}
+
+// The same before the watcher reports the file back: the code type builds from the file at its path,
+// and nothing is reported.
+#[test]
+fn a_removed_view_written_again_builds_from_it_before_its_reload() {
+  let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+  let heard = start(&views);
+  let mut tree = UiTree::new();
+  let removed = remove_and_write_again(&mut tree, &views, "Again");
+
+  let again = LoginView::create(&mut tree);
+
+  assert_eq!(status(&tree, removed), COMPILED);
+  assert_eq!(status(&tree, again), "Again");
+  assert_eq!(*heard.borrow(), []);
 }
 
 /// A temporary folder holding `views/`, with the login view written as `outside.xaml` beside it and
