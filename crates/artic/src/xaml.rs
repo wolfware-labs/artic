@@ -124,17 +124,6 @@ impl Loader {
   pub fn load(&self, tree: &mut UiTree, sources: &SourceMap, file: SourceId) -> Result<LoadedView, Diagnostics> {
     artic_view_loader::load(tree, sources, file, &self.xaml, &self.registry)
   }
-
-  /// The code type the file `file` of `sources` names, as [`artic_view_loader::code_type`] reads
-  /// it, without building the view; the diagnostics when the file can't be read as one.
-  #[cfg(all(feature = "xaml-hot-reload", any(debug_assertions, feature = "testing")))]
-  pub(crate) fn code_type(
-    &self,
-    sources: &SourceMap,
-    file: SourceId,
-  ) -> Result<Option<&'static crate::view::TypeInfo>, Diagnostics> {
-    artic_view_loader::code_type(sources, file, &self.xaml, &self.registry)
-  }
 }
 
 #[cfg(feature = "xaml-hot-reload")]

@@ -39,6 +39,16 @@ fn app(greeting: &str) -> String {
   APP.replace("Hello", greeting)
 }
 
+/// A view that writes no code type, which `on_reload` is handed when it loads.
+fn plain() -> String {
+  r#"<Border xmlns="https://artic.rs/ui" Padding="8"/>"#.to_owned()
+}
+
+/// The login view with a margin that isn't one, which fails to load.
+fn with_bad_margin() -> String {
+  LOGIN.replace(r#"Margin="16""#, r#"Margin="wide""#)
+}
+
 /// A temporary folder holding `views/`, with each of `files` written under it, `(name, text)`.
 fn folder(files: &[(&str, String)]) -> (TempDir, PathBuf) {
   let root = tempfile::tempdir().expect("a temporary folder");
@@ -129,8 +139,7 @@ fn a_code_type_with_no_file_builds_compiled() {
 // it can't name build compiled, and nothing is reported.
 #[test]
 fn a_file_that_names_no_code_type_is_not_mapped() {
-  let plain = r#"<Border xmlns="https://artic.rs/ui" Padding="8"/>"#.to_owned();
-  let (_root, views) = folder(&[("broken.xaml", "<UserControl".to_owned()), ("plain.xaml", plain)]);
+  let (_root, views) = folder(&[("broken.xaml", "<UserControl".to_owned()), ("plain.xaml", plain())]);
   let heard = start(&views);
   let mut tree = UiTree::new();
 
@@ -169,7 +178,7 @@ fn a_file_saved_unparsable_stays_mapped_and_is_reported() {
 fn a_view_that_fails_at_creation_builds_compiled() {
   let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
   let heard = start(&views);
-  std::fs::write(views.join("signin.xaml"), LOGIN.replace(r#"Margin="16""#, r#"Margin="wide""#)).expect("a view file");
+  std::fs::write(views.join("signin.xaml"), with_bad_margin()).expect("a view file");
   let mut tree = UiTree::new();
 
   let built = LoginView::create(&mut tree);
@@ -360,11 +369,6 @@ fn on_reload_may_create_a_watched_view() {
   assert_eq!(created.take().as_deref(), Some("From file"));
 }
 
-/// A view that writes no code type, which `on_reload` is handed when it loads.
-fn plain() -> String {
-  r#"<Border xmlns="https://artic.rs/ui" Padding="8"/>"#.to_owned()
-}
-
 // A watched view `on_reload` creates while it runs for a reload, whose file can't be read, is
 // reported to it after it returns, not dropped.
 #[test]
@@ -408,7 +412,7 @@ fn a_report_made_while_on_reload_reports_is_delivered_after_it_returns() {
     }
     logged.borrow_mut().push(format!("{file} out"));
   });
-  std::fs::write(views.join("signin.xaml"), LOGIN.replace(r#"Margin="16""#, r#"Margin="wide""#)).expect("a view file");
+  std::fs::write(views.join("signin.xaml"), with_bad_margin()).expect("a view file");
   let mut tree = UiTree::new();
 
   let _ = LoginView::create(&mut tree);

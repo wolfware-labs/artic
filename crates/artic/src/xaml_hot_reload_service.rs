@@ -114,7 +114,7 @@ impl Service {
     for file in find_views(&dir) {
       let mut sources = SourceMap::new();
       if let Ok(source) = read(&mut sources, &file) {
-        code_types.map(&file, loader.code_type(&sources, source));
+        code_types.map(&file, code_type(&loader, &sources, source));
       }
     }
     let (sender, events) = mpsc::channel();
@@ -145,7 +145,7 @@ impl Service {
     let mut sources = SourceMap::new();
     let result = match read(&mut sources, &file) {
       Ok(source) => {
-        self.code_types.map(&file, self.loader.code_type(&sources, source));
+        self.code_types.map(&file, code_type(&self.loader, &sources, source));
         self
           .loader
           .load(tree, &sources, source)
@@ -220,6 +220,13 @@ impl CodeTypes {
     let file = present.next()?;
     present.next().is_none().then(|| file.clone())
   }
+}
+
+/// The code type the file `file` of `sources` names, as [`artic_view_loader::code_type`] reads it
+/// with `loader`'s language and registry, without building the view; the diagnostics when the file
+/// can't be read as one.
+fn code_type(loader: &Loader, sources: &SourceMap, file: SourceId) -> Result<Option<&'static TypeInfo>, Diagnostics> {
+  artic_view_loader::code_type(sources, file, &loader.xaml, &loader.registry)
 }
 
 /// Reads `file` into `sources`, returning its id.
