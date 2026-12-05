@@ -248,28 +248,35 @@ fn a_burst_of_writes_reloads_once() {
   );
 }
 
+/// Whether `seen` reports the problems of `text`, rendered against its own source.
+fn reports(seen: &Seen, text: &str) -> bool {
+  seen.result.as_ref().is_err_and(|problems| problems.contains(text))
+}
+
 // A broken save, and one with a value its property refuses, each report their problems with their
-// own sources and leave no node in the tree.
+// own sources and leave no node in the tree, however the watcher splits each save's writes into
+// bursts.
 #[test]
 fn a_failed_reload_reports_and_frees_its_nodes() {
   let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
   let card_file = views.join("card.xaml");
+  let [broken, wide] = ["expected one root element", "invalid Thickness 'wide'"];
 
   run_watching(
     &views,
     |_, _| {},
     move |main, seen| {
       write_rapidly(&card_file, "<Border", 3);
-      main.run_until(DEADLINE, || seen.borrow().len() == 1);
+      main.run_until(DEADLINE, || !seen.borrow().is_empty());
       write_rapidly(&card_file, r#"<Border xmlns="https://artic.rs/ui" Padding="wide"/>"#, 3);
-      main.run_until(DEADLINE, || seen.borrow().len() == 2);
+      main.run_until(DEADLINE, || seen.borrow().last().is_some_and(|last| reports(last, wide)));
       main.run_until(QUIET, || false);
 
       let seen = seen.borrow();
-      assert_eq!(seen.len(), 2, "{seen:?}");
-      assert!(seen[0].result.as_ref().unwrap_err().contains("card.xaml:1:"), "{seen:?}");
-      assert!(seen[1].result.as_ref().unwrap_err().contains("card.xaml:1:"), "{seen:?}");
-      assert_eq!([seen[0].nodes, seen[1].nodes], [1, 1], "the application alone");
+      assert!(seen.first().is_some_and(|first| reports(first, broken)), "{seen:?}");
+      assert!(seen.last().is_some_and(|last| reports(last, wide)), "{seen:?}");
+      assert!(seen.iter().all(|seen| reports(seen, "card.xaml:1:")), "{seen:?}");
+      assert!(seen.iter().all(|seen| seen.nodes == 1), "the application alone: {seen:?}");
     },
   );
 }
