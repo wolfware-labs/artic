@@ -23,11 +23,14 @@
 // scanning start and compiled after the empty one, and that the watched view is built from its file,
 // which says something else than the compiled one does, and the unwatched one is built compiled.
 
-use artic::controls::TextBlock;
-use artic::core::tree::{Handle, UiTree};
+#[path = "../tests/common/mod.rs"]
+mod common;
+
+use artic::core::tree::UiTree;
 use artic::xaml::{namespaces, testing};
 use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
 use artic_xaml_compiler_fixture_app::views::login::LoginView;
+use common::{COMPILED, login_status, status};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 use std::path::Path;
@@ -35,31 +38,15 @@ use std::path::Path;
 const LOGIN: &str = include_str!("../src/views/login.xaml");
 const CARD: &str = include_str!("../src/views/card.xaml");
 
-/// What the login view's status line says as the app compiled it.
-const COMPILED: &str = "Signed out";
-
 /// What the login view's status line says in the file, and not in the compiled view.
 const FROM_FILE: &str = "From file";
 
 /// The number of views in the scanned folder.
 const VIEWS: usize = 100;
 
-/// The text of the status line of the login view `login` built in `tree`.
-fn status(tree: &UiTree, login: Handle<LoginView>) -> String {
-  let status: Handle<TextBlock> = login.get(tree).status();
-  status.get(tree).text.get()
-}
-
 /// Starts the service on `views` as an app does, with an `on_reload` that is never called.
 fn start(views: &Path) {
   testing::start(namespaces(), Some(views), |_, _| panic!("nothing is saved"));
-}
-
-/// What the status line of a login view made now says.
-fn login_status() -> String {
-  let mut tree = UiTree::new();
-  let login = LoginView::create(&mut tree);
-  status(&tree, login)
 }
 
 /// Starting the service on an empty folder, and on one that holds `VIEWS` views, the login view and

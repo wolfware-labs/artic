@@ -13,6 +13,8 @@
 
 #![cfg(debug_assertions)]
 
+mod common;
+
 use artic::UiType as _;
 use artic::controls::TextBlock;
 use artic::core::tree::{Handle, TreeKind, UiTree};
@@ -24,6 +26,7 @@ use artic_platform::{AppHandler, Host, Waker};
 use artic_test::doubles::{Blank, Idle};
 use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
 use artic_xaml_compiler_fixture_app::views::login::LoginView;
+use common::{COMPILED, login_status, status};
 use log::Level;
 use std::cell::{Cell, RefCell};
 use std::convert::Infallible;
@@ -33,9 +36,6 @@ use tempfile::TempDir;
 
 const LOGIN: &str = include_str!("../src/views/login.xaml");
 const APP: &str = include_str!("../src/views/app.xaml");
-
-/// The login view as the app compiled it: what its status line says without a file.
-const COMPILED: &str = "Signed out";
 
 /// The login view with a status line that says `status`, so a view built from it shows it.
 fn login(status: &str) -> String {
@@ -66,11 +66,6 @@ fn folder(files: &[(&str, String)]) -> (TempDir, PathBuf) {
     std::fs::write(views.join(name), text).expect("a view file");
   }
   (root, views)
-}
-
-/// What a login view built in `tree` says in its status line.
-fn status(tree: &UiTree, login: Handle<LoginView>) -> String {
-  login.get(tree).status().get(tree).text.get()
 }
 
 /// What an app built in `tree` greets with: the text of the first block under its surface.
@@ -815,13 +810,6 @@ fn run_kept_watching(views: &Path) -> Box<dyn AppHandler> {
   run_kept(move |_| {
     start(&watched);
   })
-}
-
-/// What the status line of a login view built on the current thread says.
-fn login_status() -> String {
-  let mut tree = UiTree::new();
-  let login = LoginView::create(&mut tree);
-  status(&tree, login)
 }
 
 // Only the runner of an app that started hot reload holds it: with two apps kept on the thread, the
