@@ -126,6 +126,81 @@ impl Loader {
   }
 }
 
+#[cfg(feature = "xaml-hot-reload")]
+#[path = "xaml_hot_reload.rs"]
+pub(crate) mod reload;
+#[cfg(all(feature = "xaml-hot-reload", feature = "testing"))]
+#[doc(hidden)]
+pub use reload::testing;
+#[cfg(feature = "xaml-hot-reload")]
+pub use reload::{HotReload, Reload};
+
+/// `hot_reload!` with the `xaml-hot-reload` feature: starts [`HotReload`] on the app's views
+/// folder in the app's debug builds, and evaluates `namespaces` only in its release builds. The
+/// `cfg` attributes are part of the expansion, so the app's profile decides.
+#[cfg(feature = "xaml-hot-reload")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __hot_reload {
+  ($namespaces:expr, $on_reload:expr $(,)?) => {{
+    #[cfg(debug_assertions)]
+    $crate::xaml::HotReload::start($namespaces, ::core::option_env!("ARTIC_VIEWS_DIR"), $on_reload);
+    #[cfg(not(debug_assertions))]
+    let _ = $namespaces;
+  }};
+}
+
+/// `hot_reload!` without the `xaml-hot-reload` feature: evaluates `namespaces` only.
+#[cfg(not(feature = "xaml-hot-reload"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __hot_reload {
+  ($namespaces:expr, $on_reload:expr $(,)?) => {{
+    let _ = $namespaces;
+  }};
+}
+
+/// Starts view hot reload: `hot_reload!(namespaces, on_reload)` watches the views folder the app's
+/// build script compiled, with `HotReload::start`, so each save of a view loads it again and hands
+/// it to `on_reload`. An app calls it once, in its build closure before it creates a view.
+///
+/// The macro needs the `xaml` feature on the app's normal `artic` dependency, in every build: under
+/// Cargo's resolver 2 or later (the default from edition 2021) the features of its build-dependency
+/// don't reach the app's code, and `xaml` adds no runtime loader.
+/// An app turns `xaml-hot-reload` on for development only, as through a feature of its own.
+///
+/// Hot reload runs in debug builds only: in the app's release builds, with the feature on, the call
+/// evaluates `namespaces` and does nothing else, as without the feature, so the binary holds no
+/// path of the machine it was built on.
+///
+/// `on_reload` owns a loaded view's nodes: until #64 swaps it on screen, it attaches the root to
+/// the tree or frees it with `UiTree::free`, as the example does; a view it drops stays in the
+/// tree.
+///
+/// Without the `xaml-hot-reload` feature it evaluates `namespaces` and does nothing else, so an
+/// app builds with the feature off and every view compiled. `on_reload` isn't compiled then, since
+/// the types of its arguments exist only with the feature, which keeps an app without
+/// `xaml-runtime` from paying for them (D23). So the callback is checked only in debug builds with
+/// the feature: write it as a closure, since a named fn would name `Reload`, which builds without
+/// the feature don't have, and give what it uses a use outside it too, since a variable or a static
+/// that only the callback uses warns as unused in the other builds.
+///
+/// ```
+/// use artic::xaml::{hot_reload, namespaces};
+///
+/// let app = artic::App::new(|tree| {
+///   hot_reload!(namespaces(), |tree, reload| {
+///     if let Ok(view) = reload.result {
+///       tree.free(view.root);
+///     }
+///   });
+///   artic::element::Application::new().build(tree)
+/// });
+/// # drop(app);
+/// ```
+#[doc(inline)]
+pub use crate::__hot_reload as hot_reload;
+
 // The registry only knows linked crates, and a crate nothing refers to is left out of the link:
 // these keep the crates `ARTIC_UI` names in every app that uses this module.
 use artic_controls as _;

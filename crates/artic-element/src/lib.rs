@@ -21,6 +21,7 @@ extern crate self as artic_element;
 mod children;
 mod classes;
 mod context;
+mod create;
 mod element;
 mod nodes;
 mod properties;
@@ -45,6 +46,7 @@ pub use visibility::{Cursor, Visibility};
 /// Not part of the stable API.
 #[doc(hidden)]
 pub mod __private {
+  pub use crate::create::create_view;
   pub use crate::{
     AccessCx, Appearance, Child, ELEMENT_TYPES, Element, ElementImpl, ElementKind, ElementType, EventCx, Handled, HasState,
     HitTestCx, HitTestResult, Identity, Interaction, Layout, RenderCx, Visibility, element_type,

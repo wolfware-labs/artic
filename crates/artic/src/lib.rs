@@ -19,21 +19,36 @@
 //! - `view-loader`: the `view` types a runtime loader of any UI language takes, returns, reports
 //!   and fails with: `SourceMap`, `SourceId`, `LoadedView` with its `Names` and the code type's
 //!   descriptor, `TypeInfo`, `Diagnostics` and `RegistryError`.
-//! - `xaml`: `xaml::namespaces()`, the namespace URIs XAML views use, for `build.rs`.
+//! - `xaml`: `xaml::namespaces()`, the namespace URIs XAML views use, and `xaml::hot_reload!`,
+//!   which does nothing without the hot reload feature; no runtime loader. An app that calls the
+//!   macro turns this feature on in its normal `artic` dependency, in every build, since under
+//!   Cargo's resolver 2 or later (the default from edition 2021) its build-dependency's features
+//!   don't reach its code.
 //! - `xaml-compiler`: `xaml::compile_dir`, the short form for XAML views. Turns `xaml` and
 //!   `view-compiler` on.
 //! - `xaml-runtime`: `xaml::Loader`, which loads XAML views at run time. Turns `xaml` and
 //!   `view-loader` on. Load only files from a trusted source: limits on untrusted input come with
 //!   #72.
+//! - `xaml-hot-reload`: turns `xaml-runtime` on, adds `xaml::HotReload` and makes `hot_reload!`
+//!   start it, which watches the app's views folder and loads each view saved there again, in debug
+//!   builds only: release builds compile it out. An app turns it on for development, as through a
+//!   feature of its own.
+//!
+//! The `testing` feature adds hot reload's watcher parts and after-drain hook, a start that watches
+//! in release builds too, a count of its watcher threads and the log lines a thread wrote, for the
+//! facade's own tests and benches and the fixture app's; it isn't part of the stable API.
 
 #![deny(unused_crate_dependencies)]
 
 // The integration tests' and benches' dev-dependencies, which the crate's own unit tests don't use.
 #[cfg(test)]
-use {accesskit as _, accesskit_consumer as _, artic as _, criterion as _, insta as _, pretty_assertions as _};
+use {
+  accesskit as _, accesskit_consumer as _, artic as _, artic_test as _, criterion as _, insta as _, pretty_assertions as _,
+  tempfile as _,
+};
 
 #[doc(hidden)]
-pub use artic_element::__private;
+pub mod __private;
 
 /// The controls and the panel group.
 pub use artic_controls as controls;

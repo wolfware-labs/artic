@@ -18,9 +18,17 @@
 // the registry finds it without `from_view`, the loader reports it isn't a view's code type, and
 // the root's values are checked on a `UserControl` the loader frees.
 //
+// `create/compiled` builds the same view through its code type's generated `create`, which calls
+// the `create_view` of `artic::__private` and builds through the compiled `build`, as an app does
+// with no views folder watched. The package's default `hot-reload` feature builds the facade with
+// `xaml-hot-reload`, so `create_view` first finds that no hot reload service runs on the thread;
+// with `--no-default-features` it passes straight to `build`. The `hot_reload` bench times `create`
+// with the service running.
+//
 // The bench checks once, before it's timed, that the view loads with its code type at the root,
 // that the edited view reports both problems, that the view naming `TextBlock` reports it alone,
-// and that each failed load leaves the tree empty.
+// that each failed load leaves the tree empty, and that `create` builds the code type with as many
+// nodes as the load.
 
 use artic::UiType as _;
 use artic::controls::TextBlock;
@@ -100,5 +108,26 @@ fn load(c: &mut Criterion) {
   group.finish();
 }
 
-criterion_group!(benches, load);
+/// The login view built through its compiled `create` into fresh trees.
+fn create(c: &mut Criterion) {
+  let mut tree = UiTree::new();
+  let login = LoginView::create(&mut tree);
+  assert!(tree.get_as::<LoginView>(login.id()).is_some());
+  assert_eq!(tree.len(), 5);
+
+  let mut group = c.benchmark_group("create");
+  group.bench_function("compiled", |b| {
+    b.iter_batched(
+      UiTree::new,
+      |mut tree| {
+        black_box(LoginView::create(&mut tree));
+        tree
+      },
+      BatchSize::SmallInput,
+    );
+  });
+  group.finish();
+}
+
+criterion_group!(benches, load, create);
 criterion_main!(benches);

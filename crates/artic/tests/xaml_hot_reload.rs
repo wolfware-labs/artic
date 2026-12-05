@@ -1,0 +1,561 @@
+// `artic::xaml::HotReload` from an app's side: each save of a view file under the watched folder
+// loads it again on the UI thread, once per burst of writes. A code type's `create` builds from the
+// file that names it, which needs a code type, so the fixture app's `tests/hot_reload.rs` tests it.
+//
+// The dispatcher's posted queue belongs to the last thread that started a runner, so this file runs
+// as a process of its own, and its tests that run one take `RUNNER` first. Hot reload runs in debug
+// builds only, so the file builds in them alone; `xaml_hot_reload_release.rs` checks release builds.
+
+#![cfg(all(feature = "xaml-hot-reload", debug_assertions))]
+
+use artic::App;
+use artic::controls::Border;
+use artic::core::tree::UiTree;
+use artic::element::Application;
+use artic::layout::geometry::Thickness;
+use artic::render::TargetKind;
+use artic::xaml::testing::{self, capture_logs, logged, mark_due, reload_due, reported_path};
+use artic::xaml::{HotReload, Reload, namespaces};
+use artic_platform::{AppHandler, Host, Runner, Waker};
+use artic_test::doubles::{Blank, Idle};
+use log::Level;
+use notify::event::{CreateKind, DataChange, Event, EventKind, ModifyKind};
+use pretty_assertions::assert_eq;
+use std::cell::{Cell, RefCell};
+use std::convert::Infallible;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+use tempfile::TempDir;
+
+/// Held by each test that runs a runner, since the last one started owns the posted queue.
+static RUNNER: Mutex<()> = Mutex::new(());
+
+/// How long a test waits for a reload before it gives up.
+const DEADLINE: Duration = Duration::from_secs(2);
+
+/// How long a test waits after a reload for one it doesn't expect, three times the debounce
+/// interval.
+const QUIET: Duration = Duration::from_millis(300);
+
+/// A card with a padding of `padding`.
+fn card(padding: u32) -> String {
+  format!(r#"<Border xmlns="https://artic.rs/ui" Padding="{padding}"/>"#)
+}
+
+/// A temporary folder holding `views/`, with the file `name` in each of them written as `text`.
+fn folder(files: &[(&str, &str)]) -> (TempDir, PathBuf) {
+  let root = tempfile::tempdir().expect("a temporary folder");
+  let views = root.path().join("views");
+  std::fs::create_dir(&views).expect("the views folder");
+  for (name, text) in files {
+    std::fs::write(root.path().join(name), text).expect("a view file");
+  }
+  (root, views)
+}
+
+/// What one reload reported: the file's name, the root's padding or the rendered problems, and the
+/// tree's node count when it arrived.
+#[derive(Debug, Clone, PartialEq)]
+struct Seen {
+  file: String,
+  result: Result<Thickness, String>,
+  nodes: usize,
+}
+
+impl Seen {
+  /// The reload `reload`, which arrived with `tree`.
+  fn new(tree: &UiTree, reload: &Reload) -> Seen {
+    let file = reload.file.file_name().expect("a file name").to_string_lossy().into_owned();
+    let result = match &reload.result {
+      Ok(view) => Ok(tree.get_as::<Border>(view.root).expect("a border at the root").padding.get()),
+      Err(diagnostics) => Err(diagnostics.render(&reload.sources)),
+    };
+    Seen {
+      file,
+      result,
+      nodes: tree.len(),
+    }
+  }
+}
+
+// A folder that can't be watched, here one that doesn't exist, turns hot reload off with a warning
+// that names it and the step that failed.
+#[test]
+fn a_folder_that_cannot_be_watched_warns() {
+  capture_logs();
+  let (root, _views) = folder(&[]);
+  let missing = root.path().join("missing");
+  HotReload::start(namespaces(), Some(&missing), |_, _| panic!("nothing loads"));
+
+  let lines = logged();
+  let off = format!(
+    "view hot reload is off for {}: the folder can't be watched: ",
+    missing.display()
+  );
+  assert!(
+    lines
+      .iter()
+      .any(|(level, line)| *level == Level::Warn && line.starts_with(&off)),
+    "{lines:?}"
+  );
+}
+
+// The watcher thread hands on a changed view once it's due, however many changes to it it reads at
+// once, logs an error the watcher reports, and returns, within the deadline, once the watcher's
+// side of the channel is gone.
+#[test]
+fn the_watcher_thread_posts_due_views_logs_errors_and_ends_with_its_watcher() {
+  capture_logs();
+  let (sender, events) = mpsc::channel();
+  let changes = [
+    EventKind::Create(CreateKind::File),
+    EventKind::Modify(ModifyKind::Data(DataChange::Content)),
+    EventKind::Modify(ModifyKind::Data(DataChange::Content)),
+  ];
+  for kind in changes {
+    sender
+      .send(Ok(Event::new(kind).add_path(PathBuf::from("views/a.xaml"))))
+      .expect("the watcher thread's channel");
+  }
+  sender
+    .send(Err(notify::Error::generic("lost")))
+    .expect("the watcher thread's channel");
+  let (post, posted) = mpsc::channel();
+  let (done, returned) = mpsc::channel();
+  thread::spawn(move || {
+    testing::watch(&events, |file| {
+      let _ = post.send(file);
+    });
+    let _ = done.send(logged());
+  });
+
+  let first = posted.recv_timeout(DEADLINE).expect("the view is posted once it's due");
+  drop(sender);
+  let lines = returned
+    .recv_timeout(DEADLINE)
+    .expect("the watcher thread returns once its watcher is gone");
+  let posted: Vec<PathBuf> = [first].into_iter().chain(posted.try_iter()).collect();
+  assert_eq!(posted, [PathBuf::from("views/a.xaml")]);
+  assert!(
+    lines.contains(&(Level::Debug, "watching views failed: lost".to_owned())),
+    "{lines:?}"
+  );
+}
+
+/// A host with no windows whose loop calls `woken` each time the waker runs, as `script` asks.
+struct Watching {
+  script: Box<dyn FnOnce(&mut Loop<'_>)>,
+}
+
+/// The loop a script drives: the app, and the wakes its waker sent.
+struct Loop<'a> {
+  app: &'a mut dyn AppHandler,
+  woken: Receiver<()>,
+}
+
+impl Loop<'_> {
+  /// Calls the app's `woken` for each wake until `done` holds or `limit` has passed.
+  fn run_until(&mut self, limit: Duration, done: impl Fn() -> bool) {
+    let deadline = Instant::now() + limit;
+    while !done() {
+      let left = deadline.saturating_duration_since(Instant::now());
+      if left.is_zero() {
+        return;
+      }
+      if self.woken.recv_timeout(left).is_ok() {
+        self.app.woken(&mut Idle);
+      }
+    }
+  }
+}
+
+impl Host for Watching {
+  type Error = Infallible;
+
+  fn targets(&self) -> TargetKind {
+    TargetKind::Pixels
+  }
+
+  fn run(self, mut app: impl AppHandler + 'static) -> Result<(), Infallible> {
+    let (wake, woken) = mpsc::channel();
+    app.started(
+      &mut Idle,
+      Waker::new(move || {
+        let _ = wake.send(());
+      }),
+    );
+    (self.script)(&mut Loop { app: &mut app, woken });
+    Ok(())
+  }
+}
+
+/// Runs an app that watches `views`, with `on_reload` and `script` driving the loop.
+fn run_watching(
+  views: &Path,
+  on_reload: impl FnMut(&mut UiTree, &Reload) + 'static,
+  script: impl FnOnce(&mut Loop<'_>, &RefCell<Vec<Seen>>) + 'static,
+) {
+  let _runner = RUNNER.lock().unwrap_or_else(PoisonError::into_inner);
+  let seen = Rc::new(RefCell::new(Vec::new()));
+  let reported = Rc::clone(&seen);
+  let mut on_reload = on_reload;
+  let watched = views.to_path_buf();
+  let app = App::new(move |tree| {
+    HotReload::start(namespaces(), Some(&watched), move |tree, reload| {
+      on_reload(tree, &reload);
+      reported.borrow_mut().push(Seen::new(tree, &reload));
+    });
+    Application::new().build(tree)
+  });
+  let host = Watching {
+    script: Box::new(move |main| script(main, &seen)),
+  };
+  artic::run(host, Blank, app).expect("the run ends");
+}
+
+/// Saves `file` as `text` the way editors do: writes a file beside it that isn't a view, then renames
+/// it over `file`. A plain write truncates the file first, which the watcher can report apart from
+/// the write, and the view then loads empty.
+fn save(file: &Path, text: &str) {
+  let mut saving = file.as_os_str().to_owned();
+  saving.push(".saving");
+  std::fs::write(&saving, text).expect("the view's new text");
+  std::fs::rename(&saving, file).expect("the view saved");
+}
+
+/// Writes `file` as `text` in place, as some editors save: truncates it, then writes the text.
+fn write_in_place(file: &Path, text: &str) {
+  std::fs::write(file, text).expect("the view's new text");
+}
+
+/// Writes `file` as `text` with `write` `times` times, 10 ms apart.
+fn write_rapidly(file: &Path, text: &str, times: usize, write: fn(&Path, &str)) {
+  for _ in 0..times {
+    write(file, text);
+    thread::sleep(Duration::from_millis(10));
+  }
+}
+
+/// Writes a view five times in a burst with `write` while the UI thread's loop runs, and checks that
+/// each reload is of that view and the last one has what was written last.
+fn reloads_what_was_written_last(write: fn(&Path, &str)) {
+  let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
+  let card_file = views.join("card.xaml");
+
+  run_watching(
+    &views,
+    |_, _| {},
+    move |main, seen| {
+      let writer = thread::spawn(move || {
+        for padding in 1..=5 {
+          write_rapidly(&card_file, &card(padding), 1, write);
+        }
+      });
+      let last = Ok(Thickness::uniform(5.0));
+      main.run_until(DEADLINE, || seen.borrow().last().is_some_and(|seen| seen.result == last));
+      writer.join().expect("the writes");
+      main.run_until(QUIET, || false);
+
+      let seen = seen.borrow();
+      assert!(seen.iter().all(|seen| seen.file == "card.xaml"), "{seen:?}");
+      assert_eq!(seen.last().map(|seen| &seen.result), Some(&last), "{seen:?}");
+    },
+  );
+}
+
+// Five saves in a burst, made while the UI thread's loop runs, load the view on the UI thread, the
+// last time with what was written last, however the watcher splits the writes into bursts.
+#[test]
+fn a_burst_of_writes_reloads_what_was_written_last() {
+  reloads_what_was_written_last(save);
+}
+
+// Five writes in place in a burst, as some editors save, load the view, the last time with what was
+// written last, however the watcher splits each truncation and its write.
+#[test]
+fn a_burst_of_in_place_writes_reloads_what_was_written_last() {
+  reloads_what_was_written_last(write_in_place);
+}
+
+/// Whether `seen` reports the problems of `text`, rendered against its own source.
+fn reports(seen: &Seen, text: &str) -> bool {
+  seen.result.as_ref().is_err_and(|problems| problems.contains(text))
+}
+
+// A broken save, and one with a value its property refuses, each report their problems with their
+// own sources and leave no node in the tree, however the watcher splits each save's writes into
+// bursts.
+#[test]
+fn a_failed_reload_reports_and_frees_its_nodes() {
+  let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
+  let card_file = views.join("card.xaml");
+  let [broken, wide] = ["expected one root element", "invalid Thickness 'wide'"];
+
+  run_watching(
+    &views,
+    |_, _| {},
+    move |main, seen| {
+      write_rapidly(&card_file, "<Border", 3, save);
+      main.run_until(DEADLINE, || !seen.borrow().is_empty());
+      write_rapidly(&card_file, r#"<Border xmlns="https://artic.rs/ui" Padding="wide"/>"#, 3, save);
+      main.run_until(DEADLINE, || seen.borrow().last().is_some_and(|last| reports(last, wide)));
+      main.run_until(QUIET, || false);
+
+      let seen = seen.borrow();
+      assert!(seen.first().is_some_and(|first| reports(first, broken)), "{seen:?}");
+      assert!(seen.last().is_some_and(|last| reports(last, wide)), "{seen:?}");
+      assert!(seen.iter().all(|seen| reports(seen, "card.xaml:1:")), "{seen:?}");
+      assert!(seen.iter().all(|seen| seen.nodes == 1), "the application alone: {seen:?}");
+    },
+  );
+}
+
+/// Whether `text` is a duration as `Debug` prints one, such as `1.25ms` or `830ns`.
+fn is_duration(text: &str) -> bool {
+  ["ns", "\u{b5}s", "ms", "s"]
+    .iter()
+    .find_map(|unit| text.strip_suffix(unit))
+    .is_some_and(|number| number.parse::<f64>().is_ok())
+}
+
+// Each load is logged at debug level: a view that loads with its file and the time it took, and a
+// view that fails with its file, its problem count and the time it took.
+#[test]
+fn loads_are_logged_with_their_file_count_and_time() {
+  capture_logs();
+  let (_root, views) = folder(&[("views/card.xaml", &card(8)), ("views/broken.xaml", "<Border")]);
+  let problems = Rc::new(Cell::new(None));
+  let reported = Rc::clone(&problems);
+  let mut tree = UiTree::new();
+  HotReload::start(namespaces(), Some(&views), move |_, reload| {
+    reported.set(reload.result.err().map(|diagnostics| diagnostics.len()));
+  });
+  let [card, broken] = ["card.xaml", "broken.xaml"].map(|name| reported_path(&views, name));
+
+  mark_due(card.clone());
+  reload_due(&mut tree);
+  mark_due(broken.clone());
+  reload_due(&mut tree);
+
+  let [card, broken] = [card, broken].map(|file| file.display().to_string());
+  let lines = logged();
+  let watching = format!(
+    "watching views in {}",
+    std::fs::canonicalize(&views).expect("the views folder").display()
+  );
+  assert!(lines.contains(&(Level::Debug, watching)), "{lines:?}");
+  let loaded: Vec<&str> = lines
+    .iter()
+    .filter(|(level, _)| *level == Level::Debug)
+    .filter_map(|(_, line)| line.strip_prefix(&format!("loaded {card} in ")))
+    .collect();
+  assert!(matches!(loaded.as_slice(), [time] if is_duration(time)), "{lines:?}");
+  let count = problems.get().expect("the broken view's problems");
+  let failed: Vec<&str> = lines
+    .iter()
+    .filter(|(level, _)| *level == Level::Debug)
+    .filter_map(|(_, line)| line.strip_prefix(&format!("{broken} has {count} problems, found in ")))
+    .collect();
+  assert!(matches!(failed.as_slice(), [time] if is_duration(time)), "{lines:?}");
+}
+
+// Starting with no views folder says why hot reload is off, at debug level.
+#[test]
+fn without_a_folder_start_logs_why() {
+  capture_logs();
+
+  HotReload::start(namespaces(), None::<&Path>, |_, _| {});
+
+  assert_eq!(
+    logged(),
+    [(
+      Level::Debug,
+      "view hot reload is off: this is a release build, or no views folder was compiled".to_owned()
+    )]
+  );
+}
+
+// A file written and removed before it's due isn't loaded: no reload, and no read error.
+#[test]
+fn a_file_removed_before_it_is_due_is_not_loaded() {
+  let (_root, views) = folder(&[]);
+  let heard = start_counting(&views);
+  let gone = reported_path(&views, "gone.xaml");
+  std::fs::write(&gone, card(1)).expect("a view file");
+  std::fs::remove_file(&gone).expect("the view file");
+
+  mark_due(gone);
+  reload_due(&mut UiTree::new());
+
+  assert_eq!(heard.get(), 0);
+}
+
+// A link in the folder to one of its subfolders isn't followed, as the view compiler doesn't follow
+// one: removing the link leaves the subfolder watched, and a save in it reloads.
+#[cfg(unix)]
+#[test]
+fn removing_a_link_to_a_subfolder_keeps_it_watched() {
+  let (_root, views) = folder(&[]);
+  let real = views.join("a");
+  std::fs::create_dir(&real).expect("a subfolder");
+  std::fs::write(real.join("card.xaml"), card(8)).expect("a view file");
+  let link = views.join("b");
+  std::os::unix::fs::symlink(&real, &link).expect("a link to the subfolder");
+
+  run_watching(
+    &views,
+    |_, _| {},
+    move |main, seen| {
+      std::fs::remove_file(&link).expect("the link");
+      thread::sleep(QUIET);
+      save(&real.join("card.xaml"), &card(1));
+      main.run_until(DEADLINE, || !seen.borrow().is_empty());
+
+      let seen = seen.borrow();
+      assert_eq!(seen.len(), 1, "{seen:?}");
+      assert_eq!(seen[0].file, "card.xaml");
+      assert_eq!(seen[0].result, Ok(Thickness::uniform(1.0)));
+    },
+  );
+}
+
+/// Starts hot reload on `views` on the current thread, with an `on_reload` that counts the reloads
+/// it hears of in the cell returned.
+fn start_counting(views: &Path) -> Rc<Cell<u32>> {
+  let heard = Rc::new(Cell::new(0));
+  let counted = Rc::clone(&heard);
+  HotReload::start(namespaces(), Some(views), move |_, _| counted.set(counted.get() + 1));
+  heard
+}
+
+// A file the watcher marks due twice before the UI thread drains loads once.
+#[test]
+fn two_marks_before_a_drain_reload_once() {
+  let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
+  let heard = start_counting(&views);
+  let card = reported_path(&views, "card.xaml");
+
+  mark_due(card.clone());
+  mark_due(card);
+  reload_due(&mut UiTree::new());
+
+  assert_eq!(heard.get(), 1);
+}
+
+// A file the watcher posted before hot reload restarted on another folder isn't loaded by the new
+// service, which doesn't watch it, nor handed to the old callback.
+#[test]
+fn a_mark_for_a_folder_no_longer_watched_is_ignored() {
+  let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
+  let (_other_root, other) = folder(&[]);
+  let heard = start_counting(&views);
+  let restarted = start_counting(&other);
+
+  mark_due(reported_path(&views, "card.xaml"));
+  reload_due(&mut UiTree::new());
+
+  assert_eq!([heard.get(), restarted.get()], [0, 0]);
+}
+
+// An `on_reload` that restarts hot reload leaves the new service with its own callback, which gets
+// the next reload.
+#[test]
+fn on_reload_may_restart_with_a_new_callback() {
+  let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
+  let card_file = views.join("card.xaml");
+  let restart = views.clone();
+  let restarted = Rc::new(RefCell::new(Vec::new()));
+  let into_restarted = Rc::clone(&restarted);
+  let first = Cell::new(true);
+
+  run_watching(
+    &views,
+    move |_, _| {
+      if first.replace(false) {
+        let into = Rc::clone(&into_restarted);
+        HotReload::start(namespaces(), Some(&restart), move |tree, reload| {
+          into.borrow_mut().push(Seen::new(tree, &reload));
+        });
+      }
+    },
+    move |main, seen| {
+      write_rapidly(&card_file, &card(1), 1, save);
+      main.run_until(DEADLINE, || !seen.borrow().is_empty());
+      write_rapidly(&card_file, &card(2), 1, save);
+      main.run_until(DEADLINE, || false);
+      main.run_until(QUIET, || false);
+
+      assert_eq!(seen.borrow().len(), 1);
+    },
+  );
+
+  let restarted = restarted.borrow();
+  assert_eq!(restarted.len(), 1, "{restarted:?}");
+  assert_eq!(restarted[0].result, Ok(Thickness::uniform(2.0)));
+}
+
+/// Starts hot reload on a folder holding the views `a.xaml` and `b.xaml`, with an `on_reload` that
+/// records each file it hears of and then calls `then` with the folder; marks both files due, runs
+/// the runner's hook twice, and returns the files recorded.
+fn reload_a_and_b_then(then: impl Fn(&Path) + 'static) -> Vec<String> {
+  let (_root, views) = folder(&[("views/a.xaml", &card(1)), ("views/b.xaml", &card(2))]);
+  let watched = views.clone();
+  let heard = Rc::new(RefCell::new(Vec::new()));
+  let recorded = Rc::clone(&heard);
+  HotReload::start(namespaces(), Some(&views), move |tree, reload| {
+    recorded.borrow_mut().push(Seen::new(tree, &reload).file);
+    then(&watched);
+  });
+  let mut tree = UiTree::new();
+
+  mark_due(reported_path(&views, "a.xaml"));
+  mark_due(reported_path(&views, "b.xaml"));
+  reload_due(&mut tree);
+  reload_due(&mut tree);
+
+  heard.take()
+}
+
+// An `on_reload` that stops hot reload ends the reloads due with it: the next file isn't loaded.
+#[test]
+fn on_reload_may_stop_hot_reload() {
+  let heard = reload_a_and_b_then(|_| HotReload::start(namespaces(), None::<&Path>, |_, _| panic!("nothing loads")));
+
+  assert_eq!(heard, ["a.xaml"]);
+}
+
+// An `on_reload` that restarts hot reload while files are due ends the batch: the next file is
+// neither loaded through the new service nor handed to the old callback.
+#[test]
+fn on_reload_restarting_hot_reload_ends_the_batch() {
+  let heard = reload_a_and_b_then(|views| HotReload::start(namespaces(), Some(views), |_, _| panic!("nothing loads")));
+
+  assert_eq!(heard, ["a.xaml"]);
+}
+
+// The registration `artic::run` makes, here through `testing::register`, makes the runner of an app
+// that started hot reload its owner: the service runs until the runner drops, then a file marked due
+// isn't loaded.
+#[test]
+fn a_registered_runner_ends_the_service_it_holds_when_dropped() {
+  let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
+  let heard = start_counting(&views);
+  let card = reported_path(&views, "card.xaml");
+  let mut tree = UiTree::new();
+  let application = Application::new().build(&mut tree);
+  let mut runner = Runner::new(tree, Blank, Box::new(artic_text::Engine::without_fonts()), application.id());
+  testing::register(&mut runner);
+
+  mark_due(card.clone());
+  reload_due(&mut UiTree::new());
+  assert_eq!(heard.get(), 1);
+  drop(runner);
+  mark_due(card);
+  reload_due(&mut UiTree::new());
+
+  assert_eq!(heard.get(), 1);
+}

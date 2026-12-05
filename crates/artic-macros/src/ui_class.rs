@@ -130,8 +130,12 @@ pub fn expand(argument: TokenStream, item: TokenStream, site: &Site) -> syn::Res
     impl #ident {
       #[doc = #create_doc]
       #[must_use = "the handle is needed to link or reach the node"]
+      #[allow(
+        clippy::redundant_closure,
+        reason = "the closure's return type reports a view with another code type at `create`"
+      )]
       #vis fn create(tree: &mut #root::__private::UiTree) -> #root::__private::Handle<Self> {
-        #module::build(tree)
+        #root::__private::create_view(tree, |tree| -> #root::__private::Handle<Self> { #module::build(tree) })
       }
     }
 

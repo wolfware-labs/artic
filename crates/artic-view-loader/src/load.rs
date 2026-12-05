@@ -5,7 +5,7 @@ use artic_core::error::Chain;
 use artic_core::property::Precedence;
 use artic_core::tree::{NodeId, UiTree};
 use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap};
-use artic_registry::{ContentInfo, PropertyAccess, Registry, TypeInfo, ViewError};
+use artic_registry::{ContentInfo, FromView, PropertyAccess, Registry, TypeInfo, ViewError};
 use artic_view::document::Text;
 use artic_view::{CheckedContent, CheckedElement, CheckedName, CheckedView, Language, conversion_error};
 
@@ -95,6 +95,52 @@ pub fn load(
   }
 }
 
+/// The code type the view `file` of `language` names, found in `registry` without building the
+/// view: the reader and the checker run as [`load()`] runs them, and no node is created. `Ok(None)`
+/// for a view without a code type; a view that has other problems still names its code type.
+///
+/// # Errors
+///
+/// Returns the language's diagnostics for a file it can't read as a document, which names no code
+/// type, however the file was meant, and, for a view that names a type the registry doesn't hold
+/// or can't build from a view, the problem [`load()`] reports for it.
+pub fn code_type(
+  sources: &SourceMap,
+  file: SourceId,
+  language: &(impl Language + ?Sized),
+  registry: &Registry,
+) -> Result<Option<&'static TypeInfo>, Diagnostics> {
+  let (document, diagnostics) = language.read(sources, file, registry);
+  let Some(document) = document else {
+    return Err(diagnostics);
+  };
+  let (view, _) = artic_view::check(&document);
+  let Some(path) = view.code_type else {
+    return Ok(None);
+  };
+  view_type(registry, &path)
+    .map(|(info, _)| Some(info))
+    .map_err(|problem| Diagnostics::from(*problem))
+}
+
+/// The code type `path` names in `registry` and the function that creates it from a view's nodes, or
+/// the problem when the registry doesn't hold it or can't build it from a view.
+fn view_type(registry: &Registry, path: &Text) -> Result<(&'static TypeInfo, FromView), Box<Diagnostic>> {
+  let info = registry.type_by_rust_path(&path.text).ok_or_else(|| {
+    Box::new(
+      Diagnostic::error(path.span, format!("`{}` isn't a registered type", path.text))
+        .with_help("the code type's crate must be linked into the app"),
+    )
+  })?;
+  let from_view = info.from_view.ok_or_else(|| {
+    Box::new(
+      Diagnostic::error(path.span, format!("`{}` isn't a view's code type", path.text))
+        .with_help("a code type is the struct `#[ui_class]` makes from this view"),
+    )
+  })?;
+  Ok((info, from_view))
+}
+
 /// The build's state.
 struct Build<'a> {
   tree: &'a mut UiTree,
@@ -134,19 +180,12 @@ impl Build<'_> {
   /// the registry can't build, or a field its view doesn't fill. Nothing is created after an error,
   /// which may leave a name unbuilt.
   fn code_type(&mut self, view: &CheckedView, path: &Text, registry: &Registry) -> Option<&'static TypeInfo> {
-    let Some(info) = registry.type_by_rust_path(&path.text) else {
-      self.diagnostics.push(
-        Diagnostic::error(path.span, format!("`{}` isn't a registered type", path.text))
-          .with_help("the code type's crate must be linked into the app"),
-      );
-      return None;
-    };
-    let Some(from_view) = info.from_view else {
-      self.diagnostics.push(
-        Diagnostic::error(path.span, format!("`{}` isn't a view's code type", path.text))
-          .with_help("a code type is the struct `#[ui_class]` makes from this view"),
-      );
-      return None;
+    let (info, from_view) = match view_type(registry, path) {
+      Ok(found) => found,
+      Err(problem) => {
+        self.diagnostics.push(*problem);
+        return None;
+      }
     };
     let root = view.root.filter(|_| !self.diagnostics.has_errors())?;
     let nodes = &self.nodes;

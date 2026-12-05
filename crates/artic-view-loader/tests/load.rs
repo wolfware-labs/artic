@@ -12,7 +12,7 @@ use artic_view::testing::{
   Built, Faulty, Silent, Unreadable, at, attached, children, code_type, content, element, name, property, reported, text,
   unknown,
 };
-use artic_view_loader::{LoadedView, load};
+use artic_view_loader::{LoadedView, code_type as read_code_type, load};
 use pretty_assertions::assert_eq;
 
 /// Links `child` under `owner` in both trees, as a panel's children are, once `field` finds the
@@ -765,6 +765,54 @@ fn code_type_takes_the_roots_place() {
   let names: Vec<&str> = loaded.names.iter().map(|(name, _)| name).collect();
   assert_eq!(names, ["title", "type"]);
   assert_eq!(tree.len(), 4);
+}
+
+/// The code type the document `build` makes names, read with the registry of `Login`, `Badge` and
+/// `Label`.
+fn read_code_type_of(language: &dyn Language) -> Result<Option<&'static TypeInfo>, Diagnostics> {
+  let mut sources = SourceMap::new();
+  let file = sources.add("view.view", "");
+  let registry = Registry::from_types(&[Login::TYPE_INFO, Badge::TYPE_INFO, Label::TYPE_INFO]).expect("no duplicates");
+  read_code_type(&sources, file, language, &registry)
+}
+
+// The code type a view names is found without building the view: its descriptor comes back.
+#[test]
+fn code_type_is_read_without_building() {
+  let found = read_code_type_of(&Built(login)).expect("a readable view");
+
+  assert!(found.is_some_and(|info| std::ptr::eq(info, Login::TYPE_INFO)));
+}
+
+// A view without a code type has none to find. One that names an unregistered type, or a type that
+// isn't built from a view, has a code type it can't build, which is reported as `load` reports it,
+// and a file the language can't read is an error, not a view without one.
+#[test]
+fn a_view_without_a_code_type_has_none_to_find() {
+  assert!(matches!(
+    read_code_type_of(&Built(|file| stack(file, "1", Vec::new()))),
+    Ok(None)
+  ));
+  assert!(read_code_type_of(&Unreadable).is_err());
+  assert!(read_code_type_of(&Silent).is_err());
+}
+
+// A code type the registry doesn't hold, or can't build from a view, is the view's problem, not
+// the absence of a code type, so a caller can tell a view that names no type from one that names a
+// type it can't find.
+#[test]
+fn a_code_type_the_registry_cannot_build_is_reported() {
+  let unregistered = |file| coded(file, Card::TYPE_INFO, "app::views::Missing", "8", Vec::new());
+  let element_type = |file| coded(file, Card::TYPE_INFO, Label::TYPE_INFO.rust_path, "8", Vec::new());
+
+  let missing = read_code_type_of(&Built(unregistered)).expect_err("an unregistered code type");
+  let element = read_code_type_of(&Built(element_type)).expect_err("a type that isn't a code type");
+
+  assert_eq!(reported(&missing), [at("`app::views::Missing` isn't a registered type", 1)]);
+  assert_eq!(
+    reported(&element),
+    [at(&format!("`{}` isn't a view's code type", Label::TYPE_INFO.rust_path), 1)]
+  );
 }
 
 // A view without a code type loads without one.

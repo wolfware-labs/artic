@@ -1,6 +1,6 @@
 [package]
 name = "artic-test"
-description = "Test utilities for artic: golden images, headless layout, shared scenes and the test text engine."
+description = "Test utilities for artic: golden images, headless layout, shared scenes, the test text engine, and a renderer and a host context that do nothing."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -22,6 +22,7 @@ proptest.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+artic-render = { workspace = true, features = ["testing"] }
 pretty_assertions.workspace = true
 
 [[test]]

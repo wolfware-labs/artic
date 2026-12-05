@@ -1,0 +1,302 @@
+// What view hot reload costs the UI thread, with the service started on a temporary views folder:
+//
+// - `idle_settle`: the end of a host call in an app that runs hot reload with nothing due: the
+//   runner's settle with the facade's after-drain hook, which finds no file to load.
+// - `reload`: the UI thread's side of one reload: the posted task's `mark_due`, through the
+//   `testing` feature, then a settle whose after-drain hook loads the card and hands it to an
+//   `on_reload` that frees its nodes, as an app that doesn't keep it does.
+// - `reload_marked_twice`: the same with the card marked due twice before the settle, as two saves
+//   the watcher posts before the UI thread drains, so the hook loads it once and maps the second
+//   path to it.
+// - `register_held`: what `artic::run` adds to the runner of an app whose build started hot reload,
+//   through the `testing` feature's `register`: the hook registered and the runner's hold taken,
+//   then the runner dropped, which ends the service. Each run starts a service of its own first,
+//   untimed, so the inputs are made one at a time.
+// - `register_unheld`: the same for the runner of an app whose build started none, while an earlier
+//   app's runner holds a running service, which the drop leaves alone.
+// - `changed_views`: the watcher thread sorting one write event's three paths, a view, an editor's
+//   backup and a Rust file, into the views that changed.
+// - `debounce`: the watcher thread's bookkeeping for a burst of 100 changed files, each recorded,
+//   then all taken once due, through the `testing` feature's `xaml::testing::Debounce`.
+//
+// Starting the service, on an empty folder and on one of 100 views, and a code type's `create` under
+// hot reload, `create_watched` and `create_unwatched`, are in the fixture app's `hot_reload` bench,
+// which has code types.
+//
+// The views are the compiler's card fixture, a border holding a text block. The loader is built
+// once, by `testing::start`, as an app's is by `HotReload::start`, which watches nothing in the
+// `bench` profile, where debug assertions are off. Compare against main as the core benches do:
+//
+//   cargo bench -p artic --bench xaml_hot_reload -- --save-baseline main
+//   cargo bench -p artic --bench xaml_hot_reload -- --baseline main
+//
+// Each bench checks once, before it's timed, the idle settle that it hands `on_reload` nothing and
+// each reload that it hands it the card once, the held runner's drop that the card no longer reloads
+// and the unheld one's that it still does, the debounce that no file is due before its interval and
+// every one is after it, and the event that one view changed.
+
+use artic::core::tree::UiTree;
+use artic::element::Application;
+use artic::render::TargetKind;
+use artic::xaml::namespaces;
+use artic::xaml::testing::{self, Debounce, changed_views, mark_due, reload_due, reported_path};
+use artic_platform::{AppHandler, Host, Runner, Waker};
+use artic_test::doubles::{Blank, Idle};
+use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
+use notify::event::{DataChange, Event, EventKind, ModifyKind};
+use std::cell::Cell;
+use std::convert::Infallible;
+use std::hint::black_box;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+use tempfile::TempDir;
+
+const BORDER: &str = include_str!("../../artic-xaml-lang/tests/fixtures/border.xaml");
+
+/// A host with no windows whose loop times, as `name`, `step` and then the app's `woken`, after one
+/// round that checks `on_reload` heard of `reloads` views.
+struct Timing<'a> {
+  criterion: &'a mut Criterion,
+  name: &'static str,
+  step: Box<dyn FnMut()>,
+  heard: Rc<Cell<u32>>,
+  reloads: u32,
+}
+
+impl Host for Timing<'_> {
+  type Error = Infallible;
+
+  fn targets(&self) -> TargetKind {
+    TargetKind::Pixels
+  }
+
+  fn run(self, mut app: impl AppHandler + 'static) -> Result<(), Infallible> {
+    let Timing {
+      criterion,
+      name,
+      mut step,
+      heard,
+      reloads,
+    } = self;
+    app.started(&mut Idle, Waker::new(|| {}));
+    step();
+    app.woken(&mut Idle);
+    assert_eq!(heard.get(), reloads, "{name}: the views on_reload heard of");
+    let mut group = criterion.benchmark_group("xaml_hot_reload");
+    group.bench_function(name, |b| {
+      b.iter(|| {
+        step();
+        app.woken(&mut Idle);
+      });
+    });
+    group.finish();
+    Ok(())
+  }
+}
+
+/// Runs an app that runs hot reload on `views`, freeing each reloaded view, and times `step` and a
+/// settle as `name`, checking first that one round reloads `reloads` views.
+fn time_settles(c: &mut Criterion, views: &Path, name: &'static str, step: Box<dyn FnMut()>, reloads: u32) {
+  let heard = Rc::new(Cell::new(0_u32));
+  let counted = Rc::clone(&heard);
+  let views = views.to_path_buf();
+  let app = artic::App::new(move |tree| {
+    start_counting(&views, counted);
+    Application::new().build(tree)
+  });
+  let host = Timing {
+    criterion: c,
+    name,
+    step,
+    heard,
+    reloads,
+  };
+  artic::run(host, Blank, app).expect("the run ends");
+}
+
+/// Starts hot reload on `views` as an app does, with an `on_reload` that counts in `heard` the views
+/// it hears of and frees each.
+fn start_counting(views: &Path, heard: Rc<Cell<u32>>) {
+  testing::start(namespaces(), Some(views), move |tree, reload| {
+    heard.set(heard.get() + 1);
+    if let Ok(view) = reload.result {
+      tree.free(view.root);
+    }
+  });
+}
+
+/// A temporary views folder holding the card, and the card's path as the watcher reports it.
+fn card_folder() -> (TempDir, PathBuf) {
+  let root = tempfile::tempdir().expect("a temporary folder");
+  std::fs::write(root.path().join("card.xaml"), BORDER).expect("a view file");
+  let card = reported_path(root.path(), "card.xaml");
+  (root, card)
+}
+
+/// The settle of an app that runs hot reload with no file due.
+fn idle_settle(c: &mut Criterion) {
+  let root = tempfile::tempdir().expect("a temporary folder");
+  time_settles(c, root.path(), "idle_settle", Box::new(|| {}), 0);
+}
+
+/// A reload of the card on the UI thread: marked due, then loaded by the settle's hook.
+fn reload(c: &mut Criterion) {
+  let (root, card) = card_folder();
+  time_settles(c, root.path(), "reload", Box::new(move || mark_due(card.clone())), 1);
+}
+
+/// A reload of the card marked due twice before the settle, which loads it once.
+fn reload_marked_twice(c: &mut Criterion) {
+  let (root, card) = card_folder();
+  let step = move || {
+    mark_due(card.clone());
+    mark_due(card.clone());
+  };
+  time_settles(c, root.path(), "reload_marked_twice", Box::new(step), 1);
+}
+
+/// The runner of an app with no windows, as [`artic::run`] makes it but with no fonts, and with no
+/// hook registered.
+fn runner() -> Runner<Blank> {
+  let mut tree = UiTree::new();
+  let root = Application::new().build(&mut tree);
+  Runner::new(tree, Blank, Box::new(artic_text::Engine::without_fonts()), root.id())
+}
+
+/// Whether the thread's service runs: the card, marked due and drained, reaches `on_reload`, which
+/// counts it in `heard`.
+fn reloads(card: &Path, heard: &Cell<u32>) -> bool {
+  let before = heard.get();
+  mark_due(card.to_path_buf());
+  reload_due(&mut UiTree::new());
+  heard.get() > before
+}
+
+/// Registering the hook on the runner of an app whose build started hot reload, then dropping it,
+/// which ends the service.
+fn register_held(c: &mut Criterion) {
+  let (root, card) = card_folder();
+  let heard = Rc::new(Cell::new(0_u32));
+  start_counting(root.path(), Rc::clone(&heard));
+  let mut held = runner();
+  testing::register(&mut held);
+  assert!(reloads(&card, &heard), "the started service runs");
+  drop(held);
+  assert!(!reloads(&card, &heard), "the holding runner's drop ends the service");
+
+  let mut group = c.benchmark_group("xaml_hot_reload");
+  group.bench_function("register_held", |b| {
+    b.iter_batched(
+      || {
+        start_counting(root.path(), Rc::clone(&heard));
+        runner()
+      },
+      |mut runner| {
+        testing::register(&mut runner);
+        drop(runner);
+      },
+      BatchSize::PerIteration,
+    );
+  });
+  group.finish();
+}
+
+/// Registering the hook on the runner of an app whose build started no hot reload, then dropping
+/// it, while an earlier app's runner holds a running service, which the drop leaves alone.
+fn register_unheld(c: &mut Criterion) {
+  let (root, card) = card_folder();
+  let heard = Rc::new(Cell::new(0_u32));
+  start_counting(root.path(), Rc::clone(&heard));
+  let mut holder = runner();
+  testing::register(&mut holder);
+  let mut unheld = runner();
+  testing::register(&mut unheld);
+  drop(unheld);
+  assert!(reloads(&card, &heard), "the service runs past the drop");
+
+  let mut group = c.benchmark_group("xaml_hot_reload");
+  group.bench_function("register_unheld", |b| {
+    b.iter_batched(
+      runner,
+      |mut runner| {
+        testing::register(&mut runner);
+        drop(runner);
+      },
+      BatchSize::SmallInput,
+    );
+  });
+  group.finish();
+  drop(holder);
+  assert!(!reloads(&card, &heard), "the holder's drop ends the service");
+}
+
+/// One write event's paths sorted into the views that changed.
+fn changed(c: &mut Criterion) {
+  let event = ["views/card.xaml", "views/card.xaml~", "src/main.rs"].iter().fold(
+    Event::new(EventKind::Modify(ModifyKind::Data(DataChange::Content))),
+    |event, path| event.add_path(PathBuf::from(path)),
+  );
+  assert_eq!(
+    changed_views(event.clone()).collect::<Vec<_>>(),
+    [PathBuf::from("views/card.xaml")]
+  );
+
+  let mut group = c.benchmark_group("xaml_hot_reload");
+  group.bench_function("changed_views", |b| {
+    b.iter_batched(
+      || event.clone(),
+      |event| black_box(changed_views(event).count()),
+      BatchSize::SmallInput,
+    );
+  });
+  group.finish();
+}
+
+/// The files of one burst.
+const FILES: usize = 100;
+
+/// Records each of `files` as changed at `now`, then takes the ones due a second later.
+fn debounce_burst(files: Vec<PathBuf>, now: Instant) -> Vec<PathBuf> {
+  let mut debounce = Debounce::default();
+  for file in files {
+    debounce.push(file, now);
+  }
+  debounce.take_due(now + Duration::from_secs(1))
+}
+
+/// A burst of changed files recorded and taken once due.
+fn debounce(c: &mut Criterion) {
+  let files: Vec<PathBuf> = (0..FILES)
+    .map(|index| PathBuf::from(format!("views/view{index}.xaml")))
+    .collect();
+  let now = Instant::now();
+  let mut early = Debounce::default();
+  for file in &files {
+    early.push(file.clone(), now);
+  }
+  assert_eq!(early.take_due(now), Vec::<PathBuf>::new());
+  assert_eq!(debounce_burst(files.clone(), now).len(), FILES);
+
+  let mut group = c.benchmark_group("xaml_hot_reload");
+  group.bench_function("debounce", |b| {
+    b.iter_batched(
+      || files.clone(),
+      |files| black_box(debounce_burst(files, black_box(now))),
+      BatchSize::SmallInput,
+    );
+  });
+  group.finish();
+}
+
+criterion_group!(
+  benches,
+  idle_settle,
+  reload,
+  reload_marked_twice,
+  register_held,
+  register_unheld,
+  debounce,
+  changed
+);
+criterion_main!(benches);

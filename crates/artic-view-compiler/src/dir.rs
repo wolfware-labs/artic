@@ -34,7 +34,7 @@ pub enum CompileError {
   #[error(transparent)]
   Registry(#[from] RegistryError),
   /// The directory's or a view's path holds a control character, such as a newline, which would
-  /// start a line of its own in Cargo's `rerun-if-changed` output.
+  /// start a line of its own in what the build script prints for Cargo.
   #[error("the path {path:?} has a control character")]
   ControlCharacter {
     /// The directory's or the view's path.
@@ -99,6 +99,9 @@ impl CompileError {
 /// directories calls it once, on a directory that holds them all. Cargo is told to rerun the
 /// script when the directory or any view changes. A symlink to a directory isn't followed.
 ///
+/// The crate is compiled with `ARTIC_VIEWS_DIR` set to the directory's absolute path, so the app
+/// can find its views' sources at run time with `option_env!("ARTIC_VIEWS_DIR")`.
+///
 /// The compiler finds types in the registry of the build script itself, which holds the crates it
 /// links. So `build.rs` names each control crate its views use with `use <crate> as _;`, and
 /// that crate is a build-dependency as well as a dependency: the generated code compiles in the
@@ -121,7 +124,12 @@ pub fn compile_dir(dir: impl AsRef<Path>, language: &(impl Language + ?Sized), p
     .as_deref()
     .and_then(|manifest| dir.strip_prefix(manifest).ok())
     .unwrap_or(dir);
+  let absolute = manifest
+    .as_deref()
+    .map_or_else(|| dir.to_path_buf(), |manifest| manifest.join(dir));
+  checked(&absolute)?;
   let views = compile_into(dir, &Path::new(&out).join("views"), language, &registry, paths)?;
+  println!("cargo:rustc-env=ARTIC_VIEWS_DIR={}", absolute.display());
   println!("cargo:rerun-if-changed={}", dir.display());
   for view in views {
     println!("cargo:rerun-if-changed={}", view.display());

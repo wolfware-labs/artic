@@ -5,7 +5,7 @@ use crate::{
   Accessibility, AppHandler, Axes, Error, FrameServices, FrameStats, Hooks, HostContext, HostEvent, LogicalSize, Pipeline,
   SurfaceInfo, SurfaceLoss, Waker, WindowDesc,
 };
-use artic_core::dispatcher::Dispatcher;
+use artic_core::dispatcher::{Dispatcher, WakeHook};
 use artic_core::reactive::flush_effects;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_element::{Chrome, Desktop, ElementTypes, Surface};
@@ -35,6 +35,7 @@ pub struct Runner<R> {
   checked: Option<u64>,
   spare: Vec<Spare>,
   lost: HashSet<NodeId>,
+  wake: Option<WakeHook>,
 }
 
 /// What the runner lends every surface's pipeline: one element table and one text engine.
@@ -177,6 +178,7 @@ impl<R: Renderer> Runner<R> {
       checked: None,
       spare: Vec::new(),
       lost: HashSet::new(),
+      wake: None,
     }
   }
 
@@ -205,6 +207,10 @@ impl<R: Renderer> Runner<R> {
   }
 
   fn settle(&mut self, cx: &mut dyn HostContext) {
+    Self::drain();
+    for hook in &mut self.hooks.after_drain {
+      hook(&mut self.tree);
+    }
     Self::drain();
     if self.tree.take_pending() {
       self.mark_all(cx, None);
@@ -476,7 +482,8 @@ impl<R: Renderer> Runner<R> {
 }
 
 impl<R: Renderer> AppHandler for Runner<R> {
-  fn started(&mut self, cx: &mut dyn HostContext, _waker: Waker) {
+  fn started(&mut self, cx: &mut dyn HostContext, waker: Waker) {
+    self.wake = Some(Dispatcher::set_wake(move || waker.wake()));
     self.settle(cx);
   }
 

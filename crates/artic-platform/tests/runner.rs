@@ -2,6 +2,7 @@
 
 mod common;
 
+use artic_core::dispatcher::Dispatcher;
 use artic_core::property::Property;
 use artic_core::reactive::{Signal, effect};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
@@ -10,7 +11,8 @@ use artic_layout::geometry::Size;
 use artic_platform::{AppHandler, Axes, Chrome, FrameStats, LogicalSize, Runner, SurfaceInfo, Waker, WindowDesc};
 use artic_render::SurfaceId;
 use common::{
-  Context, Counter, Leaf, LeafHandles, Recorder, Wrap, application, column, engine, info, label, leaf, pixels, surface, target,
+  Context, Counter, Leaf, LeafHandles, Recorder, Wrap, application, column, engine, info, label, leaf, one_window, pixels,
+  surface, target,
 };
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
@@ -300,6 +302,70 @@ fn two_hooks_wanting_frames_request_one() {
   assert_eq!(fixture.cx.frames, [FIRST]);
 }
 
+// An after-drain hook runs in every host call, once the tasks queued before it have run, and gets
+// the tree.
+#[test]
+fn after_drain_hook_runs_after_each_drain_with_the_tree() {
+  let seen = Rc::new(RefCell::new(Vec::new()));
+  let task_ran = Rc::new(Cell::new(false));
+  let watched = Rc::new(Cell::new(None));
+  let (hook_seen, hook_task_ran, hook_watched) = (Rc::clone(&seen), Rc::clone(&task_ran), Rc::clone(&watched));
+  let mut fixture = Fixture::new(|runner| {
+    runner.hooks().after_drain(move |tree| {
+      let in_tree = hook_watched.get().is_some_and(|node| tree.contains(node));
+      hook_seen.borrow_mut().push((hook_task_ran.get(), in_tree));
+    });
+  });
+  watched.set(Some(fixture.top.id));
+  seen.borrow_mut().clear();
+  let ran = Rc::clone(&task_ran);
+  Dispatcher::post_local(move || ran.set(true));
+
+  fixture.settle();
+
+  assert_eq!(*seen.borrow(), [(true, true)]);
+}
+
+// A write an after-drain hook makes asks for a frame in the same call.
+#[test]
+fn after_drain_write_requests_a_frame() {
+  let color = Rc::new(Cell::new(None));
+  let hook_color = Rc::clone(&color);
+  let mut fixture = Fixture::new(|runner| {
+    runner.hooks().after_drain(move |_| {
+      if let Some(property) = hook_color.take() {
+        common::set_color(property, 0x00ff00);
+      }
+    });
+  });
+  color.set(Some(fixture.top.color));
+
+  fixture.settle();
+
+  assert_eq!(fixture.cx.frames, [FIRST]);
+}
+
+// A task an after-drain hook posts runs in the same call, and its write asks for a frame.
+#[test]
+fn task_posted_by_an_after_drain_hook_runs_in_the_same_call() {
+  let color = Rc::new(Cell::new(None::<Property<u32>>));
+  let hook_color = Rc::clone(&color);
+  let mut fixture = Fixture::new(|runner| {
+    runner.hooks().after_drain(move |_| {
+      if let Some(property) = hook_color.take() {
+        Dispatcher::post_local(move || property.set(0x00ff00));
+      }
+    });
+  });
+  color.set(Some(fixture.top.color));
+
+  fixture.settle();
+
+  assert_eq!(fixture.top.color.get(), 0x00ff00);
+  assert!(Dispatcher::is_idle());
+  assert_eq!(fixture.cx.frames, [FIRST]);
+}
+
 // Two windows keep their own layout and drawings: a change in one doesn't make the other record
 // again.
 #[test]
@@ -480,14 +546,6 @@ impl Host for HandlesOnly {
   fn run(self, _app: impl AppHandler + 'static) -> Result<(), std::convert::Infallible> {
     panic!("a host with a mismatched renderer must not start");
   }
-}
-
-/// A runner over a one-window tree drawing with `renderer`.
-fn one_window(renderer: Counter) -> Runner<Counter> {
-  let mut tree = UiTree::new();
-  let (root, _) = column(&mut tree, &[]);
-  let (application, _) = application(&mut tree, &[("main", root)]);
-  Runner::new(tree, renderer, Box::new(engine()), application)
 }
 
 // A frame that fails to render ends the loop, and `run` returns the error.
@@ -809,10 +867,7 @@ fn host_that_returns_at_once_runs_ok() {
 // and with no window left the app exits rather than running with none.
 #[test]
 fn window_that_failed_to_open_exits() {
-  let mut tree = UiTree::new();
-  let (root, _) = column(&mut tree, &[]);
-  let (application, _) = application(&mut tree, &[("main", root)]);
-  let mut runner = Runner::new(tree, Counter::default(), Box::new(engine()), application);
+  let mut runner = one_window(Counter::default());
   let mut cx = Context::default();
   runner.started(&mut cx, Waker::new(|| {}));
 

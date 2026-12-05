@@ -14,6 +14,13 @@ artic.workspace = true
 artic-xaml-compiler-fixture-controls = { path = "../controls" }
 artic-xaml-compiler-fixture-docking = { path = "../docking" }
 
+[features]
+# On by default, so the workspace's test, coverage and mutants runs reach the tests of the facade's
+# view hot reload on the fixture's code types; `--no-default-features` builds the app as one is by
+# default, with hot reload off.
+default = ["hot-reload"]
+hot-reload = ["artic/xaml-hot-reload", "artic/testing"]
+
 [build-dependencies]
 artic = { workspace = true, features = ["xaml-compiler"] }
 artic-xaml-compiler-fixture-controls = { path = "../controls" }
@@ -22,12 +29,25 @@ artic-xaml-compiler-fixture-docking = { path = "../docking" }
 [dev-dependencies]
 artic = { workspace = true, features = ["xaml-runtime"] }
 artic-core.workspace = true
+artic-platform.workspace = true
 artic-registry.workspace = true
+artic-test.workspace = true
 criterion.workspace = true
+log.workspace = true
+tempfile.workspace = true
+
+[[test]]
+name = "hot_reload"
+required-features = ["hot-reload"]
 
 [[bench]]
 name = "load"
 harness = false
+
+[[bench]]
+name = "hot_reload"
+harness = false
+required-features = ["hot-reload"]
 
 [lints]
 workspace = true

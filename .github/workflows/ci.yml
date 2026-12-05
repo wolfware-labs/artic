@@ -119,6 +119,21 @@ jobs:
         run: cargo test --locked -p artic --all-features
       - name: Test the registry without literals
         run: cargo test --locked -p artic-registry
+      # The workspace run builds the fixture app with its default `hot-reload` feature, so its
+      # hot reload tests run there; alone without it, the app builds the facade as an app does by
+      # default, with hot reload off.
+      - name: Test the fixture app with hot reload off
+        run: cargo test --locked -p artic-xaml-compiler-fixture-app --no-default-features
+      # Hot reload runs only in debug builds: in release, with the feature on, the fixture app's test
+      # binary must hold neither its views folder nor a view's source path, a direct
+      # `HotReload::start` must start no watcher, and the benches' `testing::start` must start one.
+      - name: Test a release build with hot reload
+        run: cargo test --locked --release -p artic -p artic-xaml-compiler-fixture-app --test release --test xaml_hot_reload_release
+      # At opt-level 3 the optimizer deletes a string a `cfg!(debug_assertions)` check leaves dead, so the
+      # run above passes even when a gate is gone; with the optimizer off (`release-o0`, which keeps
+      # debug assertions off) the binary keeps what the code names, and the same tests fail without the gates.
+      - name: Test a release build with hot reload, optimizer off
+        run: cargo test --locked --profile release-o0 -p artic -p artic-xaml-compiler-fixture-app --test release --test xaml_hot_reload_release
       - name: Keep the golden diffs
         if: failure()
         uses: ./.github/actions/keep-goldens
@@ -230,9 +245,9 @@ jobs:
           use_oidc: true
           fail_ci_if_error: false
 
-  # The criterion benches (artic-core, artic-layout, artic-controls, artic, the XAML fixture app)
-  # under CodSpeed's CPU simulation; CodSpeed compares a pull request against the latest commit of
-  # main that has a run.
+  # The criterion benches (artic-core, artic-layout, artic-controls, artic-platform, artic, the XAML
+  # fixture app) under CodSpeed's CPU simulation; CodSpeed compares a pull request against the
+  # latest commit of main that has a run.
   # artic-vello's render bench needs a GPU, which this runner lacks, so it skips and times nothing.
   # The CodSpeed action authenticates with this job's OIDC token, so there's no CodSpeed token to
   # store. The action runs the benches itself, to measure them, and uploads in the same step, so
@@ -418,6 +433,18 @@ jobs:
         run: |
           scripts/test-check-cargo-locked.sh
           scripts/check-cargo-locked.sh
+      # An app built without `xaml-hot-reload` gets none of hot reload's dependencies.
+      - name: Hot reload dependencies only with their feature
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/test-check-hot-reload-deps.sh
+          scripts/check-hot-reload-deps.sh
+      # The facade built for release with `xaml-hot-reload` alone holds none of the service.
+      - name: Hot reload compiled out of release builds
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/test-check-hot-reload-release.sh
+          scripts/check-hot-reload-release.sh
       - name: Clippy
         if: ${{ !cancelled() }}
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
@@ -440,6 +467,21 @@ jobs:
             cargo clippy --locked -p artic --features "$feature" -- -D warnings || failed=1
           done
           exit "$failed"
+      # The fixture app without its default `hot-reload` feature builds the facade without
+      # `xaml-hot-reload`, as an app does by default, so `hot_reload!` drops its callback there, and
+      # what only the callback uses warns. The workspace run above lints it with the feature on.
+      - name: Clippy, the fixture app with hot reload off
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked -p artic-xaml-compiler-fixture-app --all-targets --no-default-features -- -D warnings
+      # The release-only tests build in no debug run, so the runs above never lint them.
+      - name: Clippy, the release-only hot reload tests
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --release -p artic -p artic-xaml-compiler-fixture-app --test release --test xaml_hot_reload_release -- -D warnings
+      # The runs above build hot reload's service, in a debug build or with `testing`; a release
+      # build without `testing` compiles its stand-in instead, which only this run lints.
+      - name: Clippy, the facade's release build with hot reload
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --release -p artic --features xaml-hot-reload -- -D warnings
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         if: ${{ !cancelled() }}
         with:

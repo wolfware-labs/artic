@@ -1,0 +1,16 @@
+[package]
+name = "artic"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+testing = []
+xaml-runtime = ["dep:notify"]
+xaml-hot-reload = ["xaml-runtime", "dep:log"]
+
+[dependencies]
+log = { path = "../log", optional = true }
+notify = { path = "../notify", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+log = { path = "../log" }
