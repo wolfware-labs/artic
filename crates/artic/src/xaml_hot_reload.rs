@@ -55,6 +55,10 @@ impl HotReload {
   /// the UI thread, loading views with the URIs of `namespaces` and handing each reload to
   /// `on_reload`. A later call replaces this one and stops its watcher.
   ///
+  /// A link in `dir` to a file outside it is a view, but a save to that file doesn't hot reload: the
+  /// OS reports the write against the file's own folder, which isn't watched. Creating, replacing or
+  /// removing the link does.
+  ///
   /// Hot reload is a development aid that never stops the app: with no `dir`, or when the loader
   /// or the watcher can't be made, nothing is watched, the reason is logged, and every view builds
   /// through its compiled `build`.

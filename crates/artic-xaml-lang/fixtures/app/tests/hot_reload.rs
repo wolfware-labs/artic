@@ -421,6 +421,27 @@ fn the_scan_finds_subfolders_and_does_not_follow_links() {
   assert_eq!(status(&tree, built), "From file");
 }
 
+// The scan at start doesn't read a folder reached only through a link either: the view under it
+// builds compiled, and nothing names it.
+#[cfg(unix)]
+#[test]
+fn a_view_only_in_a_linked_folder_builds_compiled() {
+  capture_logs();
+  let (root, views) = folder(&[]);
+  let real = root.path().join("real");
+  std::fs::create_dir(&real).expect("a folder");
+  std::fs::write(real.join("signin.xaml"), login("Linked")).expect("a view file");
+  std::os::unix::fs::symlink("../real", views.join("linked")).expect("a link to the folder");
+  let heard = start(&views);
+  let mut tree = UiTree::new();
+
+  let built = LoginView::create(&mut tree);
+
+  assert_eq!(status(&tree, built), COMPILED);
+  assert_eq!(*heard.borrow(), []);
+  assert_eq!(warnings(), []);
+}
+
 // A file the watcher reports under two paths in one batch, its own and a link's, as when the link is
 // made as the file is saved, loads once: `on_reload` hears of one reload, by the first path.
 #[cfg(unix)]
@@ -437,19 +458,26 @@ fn a_file_reported_under_two_paths_in_one_batch_reloads_once() {
   assert_eq!(*heard.borrow(), [("a.xaml".to_owned(), true)]);
 }
 
-// A view file the folder holds as a link to a file outside it is a view, as the scan finds it: a
-// save the watcher reports under the link's path loads the file the link names, and is reported
-// under the link's path.
+// A view file the folder holds as a link to a file outside it is a view, as the scan finds it, but a
+// save to the file outside the folder isn't seen: the watcher watches the folder, not the file's.
+// What it does see is the link made again, pointing at another file, which it reports under the
+// link's path: that loads the file the link names now, and is reported under the link's path.
 #[cfg(unix)]
 #[test]
-fn a_linked_view_file_outside_the_folder_reloads() {
-  let (_root, views) = folder_linking_outside();
+fn a_link_made_again_to_a_view_file_outside_the_folder_reloads() {
+  let (root, views) = folder_linking_outside();
   let heard = start_noting(&views, |reload| (reload.file.clone(), reload.result.is_ok()));
+  let moved = root.path().join("moved.xaml");
+  std::fs::write(&moved, login("Moved")).expect("a view file");
+  std::fs::remove_file(views.join("signin.xaml")).expect("the link");
+  std::os::unix::fs::symlink(&moved, views.join("signin.xaml")).expect("a link to the view file");
   let mut tree = UiTree::new();
 
   reload(&mut tree, &views, "signin.xaml");
+  let built = LoginView::create(&mut tree);
 
   assert_eq!(*heard.borrow(), [(reported(&views, "signin.xaml"), true)]);
+  assert_eq!(status(&tree, built), "Moved");
 }
 
 // A view reloaded through a link to a file outside the folder stays the link's path: once the link
