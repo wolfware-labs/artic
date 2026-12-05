@@ -464,6 +464,12 @@ impl<R: Renderer> Runner<R> {
     target: Target<'_>,
     time: Duration,
   ) -> Option<Error> {
+    let failure = self.render(cx, surface, target, time);
+    self.settle(cx);
+    failure
+  }
+
+  fn render(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, target: Target<'_>, time: Duration) -> Option<Error> {
     let index = self.bound.iter().position(|bound| bound.id == surface && !bound.suspended)?;
     let info = self.bound[index].info?;
     let root = self.bound[index].node;
@@ -471,13 +477,10 @@ impl<R: Renderer> Runner<R> {
     self.check_surfaces();
     let open = self.tree.get_as::<Surface>(root).is_some_and(|surface| surface.is_open.get());
     if !self.surfaces.contains(&root) || !open {
-      self.settle(cx);
       return None;
     }
     let drawn = self.draw(index, root, &info, target, cx.accessibility())?;
-    let failure = self.after_frame(cx, index, root, drawn);
-    self.settle(cx);
-    failure
+    self.after_frame(cx, index, root, drawn)
   }
 }
 

@@ -366,6 +366,70 @@ fn task_posted_by_an_after_drain_hook_runs_in_the_same_call() {
   assert_eq!(fixture.cx.frames, [FIRST]);
 }
 
+/// Adds an after-drain hook to `runner` and returns how many times it ran.
+fn count_after_drain(runner: &mut Runner<Counter>) -> Rc<Cell<u32>> {
+  let runs = Rc::new(Cell::new(0));
+  let hook_runs = Rc::clone(&runs);
+  runner.hooks().after_drain(move |_| hook_runs.set(hook_runs.get() + 1));
+  runs
+}
+
+// A frame for a suspended window draws nothing, and still ends with the after-drain hooks.
+#[test]
+fn frame_for_a_suspended_surface_runs_after_drain_hooks() {
+  let mut fixture = Fixture::new(|_| {});
+  let runs = count_after_drain(&mut fixture.runner);
+  fixture.runner.surface_lost(&mut fixture.cx, FIRST, SurfaceLoss::Suspended);
+  let rendered = fixture.renderer.rendered.get();
+  let before = runs.get();
+  let mut buffer = pixels();
+
+  fixture
+    .runner
+    .frame(&mut fixture.cx, FIRST, target(&mut buffer), Duration::ZERO);
+
+  assert_eq!(fixture.renderer.rendered.get(), rendered);
+  assert_eq!(runs.get(), before + 1);
+}
+
+// A frame before the surface's first size draws nothing, and still ends with the after-drain hooks.
+#[test]
+fn frame_before_surface_info_runs_after_drain_hooks() {
+  let renderer = Counter::default();
+  let mut runner = one_window(renderer.clone());
+  let runs = count_after_drain(&mut runner);
+  let mut cx = Context::default();
+  runner.started(&mut cx, Waker::new(|| {}));
+  let before = runs.get();
+  let mut buffer = pixels();
+
+  runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+
+  assert_eq!(renderer.rendered.get(), 0);
+  assert_eq!(runs.get(), before + 1);
+}
+
+// An OS redraw with no scene to present again, after a first frame too large to draw, draws
+// nothing, and still ends with the after-drain hooks.
+#[test]
+fn redraw_with_no_scene_runs_after_drain_hooks() {
+  let renderer = Counter::default();
+  let mut runner = one_window(renderer.clone());
+  let runs = count_after_drain(&mut runner);
+  let mut cx = Context::default();
+  let mut buffer = pixels();
+  runner.started(&mut cx, Waker::new(|| {}));
+  runner.surface_changed(&mut cx, FIRST, info(64, 64, 1.0));
+  *renderer.fail.borrow_mut() = Some(too_large());
+  runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+  let before = runs.get();
+
+  runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+
+  assert_eq!(renderer.rendered.get(), 0);
+  assert_eq!(runs.get(), before + 1);
+}
+
 // Two windows keep their own layout and drawings: a change in one doesn't make the other record
 // again.
 #[test]
