@@ -680,6 +680,21 @@ mod tests {
     );
   }
 
+  // The scan lists regular files only: a `.xaml` entry that isn't one, here a named pipe, which a
+  // read would wait on for ever, isn't listed, and the scan never opens it.
+  #[cfg(unix)]
+  #[test]
+  fn the_scan_lists_only_regular_view_files() {
+    let views = tempfile::tempdir().expect("a views folder");
+    let view = views.path().join("b.xaml");
+    fs::write(&view, "").expect("a view file");
+    let pipe = views.path().join("a.xaml");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status().expect("mkfifo runs");
+    assert!(made.success(), "a named pipe");
+
+    assert_eq!(find_views(views.path()), [view]);
+  }
+
   // Each step that keeps hot reload from starting names itself, and its cause is the source.
   #[test]
   fn a_start_error_names_its_step_and_keeps_its_cause() {
