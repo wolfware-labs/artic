@@ -178,9 +178,9 @@ struct CodeTypes {
 }
 
 impl CodeTypes {
-  /// Records what reading `file` found: its code type, or none. A file that can't be read as a view
-  /// keeps the code type it had, so a type is still built from it, and the problems reported, until a
-  /// save makes it readable.
+  /// Records what reading `file` found: its code type, or none. A file that can't be read as a
+  /// view, or whose code type the registry doesn't hold, keeps the code type it had, so a type is
+  /// still built from it, and the problems reported, until a save fixes it.
   fn map(&mut self, file: &Path, read: Result<Option<&'static TypeInfo>, Diagnostics>) {
     if let Ok(code_type) = read {
       self.set(file, code_type);
@@ -226,7 +226,7 @@ impl CodeTypes {
 
 /// The code type the file `file` of `sources` names, as [`artic_view_loader::code_type`] reads it
 /// with `loader`'s language and registry, without building the view; the diagnostics when the file
-/// can't be read as one.
+/// can't be read as one, or names a code type the registry can't build.
 fn code_type(loader: &Loader, sources: &SourceMap, file: SourceId) -> Result<Option<&'static TypeInfo>, Diagnostics> {
   artic_view_loader::code_type(sources, file, &loader.xaml, &loader.registry)
 }

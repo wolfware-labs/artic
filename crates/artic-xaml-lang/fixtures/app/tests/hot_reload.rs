@@ -208,6 +208,31 @@ fn a_view_that_now_names_another_code_type_builds_compiled() {
   assert_eq!(greeting(&tree, app), "From file");
 }
 
+// A mapped file saved with an `x:Class` that names a type the registry doesn't hold keeps its
+// mapping, like one saved unreadable: each `create` of the code type loads it, reports the problem
+// and builds compiled, until a good save builds from the file again.
+#[test]
+fn a_file_saved_with_an_unknown_code_type_stays_mapped_and_is_reported() {
+  let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+  let heard = start(&views);
+  let unknown = login("From file").replace("login::LoginView", "login::NoSuchView");
+  std::fs::write(views.join("signin.xaml"), unknown).expect("a view file");
+  let mut tree = UiTree::new();
+
+  reload(&mut tree, &views.join("signin.xaml"));
+  let first = LoginView::create(&mut tree);
+  let second = LoginView::create(&mut tree);
+
+  assert_eq!(status(&tree, first), COMPILED);
+  assert_eq!(status(&tree, second), COMPILED);
+  let reported = ("signin.xaml".to_owned(), false);
+  assert_eq!(*heard.borrow(), [reported.clone(), reported.clone(), reported]);
+  std::fs::write(views.join("signin.xaml"), login("Fixed")).expect("a view file");
+  reload(&mut tree, &views.join("signin.xaml"));
+  let fixed = LoginView::create(&mut tree);
+  assert_eq!(status(&tree, fixed), "Fixed");
+}
+
 /// Starts hot reload on `views`, removes its one view `signin.xaml`, and checks that `create`
 /// reports it can't be read, and builds compiled.
 fn assert_removed_view_reported(views: &Path) {

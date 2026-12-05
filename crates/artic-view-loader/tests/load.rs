@@ -784,22 +784,35 @@ fn code_type_is_read_without_building() {
   assert!(found.is_some_and(|info| std::ptr::eq(info, Login::TYPE_INFO)));
 }
 
-// A view without a code type, one naming an unregistered type and one naming a type that isn't built
-// from a view have no code type to find; a file the language can't read is an error, not a view
-// without one.
+// A view without a code type has none to find. One that names an unregistered type, or a type that
+// isn't built from a view, has a code type it can't build, which is reported as `load` reports it,
+// and a file the language can't read is an error, not a view without one.
 #[test]
-fn no_code_type_is_found_for_a_view_that_has_none_to_build() {
-  let unregistered = |file| coded(file, Card::TYPE_INFO, "app::views::Missing", "8", Vec::new());
-  let element_type = |file| coded(file, Card::TYPE_INFO, Label::TYPE_INFO.rust_path, "8", Vec::new());
-
+fn a_view_without_a_code_type_has_none_to_find() {
   assert!(matches!(
     read_code_type_of(&Built(|file| stack(file, "1", Vec::new()))),
     Ok(None)
   ));
-  assert!(matches!(read_code_type_of(&Built(unregistered)), Ok(None)));
-  assert!(matches!(read_code_type_of(&Built(element_type)), Ok(None)));
   assert!(read_code_type_of(&Unreadable).is_err());
   assert!(read_code_type_of(&Silent).is_err());
+}
+
+// A code type the registry doesn't hold, or can't build from a view, is the view's problem, not
+// the absence of a code type, so a caller can tell a view that names no type from one that names a
+// type it can't find.
+#[test]
+fn a_code_type_the_registry_cannot_build_is_reported() {
+  let unregistered = |file| coded(file, Card::TYPE_INFO, "app::views::Missing", "8", Vec::new());
+  let element_type = |file| coded(file, Card::TYPE_INFO, Label::TYPE_INFO.rust_path, "8", Vec::new());
+
+  let missing = read_code_type_of(&Built(unregistered)).expect_err("an unregistered code type");
+  let element = read_code_type_of(&Built(element_type)).expect_err("a type that isn't a code type");
+
+  assert_eq!(reported(&missing), [at("`app::views::Missing` isn't a registered type", 1)]);
+  assert_eq!(
+    reported(&element),
+    [at(&format!("`{}` isn't a view's code type", Label::TYPE_INFO.rust_path), 1)]
+  );
 }
 
 // A view without a code type loads without one.
