@@ -164,6 +164,10 @@ macro_rules! __hot_reload {
 /// build script compiled, with `HotReload::start`, so each save of a view loads it again and hands
 /// it to `on_reload`. An app calls it once, in its build closure before it creates a view.
 ///
+/// The macro needs the `xaml` feature on the app's normal `artic` dependency, in every build: the
+/// features of its build-dependency don't reach the app's code, and `xaml` adds no runtime loader.
+/// An app turns `xaml-hot-reload` on for development only, as through a feature of its own.
+///
 /// Hot reload runs in debug builds only: in the app's release builds, with the feature on, the call
 /// evaluates `namespaces` and does nothing else, as without the feature, so the binary holds no
 /// path of the machine it was built on.

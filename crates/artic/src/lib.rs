@@ -19,7 +19,10 @@
 //! - `view-loader`: the `view` types a runtime loader of any UI language takes, returns, reports
 //!   and fails with: `SourceMap`, `SourceId`, `LoadedView` with its `Names` and the code type's
 //!   descriptor, `TypeInfo`, `Diagnostics` and `RegistryError`.
-//! - `xaml`: `xaml::namespaces()`, the namespace URIs XAML views use, for `build.rs`.
+//! - `xaml`: `xaml::namespaces()`, the namespace URIs XAML views use, for `build.rs`, and the
+//!   module `hot_reload!` lives in, with no runtime loader. An app that calls the macro turns it on
+//!   in its normal `artic` dependency in every build, since its build-dependency's features don't
+//!   reach its code.
 //! - `xaml-compiler`: `xaml::compile_dir`, the short form for XAML views. Turns `xaml` and
 //!   `view-compiler` on.
 //! - `xaml-runtime`: `xaml::Loader`, which loads XAML views at run time. Turns `xaml` and
@@ -27,7 +30,8 @@
 //!   #72.
 //! - `xaml-hot-reload`: turns `xaml-runtime` on and adds `xaml::HotReload` and `xaml::hot_reload!`,
 //!   which watch the app's views folder and load each view saved there again, in debug builds
-//!   only: release builds compile it out.
+//!   only: release builds compile it out. An app turns it on for development, as through a feature
+//!   of its own.
 //!
 //! The `testing` feature adds hot reload's watcher parts and after-drain hook, a start that watches
 //! in release builds too, a count of its watcher threads and the log lines a thread wrote, for the
