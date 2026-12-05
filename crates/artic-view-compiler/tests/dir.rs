@@ -206,17 +206,26 @@ fn compile_dir_needs_out_dir() {
   assert!(matches!(result, Err(CompileError::NoOutDir)), "{result:?}");
 }
 
+/// The test binary set to run `test` alone as a child, with `child` set so the test knows it's the
+/// child.
+fn rerun(test: &str, child: &str) -> std::process::Command {
+  let mut command = std::process::Command::new(std::env::current_exe().expect("the test binary"));
+  command
+    .args([test, "--exact", "--nocapture", "--test-threads=1"])
+    .env(child, "1");
+  command
+}
+
 /// Set in the child a `compile_dir` test runs through `run_as_build_script`, which then compiles.
 const VIEWS_DIR_CHILD: &str = "ARTIC_VIEWS_DIR_CHILD";
 
-/// Runs `test` again as a child, as Cargo runs a build script: in the crate folder `root`, with an
-/// empty `views/` in it and `OUT_DIR` set. Returns the child's stdout, after checking it passed.
+/// Runs `test` again as a child, as Cargo runs a build script: in the crate folder `root`, with a
+/// `views/` in it and `OUT_DIR` set. Returns the child's stdout, after checking it ran the test and
+/// passed.
 fn run_as_build_script(test: &str, root: &Path) -> String {
   fs::create_dir_all(root.join("views")).expect("a writable temp dir");
-  let output = std::process::Command::new(std::env::current_exe().expect("the test binary"))
-    .args([test, "--exact", "--nocapture", "--test-threads=1"])
+  let output = rerun(test, VIEWS_DIR_CHILD)
     .current_dir(root)
-    .env(VIEWS_DIR_CHILD, "1")
     .env("CARGO_MANIFEST_DIR", root)
     .env("OUT_DIR", root.join("out"))
     .output()
@@ -224,6 +233,7 @@ fn run_as_build_script(test: &str, root: &Path) -> String {
   let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
   let stderr = String::from_utf8_lossy(&output.stderr);
   assert!(output.status.success(), "{stdout}\n{stderr}");
+  assert!(stdout.contains("1 passed"), "the child ran no test: {stdout}");
   stdout
 }
 
@@ -242,10 +252,10 @@ fn compile_dir_tells_cargo_the_views_folder() {
   assert!(stdout.lines().any(|line| line.ends_with(&expected)), "{stdout}");
 }
 
-// A crate folder whose path holds a control character is refused before `compile_dir` writes or
-// prints anything, since the views folder's absolute path goes into Cargo's output too. The test
-// runs itself again as a child in such a folder, which checks the error. Windows can't name a
-// folder so.
+// A crate folder whose path holds a control character is refused before `compile_dir` touches its
+// output or prints anything, since the views folder's absolute path goes into Cargo's output too.
+// The test runs itself again as a child in such a folder, which checks the error. Windows can't
+// name a folder so.
 #[cfg(not(windows))]
 #[test]
 fn compile_dir_refuses_a_control_character_in_the_crate_folder() {
@@ -259,9 +269,10 @@ fn compile_dir_refuses_a_control_character_in_the_crate_folder() {
     return;
   }
   let root = setup("crate_folder\nx", &[]);
+  fs::create_dir_all(root.join("out/views/stale")).expect("a writable temp dir");
   let stdout = run_as_build_script("compile_dir_refuses_a_control_character_in_the_crate_folder", &root);
   assert!(!stdout.contains("cargo:"), "{stdout}");
-  assert!(!root.join("out").exists(), "nothing is written");
+  assert!(root.join("out/views/stale").is_dir(), "the earlier output is left as it is");
 }
 
 /// Set in the child that `exit_reports_and_fails_the_build_script` runs, which then calls `exit`.
@@ -276,14 +287,7 @@ fn exit_reports_and_fails_the_build_script() {
     let root = setup("exit", &[("a.view", "Gauge")]);
     run(&root, &root.join("views")).expect_err("a has an error").exit();
   }
-  let output = std::process::Command::new(std::env::current_exe().expect("the test binary"))
-    .args([
-      "exit_reports_and_fails_the_build_script",
-      "--exact",
-      "--nocapture",
-      "--test-threads=1",
-    ])
-    .env(EXIT_CHILD, "1")
+  let output = rerun("exit_reports_and_fails_the_build_script", EXIT_CHILD)
     .output()
     .expect("the test binary runs");
   let stdout = String::from_utf8_lossy(&output.stdout);

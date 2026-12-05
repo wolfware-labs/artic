@@ -34,7 +34,7 @@ pub enum CompileError {
   #[error(transparent)]
   Registry(#[from] RegistryError),
   /// The directory's or a view's path holds a control character, such as a newline, which would
-  /// start a line of its own in Cargo's `rerun-if-changed` output.
+  /// start a line of its own in what the build script prints for Cargo.
   #[error("the path {path:?} has a control character")]
   ControlCharacter {
     /// The directory's or the view's path.
