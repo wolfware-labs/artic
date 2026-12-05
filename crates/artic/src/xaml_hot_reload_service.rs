@@ -189,6 +189,13 @@ struct ViewFile {
 }
 
 impl ViewFile {
+  /// Adds `path` to its paths, unless it's one of them.
+  fn add(&mut self, path: &Path) {
+    if !self.paths.iter().any(|known| known == path) {
+      self.paths.push(path.to_path_buf());
+    }
+  }
+
   /// The first of its paths that is still a file, if any is.
   fn present(&self) -> Option<&PathBuf> {
     self.paths.iter().find(|path| path.is_file())
@@ -219,26 +226,15 @@ impl CodeTypes {
   fn set(&mut self, file: &Path, code_type: Option<&'static TypeInfo>) {
     let resolved = canonical(file);
     let mut paths = Vec::new();
-    self.files.retain(|_, files| {
-      files.retain_mut(|known| {
-        if known.resolved == resolved {
-          paths.append(&mut known.paths);
-        } else {
-          known.paths.retain(|path| path != file);
-        }
-        !known.paths.is_empty()
-      });
-      !files.is_empty()
-    });
+    self.reach(file, &resolved, |known| paths.append(&mut known.paths));
     let Some(code_type) = code_type else {
       return;
     };
-    if !paths.iter().any(|path| path == file) {
-      paths.push(file.to_path_buf());
-    }
+    let mut view = ViewFile { resolved, paths };
+    view.add(file);
     let files = self.files.entry(code_type.rust_path).or_default();
     files.retain(|known| known.present().is_some());
-    files.push(ViewFile { resolved, paths });
+    files.push(view);
     if files.len() > 1 {
       let named: Vec<_> = files.iter().map(|known| known.path().display().to_string()).collect();
       log::warn!(
@@ -247,6 +243,28 @@ impl CodeTypes {
         named.join(", ")
       );
     }
+  }
+
+  /// Records `file` as one more path of the file at `resolved`, its path with its links resolved,
+  /// when the map holds that file, as reading `file` would, without reading it.
+  fn add_path(&mut self, file: &Path, resolved: &Path) {
+    self.reach(file, resolved, |known| known.add(file));
+  }
+
+  /// Hands the file at `resolved` to `found`, drops `file` from every other file's paths, since it
+  /// reaches `resolved` now, and forgets each file left with no path.
+  fn reach(&mut self, file: &Path, resolved: &Path, mut found: impl FnMut(&mut ViewFile)) {
+    self.files.retain(|_, files| {
+      files.retain_mut(|known| {
+        if known.resolved == resolved {
+          found(known);
+        } else {
+          known.paths.retain(|path| path != file);
+        }
+        !known.paths.is_empty()
+      });
+      !files.is_empty()
+    });
   }
 
   /// The path of the one file that names the code type at `rust_path`, or none when no file does or
@@ -390,8 +408,8 @@ fn with_service<R>(id: u64, f: impl FnOnce(&mut Service) -> R) -> Option<R> {
 }
 
 /// The runner's after-drain hook: loads each file the watcher found due, once however many of its
-/// paths were reported, by the first reported, and hands it to `on_reload`, which may create views
-/// itself, since the service lends it out meanwhile.
+/// paths were reported, by the first reported, mapping the others to it, and hands it to
+/// `on_reload`, which may create views itself, since the service lends it out meanwhile.
 /// Once `on_reload` stops hot reload or starts it again, the files still due load no more: they
 /// belong to the service the batch came from.
 pub fn reload_due(tree: &mut UiTree) {
@@ -406,9 +424,15 @@ pub fn reload_due(tree: &mut UiTree) {
   };
   let mut loaded = HashSet::new();
   for file in due {
-    if !file.is_file() || !loaded.insert(canonical(&file)) {
+    if !file.is_file() {
       continue;
     }
+    let resolved = canonical(&file);
+    if loaded.contains(&resolved) {
+      with_service(id, |service| service.code_types.add_path(&file, &resolved));
+      continue;
+    }
+    loaded.insert(resolved);
     let Some(reload) = with_service(id, |service| service.load(tree, file, None)) else {
       break;
     };

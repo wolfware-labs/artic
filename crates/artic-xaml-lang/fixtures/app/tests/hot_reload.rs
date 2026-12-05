@@ -473,6 +473,28 @@ fn a_link_removed_after_a_reload_through_it_builds_compiled() {
   );
 }
 
+// Two links to one file made in one batch are both its paths, though the file loads once: removing
+// the first leaves the code type building from the file through the second.
+#[cfg(unix)]
+#[test]
+fn two_links_made_in_one_batch_are_both_kept() {
+  let (root, views) = folder(&[]);
+  let outside = root.path().join("outside.xaml");
+  std::fs::write(&outside, login("From file")).expect("a view file");
+  let _heard = start(&views);
+  std::os::unix::fs::symlink(&outside, views.join("v1.xaml")).expect("a link");
+  std::os::unix::fs::symlink(&outside, views.join("v2.xaml")).expect("a link");
+  let mut tree = UiTree::new();
+  mark_due(reported(&views, "v1.xaml"));
+  mark_due(reported(&views, "v2.xaml"));
+  reload_due(&mut tree);
+  std::fs::remove_file(views.join("v1.xaml")).expect("the link");
+
+  let built = LoginView::create(&mut tree);
+
+  assert_eq!(status(&tree, built), "From file");
+}
+
 // A save that makes a file name another code type moves it: the reload is delivered as loaded, with
 // the code type the file builds now, the old code type builds compiled, and the new one builds from
 // the file.
