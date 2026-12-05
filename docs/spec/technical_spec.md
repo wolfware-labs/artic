@@ -658,7 +658,7 @@ async fn start() -> Result<(), JsError> {
 }
 ```
 
-The start function returns wasm-bindgen's `JsError`, which converts from any `std::error::Error`, so `?` passes artic's and the adapters' errors to the browser's console, though with the outer message only. The launcher #461 settles shows every cause, through `artic_core::error::Chain` as [CONTRIBUTING.md](../../CONTRIBUTING.md#errors) asks. The names and arguments are proposals; #460, #461 and #462 settle them.
+The start function returns wasm-bindgen's `JsError`, which converts from any `std::error::Error`, so `?` passes artic's and the adapters' errors to the browser's console, though with the outer message only. The launcher in #461 shows every cause, through `artic_core::error::Chain` as [CONTRIBUTING.md](../../CONTRIBUTING.md#errors) asks. The names and arguments are proposals; #460, #461 and #462 settle them.
 
 ### Renderer
 
@@ -746,7 +746,7 @@ The UI is single-threaded by construction: the tree, signals, and view-models ar
 | Render thread (post-v1) | `wgpu` device/queue, surface present | v1 renders on the UI thread after layout (D6). The `Scene` is still handed over through a channel boundary so a render thread can be enabled later without an API change |
 | App threads | whatever the app runs (tokio, rayon, std) | talk back only via `Dispatcher` |
 
-- On the web there is one thread. The UI thread is the browser's main thread and must never block: `Dispatcher` timers fire from `setTimeout`, futures are polled from the host's callbacks, and the default `BlockingSpawner` runs jobs on the main thread between frames. Wasm threads need cross-origin isolation and a nightly toolchain, so v1 doesn't use them; an app may plug in its own Web Worker spawner through `with_blocking`, a pattern #467 documents (D29).
+- On the web there is one thread. The UI thread is the browser's main thread and never waits on anything: `Dispatcher` timers fire from `setTimeout` and futures are polled from the host's callbacks. With no thread to hand it to, the default `BlockingSpawner` queues each `spawn_blocking` job and runs it to completion on the main thread between frames, so the `Task` still resolves but a long job freezes the page while it runs; `spawn_blocking`'s documentation says so (#467). Wasm threads need cross-origin isolation and a nightly toolchain, so v1 doesn't use them; an app may plug in its own Web Worker spawner through `with_blocking`, a pattern #467 documents (D29).
 
 ### Dispatcher
 
