@@ -382,20 +382,16 @@ fn without_a_folder_start_logs_why() {
 // A file written and removed before it's due isn't loaded: no reload, and no read error.
 #[test]
 fn a_file_removed_before_it_is_due_is_not_loaded() {
-  let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
-  let gone = views.join("gone.xaml");
+  let (_root, views) = folder(&[]);
+  let heard = start_counting(&views);
+  let gone = reported_path(&views, "gone.xaml");
+  std::fs::write(&gone, card(1)).expect("a view file");
+  std::fs::remove_file(&gone).expect("the view file");
 
-  run_watching(
-    &views,
-    |_, _| {},
-    move |main, seen| {
-      std::fs::write(&gone, card(1)).expect("a view file");
-      std::fs::remove_file(&gone).expect("the view file");
-      main.run_until(QUIET + QUIET, || false);
+  mark_due(gone);
+  reload_due(&mut UiTree::new());
 
-      assert_eq!(*seen.borrow(), []);
-    },
-  );
+  assert_eq!(heard.get(), 0);
 }
 
 // A link in the folder to one of its subfolders isn't followed, as the view compiler doesn't follow
