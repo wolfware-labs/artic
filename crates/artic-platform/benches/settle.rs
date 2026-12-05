@@ -20,7 +20,7 @@ mod common;
 
 use artic_platform::{AppHandler, Runner, SurfaceLoss, Waker};
 use artic_render::SurfaceId;
-use common::{Context, Counter, info, one_window, pixels, target};
+use common::{Context, Counter, count_after_drain, info, one_window, pixels, target};
 use criterion::{Criterion, criterion_group, criterion_main};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -31,9 +31,7 @@ const FIRST: SurfaceId = SurfaceId::new(1);
 /// A settle with one after-drain hook that does nothing.
 fn after_drain(c: &mut Criterion) {
   let mut runner = one_window(Counter::default());
-  let runs = Rc::new(Cell::new(0_u64));
-  let hook_runs = Rc::clone(&runs);
-  runner.hooks().after_drain(move |_| hook_runs.set(hook_runs.get() + 1));
+  let runs = count_after_drain(&mut runner);
   let mut cx = Context::default();
   runner.started(&mut cx, Waker::new(|| {}));
   let frames = cx.frames.len();
@@ -52,9 +50,7 @@ fn after_drain(c: &mut Criterion) {
 fn drawn() -> (Runner<Counter>, Context, Counter, Rc<Cell<u64>>) {
   let renderer = Counter::default();
   let mut runner = one_window(renderer.clone());
-  let runs = Rc::new(Cell::new(0_u64));
-  let hook_runs = Rc::clone(&runs);
-  runner.hooks().after_drain(move |_| hook_runs.set(hook_runs.get() + 1));
+  let runs = count_after_drain(&mut runner);
   let mut cx = Context::default();
   let mut buffer = pixels();
   runner.started(&mut cx, Waker::new(|| {}));

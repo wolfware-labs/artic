@@ -324,6 +324,14 @@ pub fn one_window(renderer: Counter) -> Runner<Counter> {
   Runner::new(tree, renderer, Box::new(engine()), application)
 }
 
+/// Adds an after-drain hook to `runner` and returns how many times it ran.
+pub fn count_after_drain(runner: &mut Runner<Counter>) -> Rc<Cell<u64>> {
+  let runs = Rc::new(Cell::new(0));
+  let hook_runs = Rc::clone(&runs);
+  runner.hooks().after_drain(move |_| hook_runs.set(hook_runs.get() + 1));
+  runs
+}
+
 /// A waker that counts its wakes in `wakes`.
 pub fn counting(wakes: &Arc<AtomicUsize>) -> Waker {
   let wakes = Arc::clone(wakes);

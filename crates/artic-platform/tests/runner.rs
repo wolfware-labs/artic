@@ -11,8 +11,8 @@ use artic_layout::geometry::Size;
 use artic_platform::{AppHandler, Axes, Chrome, FrameStats, LogicalSize, Runner, SurfaceInfo, Waker, WindowDesc};
 use artic_render::SurfaceId;
 use common::{
-  Context, Counter, Leaf, LeafHandles, Recorder, Wrap, application, column, engine, info, label, leaf, one_window, pixels,
-  surface, target,
+  Context, Counter, Leaf, LeafHandles, Recorder, Wrap, application, column, count_after_drain, engine, info, label, leaf,
+  one_window, pixels, surface, target,
 };
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
@@ -364,14 +364,6 @@ fn task_posted_by_an_after_drain_hook_runs_in_the_same_call() {
   assert_eq!(fixture.top.color.get(), 0x00ff00);
   assert!(Dispatcher::is_idle());
   assert_eq!(fixture.cx.frames, [FIRST]);
-}
-
-/// Adds an after-drain hook to `runner` and returns how many times it ran.
-fn count_after_drain(runner: &mut Runner<Counter>) -> Rc<Cell<u32>> {
-  let runs = Rc::new(Cell::new(0));
-  let hook_runs = Rc::clone(&runs);
-  runner.hooks().after_drain(move |_| hook_runs.set(hook_runs.get() + 1));
-  runs
 }
 
 // A frame for a suspended window draws nothing, and still ends with the after-drain hooks.
