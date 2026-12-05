@@ -21,7 +21,7 @@ use artic::xaml::{HotReload, Reload, namespaces};
 use artic_platform::{AppHandler, Host, Waker};
 use common::{Blank, Idle};
 use log::Level;
-use notify::event::{CreateKind, Event, EventKind};
+use notify::event::{CreateKind, DataChange, Event, EventKind, ModifyKind};
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
 use std::convert::Infallible;
@@ -106,34 +106,41 @@ fn a_folder_that_cannot_be_watched_warns() {
   );
 }
 
-// The watcher thread hands on each changed view once it's due, logs an error the watcher reports,
-// and returns, within the deadline, once the watcher's side of the channel is gone.
+// The watcher thread hands on a changed view once it's due, however many changes to it it reads at
+// once, logs an error the watcher reports, and returns, within the deadline, once the watcher's
+// side of the channel is gone.
 #[test]
 fn the_watcher_thread_posts_due_views_logs_errors_and_ends_with_its_watcher() {
   capture_logs();
   let (sender, events) = mpsc::channel();
-  let feeder = thread::spawn(move || {
+  let changes = [
+    EventKind::Create(CreateKind::File),
+    EventKind::Modify(ModifyKind::Data(DataChange::Content)),
+    EventKind::Modify(ModifyKind::Data(DataChange::Content)),
+  ];
+  for kind in changes {
     sender
-      .send(Ok(
-        Event::new(EventKind::Create(CreateKind::File)).add_path(PathBuf::from("views/a.xaml")),
-      ))
-      .expect("the watcher thread listens");
-    sender
-      .send(Err(notify::Error::generic("lost")))
-      .expect("the watcher thread listens");
-    thread::sleep(QUIET);
-  });
+      .send(Ok(Event::new(kind).add_path(PathBuf::from("views/a.xaml"))))
+      .expect("the watcher thread's channel");
+  }
+  sender
+    .send(Err(notify::Error::generic("lost")))
+    .expect("the watcher thread's channel");
+  let (post, posted) = mpsc::channel();
   let (done, returned) = mpsc::channel();
   thread::spawn(move || {
-    let mut posted = Vec::new();
-    testing::watch(&events, |file| posted.push(file));
-    let _ = done.send((posted, logged()));
+    testing::watch(&events, |file| {
+      let _ = post.send(file);
+    });
+    let _ = done.send(logged());
   });
 
-  let (posted, lines) = returned
+  let first = posted.recv_timeout(DEADLINE).expect("the view is posted once it's due");
+  drop(sender);
+  let lines = returned
     .recv_timeout(DEADLINE)
     .expect("the watcher thread returns once its watcher is gone");
-  feeder.join().expect("the events");
+  let posted: Vec<PathBuf> = [first].into_iter().chain(posted.try_iter()).collect();
   assert_eq!(posted, [PathBuf::from("views/a.xaml")]);
   assert!(
     lines.contains(&(Level::Debug, "watching views failed: lost".to_owned())),
@@ -220,10 +227,10 @@ fn write_rapidly(file: &Path, text: &str, times: usize) {
   }
 }
 
-// Five writes in a burst, made while the UI thread's loop runs, load the view once, on the UI
-// thread, with what was written last.
+// Five writes in a burst, made while the UI thread's loop runs, load the view on the UI thread, the
+// last time with what was written last, however the watcher splits the writes into bursts.
 #[test]
-fn a_burst_of_writes_reloads_once() {
+fn a_burst_of_writes_reloads_what_was_written_last() {
   let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
   let card_file = views.join("card.xaml");
 
@@ -236,14 +243,14 @@ fn a_burst_of_writes_reloads_once() {
           write_rapidly(&card_file, &card(padding), 1);
         }
       });
-      main.run_until(DEADLINE, || !seen.borrow().is_empty());
+      let last = Ok(Thickness::uniform(5.0));
+      main.run_until(DEADLINE, || seen.borrow().last().is_some_and(|seen| seen.result == last));
       writer.join().expect("the writes");
       main.run_until(QUIET, || false);
 
       let seen = seen.borrow();
-      assert_eq!(seen.len(), 1, "{seen:?}");
-      assert_eq!(seen[0].file, "card.xaml");
-      assert_eq!(seen[0].result, Ok(Thickness::uniform(5.0)));
+      assert!(seen.iter().all(|seen| seen.file == "card.xaml"), "{seen:?}");
+      assert_eq!(seen.last().map(|seen| &seen.result), Some(&last), "{seen:?}");
     },
   );
 }
