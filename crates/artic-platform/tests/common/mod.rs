@@ -12,13 +12,15 @@ use artic_layout::text::{
   FontFamily, GlyphRun, Line, Paragraph, ParagraphStyle, StyledText, TextEngine, TextLimits, TextStyle,
 };
 use artic_layout::{ArrangeCx, Layoutable, MeasureCx};
-use artic_platform::{Accessibility, DisplayId, HostContext, Runner, SurfaceInfo, WindowDesc, Windows};
+use artic_platform::{Accessibility, DisplayId, HostContext, Runner, SurfaceInfo, Waker, WindowDesc, Windows};
 use artic_render::{
   Color, Layers, PhysicalSize, PixelBuffer, PixelFormat, RenderError, Renderer, Scene, SceneBuilder, SurfaceId, SurfaceView,
   Target, TargetKind,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 static VISIBLE: PropertyKey<bool> = PropertyKey::new("Visible", Affects::RENDER, Inheritance::None);
 static HEIGHT: PropertyKey<f32> = PropertyKey::new("Height", Affects::LAYOUT, Inheritance::None);
@@ -320,6 +322,14 @@ pub fn one_window(renderer: Counter) -> Runner<Counter> {
   let (root, _) = column(&mut tree, &[]);
   let (application, _) = application(&mut tree, &[("main", root)]);
   Runner::new(tree, renderer, Box::new(engine()), application)
+}
+
+/// A waker that counts its wakes in `wakes`.
+pub fn counting(wakes: &Arc<AtomicUsize>) -> Waker {
+  let wakes = Arc::clone(wakes);
+  Waker::new(move || {
+    wakes.fetch_add(1, Ordering::Relaxed);
+  })
 }
 
 /// The Surface element of `node`.

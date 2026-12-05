@@ -4,20 +4,12 @@
 mod common;
 
 use artic_core::dispatcher::Dispatcher;
-use artic_platform::{AppHandler, Waker};
-use common::{Context, Counter, one_window};
+use artic_platform::AppHandler;
+use common::{Context, Counter, counting, one_window};
 use pretty_assertions::assert_eq;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
-
-/// A waker that counts its wakes in `wakes`.
-fn counting(wakes: &Arc<AtomicUsize>) -> Waker {
-  let wakes = Arc::clone(wakes);
-  Waker::new(move || {
-    wakes.fetch_add(1, Ordering::Relaxed);
-  })
-}
 
 // A dropped runner no longer wakes its host or holds its waker, and a task posted after the drop
 // waits for the next runner, which runs it.

@@ -867,10 +867,7 @@ fn host_that_returns_at_once_runs_ok() {
 // and with no window left the app exits rather than running with none.
 #[test]
 fn window_that_failed_to_open_exits() {
-  let mut tree = UiTree::new();
-  let (root, _) = column(&mut tree, &[]);
-  let (application, _) = application(&mut tree, &[("main", root)]);
-  let mut runner = Runner::new(tree, Counter::default(), Box::new(engine()), application);
+  let mut runner = one_window(Counter::default());
   let mut cx = Context::default();
   runner.started(&mut cx, Waker::new(|| {}));
 

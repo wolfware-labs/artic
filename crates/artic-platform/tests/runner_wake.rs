@@ -4,8 +4,8 @@
 mod common;
 
 use artic_core::dispatcher::Dispatcher;
-use artic_platform::{AppHandler, Waker};
-use common::{Context, Counter, one_window};
+use artic_platform::AppHandler;
+use common::{Context, Counter, counting, one_window};
 use pretty_assertions::assert_eq;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -18,13 +18,7 @@ fn post_from_another_thread_wakes_the_loop_and_runs() {
   let mut runner = one_window(Counter::default());
   let mut cx = Context::default();
   let wakes = Arc::new(AtomicUsize::new(0));
-  let waker_wakes = Arc::clone(&wakes);
-  runner.started(
-    &mut cx,
-    Waker::new(move || {
-      waker_wakes.fetch_add(1, Ordering::Relaxed);
-    }),
-  );
+  runner.started(&mut cx, counting(&wakes));
   let ran = Arc::new(AtomicBool::new(false));
   let task_ran = Arc::clone(&ran);
 

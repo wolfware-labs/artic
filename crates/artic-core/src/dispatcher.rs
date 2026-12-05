@@ -174,18 +174,24 @@ impl Dispatcher {
   /// Makes the current thread the one that runs tasks [`post`](Dispatcher::post)ed from any thread,
   /// and `wake` the hook each post calls to wake its loop, until the returned [`WakeHook`] drops.
   /// The runner calls it with the host's waker when the loop starts and holds the hook while it
-  /// lives; a later call replaces both the hook and the thread.
+  /// lives; a later call replaces both the hook and the thread, and drops the replaced hook outside
+  /// the queue's lock, so its captures may post.
   ///
   /// Once the hook drops, posts wake no one and their tasks wait, with any the thread didn't run,
   /// for the next thread that installs a hook, whose next `run_pending` runs them.
   pub fn set_wake(wake: impl Fn() + Send + Sync + 'static) -> WakeHook {
-    let mut posted = posted();
-    posted.wake = Some(Arc::new(wake));
-    posted.owner = Some(thread::current().id());
-    posted.installs += 1;
-    WakeHook {
-      install: posted.installs,
-    }
+    let (hook, replaced) = {
+      let mut posted = posted();
+      let replaced = posted.wake.replace(Arc::new(wake));
+      posted.owner = Some(thread::current().id());
+      posted.installs += 1;
+      let hook = WakeHook {
+        install: posted.installs,
+      };
+      (hook, replaced)
+    };
+    drop(replaced);
+    hook
   }
 
   /// Runs the current thread's tasks in the order they were posted, flushing effects after each one,

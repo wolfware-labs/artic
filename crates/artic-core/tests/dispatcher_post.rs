@@ -1,12 +1,13 @@
 // Integration tests for `Dispatcher::post`, which reaches the UI thread from other threads. The
 // posted queue is process-wide, so these tests live in a file of their own and take turns.
 
-use artic_core::dispatcher::Dispatcher;
+use artic_core::dispatcher::{Dispatcher, WakeHook};
 use artic_core::testing::{rerun, run_child};
 use pretty_assertions::assert_eq;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
+use std::time::Duration;
 
 type Log = Arc<Mutex<Vec<&'static str>>>;
 
@@ -20,6 +21,34 @@ fn take_turn() -> MutexGuard<'static, ()> {
 fn append(log: &Log, entry: &'static str) -> impl FnOnce() + Send + 'static {
   let log = Arc::clone(log);
   move || log.lock().unwrap().push(entry)
+}
+
+/// A wake hook's capture that posts from another thread as it drops, and records in `got_through`
+/// whether that post finished within five seconds, which it can't while the posted queue is locked.
+struct PostsWhenDropped {
+  got_through: Arc<AtomicBool>,
+}
+
+impl Drop for PostsWhenDropped {
+  fn drop(&mut self) {
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || {
+      Dispatcher::post(|| {});
+      let _ = done.send(());
+    });
+    let got_through = finished.recv_timeout(Duration::from_secs(5)).is_ok();
+    self.got_through.store(got_through, Ordering::Relaxed);
+  }
+}
+
+/// Installs a wake hook holding a [`PostsWhenDropped`] that records in `got_through`.
+fn hook_that_posts_when_dropped(got_through: &Arc<AtomicBool>) -> WakeHook {
+  let capture = PostsWhenDropped {
+    got_through: Arc::clone(got_through),
+  };
+  Dispatcher::set_wake(move || {
+    let _keep = &capture;
+  })
 }
 
 /// Posts `task` from a thread of its own and waits for that thread to finish.
@@ -189,4 +218,38 @@ fn task_posted_after_the_hook_dropped_waits_for_the_next_hook() {
   })
   .join()
   .unwrap();
+}
+
+// A dropped hook is released outside the posted queue's lock, so its captures may post as they drop.
+#[test]
+fn dropped_hook_is_released_outside_the_lock() {
+  let _turn = take_turn();
+  let got_through = Arc::new(AtomicBool::new(false));
+  let hook = hook_that_posts_when_dropped(&got_through);
+
+  drop(hook);
+
+  assert!(
+    got_through.load(Ordering::Relaxed),
+    "the dropped hook's captures couldn't post"
+  );
+  let _next = Dispatcher::set_wake(|| {});
+  Dispatcher::run_pending();
+}
+
+// A hook a later `set_wake` replaced is released outside the posted queue's lock, so its captures
+// may post as they drop.
+#[test]
+fn replaced_hook_is_released_outside_the_lock() {
+  let _turn = take_turn();
+  let got_through = Arc::new(AtomicBool::new(false));
+  let _older = hook_that_posts_when_dropped(&got_through);
+
+  let _newer = Dispatcher::set_wake(|| {});
+
+  assert!(
+    got_through.load(Ordering::Relaxed),
+    "the replaced hook's captures couldn't post"
+  );
+  Dispatcher::run_pending();
 }

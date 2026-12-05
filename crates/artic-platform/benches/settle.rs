@@ -13,19 +13,15 @@
 #[path = "../tests/common/mod.rs"]
 mod common;
 
-use artic_core::tree::UiTree;
-use artic_platform::{AppHandler, Runner, Waker};
-use common::{Context, Counter, application, column, engine};
+use artic_platform::{AppHandler, Waker};
+use common::{Context, Counter, one_window};
 use criterion::{Criterion, criterion_group, criterion_main};
 use std::cell::Cell;
 use std::rc::Rc;
 
 /// A settle with one after-drain hook that does nothing.
 fn after_drain(c: &mut Criterion) {
-  let mut tree = UiTree::new();
-  let (root, _) = column(&mut tree, &[]);
-  let (application, _) = application(&mut tree, &[("main", root)]);
-  let mut runner = Runner::new(tree, Counter::default(), Box::new(engine()), application);
+  let mut runner = one_window(Counter::default());
   let runs = Rc::new(Cell::new(0_u64));
   let hook_runs = Rc::clone(&runs);
   runner.hooks().after_drain(move |_| hook_runs.set(hook_runs.get() + 1));
