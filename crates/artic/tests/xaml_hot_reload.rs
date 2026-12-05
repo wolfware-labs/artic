@@ -227,18 +227,22 @@ fn save(file: &Path, text: &str) {
   std::fs::rename(&saving, file).expect("the view saved");
 }
 
-/// Saves `file` as `text` `times` times, 10 ms apart.
-fn write_rapidly(file: &Path, text: &str, times: usize) {
+/// Writes `file` as `text` in place, as some editors save: truncates it, then writes the text.
+fn write_in_place(file: &Path, text: &str) {
+  std::fs::write(file, text).expect("the view's new text");
+}
+
+/// Writes `file` as `text` with `write` `times` times, 10 ms apart.
+fn write_rapidly(file: &Path, text: &str, times: usize, write: fn(&Path, &str)) {
   for _ in 0..times {
-    save(file, text);
+    write(file, text);
     thread::sleep(Duration::from_millis(10));
   }
 }
 
-// Five writes in a burst, made while the UI thread's loop runs, load the view on the UI thread, the
-// last time with what was written last, however the watcher splits the writes into bursts.
-#[test]
-fn a_burst_of_writes_reloads_what_was_written_last() {
+/// Writes a view five times in a burst with `write` while the UI thread's loop runs, and checks that
+/// each reload is of that view and the last one has what was written last.
+fn reloads_what_was_written_last(write: fn(&Path, &str)) {
   let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
   let card_file = views.join("card.xaml");
 
@@ -248,7 +252,7 @@ fn a_burst_of_writes_reloads_what_was_written_last() {
     move |main, seen| {
       let writer = thread::spawn(move || {
         for padding in 1..=5 {
-          write_rapidly(&card_file, &card(padding), 1);
+          write_rapidly(&card_file, &card(padding), 1, write);
         }
       });
       let last = Ok(Thickness::uniform(5.0));
@@ -261,6 +265,20 @@ fn a_burst_of_writes_reloads_what_was_written_last() {
       assert_eq!(seen.last().map(|seen| &seen.result), Some(&last), "{seen:?}");
     },
   );
+}
+
+// Five saves in a burst, made while the UI thread's loop runs, load the view on the UI thread, the
+// last time with what was written last, however the watcher splits the writes into bursts.
+#[test]
+fn a_burst_of_writes_reloads_what_was_written_last() {
+  reloads_what_was_written_last(save);
+}
+
+// Five writes in place in a burst, as some editors save, load the view, the last time with what was
+// written last, however the watcher splits each truncation and its write.
+#[test]
+fn a_burst_of_in_place_writes_reloads_what_was_written_last() {
+  reloads_what_was_written_last(write_in_place);
 }
 
 /// Whether `seen` reports the problems of `text`, rendered against its own source.
@@ -281,9 +299,9 @@ fn a_failed_reload_reports_and_frees_its_nodes() {
     &views,
     |_, _| {},
     move |main, seen| {
-      write_rapidly(&card_file, "<Border", 3);
+      write_rapidly(&card_file, "<Border", 3, save);
       main.run_until(DEADLINE, || !seen.borrow().is_empty());
-      write_rapidly(&card_file, r#"<Border xmlns="https://artic.rs/ui" Padding="wide"/>"#, 3);
+      write_rapidly(&card_file, r#"<Border xmlns="https://artic.rs/ui" Padding="wide"/>"#, 3, save);
       main.run_until(DEADLINE, || seen.borrow().last().is_some_and(|last| reports(last, wide)));
       main.run_until(QUIET, || false);
 
@@ -481,9 +499,9 @@ fn on_reload_may_restart_with_a_new_callback() {
       }
     },
     move |main, seen| {
-      write_rapidly(&card_file, &card(1), 1);
+      write_rapidly(&card_file, &card(1), 1, save);
       main.run_until(DEADLINE, || !seen.borrow().is_empty());
-      write_rapidly(&card_file, &card(2), 1);
+      write_rapidly(&card_file, &card(2), 1, save);
       main.run_until(DEADLINE, || false);
       main.run_until(QUIET, || false);
 
