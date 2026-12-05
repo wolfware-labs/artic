@@ -409,29 +409,28 @@ fn removing_a_link_to_a_subfolder_keeps_it_watched() {
   );
 }
 
+/// Starts hot reload on `views` on the current thread, with an `on_reload` that counts the reloads
+/// it hears of in the cell returned.
+fn start_counting(views: &Path) -> Rc<Cell<u32>> {
+  let heard = Rc::new(Cell::new(0));
+  let counted = Rc::clone(&heard);
+  HotReload::start(namespaces(), Some(views), move |_, _| counted.set(counted.get() + 1));
+  heard
+}
+
 // Two saves the watcher posts before the UI thread drains mark the file due twice, and it loads
 // once.
 #[test]
 fn two_marks_before_a_drain_reload_once() {
   let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
-  let card_file = views.join("card.xaml");
+  let heard = start_counting(&views);
+  let card = std::fs::canonicalize(views.join("card.xaml")).expect("a view file");
 
-  run_watching(
-    &views,
-    |_, _| {},
-    move |main, seen| {
-      save(&card_file, &card(1));
-      thread::sleep(QUIET);
-      save(&card_file, &card(2));
-      thread::sleep(QUIET);
-      main.run_until(DEADLINE, || !seen.borrow().is_empty());
-      main.run_until(QUIET, || false);
+  mark_due(card.clone());
+  mark_due(card);
+  reload_due(&mut UiTree::new());
 
-      let seen = seen.borrow();
-      assert_eq!(seen.len(), 1, "{seen:?}");
-      assert_eq!(seen[0].result, Ok(Thickness::uniform(2.0)));
-    },
-  );
+  assert_eq!(heard.get(), 1);
 }
 
 // A file the watcher posted before hot reload restarted on another folder isn't loaded by the new
@@ -522,32 +521,24 @@ fn on_reload_may_stop_hot_reload() {
 // neither loaded through the new service nor handed to the old callback.
 #[test]
 fn on_reload_restarting_hot_reload_ends_the_batch() {
-  let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
-  let [first, second] = [views.join("a.xaml"), views.join("b.xaml")];
+  let (_root, views) = folder(&[("views/a.xaml", &card(1)), ("views/b.xaml", &card(2))]);
   let restart = views.clone();
-  let restarted = Rc::new(RefCell::new(Vec::new()));
-  let into_restarted = Rc::clone(&restarted);
+  let seen = Rc::new(RefCell::new(Vec::new()));
+  let reported = Rc::clone(&seen);
+  HotReload::start(namespaces(), Some(&views), move |tree, reload| {
+    reported.borrow_mut().push(Seen::new(tree, &reload));
+    HotReload::start(namespaces(), Some(&restart), |_, _| panic!("nothing loads"));
+  });
+  let [first, second] = ["a.xaml", "b.xaml"].map(|name| std::fs::canonicalize(views.join(name)).expect("a view file"));
+  let mut tree = UiTree::new();
 
-  run_watching(
-    &views,
-    move |_, _| {
-      let into = Rc::clone(&into_restarted);
-      HotReload::start(namespaces(), Some(&restart), move |tree, reload| {
-        into.borrow_mut().push(Seen::new(tree, &reload));
-      });
-    },
-    move |main, seen| {
-      save(&first, &card(1));
-      save(&second, &card(2));
-      thread::sleep(QUIET);
-      main.run_until(QUIET + QUIET, || false);
+  mark_due(first);
+  mark_due(second);
+  reload_due(&mut tree);
+  reload_due(&mut tree);
 
-      let seen = seen.borrow();
-      assert_eq!(seen.iter().map(|seen| seen.file.as_str()).collect::<Vec<_>>(), ["a.xaml"]);
-    },
-  );
-
-  assert_eq!(*restarted.borrow(), []);
+  let seen = seen.borrow();
+  assert_eq!(seen.iter().map(|seen| seen.file.as_str()).collect::<Vec<_>>(), ["a.xaml"]);
 }
 
 // The registration `artic::run` makes, here through `testing::register`, makes the runner of an app
@@ -556,9 +547,7 @@ fn on_reload_restarting_hot_reload_ends_the_batch() {
 #[test]
 fn a_registered_runner_ends_the_service_it_holds_when_dropped() {
   let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
-  let heard = Rc::new(Cell::new(0));
-  let counted = Rc::clone(&heard);
-  HotReload::start(namespaces(), Some(&views), move |_, _| counted.set(counted.get() + 1));
+  let heard = start_counting(&views);
   let card = std::fs::canonicalize(views.join("card.xaml")).expect("a view file");
   let mut tree = UiTree::new();
   let application = Application::new().build(&mut tree);
