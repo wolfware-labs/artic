@@ -114,7 +114,7 @@ impl Service {
     for file in find_views(&dir) {
       let mut sources = SourceMap::new();
       if let Ok(source) = read(&mut sources, &file) {
-        code_types.set(&file, loader.code_type(&sources, source));
+        code_types.map(&file, loader.code_type(&sources, source));
       }
     }
     let (sender, events) = mpsc::channel();
@@ -145,7 +145,7 @@ impl Service {
     let mut sources = SourceMap::new();
     let result = match read(&mut sources, &file) {
       Ok(source) => {
-        self.code_types.set(&file, self.loader.code_type(&sources, source));
+        self.code_types.map(&file, self.loader.code_type(&sources, source));
         self
           .loader
           .load(tree, &sources, source)
@@ -176,6 +176,15 @@ struct CodeTypes {
 }
 
 impl CodeTypes {
+  /// Records what reading `file` found: its code type, or none. A file that can't be read as a view
+  /// keeps the code type it had, so a type is still built from it, and the problems reported, until a
+  /// save makes it readable.
+  fn map(&mut self, file: &Path, read: Result<Option<&'static TypeInfo>, Diagnostics>) {
+    if let Ok(code_type) = read {
+      self.set(file, code_type);
+    }
+  }
+
   /// Records that `file` names `code_type`, or no code type, in place of what it named before.
   /// Another file of that type that is no longer a file, as after a rename, is forgotten; when one
   /// that still is remains, the type has no one file, which is logged.

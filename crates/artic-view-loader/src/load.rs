@@ -96,22 +96,31 @@ pub fn load(
 }
 
 /// The code type the view `file` of `language` names, found in `registry` without building the
-/// view: the reader and the checker run as [`load()`] runs them, and no node is created. `None`
-/// for a view without a code type, one that names a type the registry doesn't hold or can't build
-/// from a view, and a file the language can't read as a document; a view that has other problems
-/// still names its code type.
-#[must_use]
+/// view: the reader and the checker run as [`load()`] runs them, and no node is created. `Ok(None)`
+/// for a view without a code type and one that names a type the registry doesn't hold or can't
+/// build from a view; a view that has other problems still names its code type.
+///
+/// # Errors
+///
+/// Returns the language's diagnostics for a file it can't read as a document, which names no code
+/// type, however the file was meant.
 pub fn code_type(
   sources: &SourceMap,
   file: SourceId,
   language: &(impl Language + ?Sized),
   registry: &Registry,
-) -> Option<&'static TypeInfo> {
-  let (document, _) = language.read(sources, file, registry);
-  let (view, _) = artic_view::check(&document?);
-  registry
-    .type_by_rust_path(&view.code_type?.text)
-    .filter(|info| info.from_view.is_some())
+) -> Result<Option<&'static TypeInfo>, Diagnostics> {
+  let (document, diagnostics) = language.read(sources, file, registry);
+  let Some(document) = document else {
+    return Err(diagnostics);
+  };
+  let (view, _) = artic_view::check(&document);
+  Ok(
+    view
+      .code_type
+      .and_then(|code_type| registry.type_by_rust_path(&code_type.text))
+      .filter(|info| info.from_view.is_some()),
+  )
 }
 
 /// The build's state.

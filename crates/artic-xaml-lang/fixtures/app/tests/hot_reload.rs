@@ -140,6 +140,29 @@ fn a_file_that_names_no_code_type_is_not_mapped() {
   assert_eq!(*heard.borrow(), []);
 }
 
+// A file that can't be read as a view keeps its mapping: a save that breaks it is reported when its
+// code type is created, which builds compiled, and the next good save loads it again.
+#[test]
+fn a_file_saved_unparsable_stays_mapped_and_is_reported() {
+  let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+  let heard = start(&views);
+  std::fs::write(views.join("signin.xaml"), "<UserControl").expect("a view file");
+  let mut tree = UiTree::new();
+
+  reload(&mut tree, &views.join("signin.xaml"));
+  let broken = LoginView::create(&mut tree);
+
+  assert_eq!(status(&tree, broken), COMPILED);
+  assert_eq!(
+    *heard.borrow(),
+    [("signin.xaml".to_owned(), false), ("signin.xaml".to_owned(), false)]
+  );
+  std::fs::write(views.join("signin.xaml"), login("Fixed")).expect("a view file");
+  reload(&mut tree, &views.join("signin.xaml"));
+  let fixed = LoginView::create(&mut tree);
+  assert_eq!(status(&tree, fixed), "Fixed");
+}
+
 // A mapped file that has a problem when the code type is created, here a margin that isn't one, is
 // reported to `on_reload` and the view builds compiled, leaving none of the load's nodes.
 #[test]
