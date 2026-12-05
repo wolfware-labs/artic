@@ -84,8 +84,9 @@ pub(super) fn start(namespaces: NamespaceMap, dir: Option<&Path>, on_reload: imp
 /// Registers [`reload_due`] as `runner`'s after-drain hook. When the app's build closure started
 /// hot reload, the runner becomes its owner, so dropping it ends the service then current: the one
 /// the build closure started, or any that replaced it while the runner ran. The runner of an app
-/// that started none holds nothing. Hot reload started while a runner runs, as by `on_reload`, stays
-/// with the runner that holds it, since every runner's hook clears the record of the start.
+/// whose build closure started none holds nothing. Hot reload started while a runner runs, as by
+/// `on_reload`, stays with the runner that holds it, or with none when none does, since every
+/// runner's hook clears the record of the start.
 pub(crate) fn register<R: Renderer>(runner: &mut Runner<R>) {
   let owner = STARTED.replace(false).then(Owner::new);
   runner.hooks().after_drain(move |tree| {
