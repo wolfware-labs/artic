@@ -119,14 +119,11 @@ jobs:
         run: cargo test --locked -p artic --all-features
       - name: Test the registry without literals
         run: cargo test --locked -p artic-registry
-      # The workspace run turns the facade's `xaml-hot-reload` on through its dev-dependency on
-      # itself; the fixture app alone builds it off, as an app does by default.
+      # The workspace run builds the fixture app with its default `hot-reload` feature, so its
+      # hot reload tests run there; alone without it, the app builds the facade as an app does by
+      # default, with hot reload off.
       - name: Test the fixture app with hot reload off
-        run: cargo test --locked -p artic-xaml-compiler-fixture-app
-      # A code type's `create` builds from the file that names it, which needs the fixture app's code
-      # types; its tests are behind the fixture's `hot-reload` feature, which the workspace run skips.
-      - name: Test the fixture app's code types under hot reload
-        run: cargo test --locked -p artic-xaml-compiler-fixture-app --features hot-reload
+        run: cargo test --locked -p artic-xaml-compiler-fixture-app --no-default-features
       # Hot reload runs only in debug builds: in release, with the feature on, the fixture app's test
       # binary must hold neither its views folder nor a view's source path, a direct
       # `HotReload::start` must start no watcher, and the benches' `testing::start` must start one.
@@ -275,9 +272,6 @@ jobs:
           tool: cargo-codspeed@6.0.0
       - name: Build the benches
         run: cargo codspeed build --locked -m simulation
-      # The fixture app's hot reload bench is behind its `hot-reload` feature, which the run above skips.
-      - name: Build the fixture app's hot reload bench
-        run: cargo codspeed build --locked -m simulation -p artic-xaml-compiler-fixture-app --features hot-reload
       - name: Run the benches
         uses: CodSpeedHQ/action@af75f77f17a054769abefaa42fe8dc2975469b5f # v5.6.3
         with:
@@ -473,14 +467,12 @@ jobs:
             cargo clippy --locked -p artic --features "$feature" -- -D warnings || failed=1
           done
           exit "$failed"
-      # The fixture app alone builds the facade without `xaml-hot-reload`, as an app does by default,
-      # so `hot_reload!` drops its callback there, and what only the callback uses warns.
+      # The fixture app without its default `hot-reload` feature builds the facade without
+      # `xaml-hot-reload`, as an app does by default, so `hot_reload!` drops its callback there, and
+      # what only the callback uses warns. The workspace run above lints it with the feature on.
       - name: Clippy, the fixture app with hot reload off
         if: ${{ !cancelled() }}
-        run: cargo clippy --locked -p artic-xaml-compiler-fixture-app --all-targets -- -D warnings
-      - name: Clippy, the fixture app with hot reload on
-        if: ${{ !cancelled() }}
-        run: cargo clippy --locked -p artic-xaml-compiler-fixture-app --all-targets --features hot-reload -- -D warnings
+        run: cargo clippy --locked -p artic-xaml-compiler-fixture-app --all-targets --no-default-features -- -D warnings
       # The release-only tests build in no debug run, so the runs above never lint them.
       - name: Clippy, the release-only hot reload tests
         if: ${{ !cancelled() }}

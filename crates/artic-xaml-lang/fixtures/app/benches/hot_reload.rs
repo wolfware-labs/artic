@@ -12,8 +12,8 @@
 // nothing in the `bench` profile, where debug assertions are off. Compare against main as the
 // core benches do:
 //
-//   cargo bench -p artic-xaml-compiler-fixture-app --features hot-reload --bench hot_reload -- --save-baseline main
-//   cargo bench -p artic-xaml-compiler-fixture-app --features hot-reload --bench hot_reload -- --baseline main
+//   cargo bench -p artic-xaml-compiler-fixture-app --bench hot_reload -- --save-baseline main
+//   cargo bench -p artic-xaml-compiler-fixture-app --bench hot_reload -- --baseline main
 //
 // The bench checks once, before it's timed, that the watched view is built from its file, which
 // says something else than the compiled one does, and the unwatched one is built compiled.

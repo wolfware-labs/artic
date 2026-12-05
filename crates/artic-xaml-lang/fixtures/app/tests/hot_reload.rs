@@ -6,7 +6,8 @@
 // The tests drive the service's UI-thread side directly, with `testing::mark_due` and
 // `testing::reload_due`, in place of a runner and a watcher; the watcher and the runner are the
 // facade's own tests. Hot reload runs in debug builds only, so the file builds in them alone.
-// Run it with `cargo test -p artic-xaml-compiler-fixture-app --features hot-reload`.
+// The fixture's default `hot-reload` feature builds it, so `cargo test -p artic-xaml-compiler-fixture-app`
+// runs it, and `--no-default-features` skips it.
 
 #![cfg(debug_assertions)]
 

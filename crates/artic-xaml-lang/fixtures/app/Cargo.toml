@@ -15,7 +15,10 @@ artic-xaml-compiler-fixture-controls = { path = "../controls" }
 artic-xaml-compiler-fixture-docking = { path = "../docking" }
 
 [features]
-# Runs the tests and the bench of the facade's view hot reload on the fixture's code types.
+# On by default, so the workspace's test, coverage and mutants runs reach the tests of the facade's
+# view hot reload on the fixture's code types; `--no-default-features` builds the app as one is by
+# default, with hot reload off.
+default = ["hot-reload"]
 hot-reload = ["artic/xaml-hot-reload", "artic/testing"]
 
 [build-dependencies]
