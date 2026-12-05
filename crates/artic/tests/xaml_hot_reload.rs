@@ -334,7 +334,7 @@ fn loads_are_logged_with_their_file_count_and_time() {
   HotReload::start(namespaces(), Some(&views), move |_, reload| {
     reported.set(reload.result.err().map(|diagnostics| diagnostics.len()));
   });
-  let [card, broken] = ["card.xaml", "broken.xaml"].map(|name| std::fs::canonicalize(views.join(name)).expect("a view file"));
+  let [card, broken] = ["card.xaml", "broken.xaml"].map(|name| reported_path(&views, name));
 
   mark_due(card.clone());
   reload_due(&mut tree);
@@ -436,13 +436,18 @@ fn start_counting(views: &Path) -> Rc<Cell<u32>> {
   heard
 }
 
-// Two saves the watcher posts before the UI thread drains mark the file due twice, and it loads
-// once.
+/// The path of `name` under `views` as the watcher reports it: under the folder's resolved path,
+/// which the service watches.
+fn reported_path(views: &Path, name: &str) -> PathBuf {
+  std::fs::canonicalize(views).expect("the views folder").join(name)
+}
+
+// A file the watcher marks due twice before the UI thread drains loads once.
 #[test]
 fn two_marks_before_a_drain_reload_once() {
   let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
   let heard = start_counting(&views);
-  let card = std::fs::canonicalize(views.join("card.xaml")).expect("a view file");
+  let card = reported_path(&views, "card.xaml");
 
   mark_due(card.clone());
   mark_due(card);
@@ -452,29 +457,18 @@ fn two_marks_before_a_drain_reload_once() {
 }
 
 // A file the watcher posted before hot reload restarted on another folder isn't loaded by the new
-// service, which doesn't watch it.
+// service, which doesn't watch it, nor handed to the old callback.
 #[test]
 fn a_mark_for_a_folder_no_longer_watched_is_ignored() {
   let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
   let (_other_root, other) = folder(&[]);
-  let card_file = views.join("card.xaml");
-  let restarted = Rc::new(Cell::new(0));
-  let counted = Rc::clone(&restarted);
+  let heard = start_counting(&views);
+  let restarted = start_counting(&other);
 
-  run_watching(
-    &views,
-    |_, _| {},
-    move |main, seen| {
-      save(&card_file, &card(1));
-      thread::sleep(QUIET);
-      HotReload::start(namespaces(), Some(&other), move |_, _| counted.set(counted.get() + 1));
-      main.run_until(QUIET + QUIET, || false);
+  mark_due(reported_path(&views, "card.xaml"));
+  reload_due(&mut UiTree::new());
 
-      assert_eq!(*seen.borrow(), []);
-    },
-  );
-
-  assert_eq!(restarted.get(), 0);
+  assert_eq!([heard.get(), restarted.get()], [0, 0]);
 }
 
 // An `on_reload` that restarts hot reload leaves the new service with its own callback, which gets
@@ -514,49 +508,43 @@ fn on_reload_may_restart_with_a_new_callback() {
   assert_eq!(restarted[0].result, Ok(Thickness::uniform(2.0)));
 }
 
+/// Starts hot reload on a folder holding the views `a.xaml` and `b.xaml`, with an `on_reload` that
+/// records each file it hears of and then calls `then` with the folder; marks both files due, runs
+/// the runner's hook twice, and returns the files recorded.
+fn reload_a_and_b_then(then: impl Fn(&Path) + 'static) -> Vec<String> {
+  let (_root, views) = folder(&[("views/a.xaml", &card(1)), ("views/b.xaml", &card(2))]);
+  let watched = views.clone();
+  let heard = Rc::new(RefCell::new(Vec::new()));
+  let recorded = Rc::clone(&heard);
+  HotReload::start(namespaces(), Some(&views), move |tree, reload| {
+    recorded.borrow_mut().push(Seen::new(tree, &reload).file);
+    then(&watched);
+  });
+  let mut tree = UiTree::new();
+
+  mark_due(reported_path(&views, "a.xaml"));
+  mark_due(reported_path(&views, "b.xaml"));
+  reload_due(&mut tree);
+  reload_due(&mut tree);
+
+  heard.take()
+}
+
 // An `on_reload` that stops hot reload ends the reloads due with it: the next file isn't loaded.
 #[test]
 fn on_reload_may_stop_hot_reload() {
-  let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
-  let [first, second] = [views.join("a.xaml"), views.join("b.xaml")];
+  let heard = reload_a_and_b_then(|_| HotReload::start(namespaces(), None::<&Path>, |_, _| panic!("nothing loads")));
 
-  run_watching(
-    &views,
-    |_, _| HotReload::start(namespaces(), None::<&Path>, |_, _| panic!("nothing loads")),
-    move |main, seen| {
-      save(&first, &card(1));
-      save(&second, &card(2));
-      thread::sleep(QUIET);
-      main.run_until(QUIET + QUIET, || false);
-
-      let seen = seen.borrow();
-      assert_eq!(seen.iter().map(|seen| seen.file.as_str()).collect::<Vec<_>>(), ["a.xaml"]);
-    },
-  );
+  assert_eq!(heard, ["a.xaml"]);
 }
 
 // An `on_reload` that restarts hot reload while files are due ends the batch: the next file is
 // neither loaded through the new service nor handed to the old callback.
 #[test]
 fn on_reload_restarting_hot_reload_ends_the_batch() {
-  let (_root, views) = folder(&[("views/a.xaml", &card(1)), ("views/b.xaml", &card(2))]);
-  let restart = views.clone();
-  let seen = Rc::new(RefCell::new(Vec::new()));
-  let reported = Rc::clone(&seen);
-  HotReload::start(namespaces(), Some(&views), move |tree, reload| {
-    reported.borrow_mut().push(Seen::new(tree, &reload));
-    HotReload::start(namespaces(), Some(&restart), |_, _| panic!("nothing loads"));
-  });
-  let [first, second] = ["a.xaml", "b.xaml"].map(|name| std::fs::canonicalize(views.join(name)).expect("a view file"));
-  let mut tree = UiTree::new();
+  let heard = reload_a_and_b_then(|views| HotReload::start(namespaces(), Some(views), |_, _| panic!("nothing loads")));
 
-  mark_due(first);
-  mark_due(second);
-  reload_due(&mut tree);
-  reload_due(&mut tree);
-
-  let seen = seen.borrow();
-  assert_eq!(seen.iter().map(|seen| seen.file.as_str()).collect::<Vec<_>>(), ["a.xaml"]);
+  assert_eq!(heard, ["a.xaml"]);
 }
 
 // The registration `artic::run` makes, here through `testing::register`, makes the runner of an app
@@ -566,7 +554,7 @@ fn on_reload_restarting_hot_reload_ends_the_batch() {
 fn a_registered_runner_ends_the_service_it_holds_when_dropped() {
   let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
   let heard = start_counting(&views);
-  let card = std::fs::canonicalize(views.join("card.xaml")).expect("a view file");
+  let card = reported_path(&views, "card.xaml");
   let mut tree = UiTree::new();
   let application = Application::new().build(&mut tree);
   let mut runner = Runner::new(tree, Blank, Box::new(artic_text::Engine::without_fonts()), application.id());
