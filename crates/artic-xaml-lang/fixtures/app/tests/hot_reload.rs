@@ -309,14 +309,22 @@ fn a_save_under_a_linked_folder_reloads() {
   assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), true)]);
 }
 
+/// A temporary folder holding `views/`, with the login view written as `file` and a link `link` to
+/// it beside it.
+#[cfg(unix)]
+fn folder_with_a_link(file: &str, link: &str) -> (TempDir, PathBuf) {
+  let (root, views) = folder(&[(file, login("From file"))]);
+  std::os::unix::fs::symlink(views.join(file), views.join(link)).expect("a link to the view file");
+  (root, views)
+}
+
 // A view file and a link in the folder to it are one file: the code type builds from it, with no
 // warning that two files name it.
 #[cfg(unix)]
 #[test]
 fn a_view_and_a_link_to_it_are_one_file() {
   capture_logs();
-  let (_root, views) = folder(&[("a.xaml", login("From file"))]);
-  std::os::unix::fs::symlink(views.join("a.xaml"), views.join("b.xaml")).expect("a link to the view file");
+  let (_root, views) = folder_with_a_link("a.xaml", "b.xaml");
   start(&views);
   let mut tree = UiTree::new();
 
@@ -324,6 +332,36 @@ fn a_view_and_a_link_to_it_are_one_file() {
 
   assert_eq!(status(&tree, built), "From file");
   assert_eq!(warnings(), []);
+}
+
+/// Starts hot reload on a folder holding the login view as `file` and a link `link` to it, removes
+/// the link, and checks that the code type still builds from the file, with nothing reported.
+#[cfg(unix)]
+fn assert_view_kept_when_its_link_goes(file: &str, link: &str) {
+  let (_root, views) = folder_with_a_link(file, link);
+  let heard = start(&views);
+  std::fs::remove_file(views.join(link)).expect("the link");
+  let mut tree = UiTree::new();
+
+  let built = LoginView::create(&mut tree);
+
+  assert_eq!(status(&tree, built), "From file");
+  assert_eq!(*heard.borrow(), []);
+}
+
+// A view file found under two paths, its own and a link's, keeps both: removing the link, which the
+// scan finds last, leaves the code type building from the file.
+#[cfg(unix)]
+#[test]
+fn removing_a_link_to_a_view_keeps_the_view() {
+  assert_view_kept_when_its_link_goes("a.xaml", "b.xaml");
+}
+
+// The same when the scan finds the link first.
+#[cfg(unix)]
+#[test]
+fn removing_a_link_found_first_keeps_the_view() {
+  assert_view_kept_when_its_link_goes("b.xaml", "a.xaml");
 }
 
 // A link in the folder to a file outside it, replaced by a file of its own at the same path, is still
@@ -367,6 +405,18 @@ fn the_scan_finds_subfolders_and_does_not_follow_links() {
   assert_eq!(status(&tree, built), "From file");
 }
 
+/// A temporary folder holding `views/`, with the login view in its subfolder `a/` and a link `b` to
+/// that subfolder.
+#[cfg(unix)]
+fn folder_with_a_linked_subfolder() -> (TempDir, PathBuf) {
+  let (root, views) = folder(&[]);
+  let real = views.join("a");
+  std::fs::create_dir(&real).expect("a subfolder");
+  std::fs::write(real.join("signin.xaml"), login("From file")).expect("a view file");
+  std::os::unix::fs::symlink(&real, views.join("b")).expect("a link to the subfolder");
+  (root, views)
+}
+
 // A folder reached through two paths inside the watched folder is one file: a save the watcher
 // reports under the link's path loads the file once, and the code type keeps its one file, with no
 // warning that two files name it.
@@ -374,15 +424,11 @@ fn the_scan_finds_subfolders_and_does_not_follow_links() {
 #[test]
 fn a_folder_reached_through_a_link_is_one_file() {
   capture_logs();
-  let (_root, views) = folder(&[]);
-  let real = views.join("a");
-  std::fs::create_dir(&real).expect("a subfolder");
-  std::fs::write(real.join("signin.xaml"), login("From file")).expect("a view file");
-  std::os::unix::fs::symlink(&real, views.join("b")).expect("a link to the subfolder");
+  let (_root, views) = folder_with_a_linked_subfolder();
   let heard = start(&views);
   let mut tree = UiTree::new();
 
-  std::fs::write(real.join("signin.xaml"), login("Saved")).expect("a view file");
+  std::fs::write(views.join("a/signin.xaml"), login("Saved")).expect("a view file");
   mark_due(reported(&views, "b/signin.xaml"));
   reload_due(&mut tree);
   let built = LoginView::create(&mut tree);
@@ -392,16 +438,29 @@ fn a_folder_reached_through_a_link_is_one_file() {
   assert_eq!(warnings(), []);
 }
 
+// A save the watcher reports under a link to a subfolder keeps the file's own path too: removing the
+// link leaves the code type building from the file.
+#[cfg(unix)]
+#[test]
+fn removing_a_linked_folder_after_a_save_through_it_keeps_the_view() {
+  let (_root, views) = folder_with_a_linked_subfolder();
+  let heard = start(&views);
+  let mut tree = UiTree::new();
+
+  reload(&mut tree, &views, "b/signin.xaml");
+  std::fs::remove_file(views.join("b")).expect("the link");
+  let built = LoginView::create(&mut tree);
+
+  assert_eq!(status(&tree, built), "From file");
+  assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), true)]);
+}
+
 // A save the watcher reports under two paths of one file, the folder and a link to it, is due once:
 // one batch loads the file once and `on_reload` hears of one reload.
 #[cfg(unix)]
 #[test]
 fn a_save_reported_under_two_paths_of_one_file_reloads_once() {
-  let (_root, views) = folder(&[]);
-  let real = views.join("a");
-  std::fs::create_dir(&real).expect("a subfolder");
-  std::fs::write(real.join("signin.xaml"), login("From file")).expect("a view file");
-  std::os::unix::fs::symlink(&real, views.join("b")).expect("a link to the subfolder");
+  let (_root, views) = folder_with_a_linked_subfolder();
   let heard = start(&views);
   let mut tree = UiTree::new();
 
