@@ -658,7 +658,7 @@ async fn start() -> Result<(), JsError> {
 }
 ```
 
-The start function returns wasm-bindgen's `JsError`, which converts from any `std::error::Error`, so `?` passes artic's and the adapters' errors to the browser's console, though with the outer message only. The launcher in #461 shows every cause, through `artic_core::error::Chain` as [CONTRIBUTING.md](../../CONTRIBUTING.md#errors) asks. The sketch drops the WebGPU error for brevity; #462's launcher keeps it, and when WebGL2 fails too it shows an HTML message in the page naming what each renderer lacked, rather than leaving a blank canvas and only the WebGL2 error in the console. The names and arguments are proposals; #460, #461 and #462 settle them.
+The start function returns wasm-bindgen's `JsError`, which converts from any `std::error::Error`, so `?` passes artic's and the adapters' errors to the browser's console, though with the outer message only. The launcher in #461 shows every cause, through `artic_core::error::Chain` as [CONTRIBUTING.md](../../CONTRIBUTING.md#errors) asks. The sketch drops the WebGPU error for brevity; #462's launcher keeps it, and when WebGL2 fails too it shows a message in the page, set as text rather than through an HTML sink, naming what each renderer lacked, rather than leaving a blank canvas and only the WebGL2 error in the console. The names and arguments are proposals; #460, #461 and #462 settle them.
 
 ### Renderer
 
