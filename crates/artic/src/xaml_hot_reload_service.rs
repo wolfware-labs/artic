@@ -25,7 +25,7 @@ use artic_render::Renderer;
 use notify::event::{ModifyKind, RenameMode};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -180,7 +180,7 @@ struct CodeTypes {
 
 /// A view file in the map: its path with its links resolved when it was last read, so telling two
 /// paths of one file apart takes no file system call, and the paths under the watched folder it was
-/// found at, in the order found.
+/// found at, in the order found: never none, since a file with no path left is dropped.
 #[derive(Debug)]
 struct ViewFile {
   resolved: PathBuf,
@@ -272,11 +272,6 @@ fn code_type(loader: &Loader, sources: &SourceMap, file: SourceId) -> Result<Opt
 /// when it can't be resolved, as when it was removed.
 fn canonical(path: &Path) -> PathBuf {
   fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
-}
-
-/// Whether the paths `a` and `b` reach one file, with their links resolved.
-fn same_file(a: &Path, b: &Path) -> bool {
-  canonical(a) == canonical(b)
 }
 
 /// Reads `file` into `sources`, returning its id.
@@ -393,8 +388,9 @@ fn with_service<R>(id: u64, f: impl FnOnce(&mut Service) -> R) -> Option<R> {
   SERVICE.with(|service| service.borrow_mut().as_mut().filter(|service| service.id == id).map(f))
 }
 
-/// The runner's after-drain hook: loads each file the watcher found due and hands it to
-/// `on_reload`, which may create views itself, since the service lends it out meanwhile.
+/// The runner's after-drain hook: loads each file the watcher found due, once however many of its
+/// paths were reported, by the first reported, and hands it to `on_reload`, which may create views
+/// itself, since the service lends it out meanwhile.
 /// Once `on_reload` stops hot reload or starts it again, the files still due load no more: they
 /// belong to the service the batch came from.
 pub fn reload_due(tree: &mut UiTree) {
@@ -407,8 +403,9 @@ pub fn reload_due(tree: &mut UiTree) {
   let Some((id, due, mut on_reload)) = taken else {
     return;
   };
+  let mut loaded = HashSet::new();
   for file in due {
-    if !file.is_file() {
+    if !file.is_file() || !loaded.insert(canonical(&file)) {
       continue;
     }
     let Some(reload) = with_service(id, |service| service.load(tree, file, None)) else {
@@ -420,12 +417,11 @@ pub fn reload_due(tree: &mut UiTree) {
 }
 
 /// Records `file`, a path the watcher reported, as due on the UI thread, when the current service
-/// watches it. The file is kept by that path, and is due once when it's reported under two paths.
+/// watches it. The file is kept by that path.
 pub fn mark_due(file: PathBuf) {
   SERVICE.with(|service| {
     if let Some(service) = service.borrow_mut().as_mut()
       && file.starts_with(&service.dir)
-      && !service.due.iter().any(|due| same_file(due, &file))
     {
       service.due.push(file);
     }

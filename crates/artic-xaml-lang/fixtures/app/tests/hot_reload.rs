@@ -471,7 +471,7 @@ fn removing_a_linked_folder_after_a_save_through_it_keeps_the_view() {
   assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), true)]);
 }
 
-// A save the watcher reports under two paths of one file, the folder and a link to it, is due once:
+// A save the watcher reports under two paths of one file, the folder and a link to it, loads once:
 // one batch loads the file once and `on_reload` hears of one reload.
 #[cfg(unix)]
 #[test]
