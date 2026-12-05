@@ -51,9 +51,9 @@ pub struct Reload {
 pub struct HotReload;
 
 impl HotReload {
-  /// Starts watching `dir` and everything under it on the current thread, the UI thread, loading
-  /// views with the URIs of `namespaces` and handing each reload to `on_reload`. A later call
-  /// replaces this one and stops its watcher.
+  /// Starts watching `dir` and everything under it, links to folders aside, on the current thread,
+  /// the UI thread, loading views with the URIs of `namespaces` and handing each reload to
+  /// `on_reload`. A later call replaces this one and stops its watcher.
   ///
   /// Hot reload is a development aid that never stops the app: with no `dir`, or when the loader
   /// or the watcher can't be made, nothing is watched, the reason is logged, and every view builds

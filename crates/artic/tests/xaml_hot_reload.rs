@@ -358,6 +358,35 @@ fn a_file_removed_before_it_is_due_is_not_loaded() {
   );
 }
 
+// A link in the folder to one of its subfolders isn't followed, as the view compiler doesn't follow
+// one: removing the link leaves the subfolder watched, and a save in it reloads.
+#[cfg(unix)]
+#[test]
+fn removing_a_link_to_a_subfolder_keeps_it_watched() {
+  let (_root, views) = folder(&[]);
+  let real = views.join("a");
+  std::fs::create_dir(&real).expect("a subfolder");
+  std::fs::write(real.join("card.xaml"), card(8)).expect("a view file");
+  let link = views.join("b");
+  std::os::unix::fs::symlink(&real, &link).expect("a link to the subfolder");
+
+  run_watching(
+    &views,
+    |_, _| {},
+    move |main, seen| {
+      std::fs::remove_file(&link).expect("the link");
+      thread::sleep(QUIET);
+      std::fs::write(real.join("card.xaml"), card(1)).expect("a view file");
+      main.run_until(DEADLINE, || !seen.borrow().is_empty());
+
+      let seen = seen.borrow();
+      assert_eq!(seen.len(), 1, "{seen:?}");
+      assert_eq!(seen[0].file, "card.xaml");
+      assert_eq!(seen[0].result, Ok(Thickness::uniform(1.0)));
+    },
+  );
+}
+
 // Two saves the watcher posts before the UI thread drains mark the file due twice, and it loads
 // once.
 #[test]

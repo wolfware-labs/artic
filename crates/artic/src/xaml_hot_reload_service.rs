@@ -4,7 +4,8 @@
 //! A code type is built by its generated `create`, which asks the service for the file that names
 //! the type as its `x:Class`; only this module knows that a view is a file. The service maps each
 //! code type to its file when it starts, by reading each view under the folder once, and again
-//! whenever it loads a file.
+//! whenever it loads a file. Like the view compiler, it doesn't follow a link to a folder, so a view
+//! reached only through one isn't watched and builds compiled.
 //!
 //! The watcher thread holds only paths. For each file whose writes have stopped for
 //! [`INTERVAL`], it posts a task with [`Dispatcher::post`] that records the file as due; the
@@ -23,7 +24,7 @@ use artic_platform::Runner;
 use artic_registry::UiType;
 use artic_render::Renderer;
 use notify::event::{ModifyKind, RenameMode};
-use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -105,9 +106,9 @@ struct Service {
 }
 
 impl Service {
-  /// The service watching `dir` by its resolved path, as the watcher reports it, with the view file
-  /// of each code type the files under it name, or the reason it can't: the loader, the watcher or
-  /// its thread can't be made.
+  /// The service watching `dir` by its resolved path, as the watcher reports it, and following no
+  /// link to a folder under it, with the view file of each code type the files under it name, or the
+  /// reason it can't: the loader, the watcher or its thread can't be made.
   fn new(namespaces: NamespaceMap, dir: &Path, on_reload: OnReload) -> Result<Service, StartError> {
     let dir = canonical(dir);
     let loader = Loader::new(namespaces)?;
@@ -119,7 +120,7 @@ impl Service {
       }
     }
     let (sender, events) = mpsc::channel();
-    let mut watcher = notify::recommended_watcher(sender)?;
+    let mut watcher = RecommendedWatcher::new(sender, Config::default().with_follow_symlinks(false))?;
     watcher.watch(&dir, RecursiveMode::Recursive)?;
     thread::Builder::new()
       .name("artic-hot-reload".to_owned())
@@ -285,8 +286,8 @@ fn is_view(file: &Path) -> bool {
 }
 
 /// The views under `dir`, in path order: the regular files, as [`reload_due`] loads. A folder that
-/// can't be read has none, and a link to a folder isn't followed, so a link back to an ancestor
-/// can't loop.
+/// can't be read has none, and a link to a folder isn't followed, as the watcher doesn't follow one,
+/// so a link back to an ancestor can't loop.
 fn find_views(dir: &Path) -> Vec<PathBuf> {
   let Ok(entries) = fs::read_dir(dir) else {
     return Vec::new();
