@@ -5,6 +5,9 @@
 // - `reload`: the UI thread's side of one reload: the posted task's `mark_due`, through the
 //   `testing` feature, then a settle whose after-drain hook loads the card and hands it to an
 //   `on_reload` that frees its nodes, as an app that doesn't keep it does.
+// - `reload_marked_twice`: the same with the card marked due twice before the settle, as two saves
+//   the watcher posts before the UI thread drains, so the hook loads it once and maps the second
+//   path to it.
 // - `changed_views`: the watcher thread sorting one write event's three paths, a view, an editor's
 //   backup and a Rust file, into the views that changed.
 // - `debounce`: the watcher thread's bookkeeping for a burst of 100 changed files, each recorded,
@@ -22,7 +25,7 @@
 //   cargo bench -p artic --bench xaml_hot_reload -- --baseline main
 //
 // Each bench checks once, before it's timed, the idle settle that it hands `on_reload` nothing and
-// the reload that it hands it the card, the debounce that no file is due before its interval and
+// each reload that it hands it the card once, the debounce that no file is due before its interval and
 // every one is after it, and the event that one view changed.
 
 use artic::element::Application;
@@ -126,6 +129,19 @@ fn reload(c: &mut Criterion) {
   time_settles(c, root.path(), "reload", Box::new(move || mark_due(card.clone())), 1);
 }
 
+/// A reload of the card marked due twice before the settle, which loads it once.
+fn reload_marked_twice(c: &mut Criterion) {
+  let root = tempfile::tempdir().expect("a temporary folder");
+  let card = root.path().join("card.xaml");
+  std::fs::write(&card, BORDER).expect("a view file");
+  let card = std::fs::canonicalize(card).expect("the view file");
+  let step = move || {
+    mark_due(card.clone());
+    mark_due(card.clone());
+  };
+  time_settles(c, root.path(), "reload_marked_twice", Box::new(step), 1);
+}
+
 /// One write event's paths sorted into the views that changed.
 fn changed(c: &mut Criterion) {
   let event = ["views/card.xaml", "views/card.xaml~", "src/main.rs"].iter().fold(
@@ -184,5 +200,5 @@ fn debounce(c: &mut Criterion) {
   group.finish();
 }
 
-criterion_group!(benches, idle_settle, reload, debounce, changed);
+criterion_group!(benches, idle_settle, reload, reload_marked_twice, debounce, changed);
 criterion_main!(benches);
