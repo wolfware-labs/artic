@@ -12,7 +12,7 @@ use artic_view::testing::{
   Built, Faulty, Silent, Unreadable, at, attached, children, code_type, content, element, name, property, reported, text,
   unknown,
 };
-use artic_view_loader::{LoadedView, load};
+use artic_view_loader::{LoadedView, code_type as read_code_type, load};
 use pretty_assertions::assert_eq;
 
 /// Links `child` under `owner` in both trees, as a panel's children are, once `field` finds the
@@ -765,6 +765,37 @@ fn code_type_takes_the_roots_place() {
   let names: Vec<&str> = loaded.names.iter().map(|(name, _)| name).collect();
   assert_eq!(names, ["title", "type"]);
   assert_eq!(tree.len(), 4);
+}
+
+/// The code type the document `build` makes names, read with the registry of `Login`, `Badge` and
+/// `Label`.
+fn read_code_type_of(language: &dyn Language) -> Option<&'static TypeInfo> {
+  let mut sources = SourceMap::new();
+  let file = sources.add("view.view", "");
+  let registry = Registry::from_types(&[Login::TYPE_INFO, Badge::TYPE_INFO, Label::TYPE_INFO]).expect("no duplicates");
+  read_code_type(&sources, file, language, &registry)
+}
+
+// The code type a view names is found without building the view: its descriptor comes back.
+#[test]
+fn code_type_is_read_without_building() {
+  let found = read_code_type_of(&Built(login));
+
+  assert!(found.is_some_and(|info| std::ptr::eq(info, Login::TYPE_INFO)));
+}
+
+// A view without a code type, one naming an unregistered type, one naming a type that isn't built
+// from a view, and a file the language can't read have no code type to find.
+#[test]
+fn no_code_type_is_found_for_a_view_that_has_none_to_build() {
+  let unregistered = |file| coded(file, Card::TYPE_INFO, "app::views::Missing", "8", Vec::new());
+  let element_type = |file| coded(file, Card::TYPE_INFO, Label::TYPE_INFO.rust_path, "8", Vec::new());
+
+  assert!(read_code_type_of(&Built(|file| stack(file, "1", Vec::new()))).is_none());
+  assert!(read_code_type_of(&Built(unregistered)).is_none());
+  assert!(read_code_type_of(&Built(element_type)).is_none());
+  assert!(read_code_type_of(&Unreadable).is_none());
+  assert!(read_code_type_of(&Silent).is_none());
 }
 
 // A view without a code type loads without one.

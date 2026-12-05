@@ -9,10 +9,11 @@
 //! with a code type builds it in the root's place, as a compiled view does: the registry finds the
 //! code type by its Rust path, its descriptor creates it from the nodes the view names, and the
 //! root's members are set on it. A view that loads comes back as a [`LoadedView`]: its root, in
-//! [`Names`] the node of each name it writes, and its code type's descriptor.
+//! [`Names`] the node of each name it writes, and its code type's descriptor. [`code_type()`] reads
+//! the code type a view names without building it.
 
 mod load;
 mod loaded;
 
-pub use load::load;
+pub use load::{code_type, load};
 pub use loaded::{LoadedView, Names};
