@@ -8,7 +8,7 @@
 # repository's (scripts/test-check-hot-reload-release.sh passes its fixtures), and its target
 # folder is CARGO_TARGET_DIR, or `target` beside the manifest.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 2
 manifest=${1:-Cargo.toml}
 marker=artic-hot-reload
 target=${CARGO_TARGET_DIR:-$(dirname "$manifest")/target}

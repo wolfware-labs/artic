@@ -14,6 +14,8 @@ use artic_core::error::Chain;
 use artic_core::tree::{Handle, NodeId, UiTree};
 use artic_diagnostics::{Diagnostic, SourceId, Span};
 use artic_element::ElementKind;
+use artic_platform::Runner;
+use artic_render::Renderer;
 use notify::event::{ModifyKind, RenameMode};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::cell::RefCell;
@@ -58,6 +60,17 @@ pub(super) fn start_service(namespaces: NamespaceMap, dir: Option<&Path>, on_rel
     }
   };
   SERVICE.with(|current| current.replace(service));
+}
+
+/// Starts the service as [`HotReload::start`](super::HotReload::start) does: on no folder in a
+/// build without debug assertions.
+pub(super) fn start(namespaces: NamespaceMap, dir: Option<&Path>, on_reload: impl FnMut(&mut UiTree, Reload) + 'static) {
+  start_service(namespaces, dir.filter(|_| cfg!(debug_assertions)), Box::new(on_reload));
+}
+
+/// Registers [`reload_due`] as `runner`'s after-drain hook.
+pub(crate) fn register<R: Renderer>(runner: &mut Runner<R>) {
+  runner.hooks().after_drain(reload_due);
 }
 
 /// Why hot reload can't start on a folder: which step failed, with its cause.
@@ -255,7 +268,7 @@ fn with_service<R>(id: u64, f: impl FnOnce(&mut Service) -> R) -> Option<R> {
 /// `on_reload`, which may create views itself, since the service lends it out meanwhile.
 /// Once `on_reload` stops hot reload or starts it again, the files still due load no more: they
 /// belong to the service the batch came from.
-pub(crate) fn reload_due(tree: &mut UiTree) {
+fn reload_due(tree: &mut UiTree) {
   let taken = SERVICE.with(|service| {
     let mut service = service.borrow_mut();
     let service = service.as_mut().filter(|service| !service.due.is_empty())?;

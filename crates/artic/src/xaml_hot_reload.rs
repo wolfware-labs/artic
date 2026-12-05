@@ -13,12 +13,9 @@ use std::path::{Path, PathBuf};
 #[cfg(any(debug_assertions, feature = "testing"))]
 #[path = "xaml_hot_reload_service.rs"]
 mod service;
-#[cfg(any(debug_assertions, feature = "testing"))]
-pub(crate) use service::create_view;
 #[cfg(feature = "testing")]
 pub use service::testing;
-#[cfg(not(any(debug_assertions, feature = "testing")))]
-use {notify as _, thiserror as _};
+pub(crate) use service::{create_view, register};
 
 /// A view file loaded again after it changed, as the app's `on_reload` gets it.
 #[derive(Debug)]
@@ -65,38 +62,35 @@ impl HotReload {
   /// follows the facade's. A facade built for release holds no hot reload code at all, and
   /// `start` only logs that it's off, unless its `testing` feature is on.
   pub fn start(namespaces: NamespaceMap, dir: Option<impl AsRef<Path>>, on_reload: impl FnMut(&mut UiTree, Reload) + 'static) {
-    #[cfg(any(debug_assertions, feature = "testing"))]
-    {
-      let dir = dir.as_ref().map(AsRef::as_ref).filter(|_| cfg!(debug_assertions));
-      service::start_service(namespaces, dir, Box::new(on_reload));
-    }
-    #[cfg(not(any(debug_assertions, feature = "testing")))]
-    {
-      let _ = (namespaces, dir, on_reload);
-      log::debug!("view hot reload is off: this is a release build");
-    }
+    service::start(namespaces, dir.as_ref().map(AsRef::as_ref), on_reload);
   }
 }
 
-/// Builds a code type's view in `tree` with its compiled `build`: this build holds no hot reload
-/// service to load it from its file.
+/// What stands in for the service in the builds without it: a view builds through its compiled
+/// `build`, no hook is registered, and [`HotReload::start`](super::HotReload::start) only logs that
+/// hot reload is off.
 #[cfg(not(any(debug_assertions, feature = "testing")))]
-#[inline]
-pub(crate) fn create_view<T: artic_element::ElementKind>(
-  tree: &mut UiTree,
-  _file: &str,
-  build: fn(&mut UiTree) -> artic_core::tree::Handle<T>,
-) -> artic_core::tree::Handle<T> {
-  build(tree)
-}
+mod service {
+  use super::{NamespaceMap, Reload};
+  use artic_core::tree::{Handle, UiTree};
+  use artic_element::ElementKind;
+  use artic_platform::Runner;
+  use artic_render::Renderer;
+  use std::path::Path;
+  use {notify as _, thiserror as _};
 
-/// Registers the after-drain hook that loads the view files saved since the last call, in the
-/// builds that hold the service.
-#[cfg(any(debug_assertions, feature = "testing"))]
-pub(crate) fn register<R: artic_render::Renderer>(runner: &mut artic_platform::Runner<R>) {
-  runner.hooks().after_drain(service::reload_due);
-}
+  /// Logs that hot reload is off: this build holds no service to start.
+  pub(super) fn start(_namespaces: NamespaceMap, _dir: Option<&Path>, _on_reload: impl FnMut(&mut UiTree, Reload) + 'static) {
+    log::debug!("view hot reload is off: this is a release build");
+  }
 
-/// Registers no hook: this build holds no hot reload service.
-#[cfg(not(any(debug_assertions, feature = "testing")))]
-pub(crate) fn register<R: artic_render::Renderer>(_runner: &mut artic_platform::Runner<R>) {}
+  /// Builds a code type's view in `tree` with its compiled `build`: this build holds no service to
+  /// load it from its file.
+  #[inline]
+  pub(crate) fn create_view<T: ElementKind>(tree: &mut UiTree, _file: &str, build: fn(&mut UiTree) -> Handle<T>) -> Handle<T> {
+    build(tree)
+  }
+
+  /// Registers no hook: this build holds no service.
+  pub(crate) fn register<R: Renderer>(_runner: &mut Runner<R>) {}
+}
