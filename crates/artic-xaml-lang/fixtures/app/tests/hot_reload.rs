@@ -698,12 +698,13 @@ fn a_report_made_while_on_reload_reports_is_delivered_after_it_returns() {
   );
 }
 
-/// A host with no windows that starts the app, then hands it to `script` and returns.
+/// A host with no windows that starts the app, then hands it to `script` and returns: `script` may
+/// keep the app past the run, as a host whose `run` doesn't block does.
 struct Scripted<F> {
   script: F,
 }
 
-impl<F: FnOnce(&mut dyn AppHandler)> Host for Scripted<F> {
+impl<F: FnOnce(Box<dyn AppHandler>)> Host for Scripted<F> {
   type Error = Infallible;
 
   fn targets(&self) -> TargetKind {
@@ -712,19 +713,31 @@ impl<F: FnOnce(&mut dyn AppHandler)> Host for Scripted<F> {
 
   fn run(self, mut app: impl AppHandler + 'static) -> Result<(), Infallible> {
     app.started(&mut Idle, Waker::new(|| {}));
-    (self.script)(&mut app);
+    (self.script)(Box::new(app));
     Ok(())
   }
 }
 
 /// Runs an app whose build closure calls `build`, then makes an application its root, on a host
-/// that hands it to `script`; the app's runner drops when the run ends.
-fn run_app(build: impl FnOnce(&mut UiTree) + 'static, script: impl FnOnce(&mut dyn AppHandler) + 'static) {
+/// that hands it to `script`; the app's runner drops with the app.
+fn run_app(build: impl FnOnce(&mut UiTree) + 'static, script: impl FnOnce(Box<dyn AppHandler>) + 'static) {
   let app = artic::App::new(move |tree| {
     build(tree);
     Application::new().build(tree)
   });
   artic::run(Scripted { script }, Blank, app).expect("the run ends");
+}
+
+/// Starts hot reload on `views`, with an `on_reload` that frees the view it loaded and starts hot
+/// reload on `views` again, putting what the new service hears of in `restarted`.
+fn start_restarting(views: &Path, restarted: Rc<RefCell<Option<Heard>>>) {
+  let restart = views.to_path_buf();
+  HotReload::start(namespaces(), Some(views), move |tree, reload| {
+    if let Ok(view) = reload.result {
+      tree.free(view.root);
+    }
+    *restarted.borrow_mut() = Some(start(&restart));
+  });
 }
 
 /// Marks the login view under `views` due, as the watcher reports it, and settles `app`.
@@ -745,7 +758,7 @@ fn run_another_app(views: &Path) -> Option<String> {
       let login = LoginView::create(tree);
       *into.borrow_mut() = Some(status(tree, login));
     },
-    move |app| mark_login_due(&views, app),
+    move |mut app| mark_login_due(&views, app.as_mut()),
   );
   built.take()
 }
@@ -777,20 +790,82 @@ fn hot_reload_restarted_by_on_reload_ends_with_the_runner() {
   let watched = views.clone();
   let marked = views.clone();
   run_app(
-    move |_| {
-      let restart = watched.clone();
-      HotReload::start(namespaces(), Some(&watched), move |tree, reload| {
-        if let Ok(view) = reload.result {
-          tree.free(view.root);
-        }
-        *into.borrow_mut() = Some(start(&restart));
-      });
-    },
-    move |app| mark_login_due(&marked, app),
+    move |_| start_restarting(&watched, into),
+    move |mut app| mark_login_due(&marked, app.as_mut()),
   );
   let heard = restarted.take().expect("on_reload restarts hot reload");
 
   let built = run_another_app(&views);
 
   assert_eq!((built.as_deref(), heard.borrow().as_slice()), (Some(COMPILED), [].as_slice()));
+}
+
+/// Runs an app whose build closure calls `build` on a host that keeps it past the run, and returns
+/// it: its runner drops when it does.
+fn run_kept(build: impl FnOnce(&mut UiTree) + 'static) -> Box<dyn AppHandler> {
+  let kept = Rc::new(RefCell::new(None));
+  let into = Rc::clone(&kept);
+  run_app(build, move |app| *into.borrow_mut() = Some(app));
+  kept.take().expect("the host keeps the app")
+}
+
+/// Runs an app that starts hot reload on `views` as it builds, kept past the run.
+fn run_kept_watching(views: &Path) -> Box<dyn AppHandler> {
+  let watched = views.to_path_buf();
+  run_kept(move |_| {
+    start(&watched);
+  })
+}
+
+/// What the status line of a login view built on the current thread says.
+fn login_status() -> String {
+  let mut tree = UiTree::new();
+  let login = LoginView::create(&mut tree);
+  status(&tree, login)
+}
+
+// Only the runner of an app that started hot reload holds it: with two apps kept on the thread, the
+// runner of the later one, which started none, leaves the earlier one's service when it drops, and
+// the earlier runner still ends it.
+#[test]
+fn a_runner_of_an_app_that_started_no_hot_reload_leaves_it_alone() {
+  let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+  let first = run_kept_watching(&views);
+
+  drop(run_kept(|_| {}));
+  let kept = login_status();
+  drop(first);
+
+  assert_eq!((kept.as_str(), login_status().as_str()), ("From file", COMPILED));
+}
+
+// The same when the earlier app's `on_reload` started hot reload again while it ran: the new service
+// stays with the runner that held the one it replaced, not with the next app's.
+#[test]
+fn hot_reload_restarted_by_on_reload_stays_with_its_runner() {
+  let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+  let watched = views.clone();
+  let mut first = run_kept(move |_| start_restarting(&watched, Rc::default()));
+  mark_login_due(&views, first.as_mut());
+
+  drop(run_kept(|_| {}));
+  let kept = login_status();
+  drop(first);
+
+  assert_eq!((kept.as_str(), login_status().as_str()), ("From file", COMPILED));
+}
+
+// A later app that starts hot reload again takes the hold: the earlier app's runner leaves the later
+// one's service when it drops, and the later runner ends it.
+#[test]
+fn an_earlier_runner_leaves_a_later_runners_hot_reload_alone() {
+  let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+  let first = run_kept_watching(&views);
+  let second = run_kept_watching(&views);
+
+  drop(first);
+  let kept = login_status();
+  drop(second);
+
+  assert_eq!((kept.as_str(), login_status().as_str()), ("From file", COMPILED));
 }

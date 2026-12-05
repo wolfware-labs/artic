@@ -50,6 +50,9 @@ thread_local! {
   static SERVICE: RefCell<Option<Service>> = const { RefCell::new(None) };
   /// The token of the runner whose drop ends the UI thread's service, if one holds it.
   static OWNER: Cell<Option<u64>> = const { Cell::new(None) };
+  /// Whether [`start_service`] ran on the UI thread since a runner last registered there, or since
+  /// a runner's after-drain hook last ran: the app being built started hot reload.
+  static STARTED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Puts the service watching `dir` on the current thread, in place of the last one, or none when
@@ -69,6 +72,7 @@ pub(super) fn start_service(namespaces: NamespaceMap, dir: Option<&Path>, on_rel
     }
   };
   SERVICE.with(|current| current.replace(service));
+  STARTED.set(true);
 }
 
 /// Starts the service as [`HotReload::start`](super::HotReload::start) does: on no folder in a
@@ -77,14 +81,17 @@ pub(super) fn start(namespaces: NamespaceMap, dir: Option<&Path>, on_reload: imp
   start_service(namespaces, dir.filter(|_| cfg!(debug_assertions)), Box::new(on_reload));
 }
 
-/// Registers [`reload_due`] as `runner`'s after-drain hook, which makes the runner the thread's
-/// hot reload's owner, so dropping it ends the service then current: the one the app's build
-/// closure started, or any that replaced it while the runner ran.
+/// Registers [`reload_due`] as `runner`'s after-drain hook. When the app's build closure started
+/// hot reload, the runner becomes its owner, so dropping it ends the service then current: the one
+/// the build closure started, or any that replaced it while the runner ran. The runner of an app
+/// that started none holds nothing. Hot reload started while a runner runs, as by `on_reload`, stays
+/// with the runner that holds it, since every runner's hook clears the record of the start.
 pub(crate) fn register<R: Renderer>(runner: &mut Runner<R>) {
-  let owner = Owner::new();
+  let owner = STARTED.replace(false).then(Owner::new);
   runner.hooks().after_drain(move |tree| {
     let _ = &owner;
     reload_due(tree);
+    STARTED.set(false);
   });
 }
 
