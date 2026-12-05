@@ -728,7 +728,7 @@ The UI is single-threaded by construction: the tree, signals, and view-models ar
 
 ### Dispatcher
 
-- `Dispatcher::post_local(f: impl FnOnce())` queues a task on the current thread, the UI thread. `Dispatcher::post(f: impl FnOnce() + Send + 'static)` takes a task from any thread for the thread that installed the wake hook with `Dispatcher::set_wake`, which the runner does with the host's `Waker` when the loop starts, and calls the hook, which wakes the event loop; the next drain runs it.
+- `Dispatcher::post_local(f: impl FnOnce())` queues a task on the current thread, the UI thread. `Dispatcher::post(f: impl FnOnce() + Send + 'static)` takes a task from any thread for the thread that installed the wake hook with `Dispatcher::set_wake`, which the runner does with the host's `Waker` when the loop starts, and calls the hook, which wakes the event loop; the next drain runs it. `set_wake` returns a `WakeHook` that removes the hook when it drops, unless a later `set_wake` replaced it; the runner holds it until it drops, and tasks posted while no hook is installed wait for the next thread that installs one.
 - Priorities, futures, blocking work and timers, below, come with #79.
 - Priorities: `Input > Render > Normal > Background` (background runs only when idle; used for virtualization prefetch).
 - `Dispatcher::spawn(fut: impl Future + 'static)` runs a `!Send` future on the UI executor: polled inside the event loop, wakes via the proxy. This is where async commands and async handlers run.

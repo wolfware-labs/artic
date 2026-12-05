@@ -12,7 +12,7 @@ use artic_layout::text::{
   FontFamily, GlyphRun, Line, Paragraph, ParagraphStyle, StyledText, TextEngine, TextLimits, TextStyle,
 };
 use artic_layout::{ArrangeCx, Layoutable, MeasureCx};
-use artic_platform::{Accessibility, DisplayId, HostContext, SurfaceInfo, WindowDesc, Windows};
+use artic_platform::{Accessibility, DisplayId, HostContext, Runner, SurfaceInfo, WindowDesc, Windows};
 use artic_render::{
   Color, Layers, PhysicalSize, PixelBuffer, PixelFormat, RenderError, Renderer, Scene, SceneBuilder, SurfaceId, SurfaceView,
   Target, TargetKind,
@@ -312,6 +312,14 @@ pub fn application(tree: &mut UiTree, surfaces: &[(&str, NodeId)]) -> (NodeId, V
     })
     .collect();
   (application, nodes)
+}
+
+/// A runner over a one-window tree drawing with `renderer`.
+pub fn one_window(renderer: Counter) -> Runner<Counter> {
+  let mut tree = UiTree::new();
+  let (root, _) = column(&mut tree, &[]);
+  let (application, _) = application(&mut tree, &[("main", root)]);
+  Runner::new(tree, renderer, Box::new(engine()), application)
 }
 
 /// The Surface element of `node`.

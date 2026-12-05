@@ -4,9 +4,8 @@
 mod common;
 
 use artic_core::dispatcher::Dispatcher;
-use artic_core::tree::UiTree;
-use artic_platform::{AppHandler, Runner, Waker};
-use common::{Context, Counter, application, column, engine};
+use artic_platform::{AppHandler, Waker};
+use common::{Context, Counter, one_window};
 use pretty_assertions::assert_eq;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -16,10 +15,7 @@ use std::thread;
 // loop calls it back.
 #[test]
 fn post_from_another_thread_wakes_the_loop_and_runs() {
-  let mut tree = UiTree::new();
-  let (root, _) = column(&mut tree, &[]);
-  let (application, _) = application(&mut tree, &[("main", root)]);
-  let mut runner = Runner::new(tree, Counter::default(), Box::new(engine()), application);
+  let mut runner = one_window(Counter::default());
   let mut cx = Context::default();
   let wakes = Arc::new(AtomicUsize::new(0));
   let waker_wakes = Arc::clone(&wakes);

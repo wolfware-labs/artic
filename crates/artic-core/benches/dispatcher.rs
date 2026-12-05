@@ -10,6 +10,10 @@
 //
 // The bench installs its own wake hook, since under CodSpeed each bench runs in a process of its
 // own, and checks once, before it's timed, that a batch runs every task and wakes once per post.
+//
+// `set_wake` times what a runner pays for the hook over its life: installing a hook that holds a
+// waker's captures, and dropping it, which removes the hook and releases them. It checks once,
+// before it's timed, that the drop releases them.
 
 use artic_core::dispatcher::Dispatcher;
 use criterion::{Criterion, criterion_group, criterion_main};
@@ -35,7 +39,7 @@ fn post_batch(ran: &Arc<AtomicU64>) {
 fn post(c: &mut Criterion) {
   let wakes = Arc::new(AtomicU64::new(0));
   let hook_wakes = Arc::clone(&wakes);
-  Dispatcher::set_wake(move || {
+  let _hook = Dispatcher::set_wake(move || {
     hook_wakes.fetch_add(1, Ordering::Relaxed);
   });
   let ran = Arc::new(AtomicU64::new(0));
@@ -48,5 +52,24 @@ fn post(c: &mut Criterion) {
   group.finish();
 }
 
-criterion_group!(dispatcher, post);
+/// Installs a hook holding `captures` and drops it.
+fn install_and_drop(captures: &Arc<AtomicU64>) {
+  let captures = Arc::clone(captures);
+  drop(Dispatcher::set_wake(move || {
+    captures.fetch_add(1, Ordering::Relaxed);
+  }));
+}
+
+/// A wake hook installed and dropped, as a runner does over its life.
+fn set_wake(c: &mut Criterion) {
+  let captures = Arc::new(AtomicU64::new(0));
+  install_and_drop(&captures);
+  assert_eq!(Arc::strong_count(&captures), 1);
+
+  let mut group = c.benchmark_group("dispatcher");
+  group.bench_function("set_wake", |b| b.iter(|| install_and_drop(black_box(&captures))));
+  group.finish();
+}
+
+criterion_group!(dispatcher, post, set_wake);
 criterion_main!(dispatcher);

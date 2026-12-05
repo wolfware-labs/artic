@@ -11,7 +11,8 @@ use artic_layout::geometry::Size;
 use artic_platform::{AppHandler, Axes, Chrome, FrameStats, LogicalSize, Runner, SurfaceInfo, Waker, WindowDesc};
 use artic_render::SurfaceId;
 use common::{
-  Context, Counter, Leaf, LeafHandles, Recorder, Wrap, application, column, engine, info, label, leaf, pixels, surface, target,
+  Context, Counter, Leaf, LeafHandles, Recorder, Wrap, application, column, engine, info, label, leaf, one_window, pixels,
+  surface, target,
 };
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
@@ -545,14 +546,6 @@ impl Host for HandlesOnly {
   fn run(self, _app: impl AppHandler + 'static) -> Result<(), std::convert::Infallible> {
     panic!("a host with a mismatched renderer must not start");
   }
-}
-
-/// A runner over a one-window tree drawing with `renderer`.
-fn one_window(renderer: Counter) -> Runner<Counter> {
-  let mut tree = UiTree::new();
-  let (root, _) = column(&mut tree, &[]);
-  let (application, _) = application(&mut tree, &[("main", root)]);
-  Runner::new(tree, renderer, Box::new(engine()), application)
 }
 
 // A frame that fails to render ends the loop, and `run` returns the error.

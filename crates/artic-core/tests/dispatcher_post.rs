@@ -32,7 +32,7 @@ fn post_from_another_thread(task: impl FnOnce() + Send + 'static) {
 #[test]
 fn posted_task_runs_on_the_owning_thread_before_later_local_tasks() {
   let _turn = take_turn();
-  Dispatcher::set_wake(|| {});
+  let _hook = Dispatcher::set_wake(|| {});
   let log = Log::default();
   let later = append(&log, "local, posted while running");
   let first = append(&log, "local, queued before");
@@ -55,7 +55,7 @@ fn posted_task_runs_on_the_owning_thread_before_later_local_tasks() {
 #[test]
 fn another_threads_run_pending_leaves_posted_tasks_queued() {
   let _turn = take_turn();
-  Dispatcher::set_wake(|| {});
+  let _hook = Dispatcher::set_wake(|| {});
   let log = Log::default();
   post_from_another_thread(append(&log, "posted"));
 
@@ -71,7 +71,7 @@ fn another_threads_run_pending_leaves_posted_tasks_queued() {
 #[test]
 fn task_posted_while_the_queue_runs_runs_in_the_same_call() {
   let _turn = take_turn();
-  Dispatcher::set_wake(|| {});
+  let _hook = Dispatcher::set_wake(|| {});
   let log = Log::default();
   let posted = append(&log, "posted while running");
   Dispatcher::post_local(move || Dispatcher::post(posted));
@@ -90,7 +90,7 @@ fn wake_hook_runs_once_per_post_and_may_post_again() {
   let wakes = Arc::new(AtomicUsize::new(0));
   let hook_wakes = Arc::clone(&wakes);
   let hook_log = Arc::clone(&log);
-  Dispatcher::set_wake(move || {
+  let _hook = Dispatcher::set_wake(move || {
     if hook_wakes.fetch_add(1, Ordering::Relaxed) == 0 {
       Dispatcher::post(append(&hook_log, "posted by the hook"));
     }
@@ -117,7 +117,7 @@ fn task_posted_before_any_wake_hook_waits_for_the_first() {
     Dispatcher::run_pending();
     assert!(log.lock().unwrap().is_empty(), "a posted task ran before any wake hook");
 
-    Dispatcher::set_wake(|| {});
+    let _hook = Dispatcher::set_wake(|| {});
     assert!(log.lock().unwrap().is_empty(), "installing the hook ran a posted task");
     Dispatcher::run_pending();
     assert_eq!(*log.lock().unwrap(), ["posted"]);
@@ -127,4 +127,66 @@ fn task_posted_before_any_wake_hook_waits_for_the_first() {
     "task_posted_before_any_wake_hook_waits_for_the_first",
     NO_HOOK_CHILD,
   ));
+}
+
+// Dropping the hook removes it: a later post doesn't call it, and the hook's captures are released.
+#[test]
+fn dropping_the_hook_stops_its_wakes_and_releases_its_captures() {
+  let _turn = take_turn();
+  let wakes = Arc::new(AtomicUsize::new(0));
+  let hook_wakes = Arc::clone(&wakes);
+  let hook = Dispatcher::set_wake(move || {
+    hook_wakes.fetch_add(1, Ordering::Relaxed);
+  });
+
+  drop(hook);
+  assert_eq!(Arc::strong_count(&wakes), 1, "the dropped hook still holds its captures");
+  let log = Log::default();
+  post_from_another_thread(append(&log, "posted"));
+
+  assert_eq!(wakes.load(Ordering::Relaxed), 0);
+  let _next = Dispatcher::set_wake(|| {});
+  Dispatcher::run_pending();
+}
+
+// Dropping a hook that a later `set_wake` replaced leaves the later hook and its thread in place.
+#[test]
+fn dropping_a_replaced_hook_leaves_the_newer_one() {
+  let _turn = take_turn();
+  let older = Dispatcher::set_wake(|| {});
+  let wakes = Arc::new(AtomicUsize::new(0));
+  let hook_wakes = Arc::clone(&wakes);
+  let _newer = Dispatcher::set_wake(move || {
+    hook_wakes.fetch_add(1, Ordering::Relaxed);
+  });
+
+  drop(older);
+  let log = Log::default();
+  post_from_another_thread(append(&log, "posted"));
+  Dispatcher::run_pending();
+
+  assert_eq!(wakes.load(Ordering::Relaxed), 1);
+  assert_eq!(*log.lock().unwrap(), ["posted"]);
+}
+
+// A task posted after the hook dropped waits, even on the thread that held it, and runs on the
+// thread of the next hook, at its next `run_pending`.
+#[test]
+fn task_posted_after_the_hook_dropped_waits_for_the_next_hook() {
+  let _turn = take_turn();
+  drop(Dispatcher::set_wake(|| {}));
+  let log = Log::default();
+  post_from_another_thread(append(&log, "posted"));
+
+  Dispatcher::run_pending();
+  assert!(log.lock().unwrap().is_empty(), "a posted task ran with no hook installed");
+
+  let next_log = Arc::clone(&log);
+  thread::spawn(move || {
+    let _hook = Dispatcher::set_wake(|| {});
+    Dispatcher::run_pending();
+    assert_eq!(*next_log.lock().unwrap(), ["posted"]);
+  })
+  .join()
+  .unwrap();
 }

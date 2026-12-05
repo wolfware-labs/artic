@@ -31,7 +31,8 @@
 //! fills that thread's own queue, which the UI never runs. Work from other threads reaches the UI
 //! through [`Dispatcher::post`], which takes only `Send` tasks: they wait in one process-wide queue
 //! for the thread that installed the wake hook with [`Dispatcher::set_wake`], the UI thread, whose
-//! next `run_pending` runs them. Each post calls the hook, which wakes the UI thread's loop.
+//! next `run_pending` runs them. Each post calls the hook, which wakes the UI thread's loop, until
+//! the [`WakeHook`] it returned drops.
 
 use crate::defer::defer;
 use crate::reactive::flush_effects;
@@ -50,12 +51,14 @@ struct Posted {
   tasks: VecDeque<SendTask>,
   wake: Option<Wake>,
   owner: Option<ThreadId>,
+  installs: u64,
 }
 
 static POSTED: Mutex<Posted> = Mutex::new(Posted {
   tasks: VecDeque::new(),
   wake: None,
   owner: None,
+  installs: 0,
 });
 
 /// Locks the posted queue. A panic can't leave it half changed, since no code runs under the lock
@@ -125,8 +128,9 @@ impl Dispatcher {
   ///
   /// The task runs on the thread that installed the hook with [`set_wake`](Dispatcher::set_wake),
   /// in that thread's next [`run_pending`](Dispatcher::run_pending), after the tasks already in its
-  /// queue. Until a hook is installed, posted tasks wait. The hook runs after the task is queued and
-  /// the queue released, on the posting thread, so a hook may post again.
+  /// queue. While no hook is installed, before the first or after one drops, posted tasks wait. The
+  /// hook runs after the task is queued and the queue released, on the posting thread, so a hook
+  /// may post again.
   ///
   /// The task must be `Send`, so it can't carry the tree, signals or anything else that belongs to
   /// the UI thread:
@@ -146,7 +150,7 @@ impl Dispatcher {
   /// use std::sync::Arc;
   /// use std::sync::atomic::{AtomicBool, Ordering};
   ///
-  /// Dispatcher::set_wake(|| {});
+  /// let _hook = Dispatcher::set_wake(|| {});
   /// let done = Arc::new(AtomicBool::new(false));
   /// let done_in_task = Arc::clone(&done);
   /// std::thread::spawn(move || Dispatcher::post(move || done_in_task.store(true, Ordering::Relaxed)))
@@ -168,12 +172,20 @@ impl Dispatcher {
   }
 
   /// Makes the current thread the one that runs tasks [`post`](Dispatcher::post)ed from any thread,
-  /// and `wake` the hook each post calls to wake its loop. The runner calls it with the host's
-  /// waker when the loop starts; a later call replaces both the hook and the thread.
-  pub fn set_wake(wake: impl Fn() + Send + Sync + 'static) {
+  /// and `wake` the hook each post calls to wake its loop, until the returned [`WakeHook`] drops.
+  /// The runner calls it with the host's waker when the loop starts and holds the hook while it
+  /// lives; a later call replaces both the hook and the thread.
+  ///
+  /// Once the hook drops, posts wake no one and their tasks wait, with any the thread didn't run,
+  /// for the next thread that installs a hook, whose next `run_pending` runs them.
+  pub fn set_wake(wake: impl Fn() + Send + Sync + 'static) -> WakeHook {
     let mut posted = posted();
     posted.wake = Some(Arc::new(wake));
     posted.owner = Some(thread::current().id());
+    posted.installs += 1;
+    WakeHook {
+      install: posted.installs,
+    }
   }
 
   /// Runs the current thread's tasks in the order they were posted, flushing effects after each one,
@@ -236,6 +248,31 @@ impl Dispatcher {
   #[must_use]
   pub fn is_idle() -> bool {
     QUEUE.with(|queue| queue.tasks.borrow().is_empty())
+  }
+}
+
+/// The wake hook [`Dispatcher::set_wake`] installed, removed when this drops.
+///
+/// Dropping it removes the hook and the thread that runs posted tasks, unless a later `set_wake`
+/// replaced them, and drops the hook outside the queue's lock, so the hook's captures may post.
+/// Tasks posted after it drops, and those its thread didn't run, wait for the next hook.
+#[derive(Debug)]
+#[must_use = "the hook is removed when this drops"]
+pub struct WakeHook {
+  install: u64,
+}
+
+impl Drop for WakeHook {
+  fn drop(&mut self) {
+    let wake = {
+      let mut posted = posted();
+      if posted.installs != self.install {
+        return;
+      }
+      posted.owner = None;
+      posted.wake.take()
+    };
+    drop(wake);
   }
 }
 
