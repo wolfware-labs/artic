@@ -1,9 +1,5 @@
 // What view hot reload costs the UI thread, with the service started on a temporary views folder:
 //
-// - `start`: starting the service on an empty folder: the loader's registry, the watcher and its
-//   thread, and the end of the service it replaces.
-// - `start_scan`: the same on a folder of 100 views, which the service reads once to map each
-//   view's code type to its file, so the difference to `start` is the scan.
 // - `idle_settle`: the end of a host call in an app that runs hot reload with nothing due: the
 //   runner's settle with the facade's after-drain hook, which finds no file to load.
 // - `reload`: the UI thread's side of one reload: the posted task's `mark_due`, through the
@@ -14,8 +10,9 @@
 // - `debounce`: the watcher thread's bookkeeping for a burst of 100 changed files, each recorded,
 //   then all taken once due, through the `testing` feature's `xaml::testing::Debounce`.
 //
-// A code type's `create` under hot reload, `create_watched` and `create_unwatched`, is in the fixture
-// app's `hot_reload` bench, which has code types.
+// Starting the service, on an empty folder and on one of 100 views, and a code type's `create` under
+// hot reload, `create_watched` and `create_unwatched`, are in the fixture app's `hot_reload` bench,
+// which has code types.
 //
 // The views are the compiler's card fixture, a border holding a text block. The loader is built
 // once, by `testing::start`, as an app's is by `HotReload::start`, which watches nothing in the
@@ -24,17 +21,16 @@
 //   cargo bench -p artic --bench xaml_hot_reload -- --save-baseline main
 //   cargo bench -p artic --bench xaml_hot_reload -- --baseline main
 //
-// Each bench checks once, before it's timed, that the start leaves a watcher thread running, the idle
-// settle that it hands `on_reload` nothing and the reload that it hands it the card, the debounce
-// that no file is due before its interval and every one is after it, and the event that one view
-// changed.
+// Each bench checks once, before it's timed, the idle settle that it hands `on_reload` nothing and
+// the reload that it hands it the card, the debounce that no file is due before its interval and
+// every one is after it, and the event that one view changed.
 
 use artic::element::Application;
 use artic::render::TargetKind;
 use artic::xaml::namespaces;
 use artic::xaml::testing::{self, Debounce, changed_views, mark_due};
 use artic_platform::{AppHandler, Host, Waker};
-use common::{Blank, Idle, reaches};
+use common::{Blank, Idle};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use notify::event::{DataChange, Event, EventKind, ModifyKind};
 use std::cell::Cell;
@@ -48,34 +44,6 @@ use std::time::{Duration, Instant};
 mod common;
 
 const BORDER: &str = include_str!("../../artic-xaml-lang/tests/fixtures/border.xaml");
-
-/// The number of views in the scanned folder.
-const VIEWS: usize = 100;
-
-/// Starts the service on `views` as an app does, with an `on_reload` that is never called.
-fn start(views: &Path) {
-  testing::start(namespaces(), Some(views), |_, _| panic!("nothing is saved"));
-}
-
-/// Starting the service on an empty folder, and on one that holds `VIEWS` views.
-fn starting(c: &mut Criterion) {
-  let empty = tempfile::tempdir().expect("a temporary folder");
-  let full = tempfile::tempdir().expect("a temporary folder");
-  for index in 0..VIEWS {
-    std::fs::write(full.path().join(format!("view{index}.xaml")), BORDER).expect("a view file");
-  }
-  assert_eq!(std::fs::read_dir(full.path()).expect("the folder").count(), VIEWS);
-  for views in [empty.path(), full.path()] {
-    start(views);
-    assert!(reaches(1, testing::watchers), "{} running", testing::watchers());
-  }
-
-  let mut group = c.benchmark_group("xaml_hot_reload");
-  for (name, views) in [("start", empty.path()), ("start_scan", full.path())] {
-    group.bench_function(name, |b| b.iter(|| start(black_box(views))));
-  }
-  group.finish();
-}
 
 /// A host with no windows whose loop times, as `name`, `step` and then the app's `woken`, after one
 /// round that checks `on_reload` heard of `reloads` views.
@@ -216,5 +184,5 @@ fn debounce(c: &mut Criterion) {
   group.finish();
 }
 
-criterion_group!(benches, starting, idle_settle, reload, debounce, changed);
+criterion_group!(benches, idle_settle, reload, debounce, changed);
 criterion_main!(benches);
