@@ -217,10 +217,20 @@ fn run_watching(
   artic::run(host, Blank, app).expect("the run ends");
 }
 
-/// Writes `text` to `file` `times` times, 10 ms apart.
+/// Saves `file` as `text` the way editors do: writes a file beside it that isn't a view, then renames
+/// it over `file`. A plain write truncates the file first, which the watcher can report apart from
+/// the write, and the view then loads empty.
+fn save(file: &Path, text: &str) {
+  let mut saving = file.as_os_str().to_owned();
+  saving.push(".saving");
+  std::fs::write(&saving, text).expect("the view's new text");
+  std::fs::rename(&saving, file).expect("the view saved");
+}
+
+/// Saves `file` as `text` `times` times, 10 ms apart.
 fn write_rapidly(file: &Path, text: &str, times: usize) {
   for _ in 0..times {
-    std::fs::write(file, text).expect("a view file");
+    save(file, text);
     thread::sleep(Duration::from_millis(10));
   }
 }
@@ -388,7 +398,7 @@ fn removing_a_link_to_a_subfolder_keeps_it_watched() {
     move |main, seen| {
       std::fs::remove_file(&link).expect("the link");
       thread::sleep(QUIET);
-      std::fs::write(real.join("card.xaml"), card(1)).expect("a view file");
+      save(&real.join("card.xaml"), &card(1));
       main.run_until(DEADLINE, || !seen.borrow().is_empty());
 
       let seen = seen.borrow();
@@ -410,9 +420,9 @@ fn two_marks_before_a_drain_reload_once() {
     &views,
     |_, _| {},
     move |main, seen| {
-      std::fs::write(&card_file, card(1)).expect("a view file");
+      save(&card_file, &card(1));
       thread::sleep(QUIET);
-      std::fs::write(&card_file, card(2)).expect("a view file");
+      save(&card_file, &card(2));
       thread::sleep(QUIET);
       main.run_until(DEADLINE, || !seen.borrow().is_empty());
       main.run_until(QUIET, || false);
@@ -438,7 +448,7 @@ fn a_mark_for_a_folder_no_longer_watched_is_ignored() {
     &views,
     |_, _| {},
     move |main, seen| {
-      std::fs::write(&card_file, card(1)).expect("a view file");
+      save(&card_file, &card(1));
       thread::sleep(QUIET);
       HotReload::start(namespaces(), Some(&other), move |_, _| counted.set(counted.get() + 1));
       main.run_until(QUIET + QUIET, || false);
@@ -497,8 +507,8 @@ fn on_reload_may_stop_hot_reload() {
     &views,
     |_, _| HotReload::start(namespaces(), None::<&Path>, |_, _| panic!("nothing loads")),
     move |main, seen| {
-      std::fs::write(&first, card(1)).expect("a view file");
-      std::fs::write(&second, card(2)).expect("a view file");
+      save(&first, &card(1));
+      save(&second, &card(2));
       thread::sleep(QUIET);
       main.run_until(QUIET + QUIET, || false);
 
@@ -527,8 +537,8 @@ fn on_reload_restarting_hot_reload_ends_the_batch() {
       });
     },
     move |main, seen| {
-      std::fs::write(&first, card(1)).expect("a view file");
-      std::fs::write(&second, card(2)).expect("a view file");
+      save(&first, &card(1));
+      save(&second, &card(2));
       thread::sleep(QUIET);
       main.run_until(QUIET + QUIET, || false);
 
