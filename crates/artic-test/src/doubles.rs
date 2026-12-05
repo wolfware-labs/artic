@@ -1,5 +1,5 @@
-//! Stand-ins for the seams that do nothing, for tests and benches that run an app without drawing
-//! or asking its host for anything.
+//! A renderer and a host context that do nothing, for tests and benches that run an app without
+//! drawing or asking its host for anything.
 
 use artic_platform::HostContext;
 use artic_render::{RenderError, Renderer, Scene, SurfaceId, SurfaceView, TargetKind};
@@ -28,4 +28,16 @@ impl HostContext for Idle {
   fn request_frame(&mut self, _surface: SurfaceId) {}
 
   fn exit(&mut self) {}
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  // The blank renderer draws on pixel buffers only.
+  #[test]
+  fn blank_accepts_only_pixels() {
+    assert!(Blank.accepts(TargetKind::Pixels));
+    assert!(!Blank.accepts(TargetKind::Handles) && !Blank.accepts(TargetKind::Custom));
+  }
 }
