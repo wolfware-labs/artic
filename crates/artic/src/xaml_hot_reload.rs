@@ -53,7 +53,8 @@ pub struct HotReload;
 impl HotReload {
   /// Starts watching `dir` and everything under it, links to folders aside, on the current thread,
   /// the UI thread, loading views with the URIs of `namespaces` and handing each reload to
-  /// `on_reload`. A later call replaces this one and stops its watcher.
+  /// `on_reload`. A later call replaces this one and stops its watcher. The service, and any that
+  /// replaces it while the app runs, lasts as long as the runner of the app that started it.
   ///
   /// A link in `dir` to a file outside it is a view, but on Linux, macOS and Windows a save to that
   /// file doesn't hot reload: the OS reports the write against the file's own folder, which isn't

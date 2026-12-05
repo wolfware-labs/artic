@@ -25,7 +25,7 @@ use artic_registry::UiType;
 use artic_render::Renderer;
 use notify::event::{ModifyKind, RenameMode};
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -42,9 +42,14 @@ static NEXT_SERVICE: AtomicU64 = AtomicU64::new(0);
 
 type OnReload = Box<dyn FnMut(&mut UiTree, Reload)>;
 
+/// The token of the next runner to hold a thread's hot reload.
+static NEXT_OWNER: AtomicU64 = AtomicU64::new(0);
+
 thread_local! {
   /// The UI thread's service, from the last [`start_service`].
   static SERVICE: RefCell<Option<Service>> = const { RefCell::new(None) };
+  /// The token of the runner whose drop ends the UI thread's service, if one holds it.
+  static OWNER: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 /// Puts the service watching `dir` on the current thread, in place of the last one, or none when
@@ -72,9 +77,45 @@ pub(super) fn start(namespaces: NamespaceMap, dir: Option<&Path>, on_reload: imp
   start_service(namespaces, dir.filter(|_| cfg!(debug_assertions)), Box::new(on_reload));
 }
 
-/// Registers [`reload_due`] as `runner`'s after-drain hook.
+/// Registers [`reload_due`] as `runner`'s after-drain hook, which makes the runner the thread's
+/// hot reload's owner, so dropping it ends the service then current: the one the app's build
+/// closure started, or any that replaced it while the runner ran.
 pub(crate) fn register<R: Renderer>(runner: &mut Runner<R>) {
-  runner.hooks().after_drain(reload_due);
+  let owner = Owner::new();
+  runner.hooks().after_drain(move |tree| {
+    let _ = &owner;
+    reload_due(tree);
+  });
+}
+
+/// A runner's hold on the thread's hot reload, by its token: dropping it ends the current service,
+/// unless a later runner on the thread has taken the hold since.
+struct Owner {
+  token: u64,
+}
+
+impl Owner {
+  /// Takes the hold on the current thread's hot reload with a new token.
+  fn new() -> Owner {
+    let token = NEXT_OWNER.fetch_add(1, Ordering::Relaxed);
+    OWNER.set(Some(token));
+    Owner { token }
+  }
+}
+
+impl Drop for Owner {
+  fn drop(&mut self) {
+    let _ = OWNER.try_with(|owner| {
+      if owner.get() != Some(self.token) {
+        return None;
+      }
+      owner.set(None);
+      SERVICE
+        .try_with(|service| service.try_borrow_mut().ok()?.take())
+        .ok()
+        .flatten()
+    });
+  }
 }
 
 /// Why hot reload can't start on a folder: which step failed, with its cause.

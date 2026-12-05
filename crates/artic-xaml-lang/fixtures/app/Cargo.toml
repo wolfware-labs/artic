@@ -29,6 +29,7 @@ artic-xaml-compiler-fixture-docking = { path = "../docking" }
 [dev-dependencies]
 artic = { workspace = true, features = ["xaml-runtime"] }
 artic-core.workspace = true
+artic-platform.workspace = true
 artic-registry.workspace = true
 criterion.workspace = true
 log.workspace = true

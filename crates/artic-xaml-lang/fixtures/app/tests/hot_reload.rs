@@ -5,7 +5,9 @@
 //
 // The tests drive the service's UI-thread side directly, with `testing::mark_due` and
 // `testing::reload_due`, in place of a runner and a watcher; the watcher and the runner are the
-// facade's own tests. Hot reload runs in debug builds only, so the file builds in them alone.
+// facade's own tests, but for the service ending with the runner of the app that started it, which
+// runs apps on a host with no windows. Hot reload runs in debug builds only, so the file builds in
+// them alone.
 // The fixture's default `hot-reload` feature builds it, so `cargo test -p artic-xaml-compiler-fixture-app`
 // runs it, and `--no-default-features` skips it.
 
@@ -14,12 +16,16 @@
 use artic::UiType as _;
 use artic::controls::TextBlock;
 use artic::core::tree::{Handle, TreeKind, UiTree};
+use artic::element::Application;
+use artic::render::{RenderError, Renderer, Scene, SurfaceId, SurfaceView, TargetKind};
 use artic::xaml::testing::{capture_logs, logged, mark_due, reload_due};
 use artic::xaml::{HotReload, Reload, namespaces};
+use artic_platform::{AppHandler, Host, HostContext, Waker};
 use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
 use artic_xaml_compiler_fixture_app::views::login::LoginView;
 use log::Level;
 use std::cell::{Cell, RefCell};
+use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use tempfile::TempDir;
@@ -689,4 +695,125 @@ fn a_report_made_while_on_reload_reports_is_delivered_after_it_returns() {
     *events.borrow(),
     ["signin.xaml in", "signin.xaml out", "signin.xaml in", "signin.xaml out"]
   );
+}
+
+/// A renderer that draws nothing, on pixel buffers.
+struct Blank;
+
+impl Renderer for Blank {
+  fn accepts(&self, kind: TargetKind) -> bool {
+    kind == TargetKind::Pixels
+  }
+
+  fn render(&mut self, _scene: &Scene, _surface: SurfaceView<'_>) -> Result<(), RenderError> {
+    Ok(())
+  }
+
+  fn surface_lost(&mut self, _surface: SurfaceId) {}
+}
+
+/// A host context with no capabilities, which nothing is asked of.
+struct Idle;
+
+impl HostContext for Idle {
+  fn request_frame(&mut self, _surface: SurfaceId) {}
+
+  fn exit(&mut self) {}
+}
+
+/// A host with no windows that starts the app, then hands it to `script` and returns.
+struct Scripted<F> {
+  script: F,
+}
+
+impl<F: FnOnce(&mut dyn AppHandler)> Host for Scripted<F> {
+  type Error = Infallible;
+
+  fn targets(&self) -> TargetKind {
+    TargetKind::Pixels
+  }
+
+  fn run(self, mut app: impl AppHandler + 'static) -> Result<(), Infallible> {
+    app.started(&mut Idle, Waker::new(|| {}));
+    (self.script)(&mut app);
+    Ok(())
+  }
+}
+
+/// Runs an app whose build closure calls `build`, then makes an application its root, on a host
+/// that hands it to `script`; the app's runner drops when the run ends.
+fn run_app(build: impl FnOnce(&mut UiTree) + 'static, script: impl FnOnce(&mut dyn AppHandler) + 'static) {
+  let app = artic::App::new(move |tree| {
+    build(tree);
+    Application::new().build(tree)
+  });
+  artic::run(Scripted { script }, Blank, app).expect("the run ends");
+}
+
+/// Marks the login view under `views` due, as the watcher reports it, and settles `app`.
+fn mark_login_due(views: &Path, app: &mut dyn AppHandler) {
+  mark_due(reported(views, "signin.xaml"));
+  app.woken(&mut Idle);
+}
+
+/// Runs another app on the thread, one that doesn't start hot reload: it creates the login view as
+/// it builds, then marks the login view under `views` due and settles. Returns what the view's
+/// status line says.
+fn run_another_app(views: &Path) -> Option<String> {
+  let built = Rc::new(RefCell::new(None));
+  let into = Rc::clone(&built);
+  let views = views.to_path_buf();
+  run_app(
+    move |tree| {
+      let login = LoginView::create(tree);
+      *into.borrow_mut() = Some(status(tree, login));
+    },
+    move |app| mark_login_due(&views, app),
+  );
+  built.take()
+}
+
+// Hot reload lasts as long as the runner of the app that started it: once that runner drops, a later
+// app on the thread that doesn't start it builds the code type compiled, and a save marked due while
+// it runs reaches no one.
+#[test]
+fn hot_reload_ends_with_the_runner_of_the_app_that_started_it() {
+  let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+  let started = Rc::new(RefCell::new(None));
+  let into = Rc::clone(&started);
+  let watched = views.clone();
+  run_app(move |_| *into.borrow_mut() = Some(start(&watched)), |_| {});
+  let heard = started.take().expect("the first app starts hot reload");
+
+  let built = run_another_app(&views);
+
+  assert_eq!((built.as_deref(), heard.borrow().as_slice()), (Some(COMPILED), [].as_slice()));
+}
+
+// The same for hot reload that the app's `on_reload` restarted: the runner's hold passes to the
+// service that replaces the one it held.
+#[test]
+fn hot_reload_restarted_by_on_reload_ends_with_the_runner() {
+  let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+  let restarted = Rc::new(RefCell::new(None));
+  let into = Rc::clone(&restarted);
+  let watched = views.clone();
+  let marked = views.clone();
+  run_app(
+    move |_| {
+      let restart = watched.clone();
+      HotReload::start(namespaces(), Some(&watched), move |tree, reload| {
+        if let Ok(view) = reload.result {
+          tree.free(view.root);
+        }
+        *into.borrow_mut() = Some(start(&restart));
+      });
+    },
+    move |app| mark_login_due(&marked, app),
+  );
+  let heard = restarted.take().expect("on_reload restarts hot reload");
+
+  let built = run_another_app(&views);
+
+  assert_eq!((built.as_deref(), heard.borrow().as_slice()), (Some(COMPILED), [].as_slice()));
 }

@@ -576,6 +576,7 @@ version = "0.1.0"
 dependencies = [
  "artic",
  "artic-core",
+ "artic-platform",
  "artic-registry",
  "artic-xaml-compiler-fixture-controls",
  "artic-xaml-compiler-fixture-docking",
