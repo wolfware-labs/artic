@@ -5,7 +5,7 @@
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 [![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://app.codspeed.io/wolfware-labs/artic?utm_source=badge)
 
-A cross-platform UI framework for Rust. Views are written in a UI language, XAML for now, all logic is Rust, and one scene model draws the same pixels on Windows, macOS, Linux, iOS, Android and the web.
+A cross-platform UI framework for Rust. Views are written in a UI language, XAML for now, all logic is Rust, and one scene model draws the same pixels on Windows, macOS, Linux, iOS, Android and the web (in browsers without WebGPU, a WebGL2 renderer draws it within the golden tests' tolerance).
 
 ## Goals
 
