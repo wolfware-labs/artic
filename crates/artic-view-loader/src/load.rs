@@ -120,19 +120,23 @@ pub fn code_type(
   };
   view_type(registry, &path)
     .map(|(info, _)| Some(info))
-    .map_err(Diagnostics::from)
+    .map_err(|problem| Diagnostics::from(*problem))
 }
 
 /// The code type `path` names in `registry` and the function that creates it from a view's nodes, or
 /// the problem when the registry doesn't hold it or can't build it from a view.
-fn view_type(registry: &Registry, path: &Text) -> Result<(&'static TypeInfo, FromView), Diagnostic> {
+fn view_type(registry: &Registry, path: &Text) -> Result<(&'static TypeInfo, FromView), Box<Diagnostic>> {
   let info = registry.type_by_rust_path(&path.text).ok_or_else(|| {
-    Diagnostic::error(path.span, format!("`{}` isn't a registered type", path.text))
-      .with_help("the code type's crate must be linked into the app")
+    Box::new(
+      Diagnostic::error(path.span, format!("`{}` isn't a registered type", path.text))
+        .with_help("the code type's crate must be linked into the app"),
+    )
   })?;
   let from_view = info.from_view.ok_or_else(|| {
-    Diagnostic::error(path.span, format!("`{}` isn't a view's code type", path.text))
-      .with_help("a code type is the struct `#[ui_class]` makes from this view")
+    Box::new(
+      Diagnostic::error(path.span, format!("`{}` isn't a view's code type", path.text))
+        .with_help("a code type is the struct `#[ui_class]` makes from this view"),
+    )
   })?;
   Ok((info, from_view))
 }
@@ -179,7 +183,7 @@ impl Build<'_> {
     let (info, from_view) = match view_type(registry, path) {
       Ok(found) => found,
       Err(problem) => {
-        self.diagnostics.push(problem);
+        self.diagnostics.push(*problem);
         return None;
       }
     };
