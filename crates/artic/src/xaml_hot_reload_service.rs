@@ -175,7 +175,15 @@ impl Service {
 /// are one file, kept by the path it was last found at.
 #[derive(Debug, Default)]
 struct CodeTypes {
-  files: HashMap<&'static str, Vec<PathBuf>>,
+  files: HashMap<&'static str, Vec<ViewFile>>,
+}
+
+/// A view file in the map: its path under the watched folder, and that path with its links resolved
+/// when it was last read, so telling two paths of one file apart takes no file system call.
+#[derive(Debug)]
+struct ViewFile {
+  path: PathBuf,
+  resolved: PathBuf,
 }
 
 impl CodeTypes {
@@ -192,18 +200,22 @@ impl CodeTypes {
   /// what it named before. Another file of that type that is no longer a file, as after a rename, is
   /// forgotten; when one that still is remains, the type has no one file, which is logged.
   fn set(&mut self, file: &Path, code_type: Option<&'static TypeInfo>) {
+    let resolved = canonical(file);
     self.files.retain(|_, files| {
-      files.retain(|known| !same_file(known, file));
+      files.retain(|known| known.path != file && known.resolved != resolved);
       !files.is_empty()
     });
     let Some(code_type) = code_type else {
       return;
     };
     let files = self.files.entry(code_type.rust_path).or_default();
-    files.retain(|known| known.is_file());
-    files.push(file.to_path_buf());
+    files.retain(|known| known.path.is_file());
+    files.push(ViewFile {
+      path: file.to_path_buf(),
+      resolved,
+    });
     if files.len() > 1 {
-      let named: Vec<_> = files.iter().map(|known| known.display().to_string()).collect();
+      let named: Vec<_> = files.iter().map(|known| known.path.display().to_string()).collect();
       log::warn!(
         "`{}` is the code type of several view files, {}; it builds compiled until one of them changes",
         code_type.rust_path,
@@ -217,11 +229,11 @@ impl CodeTypes {
   fn file_of(&self, rust_path: &str) -> Option<PathBuf> {
     let files = self.files.get(rust_path)?;
     if let [file] = files.as_slice() {
-      return Some(file.clone());
+      return Some(file.path.clone());
     }
-    let mut present = files.iter().filter(|file| file.is_file());
+    let mut present = files.iter().filter(|file| file.path.is_file());
     let file = present.next()?;
-    present.next().is_none().then(|| file.clone())
+    present.next().is_none().then(|| file.path.clone())
   }
 }
 

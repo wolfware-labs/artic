@@ -101,9 +101,16 @@ fn warnings() -> Vec<(Level, String)> {
   logged().into_iter().filter(|(level, _)| *level == Level::Warn).collect()
 }
 
-/// Marks `file` due and runs the runner's after-drain hook on `tree`.
-fn reload(tree: &mut UiTree, file: &Path) {
-  mark_due(std::fs::canonicalize(file).expect("a view file"));
+/// The path of `name` under `views` as the watcher reports it: under the folder's resolved path,
+/// which the service watches, with the rest as given, so a link there stays the link's path.
+fn reported(views: &Path, name: &str) -> PathBuf {
+  std::fs::canonicalize(views).expect("the views folder").join(name)
+}
+
+/// Marks the view `name` under `views` due, as the watcher reports it, and runs the runner's
+/// after-drain hook on `tree`.
+fn reload(tree: &mut UiTree, views: &Path, name: &str) {
+  mark_due(reported(views, name));
   reload_due(tree);
 }
 
@@ -164,7 +171,7 @@ fn a_file_saved_unparsable_stays_mapped_and_is_reported() {
   std::fs::write(views.join("signin.xaml"), "<UserControl").expect("a view file");
   let mut tree = UiTree::new();
 
-  reload(&mut tree, &views.join("signin.xaml"));
+  reload(&mut tree, &views, "signin.xaml");
   let broken = LoginView::create(&mut tree);
 
   assert_eq!(status(&tree, broken), COMPILED);
@@ -173,7 +180,7 @@ fn a_file_saved_unparsable_stays_mapped_and_is_reported() {
     [("signin.xaml".to_owned(), false), ("signin.xaml".to_owned(), false)]
   );
   std::fs::write(views.join("signin.xaml"), login("Fixed")).expect("a view file");
-  reload(&mut tree, &views.join("signin.xaml"));
+  reload(&mut tree, &views, "signin.xaml");
   let fixed = LoginView::create(&mut tree);
   assert_eq!(status(&tree, fixed), "Fixed");
 }
@@ -224,7 +231,7 @@ fn a_file_saved_with_an_unknown_code_type_stays_mapped_and_is_reported() {
   std::fs::write(views.join("signin.xaml"), unknown).expect("a view file");
   let mut tree = UiTree::new();
 
-  reload(&mut tree, &views.join("signin.xaml"));
+  reload(&mut tree, &views, "signin.xaml");
   let first = LoginView::create(&mut tree);
   let second = LoginView::create(&mut tree);
 
@@ -233,7 +240,7 @@ fn a_file_saved_with_an_unknown_code_type_stays_mapped_and_is_reported() {
   let reported = ("signin.xaml".to_owned(), false);
   assert_eq!(*heard.borrow(), [reported.clone(), reported.clone(), reported]);
   std::fs::write(views.join("signin.xaml"), login("Fixed")).expect("a view file");
-  reload(&mut tree, &views.join("signin.xaml"));
+  reload(&mut tree, &views, "signin.xaml");
   let fixed = LoginView::create(&mut tree);
   assert_eq!(status(&tree, fixed), "Fixed");
 }
@@ -297,7 +304,7 @@ fn a_save_under_a_linked_folder_reloads() {
   let heard = start(&link.join("views"));
   let mut tree = UiTree::new();
 
-  reload(&mut tree, &link.join("views/signin.xaml"));
+  reload(&mut tree, &link.join("views"), "signin.xaml");
 
   assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), true)]);
 }
@@ -316,6 +323,29 @@ fn a_view_and_a_link_to_it_are_one_file() {
   let built = LoginView::create(&mut tree);
 
   assert_eq!(status(&tree, built), "From file");
+  assert_eq!(warnings(), []);
+}
+
+// A link in the folder to a file outside it, replaced by a file of its own at the same path, is still
+// one view: the code type builds from the new file, with no warning that two files name it.
+#[cfg(unix)]
+#[test]
+fn a_link_replaced_by_a_file_is_one_view() {
+  capture_logs();
+  let (root, views) = folder(&[]);
+  let outside = root.path().join("signin.xaml");
+  std::fs::write(&outside, login("Outside")).expect("a view file");
+  std::os::unix::fs::symlink(&outside, views.join("signin.xaml")).expect("a link to the view file");
+  let heard = start(&views);
+  std::fs::remove_file(views.join("signin.xaml")).expect("the link");
+  std::fs::write(views.join("signin.xaml"), login("Inside")).expect("a view file");
+  let mut tree = UiTree::new();
+
+  reload(&mut tree, &views, "signin.xaml");
+  let built = LoginView::create(&mut tree);
+
+  assert_eq!(status(&tree, built), "Inside");
+  assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), true)]);
   assert_eq!(warnings(), []);
 }
 
@@ -353,7 +383,7 @@ fn a_folder_reached_through_a_link_is_one_file() {
   let mut tree = UiTree::new();
 
   std::fs::write(real.join("signin.xaml"), login("Saved")).expect("a view file");
-  mark_due(std::fs::canonicalize(&views).expect("the views folder").join("b/signin.xaml"));
+  mark_due(reported(&views, "b/signin.xaml"));
   reload_due(&mut tree);
   let built = LoginView::create(&mut tree);
 
@@ -374,10 +404,9 @@ fn a_save_reported_under_two_paths_of_one_file_reloads_once() {
   std::os::unix::fs::symlink(&real, views.join("b")).expect("a link to the subfolder");
   let heard = start(&views);
   let mut tree = UiTree::new();
-  let views = std::fs::canonicalize(&views).expect("the views folder");
 
-  mark_due(views.join("a/signin.xaml"));
-  mark_due(views.join("b/signin.xaml"));
+  mark_due(reported(&views, "a/signin.xaml"));
+  mark_due(reported(&views, "b/signin.xaml"));
   reload_due(&mut tree);
 
   assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), true)]);
@@ -395,7 +424,7 @@ fn a_linked_view_file_outside_the_folder_reloads() {
   let heard = start(&views);
   let mut tree = UiTree::new();
 
-  mark_due(std::fs::canonicalize(&views).expect("the views folder").join("signin.xaml"));
+  mark_due(reported(&views, "signin.xaml"));
   reload_due(&mut tree);
 
   assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), true)]);
@@ -417,7 +446,7 @@ fn a_reloaded_view_that_names_another_code_type_moves_the_map() {
   std::fs::write(views.join("signin.xaml"), app("From file")).expect("a view file");
   let mut tree = UiTree::new();
 
-  reload(&mut tree, &views.join("signin.xaml"));
+  reload(&mut tree, &views, "signin.xaml");
 
   assert!(loaded.get(), "the reload names the app's code type");
   let login = LoginView::create(&mut tree);
@@ -437,7 +466,7 @@ fn a_renamed_view_reloads_without_a_warning() {
   std::fs::write(views.join("renamed.xaml"), login("Renamed")).expect("a view file");
   let mut tree = UiTree::new();
 
-  reload(&mut tree, &views.join("renamed.xaml"));
+  reload(&mut tree, &views, "renamed.xaml");
 
   assert_eq!(*heard.borrow(), [("renamed.xaml".to_owned(), true)]);
   let built = LoginView::create(&mut tree);
@@ -471,12 +500,12 @@ fn two_files_naming_one_code_type_build_it_compiled() {
   assert!(lines.contains(&(Level::Warn, named)), "{lines:?}");
 
   std::fs::write(views.join("one.xaml"), app("One")).expect("a view file");
-  reload(&mut tree, &views.join("one.xaml"));
+  reload(&mut tree, &views, "one.xaml");
   let second = LoginView::create(&mut tree);
   assert_eq!(status(&tree, second), "Two");
 
   std::fs::write(views.join("one.xaml"), login("One")).expect("a view file");
-  reload(&mut tree, &views.join("one.xaml"));
+  reload(&mut tree, &views, "one.xaml");
   let again = LoginView::create(&mut tree);
   assert_eq!(status(&tree, again), COMPILED);
 
@@ -504,7 +533,7 @@ fn on_reload_may_create_a_watched_view() {
   });
   let mut tree = UiTree::new();
 
-  reload(&mut tree, &views.join("plain.xaml"));
+  reload(&mut tree, &views, "plain.xaml");
 
   assert_eq!(created.take().as_deref(), Some("From file"));
 }
@@ -528,7 +557,7 @@ fn a_report_made_while_on_reload_runs_is_delivered_after_it_returns() {
   std::fs::remove_file(views.join("signin.xaml")).expect("the view file");
   let mut tree = UiTree::new();
 
-  reload(&mut tree, &views.join("plain.xaml"));
+  reload(&mut tree, &views, "plain.xaml");
 
   assert_eq!(
     *events.borrow(),
