@@ -73,13 +73,16 @@ fn greeting(tree: &UiTree, app: Handle<FixtureApp>) -> String {
   tree.get_as::<TextBlock>(block).expect("a text block").text.get()
 }
 
-/// The reloads `on_reload` heard of, by the file's name, and whether each loaded.
-type Heard = Rc<RefCell<Vec<(String, bool)>>>;
+/// The reloads `on_reload` heard of, each as the test notes it.
+type Noted<T> = Rc<RefCell<Vec<T>>>;
 
-/// Starts hot reload on `views`, with an `on_reload` that notes each reload in the returned list
-/// and frees the view it loaded.
-fn start(views: &Path) -> Heard {
-  let heard = Heard::default();
+/// The reloads `on_reload` heard of, by the file's name, and whether each loaded.
+type Heard = Noted<(String, bool)>;
+
+/// Starts hot reload on `views`, with an `on_reload` that notes each reload with `note` in the
+/// returned list and frees the view it loaded.
+fn start_noting<T: 'static>(views: &Path, note: fn(&Reload) -> T) -> Noted<T> {
+  let heard = Noted::default();
   let noted = Rc::clone(&heard);
   HotReload::start(namespaces(), Some(views), move |tree, reload| {
     noted.borrow_mut().push(note(&reload));
@@ -88,6 +91,11 @@ fn start(views: &Path) -> Heard {
     }
   });
   heard
+}
+
+/// Starts hot reload on `views`, noting each reload by the file's name, and whether it loaded.
+fn start(views: &Path) -> Heard {
+  start_noting(views, note)
 }
 
 /// The name of the reloaded file, and whether it loaded.
@@ -285,12 +293,20 @@ fn an_unreadable_view_under_a_linked_folder_builds_compiled() {
 #[cfg(unix)]
 #[test]
 fn a_removed_link_to_a_view_builds_compiled() {
-  let (root, views) = folder(&[]);
-  let outside = root.path().join("signin.xaml");
-  std::fs::write(&outside, login("From file")).expect("a view file");
-  std::os::unix::fs::symlink(&outside, views.join("signin.xaml")).expect("a link to the view file");
+  let (_root, views) = folder_linking_outside();
 
   assert_removed_view_reported(&views);
+}
+
+/// A temporary folder holding `views/`, with the login view written as `outside.xaml` beside it and
+/// a link `signin.xaml` in it to that file.
+#[cfg(unix)]
+fn folder_linking_outside() -> (TempDir, PathBuf) {
+  let (root, views) = folder(&[]);
+  let outside = root.path().join("outside.xaml");
+  std::fs::write(&outside, login("From file")).expect("a view file");
+  std::os::unix::fs::symlink(&outside, views.join("signin.xaml")).expect("a link to the view file");
+  (root, views)
 }
 
 // A save the watcher reports under the resolved path of a folder started through a link, as macOS
@@ -472,21 +488,39 @@ fn a_save_reported_under_two_paths_of_one_file_reloads_once() {
 }
 
 // A view file the folder holds as a link to a file outside it is a view, as the scan finds it: a
-// save the watcher reports under the link's path loads the file the link names.
+// save the watcher reports under the link's path loads the file the link names, and is reported
+// under the link's path.
 #[cfg(unix)]
 #[test]
 fn a_linked_view_file_outside_the_folder_reloads() {
-  let (root, views) = folder(&[]);
-  let outside = root.path().join("signin.xaml");
-  std::fs::write(&outside, login("From file")).expect("a view file");
-  std::os::unix::fs::symlink(&outside, views.join("signin.xaml")).expect("a link to the view file");
+  let (_root, views) = folder_linking_outside();
+  let heard = start_noting(&views, |reload| (reload.file.clone(), reload.result.is_ok()));
+  let mut tree = UiTree::new();
+
+  reload(&mut tree, &views, "signin.xaml");
+
+  assert_eq!(*heard.borrow(), [(reported(&views, "signin.xaml"), true)]);
+}
+
+// A view reloaded through a link to a file outside the folder stays the link's path: once the link
+// is removed, the code type's `create` reports the link's path as unreadable and builds compiled,
+// though the file it named is still there.
+#[cfg(unix)]
+#[test]
+fn a_link_removed_after_a_reload_through_it_builds_compiled() {
+  let (_root, views) = folder_linking_outside();
   let heard = start(&views);
   let mut tree = UiTree::new();
 
-  mark_due(reported(&views, "signin.xaml"));
-  reload_due(&mut tree);
+  reload(&mut tree, &views, "signin.xaml");
+  std::fs::remove_file(views.join("signin.xaml")).expect("the link");
+  let built = LoginView::create(&mut tree);
 
-  assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), true)]);
+  assert_eq!(status(&tree, built), COMPILED);
+  assert_eq!(
+    *heard.borrow(),
+    [("signin.xaml".to_owned(), true), ("signin.xaml".to_owned(), false)]
+  );
 }
 
 // A save that makes a file name another code type moves it: the reload is delivered as loaded, with
