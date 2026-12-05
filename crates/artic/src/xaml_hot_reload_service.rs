@@ -138,11 +138,10 @@ impl Service {
     })
   }
 
-  /// Loads `file` into `tree`, maps the code type it names to it, and logs how it went. With
-  /// `expected`, the path of the code type the caller is building, a view that builds another one,
-  /// or none, is freed and the mismatch is the problem.
+  /// Loads `file`, a resolved path, into `tree`, maps the code type it names to it, and logs how it
+  /// went. With `expected`, the path of the code type the caller is building, a view that builds
+  /// another one, or none, is freed and the mismatch is the problem.
   fn load(&mut self, tree: &mut UiTree, file: PathBuf, expected: Option<&str>) -> Reload {
-    let file = canonical(&file);
     let started = Instant::now();
     let mut sources = SourceMap::new();
     let result = match read(&mut sources, &file) {
@@ -377,8 +376,10 @@ pub fn reload_due(tree: &mut UiTree) {
   give_back(id, on_reload);
 }
 
-/// Records `file` as due on the UI thread, when the current service watches it.
+/// Records `file` as due on the UI thread, when the current service watches it. The file is kept by
+/// its resolved path, so two paths of one file are due once.
 pub fn mark_due(file: PathBuf) {
+  let file = canonical(&file);
   SERVICE.with(|service| {
     if let Some(service) = service.borrow_mut().as_mut()
       && file.starts_with(&service.dir)

@@ -312,6 +312,27 @@ fn a_folder_reached_through_a_link_is_one_file() {
   assert_eq!(warnings, []);
 }
 
+// A save the watcher reports under two paths of one file, the folder and a link to it, is due once:
+// one batch loads the file once and `on_reload` hears of one reload.
+#[cfg(unix)]
+#[test]
+fn a_save_reported_under_two_paths_of_one_file_reloads_once() {
+  let (_root, views) = folder(&[]);
+  let real = views.join("a");
+  std::fs::create_dir(&real).expect("a subfolder");
+  std::fs::write(real.join("signin.xaml"), login("From file")).expect("a view file");
+  std::os::unix::fs::symlink(&real, views.join("b")).expect("a link to the subfolder");
+  let heard = start(&views);
+  let mut tree = UiTree::new();
+  let views = std::fs::canonicalize(&views).expect("the views folder");
+
+  mark_due(views.join("a/signin.xaml"));
+  mark_due(views.join("b/signin.xaml"));
+  reload_due(&mut tree);
+
+  assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), true)]);
+}
+
 // A save that makes a file name another code type moves it: the reload is delivered as loaded, with
 // the code type the file builds now, the old code type builds compiled, and the new one builds from
 // the file.
