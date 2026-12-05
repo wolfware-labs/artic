@@ -431,7 +431,7 @@ fn a_view_only_in_a_linked_folder_builds_compiled() {
   let real = root.path().join("real");
   std::fs::create_dir(&real).expect("a folder");
   std::fs::write(real.join("signin.xaml"), login("Linked")).expect("a view file");
-  std::os::unix::fs::symlink("../real", views.join("linked")).expect("a link to the folder");
+  std::os::unix::fs::symlink(&real, views.join("linked")).expect("a link to the folder");
   let heard = start(&views);
   let mut tree = UiTree::new();
 
@@ -458,10 +458,16 @@ fn a_file_reported_under_two_paths_in_one_batch_reloads_once() {
   assert_eq!(*heard.borrow(), [("a.xaml".to_owned(), true)]);
 }
 
-// A view file the folder holds as a link to a file outside it is a view, as the scan finds it, but a
-// save to the file outside the folder isn't seen: the watcher watches the folder, not the file's.
-// What it does see is the link made again, pointing at another file, which it reports under the
-// link's path: that loads the file the link names now, and is reported under the link's path.
+/// Makes the link `name` in `views` again, to `target`, which the watcher reports under the link's
+/// path.
+#[cfg(unix)]
+fn link_again(views: &Path, name: &str, target: &Path) {
+  std::fs::remove_file(views.join(name)).expect("the link");
+  std::os::unix::fs::symlink(target, views.join(name)).expect("a link to the view file");
+}
+
+// A link in the folder to a view file outside it, made again to name another file, reloads: the
+// file the link names now loads, and is reported under the link's path.
 #[cfg(unix)]
 #[test]
 fn a_link_made_again_to_a_view_file_outside_the_folder_reloads() {
@@ -469,8 +475,7 @@ fn a_link_made_again_to_a_view_file_outside_the_folder_reloads() {
   let heard = start_noting(&views, |reload| (reload.file.clone(), reload.result.is_ok()));
   let moved = root.path().join("moved.xaml");
   std::fs::write(&moved, login("Moved")).expect("a view file");
-  std::fs::remove_file(views.join("signin.xaml")).expect("the link");
-  std::os::unix::fs::symlink(&moved, views.join("signin.xaml")).expect("a link to the view file");
+  link_again(&views, "signin.xaml", &moved);
   let mut tree = UiTree::new();
 
   reload(&mut tree, &views, "signin.xaml");
@@ -480,14 +485,15 @@ fn a_link_made_again_to_a_view_file_outside_the_folder_reloads() {
   assert_eq!(status(&tree, built), "Moved");
 }
 
-// A view reloaded through a link to a file outside the folder stays the link's path: once the link
-// is removed, the code type's `create` reports the link's path as unreadable and builds compiled,
-// though the file it named is still there.
+// A view reloaded through a link to a file outside the folder, as when the link is made again, stays
+// the link's path: once the link is removed, the code type's `create` reports the link's path as
+// unreadable and builds compiled, though the file it named is still there.
 #[cfg(unix)]
 #[test]
 fn a_link_removed_after_a_reload_through_it_builds_compiled() {
-  let (_root, views) = folder_linking_outside();
+  let (root, views) = folder_linking_outside();
   let heard = start(&views);
+  link_again(&views, "signin.xaml", &root.path().join("outside.xaml"));
   let mut tree = UiTree::new();
 
   reload(&mut tree, &views, "signin.xaml");
