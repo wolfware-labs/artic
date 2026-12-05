@@ -333,6 +333,24 @@ fn a_save_reported_under_two_paths_of_one_file_reloads_once() {
   assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), true)]);
 }
 
+// A view file the folder holds as a link to a file outside it is a view, as the scan finds it: a
+// save the watcher reports under the link's path loads the file the link names.
+#[cfg(unix)]
+#[test]
+fn a_linked_view_file_outside_the_folder_reloads() {
+  let (root, views) = folder(&[]);
+  let outside = root.path().join("signin.xaml");
+  std::fs::write(&outside, login("From file")).expect("a view file");
+  std::os::unix::fs::symlink(&outside, views.join("signin.xaml")).expect("a link to the view file");
+  let heard = start(&views);
+  let mut tree = UiTree::new();
+
+  mark_due(std::fs::canonicalize(&views).expect("the views folder").join("signin.xaml"));
+  reload_due(&mut tree);
+
+  assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), true)]);
+}
+
 // A save that makes a file name another code type moves it: the reload is delivered as loaded, with
 // the code type the file builds now, the old code type builds compiled, and the new one builds from
 // the file.

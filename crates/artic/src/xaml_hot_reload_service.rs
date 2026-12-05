@@ -376,16 +376,18 @@ pub fn reload_due(tree: &mut UiTree) {
   give_back(id, on_reload);
 }
 
-/// Records `file` as due on the UI thread, when the current service watches it. The file is kept by
-/// its resolved path, so two paths of one file are due once.
+/// Records `file`, a path the watcher reported, as due on the UI thread, when the current service
+/// watches it. The file is kept by its resolved path, so two paths of one file are due once, and a
+/// link in the folder to a file outside it is due as the file it names, as the scan maps it.
 pub fn mark_due(file: PathBuf) {
-  let file = canonical(&file);
   SERVICE.with(|service| {
     if let Some(service) = service.borrow_mut().as_mut()
       && file.starts_with(&service.dir)
-      && !service.due.contains(&file)
     {
-      service.due.push(file);
+      let file = canonical(&file);
+      if !service.due.contains(&file) {
+        service.due.push(file);
+      }
     }
   });
 }
