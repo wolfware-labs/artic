@@ -34,8 +34,10 @@ pub struct Reload {
 /// handing it to the app.
 ///
 /// An app starts it with [`hot_reload!`](crate::xaml::hot_reload) in its build closure, before it
-/// creates a view, so its code types' `create` build the views under the folder from their files:
-/// a view outside it, or one whose file fails to load, builds through its compiled `build`.
+/// creates a view. It reads each `.xaml` file under the folder once to find the code type its
+/// `x:Class` names, so a code type's `create` builds from the file that names it; a code type no
+/// file names, or two files do, and a view whose file fails to load, builds through its compiled
+/// `build`.
 ///
 /// The watcher runs on a thread of its own and holds only paths; each burst of writes to a
 /// `.xaml` file, once 100 ms pass with no other, posts a task to the UI thread, where the file
@@ -75,6 +77,7 @@ mod service {
   use artic_core::tree::{Handle, UiTree};
   use artic_element::ElementKind;
   use artic_platform::Runner;
+  use artic_registry::UiType;
   use artic_render::Renderer;
   use std::path::Path;
   use {notify as _, thiserror as _};
@@ -84,10 +87,10 @@ mod service {
     log::debug!("view hot reload is off: this is a release build");
   }
 
-  /// Builds a code type's view in `tree` with its compiled `build`: this build holds no service to
-  /// load it from its file.
+  /// Builds the view of the code type `T` in `tree` with its compiled `build`: this build holds no
+  /// service to load it from a file.
   #[inline]
-  pub(crate) fn create_view<T: ElementKind>(tree: &mut UiTree, _file: &str, build: fn(&mut UiTree) -> Handle<T>) -> Handle<T> {
+  pub(crate) fn create_view<T: ElementKind + UiType>(tree: &mut UiTree, build: fn(&mut UiTree) -> Handle<T>) -> Handle<T> {
     build(tree)
   }
 

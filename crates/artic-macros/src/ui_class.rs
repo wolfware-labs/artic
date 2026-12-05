@@ -135,11 +135,7 @@ pub fn expand(argument: TokenStream, item: TokenStream, site: &Site) -> syn::Res
         reason = "the closure's return type reports a view with another code type at `create`"
       )]
       #vis fn create(tree: &mut #root::__private::UiTree) -> #root::__private::Handle<Self> {
-        #root::__private::create_view(
-          tree,
-          #root::__private::view_file!(#view),
-          |tree| -> #root::__private::Handle<Self> { #module::build(tree) },
-        )
+        #root::__private::create_view(tree, |tree| -> #root::__private::Handle<Self> { #module::build(tree) })
       }
     }
 

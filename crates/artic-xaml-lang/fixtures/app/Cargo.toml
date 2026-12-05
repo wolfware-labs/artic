@@ -14,6 +14,10 @@ artic.workspace = true
 artic-xaml-compiler-fixture-controls = { path = "../controls" }
 artic-xaml-compiler-fixture-docking = { path = "../docking" }
 
+[features]
+# Runs the tests and the bench of the facade's view hot reload on the fixture's code types.
+hot-reload = ["artic/xaml-hot-reload", "artic/testing"]
+
 [build-dependencies]
 artic = { workspace = true, features = ["xaml-compiler"] }
 artic-xaml-compiler-fixture-controls = { path = "../controls" }
@@ -24,10 +28,21 @@ artic = { workspace = true, features = ["xaml-runtime"] }
 artic-core.workspace = true
 artic-registry.workspace = true
 criterion.workspace = true
+log.workspace = true
+tempfile.workspace = true
+
+[[test]]
+name = "hot_reload"
+required-features = ["hot-reload"]
 
 [[bench]]
 name = "load"
 harness = false
+
+[[bench]]
+name = "hot_reload"
+harness = false
+required-features = ["hot-reload"]
 
 [lints]
 workspace = true

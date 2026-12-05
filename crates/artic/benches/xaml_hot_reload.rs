@@ -1,11 +1,9 @@
 // What view hot reload costs the UI thread, with the service started on a temporary views folder:
 //
-// - `create_watched`: a code type's `create` for a view under the folder, which builds it from its
-//   file: the path made canonical, the file read, loaded through the `Loader` and its root checked
-//   against the code type. A reload loads a saved file through the same steps, so this times it
-//   too, less the hook's handing of it to `on_reload`.
-// - `create_unwatched`: `create` for a view outside the folder, which builds it compiled after the
-//   same path check, so what hot reload adds to a compiled view.
+// - `start`: starting the service on an empty folder: the loader's registry, the watcher and its
+//   thread, and the end of the service it replaces.
+// - `start_scan`: the same on a folder of 100 views, which the service reads once to map each
+//   view's code type to its file, so the difference to `start` is the scan.
 // - `idle_settle`: the end of a host call in an app that runs hot reload with nothing due: the
 //   runner's settle with the facade's after-drain hook, which finds no file to load.
 // - `reload`: the UI thread's side of one reload: the posted task's `mark_due`, through the
@@ -16,27 +14,27 @@
 // - `debounce`: the watcher thread's bookkeeping for a burst of 100 changed files, each recorded,
 //   then all taken once due, through the `testing` feature's `xaml::testing::Debounce`.
 //
-// The views are the compiler's card fixture, a border holding a text block, and a compiled stand-in
-// that builds an empty border. The loader is built once, by `testing::start`, as an app's is by
-// `HotReload::start`, which watches nothing in the `bench` profile, where debug assertions are off.
-// Compare against main as the core benches do:
+// A code type's `create` under hot reload, `create_watched` and `create_unwatched`, is in the fixture
+// app's `hot_reload` bench, which has code types.
+//
+// The views are the compiler's card fixture, a border holding a text block. The loader is built
+// once, by `testing::start`, as an app's is by `HotReload::start`, which watches nothing in the
+// `bench` profile, where debug assertions are off. Compare against main as the core benches do:
 //
 //   cargo bench -p artic --bench xaml_hot_reload -- --save-baseline main
 //   cargo bench -p artic --bench xaml_hot_reload -- --baseline main
 //
-// Each bench checks once, before it's timed, that its view builds the way it says, the idle settle
-// that it hands `on_reload` nothing and the reload that it hands it the card, the debounce that no
-// file is due before its interval and every one is after it, and the event that one view changed.
+// Each bench checks once, before it's timed, that the start leaves a watcher thread running, the idle
+// settle that it hands `on_reload` nothing and the reload that it hands it the card, the debounce
+// that no file is due before its interval and every one is after it, and the event that one view
+// changed.
 
-use artic::controls::Border;
-use artic::core::tree::{Handle, UiTree};
 use artic::element::Application;
-use artic::layout::geometry::Thickness;
 use artic::render::TargetKind;
 use artic::xaml::namespaces;
 use artic::xaml::testing::{self, Debounce, changed_views, mark_due};
 use artic_platform::{AppHandler, Host, Waker};
-use common::{Blank, Idle, padding};
+use common::{Blank, Idle, reaches};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use notify::event::{DataChange, Event, EventKind, ModifyKind};
 use std::cell::Cell;
@@ -51,50 +49,30 @@ mod common;
 
 const BORDER: &str = include_str!("../../artic-xaml-lang/tests/fixtures/border.xaml");
 
-/// The card's compiled stand-in: an empty border.
-fn compiled_card(tree: &mut UiTree) -> Handle<Border> {
-  tree.alloc_typed(Border::default())
+/// The number of views in the scanned folder.
+const VIEWS: usize = 100;
+
+/// Starts the service on `views` as an app does, with an `on_reload` that is never called.
+fn start(views: &Path) {
+  testing::start(namespaces(), Some(views), |_, _| panic!("nothing is saved"));
 }
 
-/// Builds the view of `file` as a code type's generated `create` does.
-fn create_card(tree: &mut UiTree, file: &str) -> Handle<Border> {
-  artic::__private::create_view(tree, file, compiled_card)
-}
-
-/// A view under the watched folder and one outside it, built through `create`.
-fn create(c: &mut Criterion) {
-  let root = tempfile::tempdir().expect("a temporary folder");
-  let views = root.path().join("views");
-  std::fs::create_dir(&views).expect("the views folder");
-  let watched = views.join("card.xaml");
-  let unwatched = root.path().join("card.xaml");
-  for file in [&watched, &unwatched] {
-    std::fs::write(file, BORDER).expect("a view file");
+/// Starting the service on an empty folder, and on one that holds `VIEWS` views.
+fn starting(c: &mut Criterion) {
+  let empty = tempfile::tempdir().expect("a temporary folder");
+  let full = tempfile::tempdir().expect("a temporary folder");
+  for index in 0..VIEWS {
+    std::fs::write(full.path().join(format!("view{index}.xaml")), BORDER).expect("a view file");
   }
-  let [watched, unwatched] = [&watched, &unwatched].map(|file| file.to_str().expect("a UTF-8 path").to_owned());
-  testing::start(namespaces(), Some(&views), |_, _| panic!("the card loads"));
-
-  let mut tree = UiTree::new();
-  let card = create_card(&mut tree, &watched);
-  assert_eq!(padding(&tree, card), Thickness::new(12.0, 8.0, 12.0, 8.0));
-  assert_eq!(tree.len(), 2);
-  let mut tree = UiTree::new();
-  let card = create_card(&mut tree, &unwatched);
-  assert_eq!(padding(&tree, card), Thickness::default());
-  assert_eq!(tree.len(), 1);
+  assert_eq!(std::fs::read_dir(full.path()).expect("the folder").count(), VIEWS);
+  for views in [empty.path(), full.path()] {
+    start(views);
+    assert!(reaches(1, testing::watchers), "{} running", testing::watchers());
+  }
 
   let mut group = c.benchmark_group("xaml_hot_reload");
-  for (name, file) in [("create_watched", &watched), ("create_unwatched", &unwatched)] {
-    group.bench_function(name, |b| {
-      b.iter_batched(
-        UiTree::new,
-        |mut tree| {
-          black_box(create_card(&mut tree, black_box(file)));
-          tree
-        },
-        BatchSize::SmallInput,
-      );
-    });
+  for (name, views) in [("start", empty.path()), ("start_scan", full.path())] {
+    group.bench_function(name, |b| b.iter(|| start(black_box(views))));
   }
   group.finish();
 }
@@ -238,5 +216,5 @@ fn debounce(c: &mut Criterion) {
   group.finish();
 }
 
-criterion_group!(benches, create, idle_settle, reload, debounce, changed);
+criterion_group!(benches, starting, idle_settle, reload, debounce, changed);
 criterion_main!(benches);

@@ -46,7 +46,6 @@ pub use visibility::{Cursor, Visibility};
 /// Not part of the stable API.
 #[doc(hidden)]
 pub mod __private {
-  pub use crate::__view_file as view_file;
   pub use crate::create::create_view;
   pub use crate::{
     AccessCx, Appearance, Child, ELEMENT_TYPES, Element, ElementImpl, ElementKind, ElementType, EventCx, Handled, HasState,

@@ -1,0 +1,397 @@
+// A code type's generated `create` under the facade's hot reload: the service reads each `.xaml`
+// file under the watched folder once, maps the code type its `x:Class` names to the file, and
+// `create` builds that code type from the file. The files here are the fixture's own views, copied
+// into temporary folders and edited, so the code types are `LoginView` and `FixtureApp`.
+//
+// The tests drive the service's UI-thread side directly, with `testing::mark_due` and
+// `testing::reload_due`, in place of a runner and a watcher; the watcher and the runner are the
+// facade's own tests. Hot reload runs in debug builds only, so the file builds in them alone.
+// Run it with `cargo test -p artic-xaml-compiler-fixture-app --features hot-reload`.
+
+#![cfg(debug_assertions)]
+
+use artic::UiType as _;
+use artic::controls::TextBlock;
+use artic::core::tree::{Handle, TreeKind, UiTree};
+use artic::xaml::testing::{capture_logs, logged, mark_due, reload_due};
+use artic::xaml::{HotReload, Reload, namespaces};
+use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
+use artic_xaml_compiler_fixture_app::views::login::LoginView;
+use log::Level;
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use tempfile::TempDir;
+
+const LOGIN: &str = include_str!("../src/views/login.xaml");
+const APP: &str = include_str!("../src/views/app.xaml");
+
+/// The login view as the app compiled it: what its status line says without a file.
+const COMPILED: &str = "Signed out";
+
+/// The login view with a status line that says `status`, so a view built from it shows it.
+fn login(status: &str) -> String {
+  LOGIN.replace(COMPILED, status)
+}
+
+/// The app's view with a greeting that says `greeting`.
+fn app(greeting: &str) -> String {
+  APP.replace("Hello", greeting)
+}
+
+/// A temporary folder holding `views/`, with each of `files` written under it, `(name, text)`.
+fn folder(files: &[(&str, String)]) -> (TempDir, PathBuf) {
+  let root = tempfile::tempdir().expect("a temporary folder");
+  let views = root.path().join("views");
+  std::fs::create_dir(&views).expect("the views folder");
+  for (name, text) in files {
+    std::fs::write(views.join(name), text).expect("a view file");
+  }
+  (root, views)
+}
+
+/// What a login view built in `tree` says in its status line.
+fn status(tree: &UiTree, login: Handle<LoginView>) -> String {
+  login.get(tree).status().get(tree).text.get()
+}
+
+/// What an app built in `tree` greets with: the text of the first block under its surface.
+fn greeting(tree: &UiTree, app: Handle<FixtureApp>) -> String {
+  let surface = tree.children(TreeKind::Logical, app.id()).next().expect("the surface");
+  let block = tree.children(TreeKind::Logical, surface).next().expect("the greeting");
+  tree.get_as::<TextBlock>(block).expect("a text block").text.get()
+}
+
+/// The reloads `on_reload` heard of, by the file's name, and whether each loaded.
+type Heard = Rc<RefCell<Vec<(String, bool)>>>;
+
+/// Starts hot reload on `views`, with an `on_reload` that notes each reload in the returned list
+/// and frees the view it loaded.
+fn start(views: &Path) -> Heard {
+  let heard = Heard::default();
+  let noted = Rc::clone(&heard);
+  HotReload::start(namespaces(), Some(views), move |tree, reload| {
+    noted.borrow_mut().push(note(&reload));
+    if let Ok(view) = reload.result {
+      tree.free(view.root);
+    }
+  });
+  heard
+}
+
+/// The name of the reloaded file, and whether it loaded.
+fn note(reload: &Reload) -> (String, bool) {
+  let name = reload.file.file_name().expect("a file name").to_string_lossy().into_owned();
+  (name, reload.result.is_ok())
+}
+
+/// Marks `file` due and runs the runner's after-drain hook on `tree`.
+fn reload(tree: &mut UiTree, file: &Path) {
+  mark_due(std::fs::canonicalize(file).expect("a view file"));
+  reload_due(tree);
+}
+
+// A code type builds from the file that names it, whatever the file is called: the service maps the
+// type to the file it reads at start.
+#[test]
+fn a_code_type_builds_from_the_file_that_names_it() {
+  let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+  let heard = start(&views);
+  let mut tree = UiTree::new();
+
+  let built = LoginView::create(&mut tree);
+
+  assert_eq!(status(&tree, built), "From file");
+  assert_eq!(tree.len(), 5);
+  assert_eq!(*heard.borrow(), []);
+}
+
+// A code type no file under the watched folder names builds through its compiled `build`, as does
+// one whose file names it with no folder to watch at all.
+#[test]
+fn a_code_type_with_no_file_builds_compiled() {
+  let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+  let heard = start(&views);
+  let mut tree = UiTree::new();
+
+  let app = FixtureApp::create(&mut tree);
+
+  assert_eq!(greeting(&tree, app), "Hello");
+  assert_eq!(*heard.borrow(), []);
+
+  HotReload::start(namespaces(), None::<&Path>, |_, _| panic!("nothing loads"));
+  let login = LoginView::create(&mut tree);
+
+  assert_eq!(status(&tree, login), COMPILED);
+}
+
+// A file that can't be read as a view, or that writes no code type, isn't mapped: the code types
+// it can't name build compiled, and nothing is reported.
+#[test]
+fn a_file_that_names_no_code_type_is_not_mapped() {
+  let plain = r#"<Border xmlns="https://artic.rs/ui" Padding="8"/>"#.to_owned();
+  let (_root, views) = folder(&[("broken.xaml", "<UserControl".to_owned()), ("plain.xaml", plain)]);
+  let heard = start(&views);
+  let mut tree = UiTree::new();
+
+  let login = LoginView::create(&mut tree);
+
+  assert_eq!(status(&tree, login), COMPILED);
+  assert_eq!(*heard.borrow(), []);
+}
+
+// A mapped file that has a problem when the code type is created, here a margin that isn't one, is
+// reported to `on_reload` and the view builds compiled, leaving none of the load's nodes.
+#[test]
+fn a_view_that_fails_at_creation_builds_compiled() {
+  let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+  let heard = start(&views);
+  std::fs::write(views.join("signin.xaml"), LOGIN.replace(r#"Margin="16""#, r#"Margin="wide""#)).expect("a view file");
+  let mut tree = UiTree::new();
+
+  let built = LoginView::create(&mut tree);
+
+  assert_eq!(status(&tree, built), COMPILED);
+  assert_eq!(tree.len(), 5);
+  assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), false)]);
+}
+
+// A mapped file that now writes another code type is reported, since it no longer builds the one
+// asked for, and the code type builds compiled; the map has moved, so the other code type builds
+// from the file.
+#[test]
+fn a_view_that_now_names_another_code_type_builds_compiled() {
+  let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+  let heard = start(&views);
+  std::fs::write(views.join("signin.xaml"), app("From file")).expect("a view file");
+  let mut tree = UiTree::new();
+
+  let login = LoginView::create(&mut tree);
+
+  assert_eq!(status(&tree, login), COMPILED);
+  assert_eq!(tree.len(), 5);
+  assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), false)]);
+  let app = FixtureApp::create(&mut tree);
+  assert_eq!(greeting(&tree, app), "From file");
+}
+
+/// Starts hot reload on `views`, removes its one view `signin.xaml`, and checks that `create`
+/// reports it can't be read, and builds compiled.
+fn assert_removed_view_reported(views: &Path) {
+  let heard = start(views);
+  std::fs::remove_file(views.join("signin.xaml")).expect("the view file");
+  let mut tree = UiTree::new();
+
+  let login = LoginView::create(&mut tree);
+
+  assert_eq!(status(&tree, login), COMPILED);
+  assert_eq!(tree.len(), 5);
+  assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), false)]);
+}
+
+// A mapped file that can't be read when its code type is created, here because it was removed, is
+// reported to `on_reload` and the view builds compiled.
+#[test]
+fn an_unreadable_view_builds_compiled() {
+  let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+
+  assert_removed_view_reported(&views);
+}
+
+// The same when the folder is reached through a link, as macOS's `/var` and Windows' paths without a
+// `\\?\` prefix reach it: the files are found under the canonical folder the service keeps.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_view_under_a_linked_folder_builds_compiled() {
+  let (root, _views) = folder(&[("signin.xaml", login("From file"))]);
+  let link = root.path().join("link");
+  std::os::unix::fs::symlink(root.path(), &link).expect("a link to the folder");
+
+  assert_removed_view_reported(&link.join("views"));
+}
+
+// The scan at start finds views in subfolders, and doesn't follow a link to a folder, so a link back
+// to an ancestor can't loop.
+#[cfg(unix)]
+#[test]
+fn the_scan_finds_subfolders_and_does_not_follow_links() {
+  let (_root, views) = folder(&[]);
+  let nested = views.join("login");
+  std::fs::create_dir(&nested).expect("a subfolder");
+  std::fs::write(nested.join("signin.xaml"), login("From file")).expect("a view file");
+  std::os::unix::fs::symlink(&views, nested.join("back")).expect("a link to an ancestor");
+  start(&views);
+  let mut tree = UiTree::new();
+
+  let built = LoginView::create(&mut tree);
+
+  assert_eq!(status(&tree, built), "From file");
+}
+
+// A save that makes a file name another code type moves it: the reload is delivered as loaded, with
+// the code type the file builds now, the old code type builds compiled, and the new one builds from
+// the file.
+#[test]
+fn a_reloaded_view_that_names_another_code_type_moves_the_map() {
+  let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+  let loaded = Rc::new(Cell::new(false));
+  let named = Rc::clone(&loaded);
+  HotReload::start(namespaces(), Some(&views), move |tree, reload| {
+    let view = reload.result.expect("the file loads");
+    named.set(view.code_type.is_some_and(|info| std::ptr::eq(info, FixtureApp::TYPE_INFO)));
+    tree.free(view.root);
+  });
+  std::fs::write(views.join("signin.xaml"), app("From file")).expect("a view file");
+  let mut tree = UiTree::new();
+
+  reload(&mut tree, &views.join("signin.xaml"));
+
+  assert!(loaded.get(), "the reload names the app's code type");
+  let login = LoginView::create(&mut tree);
+  assert_eq!(status(&tree, login), COMPILED);
+  let app = FixtureApp::create(&mut tree);
+  assert_eq!(greeting(&tree, app), "From file");
+}
+
+// A view renamed and then saved under its new name moves its code type to the new file, with no
+// warning that two files name it.
+#[test]
+fn a_renamed_view_reloads_without_a_warning() {
+  capture_logs();
+  let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+  let heard = start(&views);
+  std::fs::rename(views.join("signin.xaml"), views.join("renamed.xaml")).expect("a rename");
+  std::fs::write(views.join("renamed.xaml"), login("Renamed")).expect("a view file");
+  let mut tree = UiTree::new();
+
+  reload(&mut tree, &views.join("renamed.xaml"));
+
+  assert_eq!(*heard.borrow(), [("renamed.xaml".to_owned(), true)]);
+  let built = LoginView::create(&mut tree);
+  assert_eq!(status(&tree, built), "Renamed");
+  let warnings: Vec<_> = logged().into_iter().filter(|(level, _)| *level == Level::Warn).collect();
+  assert_eq!(warnings, []);
+}
+
+// Two files that name one code type are not guessed between: the service warns, naming both, and
+// the code type builds compiled until one of them changes to another code type or goes.
+#[test]
+fn two_files_naming_one_code_type_build_it_compiled() {
+  capture_logs();
+  let (_root, views) = folder(&[("one.xaml", login("One")), ("two.xaml", login("Two"))]);
+  let heard = start(&views);
+  let mut tree = UiTree::new();
+
+  let both = LoginView::create(&mut tree);
+
+  assert_eq!(status(&tree, both), COMPILED);
+  let [one, two] = ["one.xaml", "two.xaml"].map(|name| {
+    std::fs::canonicalize(views.join(name))
+      .expect("a view file")
+      .display()
+      .to_string()
+  });
+  let lines = logged();
+  let named = format!(
+    "`artic_xaml_compiler_fixture_app::views::login::LoginView` is the code type of several view files, {one}, {two}; \
+     it builds compiled until one of them changes"
+  );
+  assert!(lines.contains(&(Level::Warn, named)), "{lines:?}");
+
+  std::fs::write(views.join("one.xaml"), app("One")).expect("a view file");
+  reload(&mut tree, &views.join("one.xaml"));
+  let second = LoginView::create(&mut tree);
+  assert_eq!(status(&tree, second), "Two");
+
+  std::fs::write(views.join("one.xaml"), login("One")).expect("a view file");
+  reload(&mut tree, &views.join("one.xaml"));
+  let again = LoginView::create(&mut tree);
+  assert_eq!(status(&tree, again), COMPILED);
+
+  std::fs::remove_file(views.join("two.xaml")).expect("the view file");
+  let last = LoginView::create(&mut tree);
+  assert_eq!(status(&tree, last), "One");
+  assert_eq!(
+    *heard.borrow(),
+    [("one.xaml".to_owned(), true), ("one.xaml".to_owned(), true)]
+  );
+}
+
+// `on_reload` may create a watched view itself: it builds from its file, with no reentrant borrow.
+#[test]
+fn on_reload_may_create_a_watched_view() {
+  let (_root, views) = folder(&[("signin.xaml", login("From file")), ("plain.xaml", plain())]);
+  let created = Rc::new(RefCell::new(None));
+  let into = Rc::clone(&created);
+  HotReload::start(namespaces(), Some(&views), move |tree, reload| {
+    if let Ok(view) = reload.result {
+      tree.free(view.root);
+    }
+    let built = LoginView::create(tree);
+    *into.borrow_mut() = Some(status(tree, built));
+  });
+  let mut tree = UiTree::new();
+
+  reload(&mut tree, &views.join("plain.xaml"));
+
+  assert_eq!(created.take().as_deref(), Some("From file"));
+}
+
+/// A view that writes no code type, which `on_reload` is handed when it loads.
+fn plain() -> String {
+  r#"<Border xmlns="https://artic.rs/ui" Padding="8"/>"#.to_owned()
+}
+
+// A watched view `on_reload` creates while it runs for a reload, whose file can't be read, is
+// reported to it after it returns, not dropped.
+#[test]
+fn a_report_made_while_on_reload_runs_is_delivered_after_it_returns() {
+  let (_root, views) = folder(&[("signin.xaml", login("From file")), ("plain.xaml", plain())]);
+  let events = Rc::new(RefCell::new(Vec::new()));
+  let logged = Rc::clone(&events);
+  let first = Cell::new(true);
+  HotReload::start(namespaces(), Some(&views), move |tree, reload| {
+    let (file, _) = note(&reload);
+    logged.borrow_mut().push(format!("{file} in"));
+    if first.replace(false) {
+      let _ = LoginView::create(tree);
+    }
+    logged.borrow_mut().push(format!("{file} out"));
+  });
+  std::fs::remove_file(views.join("signin.xaml")).expect("the view file");
+  let mut tree = UiTree::new();
+
+  reload(&mut tree, &views.join("plain.xaml"));
+
+  assert_eq!(
+    *events.borrow(),
+    ["plain.xaml in", "plain.xaml out", "signin.xaml in", "signin.xaml out"]
+  );
+}
+
+// The same for a view built while `on_reload` runs for a report, as at startup: the nested report
+// comes after the first returns, in order.
+#[test]
+fn a_report_made_while_on_reload_reports_is_delivered_after_it_returns() {
+  let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+  let events = Rc::new(RefCell::new(Vec::new()));
+  let logged = Rc::clone(&events);
+  let first = Cell::new(true);
+  HotReload::start(namespaces(), Some(&views), move |tree, reload| {
+    let (file, _) = note(&reload);
+    logged.borrow_mut().push(format!("{file} in"));
+    if first.replace(false) {
+      let _ = LoginView::create(tree);
+    }
+    logged.borrow_mut().push(format!("{file} out"));
+  });
+  std::fs::write(views.join("signin.xaml"), LOGIN.replace(r#"Margin="16""#, r#"Margin="wide""#)).expect("a view file");
+  let mut tree = UiTree::new();
+
+  let _ = LoginView::create(&mut tree);
+
+  assert_eq!(
+    *events.borrow(),
+    ["signin.xaml in", "signin.xaml out", "signin.xaml in", "signin.xaml out"]
+  );
+}

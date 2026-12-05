@@ -124,6 +124,13 @@ impl Loader {
   pub fn load(&self, tree: &mut UiTree, sources: &SourceMap, file: SourceId) -> Result<LoadedView, Diagnostics> {
     artic_view_loader::load(tree, sources, file, &self.xaml, &self.registry)
   }
+
+  /// The code type the file `file` of `sources` names, as [`artic_view_loader::code_type`] reads
+  /// it, without building the view.
+  #[cfg(all(feature = "xaml-hot-reload", any(debug_assertions, feature = "testing")))]
+  pub(crate) fn code_type(&self, sources: &SourceMap, file: SourceId) -> Option<&'static crate::view::TypeInfo> {
+    artic_view_loader::code_type(sources, file, &self.xaml, &self.registry)
+  }
 }
 
 #[cfg(feature = "xaml-hot-reload")]
@@ -165,8 +172,8 @@ macro_rules! __hot_reload {
 /// it to `on_reload`. An app calls it once, in its build closure before it creates a view.
 ///
 /// Hot reload runs in debug builds only: in the app's release builds, with the feature on, the call
-/// evaluates `namespaces` and does nothing else, as without the feature, and its views name no
-/// source file, so the binary holds no path of the machine it was built on.
+/// evaluates `namespaces` and does nothing else, as without the feature, so the binary holds no
+/// path of the machine it was built on.
 ///
 /// `on_reload` owns a loaded view's nodes: until #64 swaps it on screen, it attaches the root to
 /// the tree or frees it with `UiTree::free`, as the example does; a view it drops stays in the

@@ -1,9 +1,6 @@
-// A renderer, a host context and a border reader shared by the facade's tests and benches.
+// A renderer, a host context and a wait for a count shared by the facade's tests and benches.
 #![allow(dead_code, reason = "each test binary uses part of it")]
 
-use artic::controls::Border;
-use artic::core::tree::{Handle, UiTree};
-use artic::layout::geometry::Thickness;
 use artic::render::{RenderError, Renderer, Scene, SurfaceId, SurfaceView, TargetKind};
 use artic_platform::HostContext;
 
@@ -30,11 +27,6 @@ impl HostContext for Idle {
   fn request_frame(&mut self, _surface: SurfaceId) {}
 
   fn exit(&mut self) {}
-}
-
-/// The padding of the border at `handle`.
-pub fn padding(tree: &UiTree, handle: Handle<Border>) -> Thickness {
-  tree.get_as::<Border>(handle.id()).expect("a border").padding.get()
 }
 
 /// Whether `read` returns `count` within two seconds, read every 10 ms.
