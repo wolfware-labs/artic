@@ -238,6 +238,27 @@ fn compile_dir_tells_cargo_the_views_folder() {
   assert!(stdout.lines().any(|line| line.ends_with(&expected)), "{stdout}");
 }
 
+/// Checks that `compile_dir(dir)`, run by `test` as a build script in the crate folder
+/// `crate_folder`, is refused at the views folder's absolute path, before it touches its output or
+/// prints anything. The child that `test` runs calls `compile_dir` and checks the error.
+#[cfg(not(windows))]
+fn assert_compile_dir_refuses(test: &str, crate_folder: &str, dir: &str) {
+  if std::env::var_os(VIEWS_DIR_CHILD).is_some() {
+    let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("set by the parent"));
+    let result = compile_dir(dir, &Named, &CratePaths::new());
+    assert!(
+      matches!(result, Err(CompileError::ControlCharacter { ref path }) if *path == manifest.join(dir)),
+      "{result:?}"
+    );
+    return;
+  }
+  let root = setup(crate_folder, &[]);
+  fs::create_dir_all(root.join("out/views/stale")).expect("a writable temp dir");
+  let stdout = run_as_build_script(test, &root);
+  assert!(!stdout.contains("cargo:"), "{stdout}");
+  assert!(root.join("out/views/stale").is_dir(), "the earlier output is left as it is");
+}
+
 // A crate folder whose path holds a control character is refused before `compile_dir` touches its
 // output or prints anything, since the views folder's absolute path goes into Cargo's output too.
 // The test runs itself again as a child in such a folder, which checks the error. Windows can't
@@ -245,20 +266,23 @@ fn compile_dir_tells_cargo_the_views_folder() {
 #[cfg(not(windows))]
 #[test]
 fn compile_dir_refuses_a_control_character_in_the_crate_folder() {
-  if std::env::var_os(VIEWS_DIR_CHILD).is_some() {
-    let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("set by the parent"));
-    let result = compile_dir("views", &Named, &CratePaths::new());
-    assert!(
-      matches!(result, Err(CompileError::ControlCharacter { ref path }) if *path == manifest.join("views")),
-      "{result:?}"
-    );
-    return;
-  }
-  let root = setup("crate_folder\nx", &[]);
-  fs::create_dir_all(root.join("out/views/stale")).expect("a writable temp dir");
-  let stdout = run_as_build_script("compile_dir_refuses_a_control_character_in_the_crate_folder", &root);
-  assert!(!stdout.contains("cargo:"), "{stdout}");
-  assert!(root.join("out/views/stale").is_dir(), "the earlier output is left as it is");
+  assert_compile_dir_refuses(
+    "compile_dir_refuses_a_control_character_in_the_crate_folder",
+    "crate_folder\nx",
+    "views",
+  );
+}
+
+// A control character in the folder the build script names is refused the same way, and the error
+// names that folder's absolute path, as for one in the crate folder.
+#[cfg(not(windows))]
+#[test]
+fn compile_dir_refuses_a_control_character_in_the_views_folder() {
+  assert_compile_dir_refuses(
+    "compile_dir_refuses_a_control_character_in_the_views_folder",
+    "views_folder",
+    "vi\nws",
+  );
 }
 
 /// Set in the child that `exit_reports_and_fails_the_build_script` runs, which then calls `exit`.
