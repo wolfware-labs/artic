@@ -38,31 +38,3 @@ impl Renderer for FirstColor {
     Ok(())
   }
 }
-
-#[cfg(test)]
-mod tests {
-  use super::*;
-  use crate::{PhysicalSize, PixelBuffer, SurfaceId};
-  use pretty_assertions::assert_eq;
-
-  // A scene with no fill paints every pixel transparent black.
-  #[test]
-  fn a_scene_without_a_fill_paints_transparent() {
-    let mut data = [9_u8; 8];
-    let buffer = PixelBuffer {
-      data: &mut data,
-      stride: 8,
-      format: PixelFormat::Rgba8,
-    };
-    let surface = SurfaceView {
-      id: SurfaceId::new(1),
-      size: PhysicalSize::new(2, 1),
-      scale: 1.0,
-      target: Target::Pixels(buffer),
-    };
-
-    FirstColor.render(&Scene::record(|_| {}), surface).expect("renders");
-
-    assert_eq!(data, [0; 8]);
-  }
-}

@@ -253,6 +253,23 @@ mod tests {
     assert!(renderer.accepts(TargetKind::Pixels) && !renderer.accepts(TargetKind::Handles));
   }
 
+  // A scene with no fill paints every pixel transparent black.
+  #[test]
+  fn a_scene_without_a_fill_paints_transparent() {
+    let mut data = [9_u8; 8];
+    let buffer = PixelBuffer {
+      data: &mut data,
+      stride: 8,
+      format: PixelFormat::Rgba8,
+    };
+
+    FirstColor
+      .render(&Scene::record(|_| {}), surface(Target::Pixels(buffer)))
+      .expect("renders");
+
+    assert_eq!(data, [0; 8]);
+  }
+
   // A target the renderer can't draw on is an error naming its kind or format.
   #[test]
   fn unsupported_targets_are_errors() {
