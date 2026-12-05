@@ -25,14 +25,17 @@ jobs:
     # event the label is in github.event.label, no longer in the issue's labels.
     # Any other issue event counts when the issue is in a milestone or carries a
     # release: label. After a demilestoned event the issue has no milestone
-    # left, so it always counts.
+    # left, so it always counts. The label names are matched in their JSON form,
+    # where toJSON puts each name on its own line after the indent: ' "release:'
+    # matches a name that starts with release: and nothing inside a name, since
+    # a quote within a name is escaped.
     if: >-
       github.event_name == 'milestone' ||
       ((github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
       startsWith(github.event.label.name, 'release:')) ||
       (github.event.action != 'labeled' && github.event.action != 'unlabeled' &&
       (github.event.action == 'demilestoned' || github.event.issue.milestone != null ||
-      contains(format(',{0}', join(github.event.issue.labels.*.name, ',')), ',release:')))
+      contains(toJSON(github.event.issue.labels.*.name), ' "release:')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
