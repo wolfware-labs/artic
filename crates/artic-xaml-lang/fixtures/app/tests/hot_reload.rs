@@ -249,11 +249,13 @@ fn a_file_saved_with_an_unknown_code_type_stays_mapped_and_is_reported() {
   assert_eq!(status(&tree, fixed), "Fixed");
 }
 
-/// Starts hot reload on `views`, removes its one view `signin.xaml`, and checks that `create`
-/// reports it can't be read, and builds compiled.
-fn assert_removed_view_reported(views: &Path) {
-  let heard = start(views);
-  std::fs::remove_file(views.join("signin.xaml")).expect("the view file");
+// A mapped file that can't be read when its code type is created, here because it isn't UTF-8, is
+// reported to `on_reload` and the view builds compiled.
+#[test]
+fn an_unreadable_view_builds_compiled() {
+  let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+  let heard = start(&views);
+  std::fs::write(views.join("signin.xaml"), [0xff, 0xfe]).expect("a view file");
   let mut tree = UiTree::new();
 
   let login = LoginView::create(&mut tree);
@@ -263,35 +265,67 @@ fn assert_removed_view_reported(views: &Path) {
   assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), false)]);
 }
 
-// A mapped file that can't be read when its code type is created, here because it was removed, is
-// reported to `on_reload` and the view builds compiled.
+/// Starts hot reload on `views`, removes its one view `signin.xaml`, and checks that `create`
+/// builds compiled, with nothing reported: a removed view is no longer mapped.
+fn assert_removed_view_unmapped(views: &Path) {
+  let heard = start(views);
+  std::fs::remove_file(views.join("signin.xaml")).expect("the view file");
+  let mut tree = UiTree::new();
+
+  let login = LoginView::create(&mut tree);
+
+  assert_eq!(status(&tree, login), COMPILED);
+  assert_eq!(tree.len(), 5);
+  assert_eq!(*heard.borrow(), []);
+}
+
+// A removed view file removes the view: its code type builds compiled, and `on_reload` hears nothing.
 #[test]
-fn an_unreadable_view_builds_compiled() {
+fn a_removed_view_builds_compiled_unreported() {
   let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
 
-  assert_removed_view_reported(&views);
+  assert_removed_view_unmapped(&views);
 }
 
 // The same when the folder is reached through a link, as macOS's `/var` and Windows' paths without a
 // `\\?\` prefix reach it: the files are found under the canonical folder the service keeps.
 #[cfg(unix)]
 #[test]
-fn an_unreadable_view_under_a_linked_folder_builds_compiled() {
+fn a_removed_view_under_a_linked_folder_builds_compiled_unreported() {
   let (root, _views) = folder(&[("signin.xaml", login("From file"))]);
   let link = root.path().join("link");
   std::os::unix::fs::symlink(root.path(), &link).expect("a link to the folder");
 
-  assert_removed_view_reported(&link.join("views"));
+  assert_removed_view_unmapped(&link.join("views"));
 }
 
 // The same when the view is a link in the folder to a file outside it: removing the link removes the
 // view, though the file it named is still there.
 #[cfg(unix)]
 #[test]
-fn a_removed_link_to_a_view_builds_compiled() {
+fn a_removed_link_to_a_view_builds_compiled_unreported() {
   let (_root, views) = folder_linking_outside();
 
-  assert_removed_view_reported(&views);
+  assert_removed_view_unmapped(&views);
+}
+
+// A removed view file written again at its path, as the watcher reports it, builds its code type from
+// the file again, and only that reload is reported.
+#[test]
+fn a_removed_view_written_again_builds_from_it() {
+  let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+  let heard = start(&views);
+  std::fs::remove_file(views.join("signin.xaml")).expect("the view file");
+  let mut tree = UiTree::new();
+  let removed = LoginView::create(&mut tree);
+  std::fs::write(views.join("signin.xaml"), login("Again")).expect("a view file");
+
+  reload(&mut tree, &views, "signin.xaml");
+  let again = LoginView::create(&mut tree);
+
+  assert_eq!(status(&tree, removed), COMPILED);
+  assert_eq!(status(&tree, again), "Again");
+  assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), true)]);
 }
 
 /// A temporary folder holding `views/`, with the login view written as `outside.xaml` beside it and
@@ -482,8 +516,8 @@ fn a_link_made_again_to_a_view_file_outside_the_folder_reloads() {
 }
 
 // A view reloaded through a link to a file outside the folder, as when the link is made again, stays
-// the link's path: once the link is removed, the code type's `create` reports the link's path as
-// unreadable and builds compiled, though the file it named is still there.
+// the link's path: once the link is removed, the code type builds compiled, with nothing reported,
+// though the file it named is still there.
 #[cfg(unix)]
 #[test]
 fn a_link_removed_after_a_reload_through_it_builds_compiled() {
@@ -497,10 +531,7 @@ fn a_link_removed_after_a_reload_through_it_builds_compiled() {
   let built = LoginView::create(&mut tree);
 
   assert_eq!(status(&tree, built), COMPILED);
-  assert_eq!(
-    *heard.borrow(),
-    [("signin.xaml".to_owned(), true), ("signin.xaml".to_owned(), false)]
-  );
+  assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), true)]);
 }
 
 // Two links to one file made in one batch are both its paths, though the file loads once: removing
@@ -633,8 +664,8 @@ fn on_reload_may_create_a_watched_view() {
   assert_eq!(created.take().as_deref(), Some("From file"));
 }
 
-// A watched view `on_reload` creates while it runs for a reload, whose file can't be read, is
-// reported to it after it returns, not dropped.
+// A watched view `on_reload` creates while it runs for a reload, whose load fails, is reported to it
+// after it returns, not dropped.
 #[test]
 fn a_report_made_while_on_reload_runs_is_delivered_after_it_returns() {
   let (_root, views) = folder(&[("signin.xaml", login("From file")), ("plain.xaml", plain())]);
@@ -649,7 +680,7 @@ fn a_report_made_while_on_reload_runs_is_delivered_after_it_returns() {
     }
     logged.borrow_mut().push(format!("{file} out"));
   });
-  std::fs::remove_file(views.join("signin.xaml")).expect("the view file");
+  std::fs::write(views.join("signin.xaml"), with_bad_margin()).expect("a view file");
   let mut tree = UiTree::new();
 
   reload(&mut tree, &views, "plain.xaml");

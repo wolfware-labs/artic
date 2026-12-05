@@ -246,15 +246,10 @@ impl ViewFile {
     }
   }
 
-  /// The first of its paths that is still a file, if any is.
+  /// The first of its paths that is still a file, the one it's loaded from, if any is: with none,
+  /// the view was removed.
   fn present(&self) -> Option<&PathBuf> {
     self.paths.iter().find(|path| path.is_file())
-  }
-
-  /// The path it's loaded from: the first that is still a file, or else the first found, whose load
-  /// then reports why it can't be read.
-  fn path(&self) -> &PathBuf {
-    self.present().unwrap_or(&self.paths[0])
   }
 }
 
@@ -286,7 +281,11 @@ impl CodeTypes {
     files.retain(|known| known.present().is_some());
     files.push(view);
     if files.len() > 1 {
-      let named: Vec<_> = files.iter().map(|known| known.path().display().to_string()).collect();
+      let named: Vec<_> = files
+        .iter()
+        .filter_map(ViewFile::present)
+        .map(|path| path.display().to_string())
+        .collect();
       log::warn!(
         "`{}` is the code type of several view files, {}; it builds compiled until one of them changes",
         code_type.rust_path,
@@ -317,14 +316,11 @@ impl CodeTypes {
     });
   }
 
-  /// The path of the one file that names the code type at `rust_path`, or none when no file does or
-  /// several still do, in which case the type builds compiled.
+  /// The path of the one file that names the code type at `rust_path` and still has a path that is
+  /// a file, or none when no such file does, as once its view was removed, or several do, in which
+  /// case the type builds compiled.
   fn file_of(&self, rust_path: &str) -> Option<PathBuf> {
-    let files = self.files.get(rust_path)?;
-    if let [file] = files.as_slice() {
-      return Some(file.path().clone());
-    }
-    let mut present = files.iter().filter_map(ViewFile::present);
+    let mut present = self.files.get(rust_path)?.iter().filter_map(ViewFile::present);
     let path = present.next()?;
     present.next().is_none().then(|| path.clone())
   }
