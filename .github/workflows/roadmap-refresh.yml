@@ -1,7 +1,7 @@
 name: Roadmap refresh
 
 # The roadmap on artic.rs shows each milestone's open and closed issue counts,
-# and the current release's progress from the issues labelled release:0.x. Both
+# and the current release's progress from the issues labeled release:0.x. Both
 # are read from the GitHub API when the site builds (artic-docs
 # src/lib/milestones.ts: releaseLabel makes the release: prefix, releaseCount
 # searches for it). This asks artic-docs to build again whenever those counts,
