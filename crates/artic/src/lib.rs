@@ -21,8 +21,9 @@
 //!   descriptor, `TypeInfo`, `Diagnostics` and `RegistryError`.
 //! - `xaml`: `xaml::namespaces()`, the namespace URIs XAML views use, and `xaml::hot_reload!`,
 //!   which does nothing without the hot reload feature; no runtime loader. An app that calls the
-//!   macro turns this feature on in its normal `artic` dependency, in every build, since its
-//!   build-dependency's features don't reach its code.
+//!   macro turns this feature on in its normal `artic` dependency, in every build, since under
+//!   Cargo's resolver 2 or later (the default from edition 2021) its build-dependency's features
+//!   don't reach its code.
 //! - `xaml-compiler`: `xaml::compile_dir`, the short form for XAML views. Turns `xaml` and
 //!   `view-compiler` on.
 //! - `xaml-runtime`: `xaml::Loader`, which loads XAML views at run time. Turns `xaml` and
