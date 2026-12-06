@@ -467,7 +467,9 @@ fn read(sources: &mut SourceMap, file: &Path) -> io::Result<SourceId> {
 
 /// Whether `file` is a view: a `.xaml` file.
 fn is_view(file: &Path) -> bool {
-  file.extension().is_some_and(|extension| extension == "xaml")
+  file
+    .extension()
+    .is_some_and(|extension| extension == artic_xaml_lang::Xaml::EXTENSION)
 }
 
 /// Whether `path` is a folder, not a link to one, as [`find_views`] tells them apart.
