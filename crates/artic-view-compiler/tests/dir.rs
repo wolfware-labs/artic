@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 const PANEL: &str = "Panel";
 
 /// A fresh directory for one test, with `files` written under `views/`.
-fn setup(test: &str, files: &[(&str, &str)]) -> PathBuf {
+fn setup(test: impl AsRef<Path>, files: &[(&str, &str)]) -> PathBuf {
   let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(test);
   let _ = fs::remove_dir_all(&root);
   fs::create_dir_all(&root).expect("a writable temp dir");
@@ -236,6 +236,29 @@ fn compile_dir_tells_cargo_the_views_folder() {
   let stdout = run_as_build_script("compile_dir_tells_cargo_the_views_folder", &root);
   let expected = format!("cargo:rustc-env=ARTIC_VIEWS_DIR={}", root.join("views").display());
   assert!(stdout.lines().any(|line| line.ends_with(&expected)), "{stdout}");
+}
+
+// A views folder whose path isn't UTF-8 can't reach the app through `option_env!`, which yields a
+// `&str`: `compile_dir` doesn't set `ARTIC_VIEWS_DIR` and warns, naming the folder, and the build
+// script still succeeds. The test runs itself again as a child in a crate folder so named.
+#[cfg(unix)]
+#[test]
+fn compile_dir_warns_for_a_views_folder_that_is_not_utf8() {
+  use std::os::unix::ffi::OsStrExt;
+  if std::env::var_os(VIEWS_DIR_CHILD).is_some() {
+    compile_dir("views", &Named, &CratePaths::new()).expect("an empty directory compiles");
+    return;
+  }
+  let root = setup(std::ffi::OsStr::from_bytes(b"views_dir_\xff"), &[]);
+  let stdout = run_as_build_script("compile_dir_warns_for_a_views_folder_that_is_not_utf8", &root);
+  let folder = root.join("views").display().to_string();
+  assert!(!stdout.contains("cargo:rustc-env="), "{stdout}");
+  assert!(
+    stdout
+      .lines()
+      .any(|line| line.contains("cargo:warning=") && line.contains("UTF-8") && line.ends_with(&folder)),
+    "{stdout}"
+  );
 }
 
 /// Checks that `compile_dir(dir)`, run by `test` as a build script in the crate folder

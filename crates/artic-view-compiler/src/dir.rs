@@ -100,7 +100,8 @@ impl CompileError {
 /// script when the directory or any view changes. A symlink to a directory isn't followed.
 ///
 /// The crate is compiled with `ARTIC_VIEWS_DIR` set to the directory's absolute path, so the app
-/// can find its views' sources at run time with `option_env!("ARTIC_VIEWS_DIR")`.
+/// can find its views' sources at run time with `option_env!("ARTIC_VIEWS_DIR")`; when that path
+/// isn't UTF-8, which `option_env!` can't yield, the variable isn't set and Cargo shows a warning.
 ///
 /// The compiler finds types in the registry of the build script itself, which holds the crates it
 /// links. So `build.rs` names each control crate its views use with `use <crate> as _;`, and
@@ -129,7 +130,13 @@ pub fn compile_dir(dir: impl AsRef<Path>, language: &(impl Language + ?Sized), p
     .map_or_else(|| dir.to_path_buf(), |manifest| manifest.join(dir));
   checked(&absolute)?;
   let views = compile_into(dir, &Path::new(&out).join("views"), language, &registry, paths)?;
-  println!("cargo:rustc-env=ARTIC_VIEWS_DIR={}", absolute.display());
+  match absolute.to_str() {
+    Some(absolute) => println!("cargo:rustc-env=ARTIC_VIEWS_DIR={absolute}"),
+    None => println!(
+      "cargo:warning=hot reload can't find the views, since their folder's path isn't UTF-8: {}",
+      absolute.display()
+    ),
+  }
   println!("cargo:rerun-if-changed={}", dir.display());
   for view in views {
     println!("cargo:rerun-if-changed={}", view.display());
