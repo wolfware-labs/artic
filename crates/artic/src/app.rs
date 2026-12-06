@@ -46,10 +46,11 @@ impl Debug for App {
 /// else the host's own [`Error::Host`].
 pub fn run<H: Host, R: Renderer + 'static>(host: H, renderer: R, app: App) -> Result<(), Error> {
   let claim = WakeClaim::take().map_err(Error::WakeTaken)?;
+  let build = hooks::guard_build();
   let mut tree = UiTree::new();
   let root = (app.build)(&mut tree);
   let mut runner = Runner::new(tree, renderer, Box::new(artic_text::Engine::system()), root);
   runner.hold_wake(claim);
-  hooks::register(&mut runner);
+  hooks::register(&mut runner, build);
   artic_platform::run(host, runner)
 }

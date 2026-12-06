@@ -91,19 +91,51 @@ pub(super) fn start(namespaces: NamespaceMap, dir: Option<&Path>, on_reload: imp
   start_service(namespaces, dir.filter(|_| cfg!(debug_assertions)), Box::new(on_reload));
 }
 
-/// Registers [`reload_due`] as `runner`'s after-drain hook. When the app's build closure started
-/// hot reload, or a start outside any app did before it (as in `main` before `run`), the runner
-/// becomes its owner, so dropping it ends the service then current: the one started, or any that
-/// replaced it while the runner ran. Otherwise the runner holds nothing. Hot reload started while a
-/// runner runs, as by `on_reload`, stays with the runner that holds it, or with none when none
-/// does, since every runner's hook clears the record of the start.
-pub(crate) fn register<R: Renderer>(runner: &mut Runner<R>) {
-  let owner = if STARTED.replace(false) { Some(Owner) } else { None };
+/// Registers [`reload_due`] as `runner`'s after-drain hook, taking over `build`'s hold. When the
+/// app's build closure started hot reload, or a start outside any app did before it (as in `main`
+/// before `run`), the runner becomes its owner, so dropping it ends the service then current: the
+/// one started, or any that replaced it while the runner ran. Otherwise the runner holds nothing.
+/// Hot reload started while a runner runs, as by `on_reload`, stays with the runner that holds it,
+/// or with none when none does, since every runner's hook clears the record of the start.
+pub(crate) fn register<R: Renderer>(runner: &mut Runner<R>, build: BuildGuard) {
+  let owner = build.into_owner();
   runner.hooks().after_drain(move |tree| {
     let _ = &owner;
     reload_due(tree);
     STARTED.set(false);
   });
+}
+
+/// Hot reload's hold while an app builds, before its runner exists, taken before the build closure
+/// runs. [`register`] hands it to the runner; dropped before that, as when the build closure starts
+/// hot reload and then panics, it ends the service the runner would have held and clears the
+/// record of the start, so the next app on the thread doesn't take that service over.
+#[must_use = "the service started while the app builds ends when this drops"]
+pub(crate) struct BuildGuard(());
+
+impl BuildGuard {
+  /// Takes the hold before an app's build closure runs.
+  pub(crate) fn new() -> BuildGuard {
+    BuildGuard(())
+  }
+
+  /// The runner's hold: an owner when hot reload was started since the last registration, which
+  /// clears the record of the start, so this guard's own drop then ends nothing.
+  fn into_owner(self) -> Option<Owner> {
+    take_start()
+  }
+}
+
+impl Drop for BuildGuard {
+  fn drop(&mut self) {
+    drop(take_start());
+  }
+}
+
+/// An owner of the service when hot reload was started since the last registration, clearing the
+/// record of the start.
+fn take_start() -> Option<Owner> {
+  if STARTED.replace(false) { Some(Owner) } else { None }
 }
 
 /// A runner's hold on the thread's hot reload: dropping it ends the current service. One app runs
@@ -658,7 +690,7 @@ pub mod testing {
   /// Registers hot reload's after-drain hook on `runner` as [`run`](crate::run) does, so a bench
   /// can time the registration and the runner's drop apart from the run.
   pub fn register<R: Renderer>(runner: &mut Runner<R>) {
-    super::register(runner);
+    super::register(runner, super::BuildGuard::new());
   }
 
   /// The folder the service watches for `views`: its resolved path, the one [`watch`] and

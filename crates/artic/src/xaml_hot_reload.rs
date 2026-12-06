@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 mod service;
 #[cfg(feature = "testing")]
 pub use service::testing;
-pub(crate) use service::{create_view, register};
+pub(crate) use service::{BuildGuard, create_view, register};
 
 /// A view file loaded again after it changed, as the app's `on_reload` gets it.
 #[derive(Debug)]
@@ -55,12 +55,13 @@ impl HotReload {
   /// the UI thread, loading views with the URIs of `namespaces` and handing each reload to
   /// `on_reload`. A later call replaces this one and stops its watcher. The runner of the app whose
   /// build closure started the service ends it when the runner drops, or ends any service that
-  /// replaced it while that app ran. One started while an app runs that replaces none of those, as
-  /// by an event handler of an app whose build closure started none, is held by no runner: it lasts
-  /// until a later call replaces it. One started outside any app, as in `main` before `run`, is
-  /// held by the runner of the next app run on the thread. One app runs at a time: an app run while
-  /// another's runner lives is refused before its build closure runs, so it starts no service and
-  /// takes no hold.
+  /// replaced it while that app ran; if the build closure panics, the service ends as the panic
+  /// leaves `run`. One started while an app runs that replaces none of those, as by an event
+  /// handler of an app whose build closure started none, is held by no runner: it lasts until a
+  /// later call replaces it. One started outside any app, as in `main` before `run`, is held by the
+  /// runner of the next app run on the thread. One app runs at a time: an app run while another's
+  /// runner lives is refused before its build closure runs, so it starts no service and takes no
+  /// hold.
   ///
   /// A link in `dir` to a file outside it is a view, but on Linux, macOS and Windows a save to that
   /// file doesn't hot reload: the OS reports the write against the file's own folder, which isn't
@@ -106,6 +107,17 @@ mod service {
     build(tree)
   }
 
+  /// Holds nothing while an app builds: this build holds no service.
+  pub(crate) struct BuildGuard;
+
+  impl BuildGuard {
+    /// Takes no hold: this build holds no service.
+    #[inline]
+    pub(crate) fn new() -> BuildGuard {
+      BuildGuard
+    }
+  }
+
   /// Registers no hook: this build holds no service.
-  pub(crate) fn register<R: Renderer>(_runner: &mut Runner<R>) {}
+  pub(crate) fn register<R: Renderer>(_runner: &mut Runner<R>, _build: BuildGuard) {}
 }

@@ -9,10 +9,12 @@
 
 #![cfg(all(feature = "xaml-hot-reload", debug_assertions))]
 
+mod common;
+
 use artic::App;
 use artic::controls::Border;
-use artic::core::testing::wake_turn;
-use artic::core::tree::UiTree;
+use artic::core::testing::{rerun, run_child, wake_turn};
+use artic::core::tree::{Handle, UiTree};
 use artic::element::Application;
 use artic::layout::geometry::Thickness;
 use artic::render::TargetKind;
@@ -25,6 +27,7 @@ use notify::event::{CreateKind, DataChange, Event, EventKind, Flag, ModifyKind};
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
 use std::convert::Infallible;
+use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver};
@@ -866,6 +869,48 @@ fn a_registered_runner_that_holds_nothing_leaves_the_service_when_dropped() {
   reload_due(&mut UiTree::new());
 
   assert_eq!(heard.get(), 1, "the holder's drop didn't end the service");
+}
+
+/// Set in the child that `a_build_that_panics_after_starting_hot_reload_ends_it` runs.
+const PANIC_CHILD: &str = "ARTIC_HOT_RELOAD_PANIC_CHILD";
+
+// A build closure that starts hot reload and then panics ends the service as the panic leaves
+// `run`: its watcher thread stops, a file marked due isn't loaded, and the next runner registered
+// on the thread holds nothing, so its drop leaves a later service running. It runs alone in a
+// child, since the watcher count is process-wide.
+#[test]
+fn a_build_that_panics_after_starting_hot_reload_ends_it() {
+  if std::env::var_os(PANIC_CHILD).is_none() {
+    run_child(&mut rerun(
+      "a_build_that_panics_after_starting_hot_reload_ends_it",
+      PANIC_CHILD,
+    ));
+    return;
+  }
+  let _turn = wake_turn();
+  let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
+  let card = reported_path(&views, "card.xaml");
+  let watched = views.clone();
+  let app = App::new(move |_| -> Handle<Application> {
+    HotReload::start(namespaces(), Some(&watched), |_, _| panic!("nothing loads"));
+    panic!("the build failed");
+  });
+  let host = Watching {
+    script: Box::new(|_| panic!("the host started")),
+  };
+
+  let ran = panic::catch_unwind(AssertUnwindSafe(|| artic::run(host, Blank, app)));
+  assert!(ran.is_err(), "the build didn't panic");
+  assert!(common::reaches(0, testing::watchers), "the watcher thread still runs");
+  mark_due(card.clone());
+  reload_due(&mut UiTree::new());
+  let later = registered_runner();
+  let heard = start_counting(&views);
+  drop(later);
+  mark_due(card);
+  reload_due(&mut UiTree::new());
+
+  assert_eq!(heard.get(), 1, "the later runner ended the service started after it");
 }
 
 /// The runner of an app with one application and no windows, with hot reload's hook registered as
