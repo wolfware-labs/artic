@@ -21,7 +21,7 @@ use artic::core::tree::{Handle, TreeKind, UiTree};
 use artic::element::Application;
 use artic::render::TargetKind;
 use artic::xaml::testing::{
-  capture_logs, changed_views, due_views, logged, mark_due, reload_due, reported_path, watched_folder,
+  Debounce, capture_logs, changed_views, logged, mark_due, reload_due, reported_path, watched_folder,
 };
 use artic::xaml::{HotReload, Reload, namespaces};
 use artic_platform::{AppHandler, Host, Waker};
@@ -302,7 +302,7 @@ fn assert_removed_view_unmapped(views: &Path, file: &Path) {
 /// rescan, and runs the runner's after-drain hook on `tree`.
 fn rescan(tree: &mut UiTree, views: &Path) {
   let rescan = Event::new(EventKind::Other).set_flag(Flag::Rescan);
-  for file in due_views(changed_views(&watched_folder(views), rescan)) {
+  for file in Debounce::default().due_views(changed_views(&watched_folder(views), rescan)) {
     mark_due(file);
   }
   reload_due(tree);

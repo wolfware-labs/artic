@@ -23,7 +23,8 @@
 //   backup and a Rust file, into the views that changed.
 // - `changed_views_rescan`: the watcher thread's answer to a rescan, which the watcher asks for once
 //   it has lost events: the watched folder counted, then, as once it's due, every view under it, a
-//   folder of 100 cards and a file that isn't a view, listed through `due_views`.
+//   folder of 100 cards and a file that isn't a view, listed through `Debounce::due_views` with
+//   nothing else waiting.
 // - `changed_views_folder`: the same for a folder renamed in, which the watcher names alone: the
 //   folder counted, then every view under it listed once it's due.
 // - `debounce`: the watcher thread's bookkeeping for a burst of 100 changed files, each recorded,
@@ -51,7 +52,7 @@ use artic::core::tree::UiTree;
 use artic::element::Application;
 use artic::render::TargetKind;
 use artic::xaml::namespaces;
-use artic::xaml::testing::{self, Debounce, changed_views, due_views, mark_due, reload_due, reported_path};
+use artic::xaml::testing::{self, Debounce, changed_views, mark_due, reload_due, reported_path};
 use artic_platform::{AppHandler, Host, Runner, Waker};
 use artic_test::doubles::{Blank, Idle};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
@@ -183,7 +184,7 @@ fn cards_folder() -> (TempDir, PathBuf, Event) {
 /// Every view of a folder of cards, as a rescan lists them, marked due and loaded by one settle.
 fn reload_rescanned(c: &mut Criterion) {
   let (root, watched, rescan) = cards_folder();
-  let cards = due_views(changed_views(&watched, rescan));
+  let cards = Debounce::default().due_views(changed_views(&watched, rescan));
   let step = move || {
     for card in &cards {
       mark_due(card.clone());
@@ -313,13 +314,16 @@ fn changed(c: &mut Criterion) {
 /// The views of a rescanned folder.
 fn changed_rescan(c: &mut Criterion) {
   let (_root, watched, rescan) = cards_folder();
-  assert_eq!(due_views(changed_views(&watched, rescan.clone())).len(), FILES);
+  assert_eq!(
+    Debounce::default().due_views(changed_views(&watched, rescan.clone())).len(),
+    FILES
+  );
 
   let mut group = c.benchmark_group("xaml_hot_reload");
   group.bench_function("changed_views_rescan", |b| {
     b.iter_batched(
       || rescan.clone(),
-      |rescan| black_box(due_views(changed_views(&watched, rescan)).len()),
+      |rescan| black_box(Debounce::default().due_views(changed_views(&watched, rescan)).len()),
       BatchSize::SmallInput,
     );
   });
@@ -330,13 +334,16 @@ fn changed_rescan(c: &mut Criterion) {
 fn changed_folder(c: &mut Criterion) {
   let (_root, watched, _) = cards_folder();
   let renamed = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::To))).add_path(watched.clone());
-  assert_eq!(due_views(changed_views(&watched, renamed.clone())).len(), FILES);
+  assert_eq!(
+    Debounce::default().due_views(changed_views(&watched, renamed.clone())).len(),
+    FILES
+  );
 
   let mut group = c.benchmark_group("xaml_hot_reload");
   group.bench_function("changed_views_folder", |b| {
     b.iter_batched(
       || renamed.clone(),
-      |renamed| black_box(due_views(changed_views(&watched, renamed)).len()),
+      |renamed| black_box(Debounce::default().due_views(changed_views(&watched, renamed)).len()),
       BatchSize::SmallInput,
     );
   });

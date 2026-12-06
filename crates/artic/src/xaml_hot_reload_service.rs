@@ -13,12 +13,13 @@
 //! result to the app's `on_reload`. A folder that appears under the folder, created or renamed
 //! there, waits like a file, and once due counts each view under it as written, since the watcher
 //! names only the folder: scanned then, it holds the views written into it before the watcher
-//! watched it, as on Linux, whose watcher watches a new folder only after reporting it. When the
-//! watcher asks for a rescan, since it lost events, the folder waits the same way, and every view
-//! under it counts as written, so each loads again and its code type is mapped afresh; where the
-//! watcher watches folder by folder ([`REWATCH_ON_RESCAN`]), the thread first posts [`rewatch`]
-//! through [`on_rescan`], which watches the folder again, since a subfolder made meanwhile may be
-//! unwatched.
+//! watched it, as on Linux, whose watcher watches a new folder only after reporting it. A view
+//! that still waits on writes the watcher reported on its own is left out, and loads once they
+//! stop, so a burst of writes loads it once. When the watcher asks for a rescan, since it lost
+//! events, the folder waits the same way, and every view under it counts as written, so each loads
+//! again and its code type is mapped afresh; where the watcher watches folder by folder
+//! ([`REWATCH_ON_RESCAN`]), the thread first posts [`rewatch`] through [`on_rescan`], which watches
+//! the folder again, since a subfolder made meanwhile may be unwatched.
 
 use super::Reload;
 use crate::view::{Diagnostics, LoadedView, RegistryError, SourceId, SourceMap, TypeInfo};
@@ -49,7 +50,7 @@ const REWATCH_ON_RESCAN: bool = cfg!(any(target_os = "linux", target_os = "andro
 
 /// How long a view file must go unwritten before it loads again: editors write a file several
 /// times in one save, and each burst of writes loads it once.
-const INTERVAL: Duration = Duration::from_millis(100);
+pub const INTERVAL: Duration = Duration::from_millis(100);
 
 /// The id of the next service, which tells it from the one it replaces.
 static NEXT_SERVICE: AtomicU64 = AtomicU64::new(0);
@@ -541,9 +542,9 @@ pub fn on_rescan() {
 
 /// The watcher thread of the folder `dir`: debounces the changed view files and the folders that
 /// appeared of `events`, and hands each due view, every view under a due folder included
-/// ([`due_views`]), to `post`, which posts it to the UI thread, until the watcher is dropped. A
-/// rescan calls `rewatch` at once, the service's [`on_rescan`], so the folder is watched again before
-/// the views the rescan counts are due. An error the watcher reports is logged as a warning, since
+/// ([`Debounce::due_views`]), to `post`, which posts it to the UI thread, until the watcher is
+/// dropped. A rescan calls `rewatch` at once, the service's [`on_rescan`], so the folder is watched
+/// again before the views the rescan counts are due. An error the watcher reports is logged as a warning, since
 /// changes may have been missed.
 pub fn watch(dir: &Path, events: &Receiver<notify::Result<Event>>, mut post: impl FnMut(PathBuf), mut rewatch: impl FnMut()) {
   #[cfg(feature = "testing")]
@@ -572,7 +573,8 @@ pub fn watch(dir: &Path, events: &Receiver<notify::Result<Event>>, mut post: imp
       Err(RecvTimeoutError::Timeout) => {}
       Err(RecvTimeoutError::Disconnected) => return,
     }
-    for file in due_views(debounce.take_due(Instant::now())) {
+    let due = debounce.take_due(Instant::now());
+    for file in debounce.due_views(due) {
       post(file);
     }
   }
@@ -582,11 +584,12 @@ pub fn watch(dir: &Path, events: &Receiver<notify::Result<Event>>, mut post: imp
 /// to; removals, renames away and metadata changes don't count. A rename whose side is unknown, as
 /// macOS reports each one, counts both paths: the one renamed away is no longer a file when it's
 /// due, and isn't loaded. A folder counts because nothing reports the views it brings, which
-/// [`due_views`] lists once it's due; one only written to, as Windows reports a folder whose entries
-/// changed, doesn't, even when it's named as a view, and a link to a folder isn't followed. A
-/// rescan, which the watcher asks for once it has lost events, as when its queue overflowed, counts
-/// `dir`, the watched folder, so every view under it loads again and maps its code type afresh;
-/// [`watch`] asks for the folder to be watched again on a rescan, apart from this.
+/// [`Debounce::due_views`] lists once it's due; one only written to, as Windows reports a folder
+/// whose entries changed, doesn't, even when it's named as a view, and a link to a folder isn't
+/// followed. A rescan, which the watcher asks for once it has lost events, as when its queue
+/// overflowed, counts `dir`, the watched folder, so every view under it loads again and maps its
+/// code type afresh; [`watch`] asks for the folder to be watched again on a rescan, apart from
+/// this.
 pub fn changed_views(dir: &Path, event: Event) -> impl Iterator<Item = PathBuf> {
   let (paths, appeared) = match event.kind {
     _ if event.need_rescan() => (vec![dir.to_path_buf()], true),
@@ -602,18 +605,6 @@ pub fn changed_views(dir: &Path, event: Event) -> impl Iterator<Item = PathBuf> 
       is_view(path) && !is_folder(path)
     }
   })
-}
-
-/// The view files that the paths `due` names, in path order: each file as it is, and every view
-/// under each folder, as the start scan lists them, read now, so a view written into the folder
-/// after the watcher named it, and before the watcher watched it, counts. A view named on its own
-/// and under a folder counts once.
-pub fn due_views(due: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
-  let views: BTreeSet<PathBuf> = due
-    .into_iter()
-    .flat_map(|path| if is_folder(&path) { find_views(&path) } else { vec![path] })
-    .collect();
-  views.into_iter().collect()
 }
 
 /// The changed files and appeared folders the watcher thread waits on, each until 100 ms have passed
@@ -640,12 +631,35 @@ impl Debounce {
     due.sort();
     due
   }
+
+  /// The view files that the paths `due`, taken from it, name, in path order: each file as it is,
+  /// and every view under each folder, as the start scan lists them, read now, so a view written
+  /// into the folder after the watcher named it, and before the watcher watched it, counts. A view
+  /// under a folder that still waits here under its own path is left out, since it comes when that
+  /// entry is due, so each burst of writes posts it once; a view named on its own and under a folder
+  /// in one batch counts once.
+  pub fn due_views(&self, due: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let views: BTreeSet<PathBuf> = due
+      .into_iter()
+      .flat_map(|path| {
+        if is_folder(&path) {
+          find_views(&path)
+            .into_iter()
+            .filter(|view| !self.due.contains_key(view))
+            .collect()
+        } else {
+          vec![path]
+        }
+      })
+      .collect();
+    views.into_iter().collect()
+  }
 }
 
 /// The service's parts, for the facade's own tests and benches and an app's: the watcher thread's,
-/// with the views its due paths name, what it calls on a rescan and the task that posts, the folder
-/// it watches, the path it reports for a view, the after-drain hook, how many watcher threads run,
-/// and the log lines a thread wrote. Not part of the stable API.
+/// with its debounce interval, what it calls on a rescan and the task that posts, the folder it
+/// watches, the path it reports for a view, the after-drain hook, how many watcher threads run, and
+/// the log lines a thread wrote. Not part of the stable API.
 #[cfg(feature = "testing")]
 pub mod testing {
   use super::{NamespaceMap, Reload, Renderer, Runner, UiTree, start_service};
@@ -656,7 +670,7 @@ pub mod testing {
   use std::sync::{Mutex, Once, PoisonError};
   use std::thread::{self, ThreadId};
 
-  pub use super::{Debounce, changed_views, due_views, mark_due, on_rescan, reload_due, rewatch, watch};
+  pub use super::{Debounce, INTERVAL, changed_views, mark_due, on_rescan, reload_due, rewatch, watch};
 
   /// Starts hot reload as [`HotReload::start`](crate::xaml::HotReload::start) does, in every build: the
   /// benches run in the `bench` profile, which has no debug assertions.
@@ -969,7 +983,23 @@ mod tests {
     let (views, cards, view) = folder_of_views();
     let removed = views.path().join("a.xaml");
 
-    assert_eq!(due_views([removed.clone(), view.clone(), cards]), [removed, view]);
+    assert_eq!(
+      Debounce::default().due_views([removed.clone(), view.clone(), cards]),
+      [removed, view]
+    );
+  }
+
+  // A view under a due folder that still waits under its own path is left out: it comes when its own
+  // entry is due, so it's posted once.
+  #[test]
+  fn a_due_folder_leaves_out_a_view_still_waiting_on_its_own() {
+    let (_views, cards, view) = folder_of_views();
+    let other = cards.join("c.xaml");
+    fs::write(&other, "").expect("a view file");
+    let mut debounce = Debounce::default();
+    debounce.push(view, Instant::now());
+
+    assert_eq!(debounce.due_views([cards]), [other]);
   }
 
   // A link to a folder made in the folder isn't followed, as the scan doesn't follow one: it counts

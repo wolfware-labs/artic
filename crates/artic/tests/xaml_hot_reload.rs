@@ -39,7 +39,7 @@ const DEADLINE: Duration = Duration::from_secs(2);
 
 /// How long a test waits after a reload for one it doesn't expect, three times the debounce
 /// interval.
-const QUIET: Duration = Duration::from_millis(300);
+const QUIET: Duration = testing::INTERVAL.saturating_mul(3);
 
 /// A card with a padding of `padding`.
 fn card(padding: u32) -> String {
@@ -208,6 +208,50 @@ fn a_view_written_into_a_new_folder_before_it_is_due_is_posted() {
   drop(sender);
   let posted: Vec<PathBuf> = [first].into_iter().chain(posted.iter()).collect();
   assert_eq!(posted, [cards.join("a.xaml")]);
+}
+
+// A view written into a new folder and named by the watcher on its own, after the folder, waits
+// under its own path: the folder, due first, leaves it out, and it's posted once, when its own
+// entry is due. It skips when the view's event comes after the folder is already due, as on a
+// loaded machine.
+#[test]
+fn a_view_named_on_its_own_in_a_new_folder_is_posted_once() {
+  let (_root, views) = folder(&[]);
+  let watched = watched_folder(&views);
+  let cards = watched.join("cards");
+  let view = cards.join("a.xaml");
+  std::fs::create_dir(&cards).expect("a new folder");
+  let (sender, events) = mpsc::sync_channel(0);
+  let (post, posted) = mpsc::channel();
+  let scanned = watched.clone();
+  thread::spawn(move || {
+    testing::watch(
+      &scanned,
+      &events,
+      |file| {
+        let _ = post.send(file);
+      },
+      || {},
+    );
+  });
+  let folder_sent = Instant::now();
+  sender
+    .send(Ok(Event::new(EventKind::Create(CreateKind::Folder)).add_path(cards)))
+    .expect("the watcher thread's channel");
+  std::fs::write(&view, card(1)).expect("a view file");
+  thread::sleep(Duration::from_millis(20));
+  sender
+    .send(Ok(Event::new(EventKind::Create(CreateKind::File)).add_path(view.clone())))
+    .expect("the watcher thread's channel");
+  if folder_sent.elapsed() >= testing::INTERVAL {
+    eprintln!("skipped: the view's event came after the folder was due, as on a loaded machine");
+    return;
+  }
+
+  let first = posted.recv_timeout(DEADLINE).expect("the view is posted once it's due");
+  let posted: Vec<PathBuf> = [first].into_iter().chain(posted.recv_timeout(QUIET).ok()).collect();
+  drop(sender);
+  assert_eq!(posted, [view]);
 }
 
 // When the watcher asks for a rescan, as once its queue overflowed and it lost events, the watcher
