@@ -172,21 +172,28 @@ pub fn compile_str(
   paths: &CratePaths,
 ) -> Result<String, Diagnostics>;
 
-/// Compiles every file of `language` under `dir` into `$OUT_DIR/views/`, for a build script.
-pub fn compile_dir(dir: impl AsRef<Path>, language: &(impl Language + ?Sized), paths: &CratePaths) -> Result<(), CompileError>;
+/// Compiles every file with `extension` under `dir`, read as `language`, into `$OUT_DIR/views/`,
+/// for a build script.
+pub fn compile_dir(
+  dir: impl AsRef<Path>,
+  extension: Extension,
+  language: &(impl Language + ?Sized),
+  paths: &CratePaths,
+) -> Result<(), CompileError>;
 
-/// Compiles every file of `language` under `dir` into `out`, mirroring the layout, and returns the
-/// views read, sorted.
+/// Compiles every file with `extension` under `dir`, read as `language`, into `out`, mirroring the
+/// layout, and returns the views read, sorted.
 pub fn compile_into(
   dir: &Path,
   out: &Path,
+  extension: Extension,
   language: &(impl Language + ?Sized),
   registry: &Registry,
   paths: &CratePaths,
 ) -> Result<Vec<PathBuf>, CompileError>;
 ```
 
-A build script reaches them through the facade: `artic::view::compile_dir(dir, &xaml, &paths)`, with `xaml` from `artic::xaml::Xaml::new(namespaces)` and `paths` from `artic::view::crate_paths()`. The short form `artic::xaml::compile_dir(dir, &namespaces)` does the same with artic's paths and sets `Xaml::with_app_crate` from `CARGO_PKG_NAME`; a build script using the long form passes `env!("CARGO_PKG_NAME")` itself. `compile_into` is `compile_dir`'s work with every input passed in, for a tool that isn't a build script: it reads no environment and prints nothing for Cargo.
+A build script reaches them through the facade: `artic::view::compile_dir(dir, XAML, &xaml, &paths)`, with `XAML` from `const XAML: Extension = Extension::new(Xaml::EXTENSION)` (`artic::view::Extension`), `xaml` from `artic::xaml::Xaml::new(namespaces)` and `paths` from `artic::view::crate_paths()`. The short form `artic::xaml::compile_dir(dir, &namespaces)` does the same with artic's paths and sets `Xaml::with_app_crate` from `CARGO_PKG_NAME`; a build script using the long form passes `env!("CARGO_PKG_NAME")` itself. `compile_into` is `compile_dir`'s work with every input passed in, for a tool that isn't a build script: it reads no environment and prints nothing for Cargo.
 
 `compile_dir` builds the registry with `Registry::from_link_time()`, reads each file into one `SourceMap` and calls `compile_str`. `CompileError` holds the `SourceMap` and the `Diagnostics`, or an I/O error with its path. It also reports a view whose path holds a control character, the registry's duplicates and a missing `OUT_DIR`. `compile_str` writes the file's path into the output, so `compile_dir` names each view by its path in the crate, and writes it at that path under `$OUT_DIR/views/` ([code type design](ui-class.md#the-file-argument)). A `dir` outside the crate names its views relative to `dir`.
 

@@ -73,7 +73,7 @@ Each layer builds on the ones below it. The exact dependency edges and the rules
 | `artic-ident` | Rust identifier rules the code generators share: case conversions, keywords, and how a name is written as an identifier | `rust_identifier()`, `snake_case()`, `screaming_snake_case()`, `pascal_case()`, `is_identifier()`, `is_keyword()`, `is_path_keyword()` |
 | `artic-view` | The view every UI language reads its files into (`Document`), the checks on it, and the trait a language implements | `Document`, `check()`, `CheckedView`, `Language` |
 | `artic-xaml` | Parser: XML → XAML Infoset (MS-XAML §5), markup-extension grammar | `XamlDocument`, `XamlNode`, `MarkupExtensionAst` |
-| `artic-view-compiler` | Checked view → Rust source for any UI language (`build.rs` API), reached through the facade's `view-compiler` feature | `compile_str()`, `compile_dir()`, `CratePaths` |
+| `artic-view-compiler` | Checked view → Rust source for any UI language (`build.rs` API), reached through the facade's `view-compiler` feature | `compile_str()`, `compile_dir()`, `CratePaths`, `Extension` |
 | `artic-view-loader` | Checked view → live object tree at run time for any UI language, through the registry's property access | `load()`, `check()`, `Checked`, `LoadedView`, `Names` |
 | `artic-xaml-lang` | XAML as a UI language: infoset → `Document`, reached through the facade's `xaml-compiler` feature | `Xaml` |
 | `artic-xaml-macros` (planned) | `xaml!`: a view written inline in XAML, compiled like a `.xaml` file. It sits beside the XAML compiler, so no generic crate names XAML | proc macro |
@@ -88,7 +88,7 @@ Each layer builds on the ones below it. The exact dependency edges and the rules
 | `artic-vello` | Adapter: the default `Renderer`, `vello` on `wgpu` | `Renderer` |
 | `artic-web` (planned) | Adapter: the browser `Host` on `web-sys`: a canvas surface, DOM input, a hidden text agent for IME, the clipboard, history, and the DOM accessibility adapter (its crate is open, #466) | `Host` |
 | `artic-vello-webgl` (planned) | Adapter: a `Renderer` on `vello_gpu`'s WebGL2 backend; the web fallback when the browser has no usable WebGPU | `Renderer` |
-| `artic` | Facade re-exporting the public API with feature flags (`xaml`, `view-compiler`, `view-loader`, `xaml-compiler`, `xaml-runtime`, `xaml-hot-reload`, whose view file watcher is `HotReload`; the hot swap comes with #64) | `App`, `run`, the items an app's code writes, `prelude`, `view::compile_dir`, `xaml::namespaces`, `xaml::compile_dir`, `xaml::Loader`, `xaml::HotReload`, `xaml::hot_reload!` |
+| `artic` | Facade re-exporting the public API with feature flags (`xaml`, `view-compiler`, `view-loader`, `xaml-compiler`, `xaml-runtime`, `xaml-hot-reload`, whose view file watcher is `HotReload`; the hot swap comes with #64) | `App`, `run`, the items an app's code writes, `prelude`, `view::compile_dir`, `view::Extension`, `xaml::namespaces`, `xaml::compile_dir`, `xaml::Loader`, `xaml::HotReload`, `xaml::hot_reload!` |
 | `artic-theme` | Default theme: token dictionaries (light, dark, touch density) and the default `ControlTemplate` for every v1 control (D18) | `ArticTheme` |
 | `artic-i18n` | Optional fluent-rs implementation of the `Localizer` trait (D6) | `FluentLocalizer` |
 | `artic-test` | Dev-dependency test utilities: `TestHost`, headless tree helpers, tree serializer (D14) | `TestHost` |
