@@ -21,7 +21,7 @@ CI runs these on every pull request. Run them locally before pushing:
 | Check | Command | CI job |
 | --- | --- | --- |
 | Build | `cargo build --workspace --all-targets` | Test (Windows, macOS, Ubuntu) |
-| Tests | `cargo test --workspace` | Test (Windows, macOS, Ubuntu) |
+| Tests | `cargo test --workspace`; on Linux, as a non-root user: the facade's hot reload test of a subfolder the watcher missed, and the `xaml_hot_reload/rewatch` bench, hide a folder with mode 0, which root can still read, so they fail as root | Test (Windows, macOS, Ubuntu) |
 | Formatting | `cargo fmt --all --check` | Lint |
 | Lints | `cargo clippy --workspace --all-targets -- -D warnings` | Lint |
 | Facade lints | `cargo clippy -p artic --all-targets --all-features -- -D warnings`, then the same without `--all-features` (the runtime loader without `view-compiler`), then `cargo clippy -p artic --features view-compiler -- -D warnings` and the same with `--features view-loader` (each back end's feature alone) | Lint |
