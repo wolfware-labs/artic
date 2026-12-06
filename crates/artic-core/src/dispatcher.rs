@@ -169,7 +169,8 @@ impl Dispatcher {
   }
 
   /// Makes the current thread the one that runs tasks [`post`](Dispatcher::post)ed from any thread,
-  /// and `wake` the hook each post calls to wake its loop, until the returned [`WakeHook`] drops.
+  /// and `wake` the hook each post calls to wake its loop, until the returned [`WakeHook`] drops;
+  /// the hook can't leave this thread.
   /// The runner calls it, with a hook that wakes its host's loop, before the app is built or when
   /// the loop starts, and holds the hook while it lives. The process has one hook at a time: while
   /// one is installed, a call from any thread, the one that installed it included, is refused.
@@ -203,7 +204,7 @@ impl Dispatcher {
     }
     posted.wake = Some(Arc::new(wake));
     posted.owner = Some(thread::current().id());
-    Ok(WakeHook(()))
+    Ok(WakeHook(PhantomData))
   }
 
   /// Runs the current thread's tasks in the order they were posted, flushing effects after each one,
@@ -275,9 +276,19 @@ impl Dispatcher {
 /// in the posted queue, wait for the next hook; those its thread already took into its own queue
 /// stay there. A post already under way when it drops may still call the hook once afterwards, and
 /// may then release the hook's captures on the posting thread.
+///
+/// It stays on the thread that installed it, the one posted tasks run on, so it can't be sent to
+/// another thread, whose loop would be woken for tasks that never run there:
+///
+/// ```compile_fail,E0277
+/// use artic_core::dispatcher::Dispatcher;
+///
+/// let hook = Dispatcher::set_wake(|| {}).unwrap();
+/// std::thread::spawn(move || drop(hook));
+/// ```
 #[derive(Debug)]
 #[must_use = "the hook is removed when this drops"]
-pub struct WakeHook(());
+pub struct WakeHook(PhantomData<*const ()>);
 
 impl Drop for WakeHook {
   fn drop(&mut self) {

@@ -91,7 +91,7 @@ The crates stay modules, as they are today: `controls`, `core`, `element`, `layo
 pub fn run<H: Host, R: Renderer + 'static>(host: H, renderer: R, app: App) -> Result<(), Error>;
 ```
 
-1. Claims the dispatcher's wake hook with `WakeClaim::take()`, before anything of the app exists. While another runner's hook lives, on any thread, `run` returns `Error::WakeTaken` here: the app's `build` never runs, so a refused app starts no hot reload and has no runner to present anything.
+1. Claims the dispatcher's wake hook with `WakeClaim::take()`, before anything of the app exists, for the thread `run` is called on, which the host's loop runs on; a claim can't be sent to another thread. While another runner's hook lives, on any thread, `run` returns `Error::WakeTaken` here: the app's `build` never runs, so a refused app starts no hot reload and has no runner to present anything.
 2. Builds the tree with the app's `build`.
 3. `Runner::new(tree, renderer, Box::new(artic_text::Engine::system()), root)`, then `runner.hold_wake(claim)`, so the runner hands the claim the host's `Waker` when the loop starts.
 4. Registers the facade's frame hooks on the runner's `Hooks`, in one private function, `hooks::register(&mut Runner<R>)`. It registers none yet; #110's style pass is the first.

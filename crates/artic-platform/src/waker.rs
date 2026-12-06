@@ -37,7 +37,8 @@ impl Debug for Waker {
 /// [`Runner::hold_wake`](crate::Runner::hold_wake) gives the claim to the app's runner, which hands
 /// it the host's [`Waker`] when the loop starts. Until then a post from another thread wakes no one,
 /// and its task waits for the start, whose first drain runs it. Dropping the claim, or the runner
-/// that holds it, removes the hook.
+/// that holds it, removes the hook. Posted tasks run on the thread that took the claim, so it can't
+/// be sent to another thread: the runner that holds it runs there.
 #[derive(Debug)]
 pub struct WakeClaim {
   _hook: WakeHook,
@@ -71,10 +72,11 @@ impl WakeClaim {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use static_assertions::assert_impl_all;
+  use static_assertions::{assert_impl_all, assert_not_impl_any};
   use std::sync::atomic::{AtomicUsize, Ordering};
 
   assert_impl_all!(Waker: Send, Sync, Clone);
+  assert_not_impl_any!(WakeClaim: Send, Sync);
 
   // A waker cloned to another thread runs its hook there.
   #[test]
