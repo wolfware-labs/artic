@@ -33,7 +33,7 @@ pub use artic_xaml_lang::Xaml;
 /// the app's package itself:
 ///
 /// ```no_run
-/// use artic::view::{compile_dir, crate_paths};
+/// use artic::view::{Extension, compile_dir, crate_paths};
 /// use artic::xaml::{Xaml, namespaces};
 ///
 /// let mut paths = crate_paths();
@@ -41,8 +41,9 @@ pub use artic_xaml_lang::Xaml;
 ///   ("artic_layout", "layout"), ("artic_render", "render")] {
 ///   paths.path(krate, &format!("::ui::{module}"));
 /// }
+/// const XAML: Extension = Extension::new(Xaml::EXTENSION);
 /// let xaml = Xaml::new(namespaces()).with_app_crate(env!("CARGO_PKG_NAME"));
-/// compile_dir("src/views", &xaml, &paths).unwrap_or_else(|error| error.exit());
+/// compile_dir("src/views", XAML, &xaml, &paths).unwrap_or_else(|error| error.exit());
 /// ```
 ///
 /// # Errors
@@ -54,7 +55,8 @@ pub fn compile_dir(dir: impl AsRef<std::path::Path>, namespaces: &NamespaceMap) 
   if let Ok(app) = std::env::var("CARGO_PKG_NAME") {
     xaml = xaml.with_app_crate(&app);
   }
-  crate::view::compile_dir(dir, &xaml, &crate::view::crate_paths())
+  const XAML: crate::view::Extension = crate::view::Extension::new(Xaml::EXTENSION);
+  crate::view::compile_dir(dir, XAML, &xaml, &crate::view::crate_paths())
 }
 
 /// Loads XAML views into a tree at run time, as a compiled view builds them: each element created

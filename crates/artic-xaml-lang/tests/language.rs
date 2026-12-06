@@ -3,7 +3,10 @@
 use artic_diagnostics::SourceMap;
 use artic_registry::Registry;
 use artic_view::Language;
+use artic_view_compiler::Extension;
 use artic_xaml_lang::Xaml;
+
+const XAML: Extension = Extension::new(Xaml::EXTENSION);
 
 // XAML reads a file into a document whose root type is looked up, and names its extension and
 // the crates its URIs stand for.
@@ -44,4 +47,10 @@ fn xaml_crates_are_its_uris_only() {
   let xaml = Xaml::new(artic::xaml::namespaces());
 
   assert_eq!(xaml.crates(), ["artic_controls", "artic_element"]);
+}
+
+// XAML's extension is one a compiler accepts: the constant above compiles only for a valid name.
+#[test]
+fn xaml_extension_is_a_valid_extension() {
+  assert_eq!(XAML.as_str(), "xaml");
 }

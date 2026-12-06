@@ -7,6 +7,7 @@ use artic_registry::{Registry, TypeInfo};
 use artic_view::Language;
 use artic_view::document::{Document, Element, TypeUse};
 use artic_view::testing::{CRATES, HOST, LABEL, PANEL, info};
+use artic_view_compiler::Extension;
 
 /// Takes no content; a code type can take its place.
 pub static BADGE: TypeInfo = info("Badge", "test_ui::badge::Badge").with_code_type_root(true);
@@ -15,6 +16,9 @@ pub static BADGE: TypeInfo = info("Badge", "test_ui::badge::Badge").with_code_ty
 pub fn registry() -> Registry {
   Registry::from_types(&[&PANEL, &LABEL, &HOST, &BADGE]).expect("no duplicate types")
 }
+
+/// The extension of the files `Named` reads.
+pub const VIEW: Extension = Extension::new("view");
 
 /// A language whose file is the name of its root's type, such as `Panel`.
 pub struct Named;

@@ -5,7 +5,7 @@
 mod common;
 
 use artic_view_compiler::{CompileError, CratePaths, compile_dir};
-use common::Named;
+use common::{Named, VIEW};
 use std::fs;
 use std::path::Path;
 
@@ -22,13 +22,13 @@ fn main() {
   // SAFETY: no other thread has started, so nothing reads the environment meanwhile.
   unsafe { std::env::set_var("OUT_DIR", &out) };
 
-  compile_dir(&views, &Named, &CratePaths::new()).expect("an empty directory compiles");
+  compile_dir(&views, VIEW, &Named, &CratePaths::new()).expect("an empty directory compiles");
   assert!(!out.join("views").exists(), "the earlier output is removed");
 
   if cfg!(not(windows)) {
     let bad = root.join("views\nx");
     fs::create_dir_all(&bad).expect("a writable temp dir");
-    let error = compile_dir(&bad, &Named, &CratePaths::new()).expect_err("a newline in the directory");
+    let error = compile_dir(&bad, VIEW, &Named, &CratePaths::new()).expect_err("a newline in the directory");
     assert!(
       matches!(error, CompileError::ControlCharacter { ref path } if path.ends_with("views\nx")),
       "{error}"

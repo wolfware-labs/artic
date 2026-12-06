@@ -61,9 +61,9 @@ impl CompileError {
   /// exit code 1. A build script ends with it when [`compile_dir`] fails:
   ///
   /// ```no_run
-  /// # use artic_view_compiler::{CratePaths, compile_dir};
+  /// # use artic_view_compiler::{CratePaths, Extension, compile_dir};
   /// # fn language() -> &'static dyn artic_view::Language { unimplemented!() }
-  /// compile_dir("src/views", language(), &CratePaths::new()).unwrap_or_else(|error| error.exit());
+  /// compile_dir("src/views", Extension::new("ui"), language(), &CratePaths::new()).unwrap_or_else(|error| error.exit());
   /// ```
   pub fn exit(self) -> ! {
     eprintln!("{self:?}");
@@ -149,7 +149,8 @@ impl Extension {
   }
 }
 
-/// Compiles every file of `language` under `dir` into `$OUT_DIR/views/`, for a build script.
+/// Compiles every file with `extension` under `dir`, read as `language`, into `$OUT_DIR/views/`, for
+/// a build script.
 ///
 /// `dir` is read relative to the crate, where Cargo runs build scripts. Each view is written at
 /// its path in the crate under `$OUT_DIR/views/`, such as `$OUT_DIR/views/src/views/login.rs` for
@@ -176,7 +177,12 @@ impl Extension {
 /// Returns the diagnostics of every view with errors, together, view by view in sorted order; or
 /// the I/O error, the directory or a view whose path holds a control character, the registry's
 /// duplicates, or a missing `OUT_DIR`.
-pub fn compile_dir(dir: impl AsRef<Path>, language: &(impl Language + ?Sized), paths: &CratePaths) -> Result<(), CompileError> {
+pub fn compile_dir(
+  dir: impl AsRef<Path>,
+  extension: Extension,
+  language: &(impl Language + ?Sized),
+  paths: &CratePaths,
+) -> Result<(), CompileError> {
   let out = std::env::var_os("OUT_DIR").ok_or(CompileError::NoOutDir)?;
   let registry = Registry::from_link_time()?;
   let manifest = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
@@ -189,7 +195,7 @@ pub fn compile_dir(dir: impl AsRef<Path>, language: &(impl Language + ?Sized), p
     .as_deref()
     .map_or_else(|| dir.to_path_buf(), |manifest| manifest.join(dir));
   checked(&absolute)?;
-  let views = compile_into(dir, &Path::new(&out).join("views"), language, &registry, paths)?;
+  let views = compile_into(dir, &Path::new(&out).join("views"), extension, language, &registry, paths)?;
   match absolute.to_str() {
     Some(absolute) => println!("cargo:rustc-env=ARTIC_VIEWS_DIR={absolute}"),
     None => println!(
@@ -204,7 +210,7 @@ pub fn compile_dir(dir: impl AsRef<Path>, language: &(impl Language + ?Sized), p
   Ok(())
 }
 
-/// Compiles every file of `language` under `dir` into `out`, each at the path its header names it
+/// Compiles every file with `extension` under `dir`, read as `language`, into `out`, each at the path its header names it
 /// by, and returns the views read, sorted. `out` is replaced, so a view removed since the last
 /// run leaves no output behind. Every view is compiled, and the problems of all of them are
 /// returned together, so a build shows every broken view at once.
@@ -218,12 +224,13 @@ pub fn compile_dir(dir: impl AsRef<Path>, language: &(impl Language + ?Sized), p
 pub fn compile_into(
   dir: &Path,
   out: &Path,
+  extension: Extension,
   language: &(impl Language + ?Sized),
   registry: &Registry,
   paths: &CratePaths,
 ) -> Result<Vec<PathBuf>, CompileError> {
   checked(dir)?;
-  let views = find_views(dir, language.extension())?;
+  let views = find_views(dir, extension.as_str())?;
   if out.exists() {
     fs::remove_dir_all(out).map_err(io_error(out))?;
   }
