@@ -398,6 +398,13 @@ mod tests {
     let _ = Extension::new(std::hint::black_box("ui.bak"));
   }
 
+  // A trailing dot is refused: the last byte is checked like the others.
+  #[test]
+  #[should_panic(expected = "an extension is written without a dot")]
+  fn a_trailing_dot_is_refused() {
+    let _ = Extension::new(std::hint::black_box("ui."));
+  }
+
   // A forward slash is refused, since no file name holds one.
   #[test]
   #[should_panic(expected = "an extension holds no path separator")]
