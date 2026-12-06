@@ -85,6 +85,18 @@ impl Seen {
   }
 }
 
+/// Fails, showing every line the current thread logged, unless one of them is a warning that starts
+/// with `start`.
+fn assert_warned(start: &str) {
+  let lines = logged();
+  assert!(
+    lines
+      .iter()
+      .any(|(level, line)| *level == Level::Warn && line.starts_with(start)),
+    "{lines:?}"
+  );
+}
+
 // A folder that can't be watched, here one that doesn't exist, turns hot reload off with a warning
 // that names it and the step that failed.
 #[test]
@@ -94,17 +106,10 @@ fn a_folder_that_cannot_be_watched_warns() {
   let missing = root.path().join("missing");
   HotReload::start(namespaces(), Some(&missing), |_, _| panic!("nothing loads"));
 
-  let lines = logged();
-  let off = format!(
+  assert_warned(&format!(
     "view hot reload is off for {}: the folder can't be watched: ",
     missing.display()
-  );
-  assert!(
-    lines
-      .iter()
-      .any(|(level, line)| *level == Level::Warn && line.starts_with(&off)),
-    "{lines:?}"
-  );
+  ));
 }
 
 /// What the watcher thread posted: a view due, or a task that watches the folder again.
@@ -516,6 +521,10 @@ fn watching_the_folder_again_watches_a_subfolder_made_unseen() {
         .mode(0o000)
         .create(&sub)
         .expect("a subfolder no one may read");
+      if std::fs::read_dir(&sub).is_ok() {
+        eprintln!("skipped: needs a non-root user, since root may read a folder of mode 0");
+        return;
+      }
       thread::sleep(QUIET);
       std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o755)).expect("the subfolder readable");
       testing::rewatch();
@@ -542,17 +551,34 @@ fn a_folder_that_cannot_be_watched_again_warns() {
 
   testing::rewatch();
 
-  let lines = logged();
-  let missed = format!(
+  assert_warned(&format!(
     "view hot reload may miss changes in {}: the folder can't be watched again: ",
     watched.display()
-  );
-  assert!(
-    lines
-      .iter()
-      .any(|(level, line)| *level == Level::Warn && line.starts_with(&missed)),
-    "{lines:?}"
-  );
+  ));
+}
+
+// What the watcher thread calls on a rescan posts a task that watches the folder again to the UI
+// thread on Linux and Android: once the UI thread runs its posted tasks, a folder removed since the
+// start warns that it can't be watched again.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[test]
+fn a_rescan_posts_a_task_that_watches_the_folder_again() {
+  use artic::core::dispatcher::Dispatcher;
+  let _runner = RUNNER.lock().unwrap_or_else(PoisonError::into_inner);
+  let _hook = Dispatcher::set_wake(|| {});
+  capture_logs();
+  let (_root, views) = folder(&[]);
+  HotReload::start(namespaces(), Some(&views), |_, _| panic!("nothing loads"));
+  let watched = watched_folder(&views);
+  std::fs::remove_dir(&views).expect("the views folder");
+
+  thread::spawn(testing::on_rescan).join().expect("the watcher thread");
+  Dispatcher::run_pending();
+
+  assert_warned(&format!(
+    "view hot reload may miss changes in {}: the folder can't be watched again: ",
+    watched.display()
+  ));
 }
 
 /// Starts hot reload on `views` on the current thread, with an `on_reload` that counts the reloads

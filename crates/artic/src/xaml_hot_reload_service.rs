@@ -13,7 +13,8 @@
 //! result to the app's `on_reload`. When the watcher asks for a rescan, since it lost events, every
 //! view under the folder counts as written, so each loads again and its code type is mapped afresh;
 //! where the watcher watches folder by folder ([`REWATCH_ON_RESCAN`]), the thread first posts
-//! [`rewatch`], which watches the folder again, since a subfolder made meanwhile may be unwatched.
+//! [`rewatch`] through [`on_rescan`], which watches the folder again, since a subfolder made
+//! meanwhile may be unwatched.
 
 use super::Reload;
 use crate::view::{Diagnostics, LoadedView, RegistryError, SourceId, SourceMap, TypeInfo};
@@ -179,16 +180,7 @@ impl Service {
     thread::Builder::new()
       .name("artic-hot-reload".to_owned())
       .spawn(move || {
-        watch(
-          &watched,
-          &events,
-          |file| Dispatcher::post(move || mark_due(file)),
-          || {
-            if REWATCH_ON_RESCAN {
-              Dispatcher::post(rewatch);
-            }
-          },
-        );
+        watch(&watched, &events, |file| Dispatcher::post(move || mark_due(file)), on_rescan);
       })
       .map_err(StartError::Thread)?;
     let mut code_types = CodeTypes::default();
@@ -530,11 +522,19 @@ pub fn rewatch() {
   });
 }
 
+/// What the watcher thread calls on a rescan: posts [`rewatch`] to the UI thread on Linux and
+/// Android, whose watcher watches folder by folder, and does nothing elsewhere.
+pub fn on_rescan() {
+  if REWATCH_ON_RESCAN {
+    Dispatcher::post(rewatch);
+  }
+}
+
 /// The watcher thread of the folder `dir`: debounces the changed view files of `events` and hands
 /// each due one to `post`, which posts it to the UI thread, until the watcher is dropped. A rescan
-/// calls `rewatch` at once, which posts [`rewatch`] to the UI thread on Linux and Android, so the
-/// folder is watched again before the views the rescan counts are due. An error the watcher reports
-/// is logged as a warning, since changes may have been missed.
+/// calls `rewatch` at once, the service's [`on_rescan`], so the folder is watched again before the
+/// views the rescan counts are due. An error the watcher reports is logged as a warning, since
+/// changes may have been missed.
 pub fn watch(dir: &Path, events: &Receiver<notify::Result<Event>>, mut post: impl FnMut(PathBuf), mut rewatch: impl FnMut()) {
   #[cfg(feature = "testing")]
   let _running = testing::Running::new();
@@ -614,9 +614,9 @@ impl Debounce {
 }
 
 /// The service's parts, for the facade's own tests and benches and an app's: the watcher thread's,
-/// the task it posts on a rescan, the folder it watches, the path it reports for a view, the
-/// after-drain hook, how many watcher threads run, and the log lines a thread wrote. Not part of the
-/// stable API.
+/// what it calls on a rescan and the task that posts, the folder it watches, the path it reports for
+/// a view, the after-drain hook, how many watcher threads run, and the log lines a thread wrote. Not
+/// part of the stable API.
 #[cfg(feature = "testing")]
 pub mod testing {
   use super::{NamespaceMap, Reload, Renderer, Runner, UiTree, start_service};
@@ -627,7 +627,7 @@ pub mod testing {
   use std::sync::{Mutex, Once, PoisonError};
   use std::thread::{self, ThreadId};
 
-  pub use super::{Debounce, changed_views, mark_due, reload_due, rewatch, watch};
+  pub use super::{Debounce, changed_views, mark_due, on_rescan, reload_due, rewatch, watch};
 
   /// Starts hot reload as [`HotReload::start`](crate::xaml::HotReload::start) does, in every build: the
   /// benches run in the `bench` profile, which has no debug assertions.
