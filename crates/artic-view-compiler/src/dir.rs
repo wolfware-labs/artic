@@ -94,38 +94,43 @@ impl CompileError {
 pub struct Extension(&'static str);
 
 impl Extension {
-  /// The extension named `name`. Panics when `name` is empty or holds a `.`, a `/` or a `\`, which
-  /// no file name's extension does; in a `const` that is a compile error:
+  /// The extension named `name`, built in a `const`:
   ///
   /// ```
   /// # use artic_view_compiler::Extension;
   /// const UI: Extension = Extension::new("ui");
   /// ```
   ///
-  /// ```compile_fail
+  /// A name it refuses then fails to compile:
+  ///
+  /// ```compile_fail,E0080
   /// # use artic_view_compiler::Extension;
   /// const UI: Extension = Extension::new("");
   /// ```
   ///
-  /// ```compile_fail
+  /// ```compile_fail,E0080
   /// # use artic_view_compiler::Extension;
   /// const UI: Extension = Extension::new(".ui");
   /// ```
   ///
-  /// ```compile_fail
+  /// ```compile_fail,E0080
   /// # use artic_view_compiler::Extension;
   /// const UI: Extension = Extension::new("ui.bak");
   /// ```
   ///
-  /// ```compile_fail
+  /// ```compile_fail,E0080
   /// # use artic_view_compiler::Extension;
   /// const UI: Extension = Extension::new("a/ui");
   /// ```
   ///
-  /// ```compile_fail
+  /// ```compile_fail,E0080
   /// # use artic_view_compiler::Extension;
   /// const UI: Extension = Extension::new("a\\ui");
   /// ```
+  ///
+  /// # Panics
+  ///
+  /// Panics if `name` is empty or holds a `.`, a `/` or a `\`, which no file name's extension does.
   #[must_use]
   pub const fn new(name: &'static str) -> Extension {
     let bytes = name.as_bytes();
@@ -210,10 +215,10 @@ pub fn compile_dir(
   Ok(())
 }
 
-/// Compiles every file with `extension` under `dir`, read as `language`, into `out`, each at the path its header names it
-/// by, and returns the views read, sorted. `out` is replaced, so a view removed since the last
-/// run leaves no output behind. Every view is compiled, and the problems of all of them are
-/// returned together, so a build shows every broken view at once.
+/// Compiles every file with `extension` under `dir`, read as `language`, into `out`, each at the
+/// path its header names it by, and returns the views read, sorted. `out` is replaced, so a view
+/// removed since the last run leaves no output behind. Every view is compiled, and the problems of
+/// all of them are returned together, so a build shows every broken view at once.
 ///
 /// This is [`compile_dir`]'s work with every input passed in, for a tool that isn't a build
 /// script: it reads no environment and prints nothing for Cargo.

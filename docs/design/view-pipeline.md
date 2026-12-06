@@ -305,7 +305,7 @@ pub fn compile_into(
 
 ## The XAML front end
 
-`artic-xaml-lang` holds `Xaml`, which implements `Language` and names its file extension, `Xaml::EXTENSION`, which is `xaml`. Its `read` parses the file and builds the `Document` from the infoset, member for member:
+`artic-xaml-lang` holds `Xaml`, which implements `Language` and names its files' extension in `Xaml::EXTENSION`, `xaml`. Its `read` parses the file and builds the `Document` from the infoset, member for member:
 
 - each object element's type through a URI's crates or a `using:` module, or a problem: an undeclared URI (`once` set to `namespace:` and the URI), an unknown type with the linking hint when the type's crate is the one `with_app_crate` names, an ambiguous one ("use a `using:` namespace to pick one"), an `x:` primitive (#62), or a value provider written as an element;
 - each property member, attribute or property element, as one `Member::Property`; a markup extension in it (the issue that adds it, or an unknown value provider) or an element in it (#438) is the value's problem;
