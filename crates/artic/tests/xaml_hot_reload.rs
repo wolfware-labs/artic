@@ -108,10 +108,10 @@ fn a_folder_that_cannot_be_watched_warns() {
 }
 
 // The watcher thread hands on a changed view once it's due, however many changes to it it reads at
-// once, logs an error the watcher reports, and returns, within the deadline, once the watcher's
-// side of the channel is gone.
+// once, warns of an error the watcher reports, since changes may have been missed, and returns,
+// within the deadline, once the watcher's side of the channel is gone.
 #[test]
-fn the_watcher_thread_posts_due_views_logs_errors_and_ends_with_its_watcher() {
+fn the_watcher_thread_posts_due_views_warns_of_errors_and_ends_with_its_watcher() {
   capture_logs();
   let (sender, events) = mpsc::channel();
   let changes = [
@@ -144,7 +144,10 @@ fn the_watcher_thread_posts_due_views_logs_errors_and_ends_with_its_watcher() {
   let posted: Vec<PathBuf> = [first].into_iter().chain(posted.try_iter()).collect();
   assert_eq!(posted, [PathBuf::from("views/a.xaml")]);
   assert!(
-    lines.contains(&(Level::Debug, "watching views failed: lost".to_owned())),
+    lines.contains(&(
+      Level::Warn,
+      "view hot reload may have missed changes in views: the watcher failed: lost".to_owned()
+    )),
     "{lines:?}"
   );
 }

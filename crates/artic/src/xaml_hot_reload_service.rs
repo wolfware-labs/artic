@@ -493,7 +493,8 @@ pub fn mark_due(file: PathBuf) {
 }
 
 /// The watcher thread of the folder `dir`: debounces the changed view files of `events` and hands
-/// each due one to `post`, which posts it to the UI thread, until the watcher is dropped.
+/// each due one to `post`, which posts it to the UI thread, until the watcher is dropped. An error
+/// the watcher reports is logged as a warning, since changes may have been missed.
 pub fn watch(dir: &Path, events: &Receiver<notify::Result<Event>>, mut post: impl FnMut(PathBuf)) {
   #[cfg(feature = "testing")]
   let _running = testing::Running::new();
@@ -510,7 +511,11 @@ pub fn watch(dir: &Path, events: &Receiver<notify::Result<Event>>, mut post: imp
           debounce.push(file, now);
         }
       }
-      Ok(Err(error)) => log::debug!("watching views failed: {}", Chain(&error)),
+      Ok(Err(error)) => log::warn!(
+        "view hot reload may have missed changes in {}: the watcher failed: {}",
+        dir.display(),
+        Chain(&error)
+      ),
       Err(RecvTimeoutError::Timeout) => {}
       Err(RecvTimeoutError::Disconnected) => return,
     }
