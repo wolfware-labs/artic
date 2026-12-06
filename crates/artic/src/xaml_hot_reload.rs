@@ -41,8 +41,10 @@ pub struct Reload {
 /// `build`.
 ///
 /// The watcher runs on a thread of its own and holds only paths; each burst of writes to a
-/// `.xaml` file, once 100 ms pass with no other, posts a task to the UI thread, where the file
-/// loads through a [`Loader`](crate::xaml::Loader) and `on_reload` gets the result.
+/// `.xaml` file, once 100 ms pass with no other, sends the file to the service, which wakes the UI
+/// thread when nothing sent waits there yet, and the file loads there through a
+/// [`Loader`](crate::xaml::Loader) and `on_reload` gets the result. What the watcher sent a service
+/// goes with it when hot reload stops or starts again.
 ///
 /// It holds nothing and isn't built: the service lives on the UI thread from
 /// [`start`](HotReload::start).

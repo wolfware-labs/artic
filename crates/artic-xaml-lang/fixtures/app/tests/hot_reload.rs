@@ -3,7 +3,7 @@
 // `create` builds that code type from the file. The files here are the fixture's own views, copied
 // into temporary folders and edited, so the code types are `LoginView` and `FixtureApp`.
 //
-// The tests drive the service's UI-thread side directly, with `testing::mark_due` and
+// The tests drive the service's UI-thread side directly, with `testing::report_due` and
 // `testing::reload_due`, in place of a runner and a watcher; the watcher and the runner are the
 // facade's own tests, but for the service ending with the runner of the app that started it, which
 // runs apps on a host with no windows. Hot reload runs in debug builds only, so the file builds in
@@ -22,7 +22,7 @@ use artic::core::tree::{Handle, TreeKind, UiTree};
 use artic::element::Application;
 use artic::render::TargetKind;
 use artic::xaml::testing::{
-  Debounce, capture_logs, changed_views, logged, mark_due, reload_due, reported_path, watched_folder,
+  Debounce, capture_logs, changed_views, logged, reload_due, report_due, reported_path, watched_folder,
 };
 use artic::xaml::{HotReload, Reload, namespaces};
 use artic_platform::{AppHandler, Host, Waker};
@@ -128,10 +128,10 @@ fn warnings() -> Vec<(Level, String)> {
   logged().into_iter().filter(|(level, _)| *level == Level::Warn).collect()
 }
 
-/// Marks the view `name` under `views` due, as the watcher reports it, and runs the runner's
+/// Reports the view `name` under `views` due, as the watcher thread does, and runs the runner's
 /// after-drain hook on `tree`.
 fn reload(tree: &mut UiTree, views: &Path, name: &str) {
-  mark_due(reported_path(views, name));
+  report_due(reported_path(views, name));
   reload_due(tree);
 }
 
@@ -299,12 +299,12 @@ fn assert_removed_view_unmapped(views: &Path, file: &Path) {
   assert_eq!(*heard.borrow(), []);
 }
 
-/// Marks every view under `views` due, as the watcher thread does once the watcher asks for a
+/// Reports every view under `views` due, as the watcher thread does once the watcher asks for a
 /// rescan, and runs the runner's after-drain hook on `tree`.
 fn rescan(tree: &mut UiTree, views: &Path) {
   let rescan = Event::new(EventKind::Other).set_flag(Flag::Rescan);
   for file in Debounce::default().due_views(changed_views(&watched_folder(views), rescan)) {
-    mark_due(file);
+    report_due(file);
   }
   reload_due(tree);
 }
@@ -563,8 +563,8 @@ fn a_file_reported_under_two_paths_in_one_batch_reloads_once() {
   let heard = start(&views);
   let mut tree = UiTree::new();
 
-  mark_due(reported_path(&views, "a.xaml"));
-  mark_due(reported_path(&views, "b.xaml"));
+  report_due(reported_path(&views, "a.xaml"));
+  report_due(reported_path(&views, "b.xaml"));
   reload_due(&mut tree);
 
   assert_eq!(*heard.borrow(), [("a.xaml".to_owned(), true)]);
@@ -628,8 +628,8 @@ fn two_links_made_in_one_batch_are_both_kept() {
   std::os::unix::fs::symlink(&outside, views.join("v1.xaml")).expect("a link");
   std::os::unix::fs::symlink(&outside, views.join("v2.xaml")).expect("a link");
   let mut tree = UiTree::new();
-  mark_due(reported_path(&views, "v1.xaml"));
-  mark_due(reported_path(&views, "v2.xaml"));
+  report_due(reported_path(&views, "v1.xaml"));
+  report_due(reported_path(&views, "v2.xaml"));
   reload_due(&mut tree);
   std::fs::remove_file(views.join("v1.xaml")).expect("the link");
 
@@ -868,14 +868,14 @@ fn start_restarting(views: &Path, restarted: Rc<RefCell<Option<Heard>>>) {
   });
 }
 
-/// Marks the login view under `views` due, as the watcher reports it, and settles `app`.
-fn mark_login_due(views: &Path, app: &mut dyn AppHandler) {
-  mark_due(reported_path(views, "signin.xaml"));
+/// Reports the login view under `views` due, as the watcher thread does, and settles `app`.
+fn report_login_due(views: &Path, app: &mut dyn AppHandler) {
+  report_due(reported_path(views, "signin.xaml"));
   app.woken(&mut Idle);
 }
 
 /// Runs another app on the thread, one that doesn't start hot reload: it creates the login view as
-/// it builds, then marks the login view under `views` due and settles. Returns what the view's
+/// it builds, then reports the login view under `views` due and settles. Returns what the view's
 /// status line says.
 fn run_another_app(views: &Path) -> Option<String> {
   let built = Rc::new(RefCell::new(None));
@@ -886,13 +886,13 @@ fn run_another_app(views: &Path) -> Option<String> {
       let login = LoginView::create(tree);
       *into.borrow_mut() = Some(status(tree, login));
     },
-    move |mut app| mark_login_due(&views, app.as_mut()),
+    move |mut app| report_login_due(&views, app.as_mut()),
   );
   built.take()
 }
 
 // Hot reload lasts as long as the runner of the app that started it: once that runner drops, a later
-// app on the thread that doesn't start it builds the code type compiled, and a save marked due while
+// app on the thread that doesn't start it builds the code type compiled, and a save reported due while
 // it runs reaches no one.
 #[test]
 fn hot_reload_ends_with_the_runner_of_the_app_that_started_it() {
@@ -921,7 +921,7 @@ fn hot_reload_restarted_by_on_reload_ends_with_the_runner() {
   let marked = views.clone();
   run_app(
     move |_| start_restarting(&watched, into),
-    move |mut app| mark_login_due(&marked, app.as_mut()),
+    move |mut app| report_login_due(&marked, app.as_mut()),
   );
   let heard = restarted.take().expect("on_reload restarts hot reload");
 
@@ -970,7 +970,7 @@ fn a_refused_app_leaves_hot_reload_restarted_by_on_reload_alone() {
   let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
   let watched = views.clone();
   let mut first = run_kept(move |_| start_restarting(&watched, Rc::default()));
-  mark_login_due(&views, first.as_mut());
+  report_login_due(&views, first.as_mut());
 
   assert_run_refused(|_| {});
   let kept = login_status();

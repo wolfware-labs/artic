@@ -1,18 +1,21 @@
 // What view hot reload costs the UI thread, with the service started on a temporary views folder:
 //
 // - `idle_settle`: the end of a host call in an app that runs hot reload with nothing due: the
-//   runner's settle with the facade's after-drain hook, which finds no file to load.
-// - `reload`: the UI thread's side of one reload: the posted task's `mark_due`, through the
-//   `testing` feature, then a settle whose after-drain hook loads the card and hands it to an
-//   `on_reload` that frees its nodes, as an app that doesn't keep it does.
-// - `reload_marked_twice`: the same with the card marked due twice before the settle, as two saves
-//   the watcher posts before the UI thread drains, so the hook loads it once and maps the second
-//   path to it.
-// - `reload_rescanned`: the same for every view of a folder of 100 cards, marked due before one
-//   settle, as after a rescan, whose hook loads each once.
-// - `rewatch`: the task the watcher thread posts on a rescan, through the `testing` feature: the
-//   folder of 100 cards watched again, which walks it and watches each folder under it. Only on
-//   Linux and Android, the only targets where a rescan posts it; elsewhere it times nothing.
+//   runner's settle with the facade's after-drain hook, which finds the service's channel empty and
+//   no file to load, as a wake a stopped service's watcher thread posted finds it.
+// - `reload`: one reload: the card sent through the service's channel as its watcher thread sends
+//   it, which posts a wake, through the `testing` feature's `report_due`, then a settle that runs
+//   the wake, and whose after-drain hook takes the card from the channel, loads it and hands it to
+//   an `on_reload` that frees its nodes, as an app that doesn't keep it does.
+// - `reload_reported_twice`: the same with the card sent twice before the settle, as two saves the
+//   watcher thread sends before the UI thread drains, so the second posts no wake and the hook
+//   loads the card once and maps the second path to it.
+// - `reload_rescanned`: the same for every view of a folder of 100 cards, sent before one settle,
+//   as after a rescan: the first send posts the one wake, and the hook loads each card once.
+// - `rewatch`: a rescan on the folder of 100 cards: the request to watch it again sent through the
+//   channel, through the `testing` feature's `report_rescan`, then a settle whose after-drain hook
+//   watches the folder again, which walks it and watches each folder under it. Only on Linux and
+//   Android, the only targets where a rescan sends it; elsewhere it times nothing.
 // - `register_held`: what `artic::run` adds to the runner of an app whose build started hot reload,
 //   through the `testing` feature's `register`: the hook registered and the runner's hold taken,
 //   then the runner dropped, which ends the service. Each run starts a service of its own first,
@@ -42,8 +45,8 @@
 //   cargo bench -p artic --bench xaml_hot_reload -- --baseline main
 //
 // Each bench checks once, before it's timed, the idle settle that it hands `on_reload` nothing and
-// each reload that it hands it the card once, or every card once after a rescan, the folder watched
-// again that its service still reloads a card, the held runner's drop that the card no longer
+// each reload that it hands it the card once, or every card once after a rescan, the rescan that
+// it hands it nothing, the held runner's drop that the card no longer
 // reloads and the unheld one's that it still does, the debounce that no file is due before its
 // interval and every one is after it, the event that one view changed, and the rescan and the
 // folder renamed in that every view did.
@@ -52,7 +55,7 @@ use artic::core::tree::UiTree;
 use artic::element::Application;
 use artic::render::TargetKind;
 use artic::xaml::namespaces;
-use artic::xaml::testing::{self, Debounce, changed_views, mark_due, reload_due, reported_path};
+use artic::xaml::testing::{self, Debounce, changed_views, reload_due, report_due, reported_path};
 use artic_platform::{AppHandler, Host, Runner, Waker};
 use artic_test::doubles::{Blank, Idle};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
@@ -153,20 +156,20 @@ fn idle_settle(c: &mut Criterion) {
   time_settles(c, root.path(), "idle_settle", Box::new(|| {}), 0);
 }
 
-/// A reload of the card on the UI thread: marked due, then loaded by the settle's hook.
+/// A reload of the card: sent through the service's channel, then loaded by the settle's hook.
 fn reload(c: &mut Criterion) {
   let (root, card) = card_folder();
-  time_settles(c, root.path(), "reload", Box::new(move || mark_due(card.clone())), 1);
+  time_settles(c, root.path(), "reload", Box::new(move || report_due(card.clone())), 1);
 }
 
-/// A reload of the card marked due twice before the settle, which loads it once.
-fn reload_marked_twice(c: &mut Criterion) {
+/// A reload of the card sent twice before the settle, which loads it once.
+fn reload_reported_twice(c: &mut Criterion) {
   let (root, card) = card_folder();
   let step = move || {
-    mark_due(card.clone());
-    mark_due(card.clone());
+    report_due(card.clone());
+    report_due(card.clone());
   };
-  time_settles(c, root.path(), "reload_marked_twice", Box::new(step), 1);
+  time_settles(c, root.path(), "reload_reported_twice", Box::new(step), 1);
 }
 
 /// A temporary views folder holding [`FILES`] cards and a file that isn't a view, the folder's
@@ -181,37 +184,27 @@ fn cards_folder() -> (TempDir, PathBuf, Event) {
   (root, watched, Event::new(EventKind::Other).set_flag(Flag::Rescan))
 }
 
-/// Every view of a folder of cards, as a rescan lists them, marked due and loaded by one settle.
+/// Every view of a folder of cards, as a rescan lists them, sent and loaded by one settle.
 fn reload_rescanned(c: &mut Criterion) {
   let (root, watched, rescan) = cards_folder();
   let cards = Debounce::default().due_views(changed_views(&watched, rescan));
   let step = move || {
     for card in &cards {
-      mark_due(card.clone());
+      report_due(card.clone());
     }
   };
   let reloads = u32::try_from(FILES).expect("a count of views");
   time_settles(c, root.path(), "reload_rescanned", Box::new(step), reloads);
 }
 
-/// The folder of cards watched again on the UI thread, as the task a rescan posts does on Linux and
-/// Android.
+/// A rescan's request sent through the service's channel, and the folder of cards watched again by
+/// the settle's hook, as on Linux and Android.
 fn rewatch(c: &mut Criterion) {
   if !cfg!(any(target_os = "linux", target_os = "android")) {
     return;
   }
-  let (root, watched, _) = cards_folder();
-  let heard = Rc::new(Cell::new(0_u32));
-  start_counting(root.path(), Rc::clone(&heard));
-  testing::rewatch();
-  assert!(
-    reloads(&watched.join("card0.xaml"), &heard),
-    "the service runs once watching again"
-  );
-
-  let mut group = c.benchmark_group("xaml_hot_reload");
-  group.bench_function("rewatch", |b| b.iter(testing::rewatch));
-  group.finish();
+  let (root, _, _) = cards_folder();
+  time_settles(c, root.path(), "rewatch", Box::new(testing::report_rescan), 0);
 }
 
 /// The runner of an app with no windows, as [`artic::run`] makes it but with no fonts, and with no
@@ -222,11 +215,11 @@ fn runner() -> Runner<Blank> {
   Runner::new(tree, Blank, Box::new(artic_text::Engine::without_fonts()), root.id())
 }
 
-/// Whether the thread's service runs: the card, marked due and drained, reaches `on_reload`, which
-/// counts it in `heard`.
+/// Whether the thread's service runs: the card, sent and drained, reaches `on_reload`, which counts
+/// it in `heard`.
 fn reloads(card: &Path, heard: &Cell<u32>) -> bool {
   let before = heard.get();
-  mark_due(card.to_path_buf());
+  report_due(card.to_path_buf());
   reload_due(&mut UiTree::new());
   heard.get() > before
 }
@@ -390,7 +383,7 @@ criterion_group!(
   benches,
   idle_settle,
   reload,
-  reload_marked_twice,
+  reload_reported_twice,
   reload_rescanned,
   rewatch,
   register_held,

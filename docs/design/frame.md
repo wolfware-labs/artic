@@ -44,7 +44,7 @@ impl Hooks {
 
 The runner owns the tree and lends it to each stage and hook in turn, so the tree, a surface's pipeline and the renderer are borrowed as separate fields, never as one struct, and no hook needs a `RefCell` to reach the tree.
 
-Hooks are stages of a frame, with one exception: `after_drain` runs at the end of every host call, after its drain, so work another thread posted can reach the tree there, as view hot reload (#63) does: its posted task only records which file changed, and its after-drain hook loads it. Features that react to host events, such as the OS color scheme (#118), safe-area and keyboard insets (#147, #150) and platform defaults (#152, #156), arrive with their `HostEvent` variants and their own handlers.
+Hooks are stages of a frame, with one exception: `after_drain` runs at the end of every host call, after its drain, so work another thread posted can reach the tree there, as view hot reload (#63) does: its watcher thread sends the changed files to the service and posts a task that only wakes the loop, and its after-drain hook takes them and loads each. Features that react to host events, such as the OS color scheme (#118), safe-area and keyboard insets (#147, #150) and platform defaults (#152, #156), arrive with their `HostEvent` variants and their own handlers.
 
 Each surface has a pipeline of its own because each cache is cleaned per root: `LayoutManager::run` drops what it knew about nodes outside the root it lays out, and `Compositor::compose` drops the fragments it didn't visit, so two windows sharing one would discard each other's work on every frame.
 

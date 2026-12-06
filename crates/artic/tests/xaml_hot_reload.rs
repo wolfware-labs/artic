@@ -13,12 +13,13 @@ mod common;
 
 use artic::App;
 use artic::controls::Border;
+use artic::core::dispatcher::{Dispatcher, WakeHook};
 use artic::core::testing::{rerun, run_child, wake_turn};
 use artic::core::tree::{Handle, UiTree};
 use artic::element::Application;
 use artic::layout::geometry::Thickness;
 use artic::render::TargetKind;
-use artic::xaml::testing::{self, capture_logs, logged, mark_due, reload_due, reported_path, watched_folder};
+use artic::xaml::testing::{self, capture_logs, logged, reload_due, report_due, reported_path, watched_folder};
 use artic::xaml::{HotReload, Reload, namespaces};
 use artic_platform::{AppHandler, Host, Runner, Waker};
 use artic_test::doubles::{Blank, Idle};
@@ -30,6 +31,7 @@ use std::convert::Infallible;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -113,7 +115,7 @@ fn a_folder_that_cannot_be_watched_warns() {
   ));
 }
 
-/// What the watcher thread posted: a view due, or a task that watches the folder again.
+/// What the watcher thread handed on: a view due, or a request to watch the folder again.
 #[derive(Debug, PartialEq)]
 enum Posted {
   Due(PathBuf),
@@ -256,8 +258,8 @@ fn a_view_named_on_its_own_in_a_new_folder_is_posted_once() {
 }
 
 // When the watcher asks for a rescan, as once its queue overflowed and it lost events, the watcher
-// thread posts a task that watches the folder again, at once, then every view under the folder, and
-// each loads once.
+// thread asks for the folder to be watched again, at once, then hands on every view under the
+// folder, and each loads once.
 #[test]
 fn a_rescan_watches_the_folder_again_and_reloads_every_view_under_it() {
   let (_root, views) = folder(&[
@@ -304,7 +306,7 @@ fn a_rescan_watches_the_folder_again_and_reloads_every_view_under_it() {
   );
   for posted in posted {
     if let Posted::Due(file) = posted {
-      mark_due(file);
+      report_due(file);
     }
   }
   reload_due(&mut UiTree::new());
@@ -502,9 +504,9 @@ fn loads_are_logged_with_their_file_count_and_time() {
   });
   let [card, broken] = ["card.xaml", "broken.xaml"].map(|name| reported_path(&views, name));
 
-  mark_due(card.clone());
+  report_due(card.clone());
   reload_due(&mut tree);
-  mark_due(broken.clone());
+  report_due(broken.clone());
   reload_due(&mut tree);
 
   let [card, broken] = [card, broken].map(|file| file.display().to_string());
@@ -588,7 +590,7 @@ fn a_file_removed_before_it_is_due_is_not_loaded() {
   std::fs::write(&gone, card(1)).expect("a view file");
   std::fs::remove_file(&gone).expect("the view file");
 
-  mark_due(gone);
+  report_due(gone);
   reload_due(&mut UiTree::new());
 
   assert_eq!(heard.get(), 0);
@@ -647,7 +649,8 @@ fn watching_the_folder_again_watches_a_subfolder_made_unseen() {
       }
       thread::sleep(QUIET);
       std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o755)).expect("the subfolder readable");
-      testing::rewatch();
+      testing::report_rescan();
+      reload_due(&mut UiTree::new());
       save(&sub.join("card.xaml"), &card(1));
       main.run_until(DEADLINE, || !seen.borrow().is_empty());
 
@@ -659,41 +662,20 @@ fn watching_the_folder_again_watches_a_subfolder_made_unseen() {
   );
 }
 
-// A folder that can't be watched again, here one removed since the start, warns that changes may be
-// missed, naming it and the step that failed.
-#[test]
-fn a_folder_that_cannot_be_watched_again_warns() {
-  capture_logs();
-  let (_root, views) = folder(&[]);
-  HotReload::start(namespaces(), Some(&views), |_, _| panic!("nothing loads"));
-  let watched = watched_folder(&views);
-  std::fs::remove_dir(&views).expect("the views folder");
-
-  testing::rewatch();
-
-  assert_warned(&format!(
-    "view hot reload may miss changes in {}: the folder can't be watched again: ",
-    watched.display()
-  ));
-}
-
-// What the watcher thread calls on a rescan posts a task that watches the folder again to the UI
-// thread on Linux and Android: once the UI thread runs its posted tasks, a folder removed since the
-// start warns that it can't be watched again.
+// A rescan on a folder that can't be watched again, here one removed since the start, wakes the UI
+// thread, whose after-drain hook warns that changes may be missed, naming the folder and the step
+// that failed. Only Linux and Android watch the folder again on a rescan.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[test]
-fn a_rescan_posts_a_task_that_watches_the_folder_again() {
-  use artic::core::dispatcher::Dispatcher;
-  let _turn = wake_turn();
-  let _hook = Dispatcher::set_wake(|| {}).unwrap();
+fn a_rescan_on_a_folder_that_cannot_be_watched_again_warns() {
   capture_logs();
   let (_root, views) = folder(&[]);
   HotReload::start(namespaces(), Some(&views), |_, _| panic!("nothing loads"));
   let watched = watched_folder(&views);
   std::fs::remove_dir(&views).expect("the views folder");
 
-  thread::spawn(testing::on_rescan).join().expect("the watcher thread");
-  Dispatcher::run_pending();
+  testing::report_rescan();
+  reload_due(&mut UiTree::new());
 
   assert_warned(&format!(
     "view hot reload may miss changes in {}: the folder can't be watched again: ",
@@ -719,39 +701,37 @@ fn testing_start_starts_hot_reload() {
   let counted = Rc::clone(&heard);
   testing::start(namespaces(), Some(&views), move |_, _| counted.set(counted.get() + 1));
 
-  mark_due(reported_path(&views, "card.xaml"));
+  report_due(reported_path(&views, "card.xaml"));
   reload_due(&mut UiTree::new());
 
   assert_eq!(heard.get(), 1);
 }
 
-// A file the watcher marks due twice before the UI thread drains loads once.
+// A file the watcher thread reports due twice before the UI thread drains loads once.
 #[test]
-fn two_marks_before_a_drain_reload_once() {
+fn two_reports_before_a_drain_reload_once() {
   let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
   let heard = start_counting(&views);
   let card = reported_path(&views, "card.xaml");
 
-  mark_due(card.clone());
-  mark_due(card);
+  report_due(card.clone());
+  report_due(card);
   reload_due(&mut UiTree::new());
 
   assert_eq!(heard.get(), 1);
 }
 
-// A file the watcher posted before hot reload restarted on another folder isn't loaded by the new
-// service, which doesn't watch it, nor handed to the old callback.
+// A path outside the service's folder, which its watcher doesn't report, isn't loaded.
 #[test]
-fn a_mark_for_a_folder_no_longer_watched_is_ignored() {
-  let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
-  let (_other_root, other) = folder(&[]);
+fn a_path_outside_the_folder_is_not_loaded() {
+  let (_root, views) = folder(&[]);
+  let (_other_root, other) = folder(&[("views/card.xaml", &card(8))]);
   let heard = start_counting(&views);
-  let restarted = start_counting(&other);
 
-  mark_due(reported_path(&views, "card.xaml"));
+  report_due(reported_path(&other, "card.xaml"));
   reload_due(&mut UiTree::new());
 
-  assert_eq!([heard.get(), restarted.get()], [0, 0]);
+  assert_eq!(heard.get(), 0);
 }
 
 // An `on_reload` that restarts hot reload leaves the new service with its own callback, which gets
@@ -792,7 +772,7 @@ fn on_reload_may_restart_with_a_new_callback() {
 }
 
 /// Starts hot reload on a folder holding the views `a.xaml` and `b.xaml`, with an `on_reload` that
-/// records each file it hears of and then calls `then` with the folder; marks both files due, runs
+/// records each file it hears of and then calls `then` with the folder; reports both files due, runs
 /// the runner's hook twice, and returns the files recorded.
 fn reload_a_and_b_then(then: impl Fn(&Path) + 'static) -> Vec<String> {
   let (_root, views) = folder(&[("views/a.xaml", &card(1)), ("views/b.xaml", &card(2))]);
@@ -805,8 +785,8 @@ fn reload_a_and_b_then(then: impl Fn(&Path) + 'static) -> Vec<String> {
   });
   let mut tree = UiTree::new();
 
-  mark_due(reported_path(&views, "a.xaml"));
-  mark_due(reported_path(&views, "b.xaml"));
+  report_due(reported_path(&views, "a.xaml"));
+  report_due(reported_path(&views, "b.xaml"));
   reload_due(&mut tree);
   reload_due(&mut tree);
 
@@ -831,7 +811,7 @@ fn on_reload_restarting_hot_reload_ends_the_batch() {
 }
 
 // The registration `artic::run` makes, here through `testing::register`, makes the runner of an app
-// that started hot reload its owner: the service runs until the runner drops, then a file marked due
+// that started hot reload its owner: the service runs until the runner drops, then a file reported due
 // isn't loaded.
 #[test]
 fn a_registered_runner_ends_the_service_it_holds_when_dropped() {
@@ -840,11 +820,11 @@ fn a_registered_runner_ends_the_service_it_holds_when_dropped() {
   let card = reported_path(&views, "card.xaml");
   let runner = registered_runner();
 
-  mark_due(card.clone());
+  report_due(card.clone());
   reload_due(&mut UiTree::new());
   assert_eq!(heard.get(), 1);
   drop(runner);
-  mark_due(card);
+  report_due(card);
   reload_due(&mut UiTree::new());
 
   assert_eq!(heard.get(), 1);
@@ -861,11 +841,11 @@ fn a_registered_runner_that_holds_nothing_leaves_the_service_when_dropped() {
   let unheld = registered_runner();
 
   drop(unheld);
-  mark_due(card.clone());
+  report_due(card.clone());
   reload_due(&mut UiTree::new());
   assert_eq!(heard.get(), 1, "the runner that holds nothing ended the service");
   drop(holder);
-  mark_due(card);
+  report_due(card);
   reload_due(&mut UiTree::new());
 
   assert_eq!(heard.get(), 1, "the holder's drop didn't end the service");
@@ -875,7 +855,7 @@ fn a_registered_runner_that_holds_nothing_leaves_the_service_when_dropped() {
 const PANIC_CHILD: &str = "ARTIC_HOT_RELOAD_PANIC_CHILD";
 
 // A build closure that starts hot reload and then panics ends the service as the panic leaves
-// `run`: its watcher thread stops, a file marked due isn't loaded, and the next runner registered
+// `run`: its watcher thread stops, a file reported due isn't loaded, and the next runner registered
 // on the thread holds nothing, so its drop leaves a later service running. It runs alone in a
 // child, since the watcher count is process-wide.
 #[test]
@@ -902,15 +882,101 @@ fn a_build_that_panics_after_starting_hot_reload_ends_it() {
   let ran = panic::catch_unwind(AssertUnwindSafe(|| artic::run(host, Blank, app)));
   assert!(ran.is_err(), "the build didn't panic");
   assert!(common::reaches(0, testing::watchers), "the watcher thread still runs");
-  mark_due(card.clone());
+  report_due(card.clone());
   reload_due(&mut UiTree::new());
   let later = registered_runner();
   let heard = start_counting(&views);
   drop(later);
-  mark_due(card);
+  report_due(card);
   reload_due(&mut UiTree::new());
 
   assert_eq!(heard.get(), 1, "the later runner ended the service started after it");
+}
+
+/// Set in the children that `a_change_sent_before_a_restart_on_the_same_folder_is_not_reloaded`
+/// and `a_burst_of_saves_wakes_the_ui_thread_once` run.
+const WAKE_CHILD: &str = "ARTIC_HOT_RELOAD_WAKE_CHILD";
+
+/// The wakes the hook [`count_wakes`] installs counted, in the process.
+static WAKES: AtomicUsize = AtomicUsize::new(0);
+
+/// How many wakes the hook [`count_wakes`] installs counted.
+fn wakes() -> usize {
+  WAKES.load(Ordering::Relaxed)
+}
+
+/// Whether the hook [`count_wakes`] installs counts a wake within [`DEADLINE`].
+fn woken() -> bool {
+  let deadline = Instant::now() + DEADLINE;
+  while wakes() == 0 {
+    if Instant::now() >= deadline {
+      return false;
+    }
+    thread::sleep(Duration::from_millis(10));
+  }
+  true
+}
+
+/// Installs a wake hook that counts each wake in [`WAKES`], for a test run alone in a child.
+fn count_wakes() -> WakeHook {
+  Dispatcher::set_wake(|| {
+    WAKES.fetch_add(1, Ordering::Relaxed);
+  })
+  .expect("no other wake hook is installed")
+}
+
+// A save the old service's watcher thread sent before hot reload restarted on the same folder goes
+// with the old service: once the UI thread drains, the new service doesn't load the file, and the
+// old callback doesn't hear of it either. It runs alone in a child, since the wake hook counts the
+// posts of every test in the process.
+#[test]
+fn a_change_sent_before_a_restart_on_the_same_folder_is_not_reloaded() {
+  if std::env::var_os(WAKE_CHILD).is_none() {
+    run_child(&mut rerun(
+      "a_change_sent_before_a_restart_on_the_same_folder_is_not_reloaded",
+      WAKE_CHILD,
+    ));
+    return;
+  }
+  let _turn = wake_turn();
+  let _hook = count_wakes();
+  let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
+  let old = start_counting(&views);
+  save(&views.join("card.xaml"), &card(1));
+  assert!(woken(), "the old watcher thread didn't wake the UI thread");
+
+  let restarted = start_counting(&views);
+  Dispatcher::run_pending();
+  reload_due(&mut UiTree::new());
+
+  assert_eq!([old.get(), restarted.get()], [0, 0]);
+}
+
+// A burst of saves to several views wakes the UI thread once: the watcher thread posts a wake only
+// when nothing it sent waits for the UI thread, and the next drain loads every view it sent, each
+// once. It runs alone in a child, since the wake hook counts the posts of every test in the
+// process.
+#[test]
+fn a_burst_of_saves_wakes_the_ui_thread_once() {
+  if std::env::var_os(WAKE_CHILD).is_none() {
+    run_child(&mut rerun("a_burst_of_saves_wakes_the_ui_thread_once", WAKE_CHILD));
+    return;
+  }
+  let _turn = wake_turn();
+  let _hook = count_wakes();
+  let names = ["a.xaml", "b.xaml", "c.xaml"];
+  let (_root, views) = folder(&[]);
+  let heard = start_counting(&views);
+  for name in names {
+    save(&views.join(name), &card(1));
+  }
+  assert!(woken(), "the watcher thread didn't wake the UI thread");
+  thread::sleep(QUIET);
+
+  assert_eq!(wakes(), 1, "the burst woke the UI thread more than once");
+  Dispatcher::run_pending();
+  reload_due(&mut UiTree::new());
+  assert_eq!(heard.get(), 3);
 }
 
 /// The runner of an app with one application and no windows, with hot reload's hook registered as

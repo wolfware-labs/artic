@@ -7,19 +7,24 @@
 //! whenever it loads a file. Like the view compiler, it doesn't follow a link to a folder, so a view
 //! reached only through one isn't watched and builds compiled.
 //!
-//! The watcher thread holds only paths. For each file whose writes have stopped for
-//! [`INTERVAL`], it posts a task with [`Dispatcher::post`] that records the file as due; the
-//! runner's after-drain hook, [`reload_due`], then loads each due file into the tree and hands the
-//! result to the app's `on_reload`. A folder that appears under the folder, created or renamed
-//! there, waits like a file, and once due counts each view under it as written, since the watcher
-//! names only the folder: scanned then, it holds the views written into it before the watcher
-//! watched it, as on Linux, whose watcher watches a new folder only after reporting it. A view
-//! that still waits on writes the watcher reported for it, or for a subfolder above it, is left
-//! out, and loads once they stop, so a burst of writes loads it once. When the watcher asks for a
-//! rescan, since it lost events, the folder waits the same way, and every view under it counts as
-//! written, so each loads again and its code type is mapped afresh; where the watcher watches folder
-//! by folder ([`REWATCH_ON_RESCAN`]), the thread first posts [`rewatch`] through [`on_rescan`], which
-//! watches the folder again, since a subfolder made meanwhile may be unwatched.
+//! The watcher thread holds only paths. It sends each file whose writes have stopped for
+//! [`INTERVAL`] to its service, through a channel the service owns, and posts a task with
+//! [`Dispatcher::post`] that only wakes the UI thread, when nothing it sent waits there yet, so a
+//! burst of files wakes it once. The runner's after-drain hook, [`reload_due`], takes what the
+//! channel holds, then loads each due file into the tree and hands the result to the app's
+//! `on_reload`. A service that stops takes its channel with it, and whatever its thread sent: a
+//! wake that reaches the service that replaced it finds that service's channel empty, so a save
+//! sent before a restart doesn't load in the new service. A folder that appears under the folder,
+//! created or renamed there, waits like a file, and once due counts each view under it as written,
+//! since the watcher names only the folder: scanned then, it holds the views written into it before
+//! the watcher watched it, as on Linux, whose watcher watches a new folder only after reporting it.
+//! A view that still waits on writes the watcher reported for it, or for a subfolder above it, is
+//! left out, and loads once they stop, so a burst of writes loads it once. When the watcher asks
+//! for a rescan, since it lost events, the folder waits the same way, and every view under it
+//! counts as written, so each loads again and its code type is mapped afresh; where the watcher
+//! watches folder by folder ([`REWATCH_ON_RESCAN`]), the thread first sends a request to watch the
+//! folder again, which the hook answers before it loads, since a subfolder made meanwhile may be
+//! unwatched.
 
 use super::Reload;
 use crate::view::{Diagnostics, LoadedView, RegistryError, SourceId, SourceMap, TypeInfo};
@@ -37,8 +42,9 @@ use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watche
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryIter};
 use std::time::{Duration, Instant};
 use std::{fs, io, thread};
 
@@ -163,16 +169,84 @@ enum StartError {
   Thread(#[source] std::io::Error),
 }
 
+/// What a watcher thread sends its service: a view due, or a request to watch the folder again.
+enum Change {
+  Due(PathBuf),
+  Rescan,
+}
+
+/// A watcher thread's way to its service: the sending side of the service's channel, and whether a
+/// wake is posted that the UI thread hasn't answered yet, which the service shares.
+#[derive(Clone)]
+struct Outbox {
+  sender: Sender<Change>,
+  waiting: Arc<AtomicBool>,
+}
+
+impl Outbox {
+  /// Sends `file`, a due view, as the watcher reported it.
+  fn due(&self, file: PathBuf) {
+    self.send(Change::Due(file));
+  }
+
+  /// Asks the service to watch its folder again after a rescan, on Linux and Android
+  /// ([`REWATCH_ON_RESCAN`]); elsewhere it sends nothing.
+  fn rescan(&self) {
+    if REWATCH_ON_RESCAN {
+      self.send(Change::Rescan);
+    }
+  }
+
+  /// Sends `change`, and posts [`wake`] when no wake waits for the UI thread. A service that
+  /// stopped gets nothing, and no wake is posted for it.
+  fn send(&self, change: Change) {
+    if self.sender.send(change).is_ok() && !self.waiting.swap(true, Ordering::AcqRel) {
+      Dispatcher::post(wake);
+    }
+  }
+}
+
+/// The task a watcher thread posts: it only wakes the UI thread, whose after-drain hook,
+/// [`reload_due`], takes what was sent to the service current then.
+fn wake() {}
+
+/// A service's side of the channel its watcher thread sends on, with the [`Outbox`] it hands the
+/// thread.
+struct Inbox {
+  outbox: Outbox,
+  changes: Receiver<Change>,
+}
+
+impl Inbox {
+  /// An empty channel, with no wake waiting.
+  fn new() -> Inbox {
+    let (sender, changes) = mpsc::channel();
+    let waiting = Arc::new(AtomicBool::new(false));
+    Inbox {
+      outbox: Outbox { sender, waiting },
+      changes,
+    }
+  }
+
+  /// What the thread sent since the last call, in order. The wake is answered first, so a change
+  /// sent while these are taken posts another.
+  fn take(&self) -> TryIter<'_, Change> {
+    self.outbox.waiting.swap(false, Ordering::AcqRel);
+    self.changes.try_iter()
+  }
+}
+
 /// The UI thread's hot reload: its id, the watched folder, its loader, the view file of each code
-/// type, the files due, the app's `on_reload` (none while it's lent out) and the reports made
-/// meanwhile, and the watcher, which [`rewatch`] watches the folder with again, and whose drop ends
-/// its thread.
+/// type, the files due, what its watcher thread sent, the app's `on_reload` (none while it's lent
+/// out) and the reports made meanwhile, and the watcher, which a rescan watches the folder with
+/// again, and whose drop ends its thread.
 struct Service {
   id: u64,
   dir: PathBuf,
   loader: Loader,
   code_types: CodeTypes,
   due: Vec<PathBuf>,
+  inbox: Inbox,
   on_reload: Option<OnReload>,
   pending: VecDeque<Reload>,
   watcher: RecommendedWatcher,
@@ -189,11 +263,13 @@ impl Service {
     let (sender, events) = mpsc::channel();
     let mut watcher = RecommendedWatcher::new(sender, Config::default().with_follow_symlinks(false))?;
     watcher.watch(&dir, RecursiveMode::Recursive)?;
+    let inbox = Inbox::new();
+    let outbox = inbox.outbox.clone();
     let watched = dir.clone();
     thread::Builder::new()
       .name("artic-hot-reload".to_owned())
       .spawn(move || {
-        watch(&watched, &events, |file| Dispatcher::post(move || mark_due(file)), on_rescan);
+        watch(&watched, &events, |file| outbox.due(file), || outbox.rescan());
       })
       .map_err(StartError::Thread)?;
     let mut code_types = CodeTypes::default();
@@ -210,6 +286,7 @@ impl Service {
       loader,
       code_types,
       due: Vec::new(),
+      inbox,
       on_reload: Some(on_reload),
       pending: VecDeque::new(),
       watcher,
@@ -243,6 +320,32 @@ impl Service {
       ),
     }
     Reload { file, sources, result }
+  }
+
+  /// Takes what the watcher thread sent: each due view under the folder into `due`, by the path
+  /// reported, and, on a rescan, watches the folder again. A path outside the folder isn't kept.
+  fn receive(&mut self) {
+    for change in self.inbox.take() {
+      match change {
+        Change::Due(file) if file.starts_with(&self.dir) => self.due.push(file),
+        Change::Due(_) => {}
+        Change::Rescan => rewatch(&mut self.watcher, &self.dir),
+      }
+    }
+  }
+}
+
+/// Watches `dir` again with `watcher`, as a rescan asks on Linux and Android: their watcher watches
+/// a subfolder once it reports the subfolder made, so one made while it lost events isn't watched
+/// until the folder is watched again, which watches every subfolder under it. A failure is logged as
+/// a warning, since changes may be missed.
+fn rewatch(watcher: &mut RecommendedWatcher, dir: &Path) {
+  if let Err(error) = watcher.watch(dir, RecursiveMode::Recursive) {
+    log::warn!(
+      "view hot reload may miss changes in {}: the folder can't be watched again: {}",
+      dir.display(),
+      Chain(&error)
+    );
   }
 }
 
@@ -476,15 +579,19 @@ fn with_service<R>(id: u64, f: impl FnOnce(&mut Service) -> R) -> Option<R> {
   SERVICE.with(|service| service.borrow_mut().as_mut().filter(|service| service.id == id).map(f))
 }
 
-/// The runner's after-drain hook: loads each file the watcher found due, once however many of its
-/// paths were reported, by the first reported, mapping the others to it, and hands it to
-/// `on_reload`, which may create views itself, since the service lends it out meanwhile.
-/// Once `on_reload` stops hot reload or starts it again, the files still due load no more: they
-/// belong to the service the batch came from.
+/// The runner's after-drain hook: takes what the watcher thread sent the current service, then
+/// loads each file due, once however many of its paths were reported, by the first reported,
+/// mapping the others to it, and hands it to `on_reload`, which may create views itself, since the
+/// service lends it out meanwhile. Once `on_reload` stops hot reload or starts it again, the files
+/// still due load no more: they belong to the service the batch came from.
 pub fn reload_due(tree: &mut UiTree) {
   let taken = SERVICE.with(|service| {
     let mut service = service.borrow_mut();
-    let service = service.as_mut().filter(|service| !service.due.is_empty())?;
+    let service = service.as_mut()?;
+    service.receive();
+    if service.due.is_empty() {
+      return None;
+    }
     let on_reload = service.on_reload.take()?;
     Some((service.id, std::mem::take(&mut service.due), on_reload))
   });
@@ -510,50 +617,12 @@ pub fn reload_due(tree: &mut UiTree) {
   give_back(id, on_reload);
 }
 
-/// Records `file`, a path the watcher reported, as due on the UI thread, when the current service
-/// watches it. The file is kept by that path.
-pub fn mark_due(file: PathBuf) {
-  SERVICE.with(|service| {
-    if let Some(service) = service.borrow_mut().as_mut()
-      && file.starts_with(&service.dir)
-    {
-      service.due.push(file);
-    }
-  });
-}
-
-/// Watches the current service's folder again on the UI thread, as the watcher thread asks after a
-/// rescan on Linux and Android: their watcher watches a subfolder once it reports the subfolder
-/// made, so one made while it lost events isn't watched until the folder is watched again, which
-/// watches every subfolder under it. A failure is logged as a warning, since changes may be missed.
-pub fn rewatch() {
-  SERVICE.with(|service| {
-    if let Some(service) = service.borrow_mut().as_mut()
-      && let Err(error) = service.watcher.watch(&service.dir, RecursiveMode::Recursive)
-    {
-      log::warn!(
-        "view hot reload may miss changes in {}: the folder can't be watched again: {}",
-        service.dir.display(),
-        Chain(&error)
-      );
-    }
-  });
-}
-
-/// What the watcher thread calls on a rescan: posts [`rewatch`] to the UI thread on Linux and
-/// Android, whose watcher watches folder by folder, and does nothing elsewhere.
-pub fn on_rescan() {
-  if REWATCH_ON_RESCAN {
-    Dispatcher::post(rewatch);
-  }
-}
-
 /// The watcher thread of the folder `dir`: debounces the changed view files and the folders that
 /// appeared of `events`, and hands each due view, every view under a due folder included
-/// ([`Debounce::due_views`]), to `post`, which posts it to the UI thread, until the watcher is
-/// dropped. A rescan calls `rewatch` at once, the service's [`on_rescan`], so the folder is watched
-/// again before the views the rescan counts are due. An error the watcher reports is logged as a warning, since
-/// changes may have been missed.
+/// ([`Debounce::due_views`]), to `post`, which sends it to the service, until the watcher is
+/// dropped. A rescan calls `rewatch` at once, so the folder can be watched again before the views
+/// the rescan counts are due. An error the watcher reports is logged as a warning, since changes may
+/// have been missed.
 pub fn watch(dir: &Path, events: &Receiver<notify::Result<Event>>, mut post: impl FnMut(PathBuf), mut rewatch: impl FnMut()) {
   #[cfg(feature = "testing")]
   let _running = testing::Running::new();
@@ -666,12 +735,12 @@ impl Debounce {
 }
 
 /// The service's parts, for the facade's own tests and benches and an app's: the watcher thread's,
-/// with its debounce interval, what it calls on a rescan and the task that posts, the folder it
-/// watches, the path it reports for a view, the after-drain hook, how many watcher threads run, and
-/// the log lines a thread wrote. Not part of the stable API.
+/// with its debounce interval, what it sends the current service, the folder it watches, the path
+/// it reports for a view, the after-drain hook, how many watcher threads run, and the log lines a
+/// thread wrote. Not part of the stable API.
 #[cfg(feature = "testing")]
 pub mod testing {
-  use super::{NamespaceMap, Reload, Renderer, Runner, UiTree, start_service};
+  use super::{NamespaceMap, Outbox, Reload, Renderer, Runner, SERVICE, UiTree, start_service};
   use log::{Level, LevelFilter, Log, Metadata, Record};
   use std::fs;
   use std::path::{Path, PathBuf};
@@ -679,7 +748,7 @@ pub mod testing {
   use std::sync::{Mutex, Once, PoisonError};
   use std::thread::{self, ThreadId};
 
-  pub use super::{Debounce, INTERVAL, changed_views, mark_due, on_rescan, reload_due, rewatch, watch};
+  pub use super::{Debounce, INTERVAL, changed_views, reload_due, watch};
 
   /// Starts hot reload as [`HotReload::start`](crate::xaml::HotReload::start) does, in every build: the
   /// benches run in the `bench` profile, which has no debug assertions.
@@ -693,6 +762,27 @@ pub mod testing {
     super::register(runner, super::BuildGuard::new());
   }
 
+  /// Sends `file` to the current service as its watcher thread sends a due view: through the
+  /// service's channel, posting a wake when none waits. With no service, nothing is sent.
+  pub fn report_due(file: PathBuf) {
+    if let Some(outbox) = outbox() {
+      outbox.due(file);
+    }
+  }
+
+  /// Sends the current service what its watcher thread sends on a rescan: on Linux and Android a
+  /// request to watch the folder again, which the next [`reload_due`] answers; elsewhere nothing.
+  pub fn report_rescan() {
+    if let Some(outbox) = outbox() {
+      outbox.rescan();
+    }
+  }
+
+  /// The way to the current service that its watcher thread has, if a service runs.
+  fn outbox() -> Option<Outbox> {
+    SERVICE.with(|service| service.borrow().as_ref().map(|service| service.inbox.outbox.clone()))
+  }
+
   /// The folder the service watches for `views`: its resolved path, the one [`watch`] and
   /// [`changed_views`] take.
   ///
@@ -704,7 +794,7 @@ pub mod testing {
     fs::canonicalize(views).expect("the views folder")
   }
 
-  /// The path the watcher reports for the view `name` under `views`, as [`mark_due`] expects it:
+  /// The path the watcher reports for the view `name` under `views`, as [`report_due`] takes it:
   /// under the folder's resolved path, which the service watches, with `name` as given, so a link
   /// there stays the link's path.
   ///
