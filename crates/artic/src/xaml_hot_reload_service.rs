@@ -14,12 +14,12 @@
 //! there, waits like a file, and once due counts each view under it as written, since the watcher
 //! names only the folder: scanned then, it holds the views written into it before the watcher
 //! watched it, as on Linux, whose watcher watches a new folder only after reporting it. A view
-//! that still waits on writes the watcher reported on its own is left out, and loads once they
-//! stop, so a burst of writes loads it once. When the watcher asks for a rescan, since it lost
-//! events, the folder waits the same way, and every view under it counts as written, so each loads
-//! again and its code type is mapped afresh; where the watcher watches folder by folder
-//! ([`REWATCH_ON_RESCAN`]), the thread first posts [`rewatch`] through [`on_rescan`], which watches
-//! the folder again, since a subfolder made meanwhile may be unwatched.
+//! that still waits on writes the watcher reported for it, or for a subfolder above it, is left
+//! out, and loads once they stop, so a burst of writes loads it once. When the watcher asks for a
+//! rescan, since it lost events, the folder waits the same way, and every view under it counts as
+//! written, so each loads again and its code type is mapped afresh; where the watcher watches folder
+//! by folder ([`REWATCH_ON_RESCAN`]), the thread first posts [`rewatch`] through [`on_rescan`], which
+//! watches the folder again, since a subfolder made meanwhile may be unwatched.
 
 use super::Reload;
 use crate::view::{Diagnostics, LoadedView, RegistryError, SourceId, SourceMap, TypeInfo};
@@ -635,9 +635,10 @@ impl Debounce {
   /// The view files that the paths `due`, taken from it, name, in path order: each file as it is,
   /// and every view under each folder, as the start scan lists them, read now, so a view written
   /// into the folder after the watcher named it, and before the watcher watched it, counts. A view
-  /// under a folder that still waits here under its own path is left out, since it comes when that
-  /// entry is due, so each burst of writes posts it once; a view named on its own and under a folder
-  /// in one batch counts once.
+  /// under a folder that still waits here under its own path or a folder above it, as a subfolder
+  /// the watcher reported on its own, is left out, since it comes when that entry is due, so each
+  /// burst of writes posts it once; a view named on its own and under a folder in one batch counts
+  /// once.
   pub fn due_views(&self, due: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
     let views: BTreeSet<PathBuf> = due
       .into_iter()
@@ -645,7 +646,7 @@ impl Debounce {
         if is_folder(&path) {
           find_views(&path)
             .into_iter()
-            .filter(|view| !self.due.contains_key(view))
+            .filter(|view| !self.due.keys().any(|waiting| view.starts_with(waiting)))
             .collect()
         } else {
           vec![path]
@@ -998,6 +999,19 @@ mod tests {
     fs::write(&other, "").expect("a view file");
     let mut debounce = Debounce::default();
     debounce.push(view, Instant::now());
+
+    assert_eq!(debounce.due_views([cards]), [other]);
+  }
+
+  // A view under a due folder that is under a folder still waiting, as a subfolder the watcher
+  // reported on its own, is left out: it comes when that folder is due, so it's posted once.
+  #[test]
+  fn a_due_folder_leaves_out_the_views_of_a_subfolder_still_waiting() {
+    let (_views, cards, view) = folder_of_views();
+    let other = cards.join("c.xaml");
+    fs::write(&other, "").expect("a view file");
+    let mut debounce = Debounce::default();
+    debounce.push(view.parent().expect("the view's folder").to_path_buf(), Instant::now());
 
     assert_eq!(debounce.due_views([cards]), [other]);
   }
