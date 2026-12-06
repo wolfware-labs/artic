@@ -57,14 +57,9 @@ static NEXT_SERVICE: AtomicU64 = AtomicU64::new(0);
 
 type OnReload = Box<dyn FnMut(&mut UiTree, Reload)>;
 
-/// The token of the next runner to hold a thread's hot reload.
-static NEXT_OWNER: AtomicU64 = AtomicU64::new(0);
-
 thread_local! {
   /// The UI thread's service, from the last [`start_service`].
   static SERVICE: RefCell<Option<Service>> = const { RefCell::new(None) };
-  /// The token of the runner whose drop ends the UI thread's service, if one holds it.
-  static OWNER: Cell<Option<u64>> = const { Cell::new(None) };
   /// Whether [`start_service`] ran on the UI thread since a runner last registered there, or since
   /// a runner's after-drain hook last ran: the app being built started hot reload.
   static STARTED: Cell<bool> = const { Cell::new(false) };
@@ -103,7 +98,7 @@ pub(super) fn start(namespaces: NamespaceMap, dir: Option<&Path>, on_reload: imp
 /// runner runs, as by `on_reload`, stays with the runner that holds it, or with none when none
 /// does, since every runner's hook clears the record of the start.
 pub(crate) fn register<R: Renderer>(runner: &mut Runner<R>) {
-  let owner = STARTED.replace(false).then(Owner::new);
+  let owner = if STARTED.replace(false) { Some(Owner) } else { None };
   runner.hooks().after_drain(move |tree| {
     let _ = &owner;
     reload_due(tree);
@@ -111,33 +106,14 @@ pub(crate) fn register<R: Renderer>(runner: &mut Runner<R>) {
   });
 }
 
-/// A runner's hold on the thread's hot reload, by its token: dropping it ends the current service,
-/// unless a later runner on the thread has taken the hold since.
-struct Owner {
-  token: u64,
-}
-
-impl Owner {
-  /// Takes the hold on the current thread's hot reload with a new token.
-  fn new() -> Owner {
-    let token = NEXT_OWNER.fetch_add(1, Ordering::Relaxed);
-    OWNER.set(Some(token));
-    Owner { token }
-  }
-}
+/// A runner's hold on the thread's hot reload: dropping it ends the current service. One app runs
+/// at a time, since `run` refuses an app while another's runner lives, so no other runner on the
+/// thread holds the service meanwhile.
+struct Owner;
 
 impl Drop for Owner {
   fn drop(&mut self) {
-    let _ = OWNER.try_with(|owner| {
-      if owner.get() != Some(self.token) {
-        return None;
-      }
-      owner.set(None);
-      SERVICE
-        .try_with(|service| service.try_borrow_mut().ok()?.take())
-        .ok()
-        .flatten()
-    });
+    let _ = SERVICE.try_with(|service| service.try_borrow_mut().ok()?.take());
   }
 }
 

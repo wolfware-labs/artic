@@ -835,10 +835,7 @@ fn a_registered_runner_ends_the_service_it_holds_when_dropped() {
   let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
   let heard = start_counting(&views);
   let card = reported_path(&views, "card.xaml");
-  let mut tree = UiTree::new();
-  let application = Application::new().build(&mut tree);
-  let mut runner = Runner::new(tree, Blank, Box::new(artic_text::Engine::without_fonts()), application.id());
-  testing::register(&mut runner);
+  let runner = registered_runner();
 
   mark_due(card.clone());
   reload_due(&mut UiTree::new());
@@ -848,4 +845,35 @@ fn a_registered_runner_ends_the_service_it_holds_when_dropped() {
   reload_due(&mut UiTree::new());
 
   assert_eq!(heard.get(), 1);
+}
+
+// A runner registered after the holder, for an app that started no hot reload, holds nothing: its
+// drop leaves the service running, and the holder's drop still ends it.
+#[test]
+fn a_registered_runner_that_holds_nothing_leaves_the_service_when_dropped() {
+  let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
+  let heard = start_counting(&views);
+  let card = reported_path(&views, "card.xaml");
+  let holder = registered_runner();
+  let unheld = registered_runner();
+
+  drop(unheld);
+  mark_due(card.clone());
+  reload_due(&mut UiTree::new());
+  assert_eq!(heard.get(), 1, "the runner that holds nothing ended the service");
+  drop(holder);
+  mark_due(card);
+  reload_due(&mut UiTree::new());
+
+  assert_eq!(heard.get(), 1, "the holder's drop didn't end the service");
+}
+
+/// The runner of an app with one application and no windows, with hot reload's hook registered as
+/// `artic::run` registers it, through `testing::register`.
+fn registered_runner() -> Runner<Blank> {
+  let mut tree = UiTree::new();
+  let application = Application::new().build(&mut tree);
+  let mut runner = Runner::new(tree, Blank, Box::new(artic_text::Engine::without_fonts()), application.id());
+  testing::register(&mut runner);
+  runner
 }

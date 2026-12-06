@@ -171,8 +171,8 @@ impl Dispatcher {
   /// Makes the current thread the one that runs tasks [`post`](Dispatcher::post)ed from any thread,
   /// and `wake` the hook each post calls to wake its loop, until the returned [`WakeHook`] drops.
   /// The runner calls it, with a hook that wakes its host's loop, before the app is built or when
-  /// the loop starts, and holds the hook while it lives. The process has one hook at a time: while one is installed, a call from any thread,
-  /// the one that installed it included, is refused.
+  /// the loop starts, and holds the hook while it lives. The process has one hook at a time: while
+  /// one is installed, a call from any thread, the one that installed it included, is refused.
   ///
   /// Once the hook drops, posts wake no one and their tasks wait, with those still in the posted
   /// queue, for the next thread that installs a hook, whose next `run_pending` runs them. Tasks the
