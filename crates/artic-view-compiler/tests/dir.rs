@@ -240,8 +240,9 @@ fn compile_dir_tells_cargo_the_views_folder() {
 
 // A views folder whose path isn't UTF-8 can't reach the app through `option_env!`, which yields a
 // `&str`: `compile_dir` doesn't set `ARTIC_VIEWS_DIR` and warns, naming the folder, and the build
-// script still succeeds. The test runs itself again as a child in a crate folder so named.
-#[cfg(unix)]
+// script still succeeds. The test runs itself again as a child in a crate folder so named; macOS
+// refuses such a folder name.
+#[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn compile_dir_warns_for_a_views_folder_that_is_not_utf8() {
   use std::os::unix::ffi::OsStrExt;

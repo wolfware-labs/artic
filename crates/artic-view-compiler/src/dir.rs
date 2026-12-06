@@ -133,7 +133,7 @@ pub fn compile_dir(dir: impl AsRef<Path>, language: &(impl Language + ?Sized), p
   match absolute.to_str() {
     Some(absolute) => println!("cargo:rustc-env=ARTIC_VIEWS_DIR={absolute}"),
     None => println!(
-      "cargo:warning=hot reload can't find the views, since their folder's path isn't UTF-8: {}",
+      "cargo:warning=the app can't find its views' sources at run time, since their folder's path isn't UTF-8: {}",
       absolute.display()
     ),
   }
