@@ -10,7 +10,8 @@
 //! The watcher thread holds only paths. For each file whose writes have stopped for
 //! [`INTERVAL`], it posts a task with [`Dispatcher::post`] that records the file as due; the
 //! runner's after-drain hook, [`reload_due`], then loads each due file into the tree and hands the
-//! result to the app's `on_reload`.
+//! result to the app's `on_reload`. When the watcher asks for a rescan, since it lost events, every
+//! view under the folder counts as written, so each loads again and its code type is mapped afresh.
 
 use super::Reload;
 use crate::view::{Diagnostics, LoadedView, RegistryError, SourceId, SourceMap, TypeInfo};
@@ -165,9 +166,10 @@ impl Service {
     let (sender, events) = mpsc::channel();
     let mut watcher = RecommendedWatcher::new(sender, Config::default().with_follow_symlinks(false))?;
     watcher.watch(&dir, RecursiveMode::Recursive)?;
+    let watched = dir.clone();
     thread::Builder::new()
       .name("artic-hot-reload".to_owned())
-      .spawn(move || watch(&events, |file| Dispatcher::post(move || mark_due(file))))
+      .spawn(move || watch(&watched, &events, |file| Dispatcher::post(move || mark_due(file))))
       .map_err(StartError::Thread)?;
     let mut code_types = CodeTypes::default();
     for file in find_views(&dir) {
@@ -490,9 +492,9 @@ pub fn mark_due(file: PathBuf) {
   });
 }
 
-/// The watcher thread: debounces the changed view files of `events` and hands each due one to
-/// `post`, which posts it to the UI thread, until the watcher is dropped.
-pub fn watch(events: &Receiver<notify::Result<Event>>, mut post: impl FnMut(PathBuf)) {
+/// The watcher thread of the folder `dir`: debounces the changed view files of `events` and hands
+/// each due one to `post`, which posts it to the UI thread, until the watcher is dropped.
+pub fn watch(dir: &Path, events: &Receiver<notify::Result<Event>>, mut post: impl FnMut(PathBuf)) {
   #[cfg(feature = "testing")]
   let _running = testing::Running::new();
   let mut debounce = Debounce::default();
@@ -504,7 +506,7 @@ pub fn watch(events: &Receiver<notify::Result<Event>>, mut post: impl FnMut(Path
     match received {
       Ok(Ok(event)) => {
         let now = Instant::now();
-        for file in changed_views(event) {
+        for file in changed_views(dir, event) {
           debounce.push(file, now);
         }
       }
@@ -520,9 +522,12 @@ pub fn watch(events: &Receiver<notify::Result<Event>>, mut post: impl FnMut(Path
 
 /// The `.xaml` files `event` created, wrote or renamed to; removals, renames away and metadata
 /// changes don't count. A rename whose side is unknown, as macOS reports each one, counts both
-/// paths: the one renamed away is no longer a file when it's due, and isn't loaded.
-pub fn changed_views(event: Event) -> impl Iterator<Item = PathBuf> {
+/// paths: the one renamed away is no longer a file when it's due, and isn't loaded. A rescan, which
+/// the watcher asks for once it has lost events, as when its queue overflowed, counts every view
+/// under `dir`, the watched folder, so each loads again and maps its code type afresh.
+pub fn changed_views(dir: &Path, event: Event) -> impl Iterator<Item = PathBuf> {
   let files = match event.kind {
+    _ if event.need_rescan() => find_views(dir),
     EventKind::Create(_)
     | EventKind::Modify(
       ModifyKind::Any | ModifyKind::Data(_) | ModifyKind::Other | ModifyKind::Name(RenameMode::To | RenameMode::Any),
@@ -673,7 +678,7 @@ pub mod testing {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use notify::event::{CreateKind, DataChange, MetadataKind, RemoveKind};
+  use notify::event::{CreateKind, DataChange, Flag, MetadataKind, RemoveKind};
   use pretty_assertions::assert_eq;
 
   /// The milliseconds `at` is after `start`.
@@ -686,7 +691,7 @@ mod tests {
     let event = paths
       .iter()
       .fold(Event::new(kind), |event, path| event.add_path(PathBuf::from(path)));
-    changed_views(event).collect()
+    changed_views(Path::new("views"), event).collect()
   }
 
   // Three changes 40 ms apart make the file due once, 100 ms after the last, and not before.
@@ -797,6 +802,24 @@ mod tests {
     assert_eq!(
       changed(EventKind::Modify(ModifyKind::Metadata(MetadataKind::Any)), &["a.xaml"]),
       Vec::<PathBuf>::new()
+    );
+    assert_eq!(changed(EventKind::Other, &["a.xaml"]), Vec::<PathBuf>::new());
+  }
+
+  // A rescan, which the watcher asks for once it has lost events, names no path and counts every
+  // view under the folder, in its subfolders too, as the start scan finds them.
+  #[test]
+  fn a_rescan_counts_every_view_under_the_folder() {
+    let views = tempfile::tempdir().expect("a views folder");
+    fs::create_dir(views.path().join("sub")).expect("a subfolder");
+    for name in ["a.xaml", "notes.txt", "sub/b.xaml"] {
+      fs::write(views.path().join(name), "").expect("a file");
+    }
+    let rescan = Event::new(EventKind::Other).set_flag(Flag::Rescan);
+
+    assert_eq!(
+      changed_views(views.path(), rescan).collect::<Vec<_>>(),
+      [views.path().join("a.xaml"), views.path().join("sub/b.xaml")]
     );
   }
 

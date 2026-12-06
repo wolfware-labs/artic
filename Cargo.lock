@@ -585,6 +585,7 @@ dependencies = [
  "artic-xaml-compiler-fixture-docking",
  "codspeed-criterion-compat",
  "log",
+ "notify",
  "tempfile",
 ]
 

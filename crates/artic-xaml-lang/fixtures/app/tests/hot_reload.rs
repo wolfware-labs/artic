@@ -20,7 +20,7 @@ use artic::controls::TextBlock;
 use artic::core::tree::{Handle, TreeKind, UiTree};
 use artic::element::Application;
 use artic::render::TargetKind;
-use artic::xaml::testing::{capture_logs, logged, mark_due, reload_due, reported_path};
+use artic::xaml::testing::{capture_logs, changed_views, logged, mark_due, reload_due, reported_path};
 use artic::xaml::{HotReload, Reload, namespaces};
 use artic_platform::{AppHandler, Host, Waker};
 use artic_test::doubles::{Blank, Idle};
@@ -28,6 +28,7 @@ use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
 use artic_xaml_compiler_fixture_app::views::login::LoginView;
 use common::{COMPILED, login_status, status};
 use log::Level;
+use notify::event::{Event, EventKind, Flag};
 use std::cell::{Cell, RefCell};
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
@@ -293,6 +294,32 @@ fn assert_removed_view_unmapped(views: &Path, file: &Path) {
   assert_eq!(status(&tree, login), COMPILED);
   assert_eq!(tree.len(), 5);
   assert_eq!(*heard.borrow(), []);
+}
+
+/// Marks every view under `views` due, as the watcher thread does once the watcher asks for a
+/// rescan, and runs the runner's after-drain hook on `tree`.
+fn rescan(tree: &mut UiTree, views: &Path) {
+  let watched = std::fs::canonicalize(views).expect("the views folder");
+  for file in changed_views(&watched, Event::new(EventKind::Other).set_flag(Flag::Rescan)) {
+    mark_due(file);
+  }
+  reload_due(tree);
+}
+
+// A save the watcher lost, here one that drops the view's code type, reloads on a rescan, which
+// unmaps the code type: it builds compiled, and `on_reload` hears only the reload.
+#[test]
+fn a_rescan_unmaps_a_view_that_no_longer_names_its_code_type() {
+  let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+  let heard = start(&views);
+  std::fs::write(views.join("signin.xaml"), plain()).expect("a view file");
+  let mut tree = UiTree::new();
+
+  rescan(&mut tree, &views);
+  let login = LoginView::create(&mut tree);
+
+  assert_eq!(status(&tree, login), COMPILED);
+  assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), true)]);
 }
 
 // A removed view file removes the view: its code type builds compiled, and `on_reload` hears nothing.

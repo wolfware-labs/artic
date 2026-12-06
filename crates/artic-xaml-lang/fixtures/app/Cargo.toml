@@ -34,6 +34,7 @@ artic-registry.workspace = true
 artic-test.workspace = true
 criterion.workspace = true
 log.workspace = true
+notify.workspace = true
 tempfile.workspace = true
 
 [[test]]

@@ -19,7 +19,7 @@ use artic::xaml::{HotReload, Reload, namespaces};
 use artic_platform::{AppHandler, Host, Runner, Waker};
 use artic_test::doubles::{Blank, Idle};
 use log::Level;
-use notify::event::{CreateKind, DataChange, Event, EventKind, ModifyKind};
+use notify::event::{CreateKind, DataChange, Event, EventKind, Flag, ModifyKind};
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
 use std::convert::Infallible;
@@ -46,13 +46,16 @@ fn card(padding: u32) -> String {
   format!(r#"<Border xmlns="https://artic.rs/ui" Padding="{padding}"/>"#)
 }
 
-/// A temporary folder holding `views/`, with the file `name` in each of them written as `text`.
+/// A temporary folder holding `views/`, with the file `name` in each of them written as `text`, in
+/// the subfolders `name` names.
 fn folder(files: &[(&str, &str)]) -> (TempDir, PathBuf) {
   let root = tempfile::tempdir().expect("a temporary folder");
   let views = root.path().join("views");
   std::fs::create_dir(&views).expect("the views folder");
   for (name, text) in files {
-    std::fs::write(root.path().join(name), text).expect("a view file");
+    let file = root.path().join(name);
+    std::fs::create_dir_all(file.parent().expect("a folder")).expect("the view's folder");
+    std::fs::write(file, text).expect("a view file");
   }
   (root, views)
 }
@@ -127,7 +130,7 @@ fn the_watcher_thread_posts_due_views_logs_errors_and_ends_with_its_watcher() {
   let (post, posted) = mpsc::channel();
   let (done, returned) = mpsc::channel();
   thread::spawn(move || {
-    testing::watch(&events, |file| {
+    testing::watch(Path::new("views"), &events, |file| {
       let _ = post.send(file);
     });
     let _ = done.send(logged());
@@ -144,6 +147,45 @@ fn the_watcher_thread_posts_due_views_logs_errors_and_ends_with_its_watcher() {
     lines.contains(&(Level::Debug, "watching views failed: lost".to_owned())),
     "{lines:?}"
   );
+}
+
+// When the watcher asks for a rescan, as once its queue overflowed and it lost events, the watcher
+// thread posts every view under the folder, and each loads once.
+#[test]
+fn a_rescan_reloads_every_view_under_the_folder() {
+  let (_root, views) = folder(&[
+    ("views/a.xaml", &card(1)),
+    ("views/notes.txt", ""),
+    ("views/sub/b.xaml", &card(2)),
+  ]);
+  let heard = Rc::new(RefCell::new(Vec::new()));
+  let recorded = Rc::clone(&heard);
+  HotReload::start(namespaces(), Some(&views), move |tree, reload| {
+    recorded.borrow_mut().push(Seen::new(tree, &reload).file);
+  });
+  let watched = std::fs::canonicalize(&views).expect("the views folder");
+  let (sender, events) = mpsc::channel();
+  sender
+    .send(Ok(Event::new(EventKind::Other).set_flag(Flag::Rescan)))
+    .expect("the watcher thread's channel");
+  let (post, posted) = mpsc::channel();
+  let scanned = watched.clone();
+  thread::spawn(move || {
+    testing::watch(&scanned, &events, |file| {
+      let _ = post.send(file);
+    });
+  });
+
+  let first = posted.recv_timeout(DEADLINE).expect("the views are posted once they're due");
+  drop(sender);
+  let posted: Vec<PathBuf> = [first].into_iter().chain(posted.iter()).collect();
+  assert_eq!(posted, [watched.join("a.xaml"), watched.join("sub/b.xaml")]);
+  for file in posted {
+    mark_due(file);
+  }
+  reload_due(&mut UiTree::new());
+
+  assert_eq!(*heard.borrow(), ["a.xaml", "b.xaml"]);
 }
 
 /// A host with no windows whose loop calls `woken` each time the waker runs, as `script` asks.

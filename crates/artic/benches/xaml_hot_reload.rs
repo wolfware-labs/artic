@@ -14,8 +14,13 @@
 //   untimed, so the inputs are made one at a time.
 // - `register_unheld`: the same for the runner of an app whose build started none, while an earlier
 //   app's runner holds a running service, which the drop leaves alone.
+// - `reload_rescanned`: the same for every view of a folder of 100 cards, marked due before one
+//   settle, as after a rescan, whose hook loads each once.
 // - `changed_views`: the watcher thread sorting one write event's three paths, a view, an editor's
 //   backup and a Rust file, into the views that changed.
+// - `changed_views_rescan`: the watcher thread's answer to a rescan, which the watcher asks for once
+//   it has lost events: every view under the folder of 100 cards, and a file that isn't a view,
+//   listed as changed.
 // - `debounce`: the watcher thread's bookkeeping for a burst of 100 changed files, each recorded,
 //   then all taken once due, through the `testing` feature's `xaml::testing::Debounce`.
 //
@@ -31,9 +36,10 @@
 //   cargo bench -p artic --bench xaml_hot_reload -- --baseline main
 //
 // Each bench checks once, before it's timed, the idle settle that it hands `on_reload` nothing and
-// each reload that it hands it the card once, the held runner's drop that the card no longer reloads
-// and the unheld one's that it still does, the debounce that no file is due before its interval and
-// every one is after it, and the event that one view changed.
+// each reload that it hands it the card once, or every card once after a rescan, the held runner's
+// drop that the card no longer reloads and the unheld one's that it still does, the debounce that no
+// file is due before its interval and every one is after it, the event that one view changed, and the
+// rescan that every view did.
 
 use artic::core::tree::UiTree;
 use artic::element::Application;
@@ -43,7 +49,7 @@ use artic::xaml::testing::{self, Debounce, changed_views, mark_due, reload_due, 
 use artic_platform::{AppHandler, Host, Runner, Waker};
 use artic_test::doubles::{Blank, Idle};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
-use notify::event::{DataChange, Event, EventKind, ModifyKind};
+use notify::event::{DataChange, Event, EventKind, Flag, ModifyKind};
 use std::cell::Cell;
 use std::convert::Infallible;
 use std::hint::black_box;
@@ -156,6 +162,31 @@ fn reload_marked_twice(c: &mut Criterion) {
   time_settles(c, root.path(), "reload_marked_twice", Box::new(step), 1);
 }
 
+/// A temporary views folder holding [`FILES`] cards and a file that isn't a view, the folder's
+/// resolved path, as the service watches it, and the rescan event the watcher sends.
+fn cards_folder() -> (TempDir, PathBuf, Event) {
+  let root = tempfile::tempdir().expect("a temporary folder");
+  for index in 0..FILES {
+    std::fs::write(root.path().join(format!("card{index}.xaml")), BORDER).expect("a view file");
+  }
+  std::fs::write(root.path().join("notes.txt"), "").expect("a file");
+  let watched = std::fs::canonicalize(root.path()).expect("the views folder");
+  (root, watched, Event::new(EventKind::Other).set_flag(Flag::Rescan))
+}
+
+/// Every view of a folder of cards, as a rescan lists them, marked due and loaded by one settle.
+fn reload_rescanned(c: &mut Criterion) {
+  let (root, watched, rescan) = cards_folder();
+  let cards: Vec<PathBuf> = changed_views(&watched, rescan).collect();
+  let step = move || {
+    for card in &cards {
+      mark_due(card.clone());
+    }
+  };
+  let reloads = u32::try_from(FILES).expect("a count of views");
+  time_settles(c, root.path(), "reload_rescanned", Box::new(step), reloads);
+}
+
 /// The runner of an app with no windows, as [`artic::run`] makes it but with no fonts, and with no
 /// hook registered.
 fn runner() -> Runner<Blank> {
@@ -238,7 +269,7 @@ fn changed(c: &mut Criterion) {
     |event, path| event.add_path(PathBuf::from(path)),
   );
   assert_eq!(
-    changed_views(event.clone()).collect::<Vec<_>>(),
+    changed_views(Path::new("views"), event.clone()).collect::<Vec<_>>(),
     [PathBuf::from("views/card.xaml")]
   );
 
@@ -246,14 +277,30 @@ fn changed(c: &mut Criterion) {
   group.bench_function("changed_views", |b| {
     b.iter_batched(
       || event.clone(),
-      |event| black_box(changed_views(event).count()),
+      |event| black_box(changed_views(Path::new("views"), event).count()),
       BatchSize::SmallInput,
     );
   });
   group.finish();
 }
 
-/// The files of one burst.
+/// The views of a rescanned folder.
+fn changed_rescan(c: &mut Criterion) {
+  let (_root, watched, rescan) = cards_folder();
+  assert_eq!(changed_views(&watched, rescan.clone()).count(), FILES);
+
+  let mut group = c.benchmark_group("xaml_hot_reload");
+  group.bench_function("changed_views_rescan", |b| {
+    b.iter_batched(
+      || rescan.clone(),
+      |rescan| black_box(changed_views(&watched, rescan).count()),
+      BatchSize::SmallInput,
+    );
+  });
+  group.finish();
+}
+
+/// The files of one burst, and the views of a rescanned folder.
 const FILES: usize = 100;
 
 /// Records each of `files` as changed at `now`, then takes the ones due a second later.
@@ -294,9 +341,11 @@ criterion_group!(
   idle_settle,
   reload,
   reload_marked_twice,
+  reload_rescanned,
   register_held,
   register_unheld,
   debounce,
-  changed
+  changed,
+  changed_rescan
 );
 criterion_main!(benches);
