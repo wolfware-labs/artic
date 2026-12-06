@@ -8,19 +8,19 @@
 // - `reload_marked_twice`: the same with the card marked due twice before the settle, as two saves
 //   the watcher posts before the UI thread drains, so the hook loads it once and maps the second
 //   path to it.
+// - `reload_rescanned`: the same for every view of a folder of 100 cards, marked due before one
+//   settle, as after a rescan, whose hook loads each once.
 // - `register_held`: what `artic::run` adds to the runner of an app whose build started hot reload,
 //   through the `testing` feature's `register`: the hook registered and the runner's hold taken,
 //   then the runner dropped, which ends the service. Each run starts a service of its own first,
 //   untimed, so the inputs are made one at a time.
 // - `register_unheld`: the same for the runner of an app whose build started none, while an earlier
 //   app's runner holds a running service, which the drop leaves alone.
-// - `reload_rescanned`: the same for every view of a folder of 100 cards, marked due before one
-//   settle, as after a rescan, whose hook loads each once.
 // - `changed_views`: the watcher thread sorting one write event's three paths, a view, an editor's
 //   backup and a Rust file, into the views that changed.
 // - `changed_views_rescan`: the watcher thread's answer to a rescan, which the watcher asks for once
-//   it has lost events: every view under the folder of 100 cards, and a file that isn't a view,
-//   listed as changed.
+//   it has lost events: every view under a folder of 100 cards and a file that isn't a view, listed
+//   as changed.
 // - `debounce`: the watcher thread's bookkeeping for a burst of 100 changed files, each recorded,
 //   then all taken once due, through the `testing` feature's `xaml::testing::Debounce`.
 //
@@ -170,7 +170,7 @@ fn cards_folder() -> (TempDir, PathBuf, Event) {
     std::fs::write(root.path().join(format!("card{index}.xaml")), BORDER).expect("a view file");
   }
   std::fs::write(root.path().join("notes.txt"), "").expect("a file");
-  let watched = std::fs::canonicalize(root.path()).expect("the views folder");
+  let watched = testing::watched_folder(root.path());
   (root, watched, Event::new(EventKind::Other).set_flag(Flag::Rescan))
 }
 

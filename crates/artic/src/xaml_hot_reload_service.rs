@@ -570,8 +570,8 @@ impl Debounce {
 }
 
 /// The service's parts, for the facade's own tests and benches and an app's: the watcher thread's,
-/// the path it reports for a view, the after-drain hook, how many watcher threads run, and the log
-/// lines a thread wrote. Not part of the stable API.
+/// the folder it watches, the path it reports for a view, the after-drain hook, how many watcher
+/// threads run, and the log lines a thread wrote. Not part of the stable API.
 #[cfg(feature = "testing")]
 pub mod testing {
   use super::{NamespaceMap, Reload, Renderer, Runner, UiTree, start_service};
@@ -596,6 +596,17 @@ pub mod testing {
     super::register(runner);
   }
 
+  /// The folder the service watches for `views`: its resolved path, the one [`watch`] and
+  /// [`changed_views`] take.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `views` can't be resolved, as when it doesn't exist.
+  #[must_use]
+  pub fn watched_folder(views: &Path) -> PathBuf {
+    fs::canonicalize(views).expect("the views folder")
+  }
+
   /// The path the watcher reports for the view `name` under `views`, as [`mark_due`] expects it:
   /// under the folder's resolved path, which the service watches, with `name` as given, so a link
   /// there stays the link's path.
@@ -605,7 +616,7 @@ pub mod testing {
   /// Panics when `views` can't be resolved, as when it doesn't exist.
   #[must_use]
   pub fn reported_path(views: &Path, name: &str) -> PathBuf {
-    fs::canonicalize(views).expect("the views folder").join(name)
+    watched_folder(views).join(name)
   }
 
   /// The watcher threads running; nothing else depends on it, so it's counted relaxed.

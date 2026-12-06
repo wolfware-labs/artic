@@ -14,7 +14,7 @@ use artic::core::tree::UiTree;
 use artic::element::Application;
 use artic::layout::geometry::Thickness;
 use artic::render::TargetKind;
-use artic::xaml::testing::{self, capture_logs, logged, mark_due, reload_due, reported_path};
+use artic::xaml::testing::{self, capture_logs, logged, mark_due, reload_due, reported_path, watched_folder};
 use artic::xaml::{HotReload, Reload, namespaces};
 use artic_platform::{AppHandler, Host, Runner, Waker};
 use artic_test::doubles::{Blank, Idle};
@@ -166,7 +166,7 @@ fn a_rescan_reloads_every_view_under_the_folder() {
   HotReload::start(namespaces(), Some(&views), move |tree, reload| {
     recorded.borrow_mut().push(Seen::new(tree, &reload).file);
   });
-  let watched = std::fs::canonicalize(&views).expect("the views folder");
+  let watched = watched_folder(&views);
   let (sender, events) = mpsc::channel();
   sender
     .send(Ok(Event::new(EventKind::Other).set_flag(Flag::Rescan)))
@@ -388,10 +388,7 @@ fn loads_are_logged_with_their_file_count_and_time() {
 
   let [card, broken] = [card, broken].map(|file| file.display().to_string());
   let lines = logged();
-  let watching = format!(
-    "watching views in {}",
-    std::fs::canonicalize(&views).expect("the views folder").display()
-  );
+  let watching = format!("watching views in {}", watched_folder(&views).display());
   assert!(lines.contains(&(Level::Debug, watching)), "{lines:?}");
   let loaded: Vec<&str> = lines
     .iter()
