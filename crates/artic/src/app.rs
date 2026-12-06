@@ -40,8 +40,9 @@ impl Debug for App {
 ///
 /// # Errors
 ///
-/// [`Error::Unsupported`] before the host starts if `renderer` can't draw on its targets; then the
-/// first frame's [`Error::Render`], or else the host's own [`Error::Host`].
+/// [`Error::Unsupported`] before the host starts if `renderer` can't draw on its targets; then
+/// [`Error::WakeTaken`] if another app's runner, on any thread, was running as the loop started, or
+/// the first frame's [`Error::Render`], or else the host's own [`Error::Host`].
 pub fn run<H: Host, R: Renderer + 'static>(host: H, renderer: R, app: App) -> Result<(), Error> {
   let mut tree = UiTree::new();
   let root = (app.build)(&mut tree);

@@ -41,7 +41,8 @@ fn post(c: &mut Criterion) {
   let hook_wakes = Arc::clone(&wakes);
   let _hook = Dispatcher::set_wake(move || {
     hook_wakes.fetch_add(1, Ordering::Relaxed);
-  });
+  })
+  .expect("no other hook is live");
   let ran = Arc::new(AtomicU64::new(0));
   post_batch(&ran);
   assert_eq!(ran.load(Ordering::Relaxed), BATCH);
@@ -55,9 +56,12 @@ fn post(c: &mut Criterion) {
 /// Installs a hook holding `captures` and drops it.
 fn install_and_drop(captures: &Arc<AtomicU64>) {
   let captures = Arc::clone(captures);
-  drop(Dispatcher::set_wake(move || {
-    captures.fetch_add(1, Ordering::Relaxed);
-  }));
+  drop(
+    Dispatcher::set_wake(move || {
+      captures.fetch_add(1, Ordering::Relaxed);
+    })
+    .expect("no other hook is live"),
+  );
 }
 
 /// A wake hook installed and dropped, as a runner does over its life.

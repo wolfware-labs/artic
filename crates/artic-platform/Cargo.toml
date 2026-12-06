@@ -18,6 +18,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 accesskit_consumer.workspace = true
+artic-core = { workspace = true, features = ["testing"] }
 artic-text.workspace = true
 artic-test-fonts.workspace = true
 criterion.workspace = true

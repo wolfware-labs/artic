@@ -11,11 +11,13 @@ use std::time::Duration;
 /// # Errors
 ///
 /// Returns [`Error::Unsupported`] before starting if the renderer can't draw on the host's
-/// targets. Once a host whose `run` blocks until the loop ends returns, [`Error::Render`] with the
-/// first frame that failed, or else [`Error::Host`] with the host's own error; a frame's error
-/// comes first when both happen, since it ended the loop. A host whose `run` returns at once returns
-/// `Ok(())`, and frames that fail later reach only the `on_error` hooks. A caller that hands the
-/// runner to [`Host::run`] itself gets only the host's error, and frame errors through `on_error`.
+/// targets. Once a host whose `run` blocks until the loop ends returns, [`Error::WakeTaken`] if
+/// another runner's wake hook, on any thread, was live when the loop started, which ends it, or
+/// [`Error::Render`] with the first frame that failed, or else [`Error::Host`] with the host's own
+/// error; the runner's error comes first when both happen, since it ended the loop. A host whose
+/// `run` returns at once returns `Ok(())`, and failures that come later reach only the `on_error`
+/// hooks. A caller that hands the runner to [`Host::run`] itself gets only the host's error, and
+/// the runner's through `on_error`.
 pub fn run<H: Host, R: Renderer + 'static>(host: H, runner: Runner<R>) -> Result<(), Error> {
   let kind = host.targets();
   if !runner.accepts(kind) {
@@ -32,8 +34,8 @@ pub fn run<H: Host, R: Renderer + 'static>(host: H, runner: Runner<R>) -> Result
   ended.map_err(|error| Error::Host(Box::new(error)))
 }
 
-/// The runner as `run` hands it to the host: it passes every call on and keeps the first error a
-/// frame failed with, for `run` to return.
+/// The runner as `run` hands it to the host: it passes every call on and keeps the first error that
+/// ended the loop, a refused start or a failed frame, for `run` to return.
 struct Reporting<R> {
   runner: Runner<R>,
   failure: Rc<RefCell<Option<Error>>>,
@@ -41,7 +43,8 @@ struct Reporting<R> {
 
 impl<R: Renderer> AppHandler for Reporting<R> {
   fn started(&mut self, cx: &mut dyn HostContext, waker: Waker) {
-    self.runner.started(cx, waker);
+    let failure = self.runner.start(cx, waker);
+    self.keep(failure);
   }
 
   fn woken(&mut self, cx: &mut dyn HostContext) {
@@ -61,7 +64,15 @@ impl<R: Renderer> AppHandler for Reporting<R> {
   }
 
   fn frame(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, target: Target<'_>, time: Duration) {
-    if let Some(error) = self.runner.render_frame(cx, surface, target, time) {
+    let failure = self.runner.render_frame(cx, surface, target, time);
+    self.keep(failure);
+  }
+}
+
+impl<R> Reporting<R> {
+  /// Keeps `failure` for `run` to return, unless an earlier one ended the loop first.
+  fn keep(&self, failure: Option<Error>) {
+    if let Some(error) = failure {
       self.failure.borrow_mut().get_or_insert(error);
     }
   }

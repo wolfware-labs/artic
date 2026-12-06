@@ -32,7 +32,8 @@
 //! through [`Dispatcher::post`], which takes only `Send` tasks: they wait in one process-wide queue
 //! for the thread that installed the wake hook with [`Dispatcher::set_wake`], the UI thread, whose
 //! next `run_pending` runs them. Each post calls the hook, which wakes the UI thread's loop, until
-//! the [`WakeHook`] it returned drops.
+//! the [`WakeHook`] it returned drops. The process has one hook at a time: `set_wake` refuses with
+//! [`WakeTaken`] until the live hook drops.
 
 use crate::defer::defer;
 use crate::reactive::flush_effects;
@@ -51,14 +52,12 @@ struct Posted {
   tasks: VecDeque<SendTask>,
   wake: Option<Wake>,
   owner: Option<ThreadId>,
-  installs: u64,
 }
 
 static POSTED: Mutex<Posted> = Mutex::new(Posted {
   tasks: VecDeque::new(),
   wake: None,
   owner: None,
-  installs: 0,
 });
 
 /// Locks the posted queue. A panic can't leave it half changed, since no code runs under the lock
@@ -148,7 +147,7 @@ impl Dispatcher {
   /// use std::sync::Arc;
   /// use std::sync::atomic::{AtomicBool, Ordering};
   ///
-  /// let _hook = Dispatcher::set_wake(|| {});
+  /// let _hook = Dispatcher::set_wake(|| {}).unwrap();
   /// let done = Arc::new(AtomicBool::new(false));
   /// let done_in_task = Arc::clone(&done);
   /// std::thread::spawn(move || Dispatcher::post(move || done_in_task.store(true, Ordering::Relaxed)))
@@ -172,25 +171,39 @@ impl Dispatcher {
   /// Makes the current thread the one that runs tasks [`post`](Dispatcher::post)ed from any thread,
   /// and `wake` the hook each post calls to wake its loop, until the returned [`WakeHook`] drops.
   /// The runner calls it with the host's waker when the loop starts and holds the hook while it
-  /// lives; a later call replaces both the hook and the thread, and drops the replaced hook outside
-  /// the queue's lock, so its captures may post.
+  /// lives. The process has one hook at a time: while one is installed, a call from any thread,
+  /// the one that installed it included, is refused.
   ///
   /// Once the hook drops, posts wake no one and their tasks wait, with those still in the posted
   /// queue, for the next thread that installs a hook, whose next `run_pending` runs them. Tasks the
   /// thread already took into its own queue, such as those after a task that panicked, stay there.
-  pub fn set_wake(wake: impl Fn() + Send + Sync + 'static) -> WakeHook {
-    let (hook, replaced) = {
-      let mut posted = posted();
-      let replaced = posted.wake.replace(Arc::new(wake));
-      posted.owner = Some(thread::current().id());
-      posted.installs += 1;
-      let hook = WakeHook {
-        install: posted.installs,
-      };
-      (hook, replaced)
-    };
-    drop(replaced);
-    hook
+  ///
+  /// # Errors
+  ///
+  /// [`WakeTaken`], naming the thread that installed it, while a hook from an earlier call is
+  /// installed. The hook and its thread stay in place, and `wake` is dropped outside the queue's
+  /// lock, so its captures may post.
+  ///
+  /// # Examples
+  ///
+  /// ```
+  /// use artic_core::dispatcher::{Dispatcher, WakeTaken};
+  ///
+  /// let hook = Dispatcher::set_wake(|| {}).unwrap();
+  /// let owner = std::thread::current().id();
+  /// assert_eq!(Dispatcher::set_wake(|| {}).unwrap_err(), WakeTaken { owner });
+  ///
+  /// drop(hook);
+  /// assert!(Dispatcher::set_wake(|| {}).is_ok());
+  /// ```
+  pub fn set_wake(wake: impl Fn() + Send + Sync + 'static) -> Result<WakeHook, WakeTaken> {
+    let mut posted = posted();
+    if let Some(owner) = posted.owner {
+      return Err(WakeTaken { owner });
+    }
+    posted.wake = Some(Arc::new(wake));
+    posted.owner = Some(thread::current().id());
+    Ok(WakeHook(()))
   }
 
   /// Runs the current thread's tasks in the order they were posted, flushing effects after each one,
@@ -256,30 +269,34 @@ impl Dispatcher {
 
 /// The wake hook [`Dispatcher::set_wake`] installed, removed when this drops.
 ///
-/// Dropping it removes the hook and the thread that runs posted tasks, unless a later `set_wake`
-/// replaced them, and drops the hook outside the queue's lock, so the hook's captures may post.
-/// Tasks posted after it drops, and those still in the posted queue, wait for the next hook; those
-/// its thread already took into its own queue stay there. A post already under way when it drops
-/// may still call the hook once afterwards, and may then release the hook's captures on the
-/// posting thread.
+/// Until it drops, `set_wake` refuses. Dropping it removes the hook and the thread that runs posted
+/// tasks, so the next `set_wake`, from any thread, may install its own, and drops the hook outside
+/// the queue's lock, so the hook's captures may post. Tasks posted after it drops, and those still
+/// in the posted queue, wait for the next hook; those its thread already took into its own queue
+/// stay there. A post already under way when it drops may still call the hook once afterwards, and
+/// may then release the hook's captures on the posting thread.
 #[derive(Debug)]
 #[must_use = "the hook is removed when this drops"]
-pub struct WakeHook {
-  install: u64,
-}
+pub struct WakeHook(());
 
 impl Drop for WakeHook {
   fn drop(&mut self) {
     let wake = {
       let mut posted = posted();
-      if posted.installs != self.install {
-        return;
-      }
       posted.owner = None;
       posted.wake.take()
     };
     drop(wake);
   }
+}
+
+/// Why [`Dispatcher::set_wake`] refused: a hook from an earlier call is still installed, until its
+/// [`WakeHook`] drops.
+#[derive(Debug, Clone, Eq, PartialEq, thiserror::Error)]
+#[error("the wake hook is taken by thread {owner:?}")]
+pub struct WakeTaken {
+  /// The thread that installed the live hook.
+  pub owner: ThreadId,
 }
 
 #[cfg(test)]

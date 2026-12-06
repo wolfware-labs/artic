@@ -17,6 +17,7 @@ mod common;
 
 use artic::UiType as _;
 use artic::controls::TextBlock;
+use artic::core::testing::wake_turn;
 use artic::core::tree::{Handle, TreeKind, UiTree};
 use artic::element::Application;
 use artic::render::TargetKind;
@@ -874,6 +875,7 @@ fn run_another_app(views: &Path) -> Option<String> {
 // it runs reaches no one.
 #[test]
 fn hot_reload_ends_with_the_runner_of_the_app_that_started_it() {
+  let _turn = wake_turn();
   let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
   let started = Rc::new(RefCell::new(None));
   let into = Rc::clone(&started);
@@ -890,6 +892,7 @@ fn hot_reload_ends_with_the_runner_of_the_app_that_started_it() {
 // service that replaces the one it held.
 #[test]
 fn hot_reload_restarted_by_on_reload_ends_with_the_runner() {
+  let _turn = wake_turn();
   let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
   let restarted = Rc::new(RefCell::new(None));
   let into = Rc::clone(&restarted);
@@ -928,6 +931,7 @@ fn run_kept_watching(views: &Path) -> Box<dyn AppHandler> {
 // the earlier runner still ends it.
 #[test]
 fn a_runner_of_an_app_that_started_no_hot_reload_leaves_it_alone() {
+  let _turn = wake_turn();
   let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
   let first = run_kept_watching(&views);
 
@@ -942,6 +946,7 @@ fn a_runner_of_an_app_that_started_no_hot_reload_leaves_it_alone() {
 // stays with the runner that held the one it replaced, not with the next app's.
 #[test]
 fn hot_reload_restarted_by_on_reload_stays_with_its_runner() {
+  let _turn = wake_turn();
   let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
   let watched = views.clone();
   let mut first = run_kept(move |_| start_restarting(&watched, Rc::default()));
@@ -958,6 +963,7 @@ fn hot_reload_restarted_by_on_reload_stays_with_its_runner() {
 // one's service when it drops, and the later runner ends it.
 #[test]
 fn an_earlier_runner_leaves_a_later_runners_hot_reload_alone() {
+  let _turn = wake_turn();
   let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
   let first = run_kept_watching(&views);
   let second = run_kept_watching(&views);

@@ -2,9 +2,10 @@
 // loads it again on the UI thread, once per burst of writes. A code type's `create` builds from the
 // file that names it, which needs a code type, so the fixture app's `tests/hot_reload.rs` tests it.
 //
-// The dispatcher's posted queue belongs to the last thread that started a runner, so this file runs
-// as a process of its own, and its tests that run one take `RUNNER` first. Hot reload runs in debug
-// builds only, so the file builds in them alone; `xaml_hot_reload_release.rs` checks release builds.
+// The dispatcher takes one wake hook at a time, process-wide, and a started runner holds it, so this
+// file runs as a process of its own, and its tests that run one or install a hook take `RUNNER`
+// first. Hot reload runs in debug builds only, so the file builds in them alone;
+// `xaml_hot_reload_release.rs` checks release builds.
 
 #![cfg(all(feature = "xaml-hot-reload", debug_assertions))]
 
@@ -684,7 +685,7 @@ fn a_folder_that_cannot_be_watched_again_warns() {
 fn a_rescan_posts_a_task_that_watches_the_folder_again() {
   use artic::core::dispatcher::Dispatcher;
   let _runner = RUNNER.lock().unwrap_or_else(PoisonError::into_inner);
-  let _hook = Dispatcher::set_wake(|| {});
+  let _hook = Dispatcher::set_wake(|| {}).unwrap();
   capture_logs();
   let (_root, views) = folder(&[]);
   HotReload::start(namespaces(), Some(&views), |_, _| panic!("nothing loads"));

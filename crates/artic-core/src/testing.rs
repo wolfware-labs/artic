@@ -1,6 +1,17 @@
-//! Helpers for tests that must run alone in a process of their own.
+//! Helpers for tests that must run alone in a process of their own, or take turns with the other
+//! tests in theirs.
 
 use std::process::Command;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+/// Makes the calling test the only one in its process that installs the dispatcher's wake hook,
+/// with [`set_wake`](crate::dispatcher::Dispatcher::set_wake) or by starting a runner, until the
+/// guard drops. The process has one hook at a time, so tests that install one take turns; a test
+/// takes its turn before anything that holds the hook, which then drops before the turn ends.
+pub fn wake_turn() -> MutexGuard<'static, ()> {
+  static TURN: Mutex<()> = Mutex::new(());
+  TURN.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// The current test binary, set to run `test` alone as a child, with the variable `child` set so the
 /// test knows it is the child. Callers add their own arguments and variables before running it.

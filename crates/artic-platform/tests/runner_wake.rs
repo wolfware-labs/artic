@@ -1,5 +1,5 @@
-// The runner as the thread other threads post to. The dispatcher's posted queue belongs to the last
-// thread that started a runner, so this test lives in a file of its own.
+// The runner as the thread other threads post to. The dispatcher takes one wake hook at a time,
+// process-wide, and a started runner holds it, so this test lives in a file of its own.
 
 mod common;
 

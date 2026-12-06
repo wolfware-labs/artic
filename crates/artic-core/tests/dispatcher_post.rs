@@ -1,21 +1,15 @@
 // Integration tests for `Dispatcher::post`, which reaches the UI thread from other threads. The
 // posted queue is process-wide, so these tests live in a file of their own and take turns.
 
-use artic_core::dispatcher::{Dispatcher, WakeHook};
-use artic_core::testing::{rerun, run_child};
+use artic_core::dispatcher::{Dispatcher, WakeHook, WakeTaken};
+use artic_core::testing::{rerun, run_child, wake_turn};
 use pretty_assertions::assert_eq;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
 type Log = Arc<Mutex<Vec<&'static str>>>;
-
-/// Makes the calling test the only one using the process-wide posted queue until the guard drops.
-fn take_turn() -> MutexGuard<'static, ()> {
-  static TURN: Mutex<()> = Mutex::new(());
-  TURN.lock().unwrap_or_else(PoisonError::into_inner)
-}
 
 /// Returns a task that appends `entry` to `log`, from whichever thread runs it.
 fn append(log: &Log, entry: &'static str) -> impl FnOnce() + Send + 'static {
@@ -41,8 +35,9 @@ impl Drop for PostsWhenDropped {
   }
 }
 
-/// Installs a wake hook holding a [`PostsWhenDropped`] that records in `got_through`.
-fn hook_that_posts_when_dropped(got_through: &Arc<AtomicBool>) -> WakeHook {
+/// Asks `set_wake` to install a wake hook holding a [`PostsWhenDropped`] that records in
+/// `got_through`.
+fn hook_that_posts_when_dropped(got_through: &Arc<AtomicBool>) -> Result<WakeHook, WakeTaken> {
   let capture = PostsWhenDropped {
     got_through: Arc::clone(got_through),
   };
@@ -60,8 +55,8 @@ fn post_from_another_thread(task: impl FnOnce() + Send + 'static) {
 // local tasks already queued and before those posted while the queue runs.
 #[test]
 fn posted_task_runs_on_the_owning_thread_before_later_local_tasks() {
-  let _turn = take_turn();
-  let _hook = Dispatcher::set_wake(|| {});
+  let _turn = wake_turn();
+  let _hook = Dispatcher::set_wake(|| {}).unwrap();
   let log = Log::default();
   let later = append(&log, "local, posted while running");
   let first = append(&log, "local, queued before");
@@ -83,8 +78,8 @@ fn posted_task_runs_on_the_owning_thread_before_later_local_tasks() {
 // the owning thread.
 #[test]
 fn another_threads_run_pending_leaves_posted_tasks_queued() {
-  let _turn = take_turn();
-  let _hook = Dispatcher::set_wake(|| {});
+  let _turn = wake_turn();
+  let _hook = Dispatcher::set_wake(|| {}).unwrap();
   let log = Log::default();
   post_from_another_thread(append(&log, "posted"));
 
@@ -99,8 +94,8 @@ fn another_threads_run_pending_leaves_posted_tasks_queued() {
 // queue once it empties and runs in the same `run_pending`.
 #[test]
 fn task_posted_while_the_queue_runs_runs_in_the_same_call() {
-  let _turn = take_turn();
-  let _hook = Dispatcher::set_wake(|| {});
+  let _turn = wake_turn();
+  let _hook = Dispatcher::set_wake(|| {}).unwrap();
   let log = Log::default();
   let posted = append(&log, "posted while running");
   Dispatcher::post_local(move || Dispatcher::post(posted));
@@ -114,7 +109,7 @@ fn task_posted_while_the_queue_runs_runs_in_the_same_call() {
 // doesn't deadlock.
 #[test]
 fn wake_hook_runs_once_per_post_and_may_post_again() {
-  let _turn = take_turn();
+  let _turn = wake_turn();
   let log = Log::default();
   let wakes = Arc::new(AtomicUsize::new(0));
   let hook_wakes = Arc::clone(&wakes);
@@ -123,7 +118,8 @@ fn wake_hook_runs_once_per_post_and_may_post_again() {
     if hook_wakes.fetch_add(1, Ordering::Relaxed) == 0 {
       Dispatcher::post(append(&hook_log, "posted by the hook"));
     }
-  });
+  })
+  .unwrap();
 
   post_from_another_thread(append(&log, "posted"));
   Dispatcher::run_pending();
@@ -146,7 +142,7 @@ fn task_posted_before_any_wake_hook_waits_for_the_first() {
     Dispatcher::run_pending();
     assert!(log.lock().unwrap().is_empty(), "a posted task ran before any wake hook");
 
-    let _hook = Dispatcher::set_wake(|| {});
+    let _hook = Dispatcher::set_wake(|| {}).unwrap();
     assert!(log.lock().unwrap().is_empty(), "installing the hook ran a posted task");
     Dispatcher::run_pending();
     assert_eq!(*log.lock().unwrap(), ["posted"]);
@@ -161,12 +157,9 @@ fn task_posted_before_any_wake_hook_waits_for_the_first() {
 // Dropping the hook removes it: a later post doesn't call it, and the hook's captures are released.
 #[test]
 fn dropping_the_hook_stops_its_wakes_and_releases_its_captures() {
-  let _turn = take_turn();
+  let _turn = wake_turn();
   let wakes = Arc::new(AtomicUsize::new(0));
-  let hook_wakes = Arc::clone(&wakes);
-  let hook = Dispatcher::set_wake(move || {
-    hook_wakes.fetch_add(1, Ordering::Relaxed);
-  });
+  let hook = counting_hook(&wakes);
 
   drop(hook);
   assert_eq!(Arc::strong_count(&wakes), 1, "the dropped hook still holds its captures");
@@ -174,36 +167,85 @@ fn dropping_the_hook_stops_its_wakes_and_releases_its_captures() {
   post_from_another_thread(append(&log, "posted"));
 
   assert_eq!(wakes.load(Ordering::Relaxed), 0);
-  let _next = Dispatcher::set_wake(|| {});
+  let _next = Dispatcher::set_wake(|| {}).unwrap();
   Dispatcher::run_pending();
 }
 
-// Dropping a hook that a later `set_wake` replaced leaves the later hook and its thread in place.
-#[test]
-fn dropping_a_replaced_hook_leaves_the_newer_one() {
-  let _turn = take_turn();
-  let older = Dispatcher::set_wake(|| {});
-  let wakes = Arc::new(AtomicUsize::new(0));
-  let hook_wakes = Arc::clone(&wakes);
-  let _newer = Dispatcher::set_wake(move || {
+/// Installs a wake hook that counts its calls in `wakes`.
+fn counting_hook(wakes: &Arc<AtomicUsize>) -> WakeHook {
+  let hook_wakes = Arc::clone(wakes);
+  Dispatcher::set_wake(move || {
     hook_wakes.fetch_add(1, Ordering::Relaxed);
-  });
+  })
+  .unwrap()
+}
 
-  drop(older);
+/// Checks that the hook counting in `wakes`, installed by this thread, still takes posts: a post
+/// from another thread calls it, and this thread's `run_pending` runs the task.
+fn assert_hook_in_place(wakes: &Arc<AtomicUsize>) {
+  let before = wakes.load(Ordering::Relaxed);
   let log = Log::default();
   post_from_another_thread(append(&log, "posted"));
+  assert_eq!(wakes.load(Ordering::Relaxed), before + 1, "the live hook wasn't called");
   Dispatcher::run_pending();
-
-  assert_eq!(wakes.load(Ordering::Relaxed), 1);
   assert_eq!(*log.lock().unwrap(), ["posted"]);
+}
+
+// A second `set_wake` on the same thread while the first hook lives is refused, names this thread
+// as the owner, and leaves the first hook in place.
+#[test]
+fn second_hook_on_the_same_thread_is_refused_while_the_first_lives() {
+  let _turn = wake_turn();
+  let wakes = Arc::new(AtomicUsize::new(0));
+  let _first = counting_hook(&wakes);
+
+  let refused = Dispatcher::set_wake(|| {});
+
+  assert_eq!(
+    refused.unwrap_err(),
+    WakeTaken {
+      owner: thread::current().id()
+    }
+  );
+  assert_hook_in_place(&wakes);
+}
+
+// A `set_wake` on another thread while the first hook lives is refused, names the first hook's
+// thread as the owner, and leaves the first hook in place.
+#[test]
+fn hook_from_another_thread_is_refused_while_the_first_lives() {
+  let _turn = wake_turn();
+  let wakes = Arc::new(AtomicUsize::new(0));
+  let _first = counting_hook(&wakes);
+
+  let refused = thread::spawn(|| Dispatcher::set_wake(|| {}).map(drop)).join().unwrap();
+
+  assert_eq!(
+    refused.unwrap_err(),
+    WakeTaken {
+      owner: thread::current().id()
+    }
+  );
+  assert_hook_in_place(&wakes);
+}
+
+// Once the live hook drops, the next `set_wake`, from any thread, installs its hook.
+#[test]
+fn set_wake_succeeds_once_the_live_hook_drops() {
+  let _turn = wake_turn();
+  drop(Dispatcher::set_wake(|| {}).unwrap());
+
+  let next = thread::spawn(|| Dispatcher::set_wake(|| {}).map(drop)).join().unwrap();
+
+  assert_eq!(next, Ok(()));
 }
 
 // A task posted after the hook dropped waits, even on the thread that held it, and runs on the
 // thread of the next hook, at its next `run_pending`.
 #[test]
 fn task_posted_after_the_hook_dropped_waits_for_the_next_hook() {
-  let _turn = take_turn();
-  drop(Dispatcher::set_wake(|| {}));
+  let _turn = wake_turn();
+  drop(Dispatcher::set_wake(|| {}).unwrap());
   let log = Log::default();
   post_from_another_thread(append(&log, "posted"));
 
@@ -212,7 +254,7 @@ fn task_posted_after_the_hook_dropped_waits_for_the_next_hook() {
 
   let next_log = Arc::clone(&log);
   thread::spawn(move || {
-    let _hook = Dispatcher::set_wake(|| {});
+    let _hook = Dispatcher::set_wake(|| {}).unwrap();
     Dispatcher::run_pending();
     assert_eq!(*next_log.lock().unwrap(), ["posted"]);
   })
@@ -224,8 +266,8 @@ fn task_posted_after_the_hook_dropped_waits_for_the_next_hook() {
 // runs on that hook's thread, at its next `run_pending`.
 #[test]
 fn task_posted_before_the_hook_dropped_waits_for_the_next_hook() {
-  let _turn = take_turn();
-  let hook = Dispatcher::set_wake(|| {});
+  let _turn = wake_turn();
+  let hook = Dispatcher::set_wake(|| {}).unwrap();
   let log = Log::default();
   post_from_another_thread(append(&log, "posted"));
 
@@ -233,7 +275,7 @@ fn task_posted_before_the_hook_dropped_waits_for_the_next_hook() {
 
   let next_log = Arc::clone(&log);
   thread::spawn(move || {
-    let _hook = Dispatcher::set_wake(|| {});
+    let _hook = Dispatcher::set_wake(|| {}).unwrap();
     Dispatcher::run_pending();
     assert_eq!(*next_log.lock().unwrap(), ["posted"]);
   })
@@ -244,9 +286,9 @@ fn task_posted_before_the_hook_dropped_waits_for_the_next_hook() {
 // A dropped hook is released outside the posted queue's lock, so its captures may post as they drop.
 #[test]
 fn dropped_hook_is_released_outside_the_lock() {
-  let _turn = take_turn();
+  let _turn = wake_turn();
   let got_through = Arc::new(AtomicBool::new(false));
-  let hook = hook_that_posts_when_dropped(&got_through);
+  let hook = hook_that_posts_when_dropped(&got_through).unwrap();
 
   drop(hook);
 
@@ -254,23 +296,24 @@ fn dropped_hook_is_released_outside_the_lock() {
     got_through.load(Ordering::Relaxed),
     "the dropped hook's captures couldn't post"
   );
-  let _next = Dispatcher::set_wake(|| {});
+  let _next = Dispatcher::set_wake(|| {}).unwrap();
   Dispatcher::run_pending();
 }
 
-// A hook a later `set_wake` replaced is released outside the posted queue's lock, so its captures
-// may post as they drop.
+// A hook `set_wake` refused is released outside the posted queue's lock, so its captures may post
+// as they drop.
 #[test]
-fn replaced_hook_is_released_outside_the_lock() {
-  let _turn = take_turn();
+fn refused_hook_is_released_outside_the_lock() {
+  let _turn = wake_turn();
+  let _live = Dispatcher::set_wake(|| {}).unwrap();
   let got_through = Arc::new(AtomicBool::new(false));
-  let _older = hook_that_posts_when_dropped(&got_through);
 
-  let _newer = Dispatcher::set_wake(|| {});
+  let refused = hook_that_posts_when_dropped(&got_through);
 
+  assert!(refused.is_err(), "the second hook was installed");
   assert!(
     got_through.load(Ordering::Relaxed),
-    "the replaced hook's captures couldn't post"
+    "the refused hook's captures couldn't post"
   );
   Dispatcher::run_pending();
 }

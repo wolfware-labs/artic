@@ -438,13 +438,14 @@ impl<R: Renderer> Runner<R> {
         }
         None
       }
-      error => {
-        let error = Error::Render(error);
-        self.report(&error);
-        cx.exit();
-        Some(error)
-      }
+      error => self.fail(cx, Error::Render(error)),
     }
+  }
+
+  fn fail(&mut self, cx: &mut dyn HostContext, error: Error) -> Option<Error> {
+    self.report(&error);
+    cx.exit();
+    Some(error)
   }
 
   fn report(&mut self, error: &Error) {
@@ -455,6 +456,17 @@ impl<R: Renderer> Runner<R> {
 
   pub(crate) fn accepts(&self, kind: TargetKind) -> bool {
     self.renderer.accepts(kind)
+  }
+
+  pub(crate) fn start(&mut self, cx: &mut dyn HostContext, waker: Waker) -> Option<Error> {
+    match Dispatcher::set_wake(move || waker.wake()) {
+      Ok(hook) => {
+        self.wake = Some(hook);
+        self.settle(cx);
+        None
+      }
+      Err(taken) => self.fail(cx, Error::WakeTaken(taken)),
+    }
   }
 
   pub(crate) fn render_frame(
@@ -486,8 +498,7 @@ impl<R: Renderer> Runner<R> {
 
 impl<R: Renderer> AppHandler for Runner<R> {
   fn started(&mut self, cx: &mut dyn HostContext, waker: Waker) {
-    self.wake = Some(Dispatcher::set_wake(move || waker.wake()));
-    self.settle(cx);
+    self.start(cx, waker);
   }
 
   fn woken(&mut self, cx: &mut dyn HostContext) {

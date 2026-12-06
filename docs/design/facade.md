@@ -94,7 +94,7 @@ pub fn run<H: Host, R: Renderer + 'static>(host: H, renderer: R, app: App) -> Re
 1. Builds the tree with the app's `build`.
 2. `Runner::new(tree, renderer, Box::new(artic_text::Engine::system()), root)`.
 3. Registers the facade's frame hooks on the runner's `Hooks`, in one private function, `hooks::register(&mut Runner<R>)`. It registers none yet; #110's style pass is the first.
-4. `artic_platform::run(host, runner)`, whose errors `run` returns unchanged: `Error::Unsupported` before the host starts when the renderer can't draw on its targets, then the first frame's `Error::Render` or the host's `Error::Host`.
+4. `artic_platform::run(host, runner)`, whose errors `run` returns unchanged: `Error::Unsupported` before the host starts when the renderer can't draw on its targets, then `Error::WakeTaken` when another runner's wake hook was live as the loop started, the first frame's `Error::Render`, or the host's `Error::Host`.
 
 `run` is generic over the host and the renderer (D24): `App` and `run` name no backend type.
 
