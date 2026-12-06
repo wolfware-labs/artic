@@ -43,10 +43,6 @@ impl Xaml {
 }
 
 impl Language for Xaml {
-  fn extension(&self) -> &str {
-    Self::EXTENSION
-  }
-
   fn read(&self, sources: &SourceMap, file: SourceId, registry: &Registry) -> (Option<Document>, Diagnostics) {
     read(sources, file, registry, &self.namespaces, self.app_crate.as_deref())
   }

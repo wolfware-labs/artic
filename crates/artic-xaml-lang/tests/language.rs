@@ -8,8 +8,8 @@ use artic_xaml_lang::Xaml;
 
 const XAML: Extension = Extension::new(Xaml::EXTENSION);
 
-// XAML reads a file into a document whose root type is looked up, and names its extension and
-// the crates its URIs stand for.
+// XAML reads a file into a document whose root type is looked up, and names the crates its URIs
+// stand for.
 #[test]
 fn xaml_reads_a_document() {
   let xaml = Xaml::new(artic::xaml::namespaces());

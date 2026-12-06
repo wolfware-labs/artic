@@ -24,10 +24,6 @@ pub const VIEW: Extension = Extension::new("view");
 pub struct Named;
 
 impl Language for Named {
-  fn extension(&self) -> &str {
-    "view"
-  }
-
   fn read(&self, sources: &SourceMap, file: SourceId, registry: &Registry) -> (Option<Document>, Diagnostics) {
     let name = sources.get(file).text().trim();
     let at = Span::new(file, 0, name.len());
