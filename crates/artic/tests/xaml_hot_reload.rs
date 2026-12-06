@@ -459,6 +459,43 @@ fn without_a_folder_start_logs_why() {
   );
 }
 
+// A folder of views moved into the folder, here with a view in a subfolder and a file that isn't a
+// view, loads every view under it once, as nothing saves them.
+#[test]
+fn a_folder_moved_in_reloads_every_view_under_it() {
+  let (root, views) = folder(&[
+    ("incoming/a.xaml", &card(1)),
+    ("incoming/notes.txt", ""),
+    ("incoming/sub/b.xaml", &card(2)),
+  ]);
+  let incoming = root.path().join("incoming");
+  let moved = views.join("incoming");
+
+  run_watching(
+    &views,
+    |_, _| {},
+    move |main, seen| {
+      std::fs::rename(&incoming, &moved).expect("the folder moved in");
+      main.run_until(DEADLINE, || seen.borrow().len() == 2);
+      main.run_until(QUIET, || false);
+
+      let mut seen: Vec<(String, Result<Thickness, String>)> = seen
+        .borrow()
+        .iter()
+        .map(|seen| (seen.file.clone(), seen.result.clone()))
+        .collect();
+      seen.sort_by(|a, b| a.0.cmp(&b.0));
+      assert_eq!(
+        seen,
+        [
+          ("a.xaml".to_owned(), Ok(Thickness::uniform(1.0))),
+          ("b.xaml".to_owned(), Ok(Thickness::uniform(2.0)))
+        ]
+      );
+    },
+  );
+}
+
 // A file written and removed before it's due isn't loaded: no reload, and no read error.
 #[test]
 fn a_file_removed_before_it_is_due_is_not_loaded() {

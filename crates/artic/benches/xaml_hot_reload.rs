@@ -24,6 +24,9 @@
 // - `changed_views_rescan`: the watcher thread's answer to a rescan, which the watcher asks for once
 //   it has lost events: every view under a folder of 100 cards and a file that isn't a view, listed
 //   as changed.
+// - `changed_views_folder`: the watcher thread's answer to a folder renamed in, which the watcher
+//   names alone: every view under the folder of 100 cards and a file that isn't a view, listed as
+//   changed.
 // - `debounce`: the watcher thread's bookkeeping for a burst of 100 changed files, each recorded,
 //   then all taken once due, through the `testing` feature's `xaml::testing::Debounce`.
 //
@@ -42,8 +45,8 @@
 // each reload that it hands it the card once, or every card once after a rescan, the folder watched
 // again that its service still reloads a card, the held runner's drop that the card no longer
 // reloads and the unheld one's that it still does, the debounce that no file is due before its
-// interval and every one is after it, the event that one view changed, and the rescan that every
-// view did.
+// interval and every one is after it, the event that one view changed, and the rescan and the
+// folder renamed in that every view did.
 
 use artic::core::tree::UiTree;
 use artic::element::Application;
@@ -53,7 +56,7 @@ use artic::xaml::testing::{self, Debounce, changed_views, mark_due, reload_due, 
 use artic_platform::{AppHandler, Host, Runner, Waker};
 use artic_test::doubles::{Blank, Idle};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
-use notify::event::{DataChange, Event, EventKind, Flag, ModifyKind};
+use notify::event::{DataChange, Event, EventKind, Flag, ModifyKind, RenameMode};
 use std::cell::Cell;
 use std::convert::Infallible;
 use std::hint::black_box;
@@ -324,6 +327,23 @@ fn changed_rescan(c: &mut Criterion) {
   group.finish();
 }
 
+/// The views of a folder renamed in.
+fn changed_folder(c: &mut Criterion) {
+  let (_root, watched, _) = cards_folder();
+  let renamed = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::To))).add_path(watched.clone());
+  assert_eq!(changed_views(&watched, renamed.clone()).count(), FILES);
+
+  let mut group = c.benchmark_group("xaml_hot_reload");
+  group.bench_function("changed_views_folder", |b| {
+    b.iter_batched(
+      || renamed.clone(),
+      |renamed| black_box(changed_views(&watched, renamed).count()),
+      BatchSize::SmallInput,
+    );
+  });
+  group.finish();
+}
+
 /// The files of one burst, and the views of a rescanned folder.
 const FILES: usize = 100;
 
@@ -371,6 +391,7 @@ criterion_group!(
   register_unheld,
   debounce,
   changed,
-  changed_rescan
+  changed_rescan,
+  changed_folder
 );
 criterion_main!(benches);
