@@ -49,4 +49,10 @@ exclude_re = [
     'artic-render/src/renderer\.rs:\d+:\d+: replace Renderer::surface_lost with \(\)$',
     # This test language already returns what the mutant writes: no document and no diagnostics.
     'artic-view/src/testing\.rs:\d+:\d+: replace <impl Language for Silent>::read -> \(Option<Document>, Diagnostics\) with \(None, Default::default\(\)\)$',
+    # Hot reload's release stand-in builds only without debug assertions and `testing`, which this
+    # debug run never builds; CI's "Test hot reload's release stand-in" step runs its `create_view`,
+    # and its `start` only logs a line, which nothing checks.
+    'artic/src/xaml_hot_reload\.rs:\d+:\d+: replace service::(start with \(\)|create_view -> Handle<T> with .*)$',
+    # log's macros never ask a logger's `enabled`, only `log_enabled!`, which nothing here calls.
+    'artic/src/xaml_hot_reload_service\.rs:\d+:\d+: replace testing::<impl Log for Capture>::enabled -> bool with false$',
 ]

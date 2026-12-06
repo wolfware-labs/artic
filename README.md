@@ -12,7 +12,7 @@ A cross-platform UI framework for Rust. Views are written in a UI language, XAML
 - Views use XAML syntax (a defined subset of MS-XAML 2012) with CSS-like style selectors.
 - The design follows Rust, not a class hierarchy: controls are structs composed from shared state, nodes live in a tree and are referenced by id, and values convert through `FromStr` and `TryFrom`.
 - Bindings are typed and checked at compile time. There is no runtime reflection.
-- Release builds compile XAML to plain Rust in `build.rs`, so there is no parsing at startup. Hot reload, planned behind the facade's `xaml-hot-reload` feature, will reload views from disk while the app runs.
+- Release builds compile XAML to plain Rust in `build.rs`, so there is no parsing at startup. Hot reload, behind the facade's `xaml-hot-reload` feature, watches the app's views folder and loads each view saved there again while the app runs, in debug builds only.
 - Signals propagate every change. View-models and `{Binding}` are built on them.
 - `vello` draws every platform: on `wgpu`, or on `vello_gpu`'s WebGL2 backend in browsers without WebGPU. Layouts adapt to screen size and input mode, not to the OS.
 - Every control exposes an `accesskit` node.
@@ -111,7 +111,7 @@ flowchart BT
 ### How a view becomes pixels
 
 1. `artic-xaml` parses a `.xaml` file into an infoset.
-2. In a normal build, `artic-xaml-lang` reads the infoset into a view and `artic-view-compiler` turns it into Rust from `build.rs`. At run time, `artic-view-loader` builds the same tree from the same view, which the facade's `xaml-runtime` feature uses for XAML (`artic::xaml::Loader`) and hot reload, planned, will use too, and a conformance test will keep the two paths identical.
+2. In a normal build, `artic-xaml-lang` reads the infoset into a view and `artic-view-compiler` turns it into Rust from `build.rs`. At run time, `artic-view-loader` builds the same tree from the same view, which the facade's `xaml-runtime` feature uses for XAML (`artic::xaml::Loader`) and its `xaml-hot-reload` feature uses to load saved views again (`artic::xaml::HotReload`), and a conformance test will keep the two paths identical.
 3. `artic-core` holds the tree and the signals. Bindings and styles write to properties through one invalidation path.
 4. Each frame runs only the dirty stages: layout (`artic-layout`), the accessibility update while a screen reader reads the window (`artic-platform`), then scene building and rendering (`artic-render`). The style stage (#110) is planned.
 

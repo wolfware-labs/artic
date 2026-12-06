@@ -1,8 +1,10 @@
-//! Test utilities for artic: golden images, headless layout, shared scenes and the test text engine.
-//! A headless host (`TestHost`, #101) and tree serialization (#60) are planned.
+//! Test utilities for artic: golden images, headless layout, shared scenes, the test text engine,
+//! and a renderer and a host context that do nothing. A headless host (`TestHost`, #101) and tree
+//! serialization (#60) are planned.
 
 pub use artic_core::reactive::{LiveCounts, assert_no_reactive_leaks, live_counts};
 
+pub mod doubles;
 pub mod golden;
 pub mod layout;
 pub mod require;

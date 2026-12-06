@@ -1,6 +1,7 @@
 // `artic::run` from a launcher's side: a scripted host and a pixel renderer, as adapter crates
 // write them against `artic_platform` and `artic::render`, run an app built with `artic::App`.
 
+use artic::core::testing::wake_turn;
 use artic::element::{Application, Surface};
 use artic::render::{
   PhysicalSize, PixelBuffer, PixelFormat, RenderError, Renderer, Scene, SurfaceId, SurfaceView, Target, TargetKind,
@@ -115,8 +116,9 @@ fn hello() -> App {
 }
 
 /// Runs `hello` on a scripted host whose loop ends with `end`, with a renderer that draws on
-/// `draws_on`; returns the result, the host's log and the frames drawn.
+/// `draws_on`, in the process's wake turn; returns the result, the host's log and the frames drawn.
 fn run_hello(end: Result<(), io::Error>, draws_on: Option<TargetKind>) -> (Result<(), Error>, Log, u32) {
+  let _turn = wake_turn();
   let log = Rc::new(RefCell::new(Log::default()));
   let rendered = Rc::new(Cell::new(0));
   let host = Scripted {

@@ -36,5 +36,5 @@ pub use pipeline::{Frame, FrameServices, FrameStats, Pipeline};
 pub use run::run;
 pub use runner::Runner;
 pub use surface::{DisplayId, SurfaceInfo, SurfaceLoss};
-pub use waker::Waker;
+pub use waker::{WakeClaim, Waker};
 pub use window::{Axes, LogicalSize, WindowDesc};

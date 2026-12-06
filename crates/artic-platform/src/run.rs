@@ -11,16 +11,19 @@ use std::time::Duration;
 /// # Errors
 ///
 /// Returns [`Error::Unsupported`] before starting if the renderer can't draw on the host's
-/// targets. Once a host whose `run` blocks until the loop ends returns, [`Error::Render`] with the
-/// first frame that failed, or else [`Error::Host`] with the host's own error; a frame's error
-/// comes first when both happen, since it ended the loop. A host whose `run` returns at once returns
-/// `Ok(())`, and frames that fail later reach only the `on_error` hooks. A caller that hands the
-/// runner to [`Host::run`] itself gets only the host's error, and frame errors through `on_error`.
-pub fn run<H: Host, R: Renderer + 'static>(host: H, runner: Runner<R>) -> Result<(), Error> {
+/// targets, and [`Error::WakeTaken`] before starting if the runner holds no
+/// [`WakeClaim`](crate::WakeClaim) and another runner's wake hook, on any thread, is live. Once a
+/// host whose `run` blocks until the loop ends returns, [`Error::Render`] with the first frame that
+/// failed, or else [`Error::Host`] with the host's own error; a frame's error comes first when both
+/// happen, since it ended the loop. A host whose `run` returns at once returns `Ok(())`, and frames
+/// that fail later reach only the `on_error` hooks. A caller that hands the runner to [`Host::run`]
+/// itself gets only the host's error, and frame errors, and a refused start, through `on_error`.
+pub fn run<H: Host, R: Renderer + 'static>(host: H, mut runner: Runner<R>) -> Result<(), Error> {
   let kind = host.targets();
   if !runner.accepts(kind) {
     return Err(Error::Unsupported(kind));
   }
+  runner.claim_wake().map_err(Error::WakeTaken)?;
   let failure = Rc::new(RefCell::new(None));
   let ended = host.run(Reporting {
     runner,

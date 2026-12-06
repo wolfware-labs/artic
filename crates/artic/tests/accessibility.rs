@@ -5,17 +5,18 @@
 use accesskit::{Node, Role, TreeUpdate};
 use accesskit_consumer::{NodeRef, TreeChangeHandler};
 use artic::controls::{Border, StackPanel, TextBlock};
+use artic::core::testing::wake_turn;
 use artic::element::{Application, Surface, Visibility};
 use artic::prelude::*;
-use artic::render::{
-  Color, PhysicalSize, PixelBuffer, PixelFormat, RenderError, Renderer, Scene, SurfaceId, SurfaceView, Target, TargetKind,
-};
+use artic::render::{Color, PhysicalSize, PixelBuffer, PixelFormat, SurfaceId, Target};
 use artic::{NodeId, Property};
 use artic_platform::{
   Accessibility, AppHandler, DisplayId, FrameStats, HostContext, HostEvent, Runner, SurfaceInfo, Waker, WindowDesc, Windows,
 };
+use artic_test::doubles::Blank;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::MutexGuard;
 use std::time::Duration;
 
 /// The one window's surface.
@@ -63,21 +64,6 @@ impl Accessibility for Reader {
   }
 }
 
-/// A renderer that draws nothing, on pixel buffers.
-struct Blank;
-
-impl Renderer for Blank {
-  fn accepts(&self, kind: TargetKind) -> bool {
-    kind == TargetKind::Pixels
-  }
-
-  fn render(&mut self, _scene: &Scene, _surface: SurfaceView<'_>) -> Result<(), RenderError> {
-    Ok(())
-  }
-
-  fn surface_lost(&mut self, _surface: SurfaceId) {}
-}
-
 /// Takes the consumer's change notices and does nothing with them: the consumer's own checks are
 /// what the tests want.
 struct Ignore;
@@ -93,19 +79,21 @@ impl TreeChangeHandler for Ignore {
 type Edit = Box<dyn FnOnce(&mut UiTree)>;
 
 /// An app in a 200 by 200 window that a screen reader started reading, with the consumer that checks
-/// what it is handed.
+/// what it is handed. It holds the process's wake turn while its runner lives.
 struct Screen {
   runner: Runner<Blank>,
   cx: Reader,
   edits: Rc<RefCell<Vec<Edit>>>,
   recorded: Rc<Cell<u32>>,
   oracle: Option<accesskit_consumer::Tree>,
+  _turn: MutexGuard<'static, ()>,
 }
 
 impl Screen {
   /// Builds the app with `content` in a window titled "Hello", draws its first frame, then has a
   /// screen reader start reading it.
   fn new<T>(mut tree: UiTree, content: Handle<T>) -> Self {
+    let turn = wake_turn();
     let surface = Surface::new().title("Hello").child(content).build(&mut tree);
     let application = Application::new().surfaces([surface]).build(&mut tree);
     let mut runner = Runner::new(tree, Blank, Box::new(artic_text::Engine::without_fonts()), application.id());
@@ -136,6 +124,7 @@ impl Screen {
       edits,
       recorded,
       oracle: None,
+      _turn: turn,
     };
     assert_eq!(screen.frame(), None, "no update before a screen reader reads");
     screen.cx.reading = true;

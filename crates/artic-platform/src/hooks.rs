@@ -9,8 +9,10 @@ type BeforeLayout = Box<dyn FnMut(&mut UiTree, NodeId, &SurfaceInfo, Duration)>;
 type AfterPresent = Box<dyn FnMut(&UiTree, NodeId, &FrameStats)>;
 type WantsFrame = Box<dyn FnMut() -> bool>;
 type OnError = Box<dyn FnMut(&Error)>;
+type AfterDrain = Box<dyn FnMut(&mut UiTree)>;
 
-/// The closures a frame runs at fixed points, each list in the order they were added.
+/// The closures a frame runs at fixed points, and the runner after each host call's drain, each
+/// list in the order they were added.
 ///
 /// Features the platform can't depend on, such as the style pass, size classes, accessibility
 /// updates and animations, plug into the frame here.
@@ -20,6 +22,7 @@ pub struct Hooks {
   pub(crate) after_present: Vec<AfterPresent>,
   pub(crate) wants_frame: Vec<WantsFrame>,
   pub(crate) on_error: Vec<OnError>,
+  pub(crate) after_drain: Vec<AfterDrain>,
 }
 
 impl Hooks {
@@ -45,6 +48,13 @@ impl Hooks {
   pub fn on_error(&mut self, hook: impl FnMut(&Error) + 'static) {
     self.on_error.push(Box::new(hook));
   }
+
+  /// Runs `hook` at the end of every call from the host, frames included, once the tasks queued
+  /// before it have run, with the tree. Its writes ask for frames, and the tasks it posts run, in
+  /// the same call.
+  pub fn after_drain(&mut self, hook: impl FnMut(&mut UiTree) + 'static) {
+    self.after_drain.push(Box::new(hook));
+  }
 }
 
 impl Debug for Hooks {
@@ -55,6 +65,26 @@ impl Debug for Hooks {
       .field("after_present", &self.after_present.len())
       .field("wants_frame", &self.wants_frame.len())
       .field("on_error", &self.on_error.len())
+      .field("after_drain", &self.after_drain.len())
       .finish()
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  // A hooks list prints how many closures each stage holds, not the closures.
+  #[test]
+  fn debug_counts_each_stage() {
+    let mut hooks = Hooks::default();
+    hooks.wants_frame(|| false);
+    hooks.after_drain(|_| {});
+    hooks.after_drain(|_| {});
+
+    assert_eq!(
+      format!("{hooks:?}"),
+      "Hooks { before_layout: 0, after_present: 0, wants_frame: 1, on_error: 0, after_drain: 2 }"
+    );
   }
 }

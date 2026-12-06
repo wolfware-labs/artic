@@ -18,6 +18,8 @@ use artic_xaml_compiler_fixture_app::views::login::{LoginView, login_view};
 use artic_xaml_compiler_fixture_app::views::{card, docking};
 use artic_xaml_compiler_fixture_docking::Dock;
 use std::any::{Any, TypeId};
+use std::cell::Cell;
+use std::path::Path;
 
 // The view builds a border around a panel of two texts, with the markup's values.
 #[test]
@@ -52,6 +54,14 @@ fn named_crate_is_linked() {
   );
 }
 
+// The build script's `compile_dir` sets `ARTIC_VIEWS_DIR` to the folder it compiled, so the app
+// can find its views' sources at run time.
+#[test]
+fn views_dir_names_the_compiled_folder() {
+  let dir = option_env!("ARTIC_VIEWS_DIR").map(Path::new);
+  assert_eq!(dir, Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/views").as_path()));
+}
+
 // `create` puts the code type at the root of the tree, with the view's root content as its only
 // child, the root's attributes set on it, and its own fields at their defaults.
 #[test]
@@ -65,6 +75,29 @@ fn build_returns_code_type_root() {
   assert_eq!(children.len(), 1);
   assert_eq!(login.get(&tree).layout.margin.get(), Thickness::uniform(16.0));
   assert_eq!(login.get(&tree).attempts, 0);
+}
+
+// An app that calls `hot_reload!` before `create` gets the same view with the facade's hot reload
+// on, as in a workspace build, where the service loads it from the compiled folder, and off, as in
+// this crate's own build, where the call does nothing and the view builds compiled. The callback
+// counts through a thread-local, not a capture: with the feature off it isn't compiled, so a
+// captured variable would warn as unused.
+#[test]
+fn create_after_hot_reload_builds_the_same_view() {
+  thread_local! {
+    static RELOADS: Cell<u32> = const { Cell::new(0) };
+  }
+  let mut tree = UiTree::new();
+  artic::xaml::hot_reload!(namespaces(), |_tree, _reload| RELOADS
+    .with(|count| count.set(count.get() + 1)));
+
+  let login = LoginView::create(&mut tree);
+
+  assert_eq!(tree.len(), 5);
+  assert_eq!(tree.children(TreeKind::Logical, login.id()).count(), 1);
+  assert_eq!(login.get(&tree).layout.margin.get(), Thickness::uniform(16.0));
+  assert_eq!(email(login.get(&tree)).get(&tree).text.get(), "Email");
+  assert_eq!(RELOADS.with(Cell::get), 0, "the view loads, so nothing is reported");
 }
 
 // The code type's handles are the panel's children, in document order, with the markup's text:

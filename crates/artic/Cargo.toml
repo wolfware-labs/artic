@@ -10,11 +10,16 @@ repository.workspace = true
 
 [features]
 default = []
+# Adds hot reload's watcher parts and after-drain hook, a start that watches in release builds too,
+# a count of its watcher threads and the log lines a thread wrote, when hot reload is on, for the
+# facade's own tests and benches and the fixture app's.
+testing = []
 xaml = ["dep:artic-xaml"]
 view-compiler = ["dep:artic-view-compiler", "dep:artic-diagnostics"]
 view-loader = ["dep:artic-view-loader", "dep:artic-diagnostics"]
 xaml-compiler = ["xaml", "view-compiler", "dep:artic-xaml-lang"]
 xaml-runtime = ["xaml", "view-loader", "dep:artic-xaml-lang"]
+xaml-hot-reload = ["xaml-runtime", "dep:notify", "dep:log", "dep:thiserror"]
 
 [dependencies]
 artic-core.workspace = true
@@ -31,14 +36,19 @@ artic-view-compiler = { workspace = true, optional = true }
 artic-view-loader = { workspace = true, optional = true }
 artic-xaml = { workspace = true, optional = true }
 artic-xaml-lang = { workspace = true, optional = true }
+log = { workspace = true, optional = true }
+notify = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
 
 [dev-dependencies]
-artic = { workspace = true, features = ["xaml-runtime"] }
+artic = { workspace = true, features = ["testing", "xaml-runtime", "xaml-hot-reload"] }
 accesskit.workspace = true
 accesskit_consumer.workspace = true
+artic-test.workspace = true
 criterion.workspace = true
 insta = { workspace = true, features = ["glob"] }
 pretty_assertions.workspace = true
+tempfile.workspace = true
 
 [[bench]]
 name = "accessibility"
@@ -48,6 +58,11 @@ harness = false
 name = "xaml_load"
 harness = false
 required-features = ["xaml-runtime"]
+
+[[bench]]
+name = "xaml_hot_reload"
+harness = false
+required-features = ["xaml-hot-reload"]
 
 [lints]
 workspace = true

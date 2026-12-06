@@ -26,7 +26,7 @@ CheckedView                   artic-view: every member found, content placed, na
 | `artic-diagnostics` | `Span`, `SourceId`, `SourceMap`, `SourceFile`, `LineCol`, `Diagnostic`, `Diagnostics`, `Severity`, `Label`, `render`, moved from `artic-xaml` | none |
 | `artic-view` | `Document`, `check`, `CheckedView`, the `Language` trait, the field-name rule | `artic-registry`, `artic-diagnostics`, `artic-ident` |
 | `artic-view-compiler` | `emit`, literals, `CratePaths`, `compile_str`, `compile_dir`, `CompileError` | `artic-view`, `artic-registry` (with `literals`), `artic-diagnostics`, `syn`, `quote`, `proc-macro2`, `prettyplease`, `thiserror` |
-| `artic-view-loader` (#58) | `load`, `LoadedView`, `Names` | `artic-view`, `artic-registry` (with `access`), `artic-diagnostics`, `artic-core` |
+| `artic-view-loader` (#58) | `load`, `check`, `Checked`, `LoadedView`, `Names` | `artic-view`, `artic-registry` (with `access`), `artic-diagnostics`, `artic-core` |
 | `artic-xaml` | the parser, the infoset, `NamespaceMap` (URIs only) | `artic-diagnostics`, `artic-ident` |
 | `artic-xaml-lang` (was the XAML compiler crate) | `Xaml`, the front end | `artic-xaml`, `artic-view`, `artic-registry`, `artic-diagnostics` |
 

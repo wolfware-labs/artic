@@ -91,10 +91,11 @@ The crates stay modules, as they are today: `controls`, `core`, `element`, `layo
 pub fn run<H: Host, R: Renderer + 'static>(host: H, renderer: R, app: App) -> Result<(), Error>;
 ```
 
-1. Builds the tree with the app's `build`.
-2. `Runner::new(tree, renderer, Box::new(artic_text::Engine::system()), root)`.
-3. Registers the facade's frame hooks on the runner's `Hooks`, in one private function, `hooks::register(&mut Runner<R>)`. It registers none yet; #110's style pass is the first.
-4. `artic_platform::run(host, runner)`, whose errors `run` returns unchanged: `Error::Unsupported` before the host starts when the renderer can't draw on its targets, then the first frame's `Error::Render` or the host's `Error::Host`.
+1. Claims the dispatcher's wake hook with `WakeClaim::take()`, before anything of the app exists, for the thread `run` is called on, which the host's loop runs on; a claim can't be sent to another thread. While another runner's hook lives, on any thread, `run` returns `Error::WakeTaken` here: the app's `build` never runs, so a refused app starts no hot reload and has no runner to present anything.
+2. Takes `hooks::guard_build()`, then builds the tree with the app's `build`. The guard holds whatever the build starts for the runner: with hot reload on, a service the build closure starts, or one started before `run`. If it drops before step 4, as when `build` or `Runner::new` panics, it ends that service, so nothing the app started outlives it.
+3. `Runner::new(tree, renderer, Box::new(artic_text::Engine::system()), root)`, then `runner.hold_wake(claim)`, so the runner hands the claim the host's `Waker` when the loop starts.
+4. Registers the facade's frame hooks on the runner's `Hooks`, in one private function, `hooks::register(&mut Runner<R>, build)`, which turns the guard of step 2 into the runner's hold: with hot reload on, the runner ends the service when it drops. It registers no frame hook of the facade's own yet; #110's style pass is the first.
+5. `artic_platform::run(host, runner)`, whose errors `run` returns unchanged: `Error::Unsupported` before the host starts when the renderer can't draw on its targets, then the first frame's `Error::Render`, or the host's `Error::Host`.
 
 `run` is generic over the host and the renderer (D24): `App` and `run` name no backend type.
 

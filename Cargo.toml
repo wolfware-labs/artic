@@ -87,6 +87,8 @@ criterion = { package = "codspeed-criterion-compat", version = "6.0.0", default-
 fontique = { version = "=0.12.0", features = ["fontconfig-dlopen"] }
 insta = "1.49.0"
 linkme = "0.3.37"
+log = "0.4.34"
+notify = "8.2"
 parley = "=0.12.0"
 png = "0.18.1"
 pollster = "1.0.1"
@@ -100,6 +102,7 @@ raw-window-handle = "0.6.2"
 serde_json = "1.0.151"
 static_assertions = "1.1.0"
 syn = { version = "3.0.6", features = ["full"] }
+tempfile = "3.27.0"
 thiserror = "2.0.21"
 trybuild = "1.0.122"
 unicode-ident = "1.0.26"
@@ -119,3 +122,11 @@ missing_debug_implementations = "warn"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+# Release with the optimizer off. Debug assertions stay off, as in release. At opt-level 3 the optimizer
+# deletes the strings a `cfg!(debug_assertions)` check leaves dead, so a release test that looks for
+# them in the binary passes without the gate; at opt-level 0 they stay (CI's "Test a release build
+# with hot reload, optimizer off").
+[profile.release-o0]
+inherits = "release"
+opt-level = 0

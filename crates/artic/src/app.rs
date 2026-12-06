@@ -3,7 +3,7 @@
 use crate::hooks;
 use artic_core::tree::{Handle, NodeId, UiTree};
 use artic_element::{Application, ElementKind};
-use artic_platform::{Error, Host, Runner};
+use artic_platform::{Error, Host, Runner, WakeClaim};
 use artic_render::Renderer;
 use std::fmt::{self, Debug};
 
@@ -40,12 +40,17 @@ impl Debug for App {
 ///
 /// # Errors
 ///
-/// [`Error::Unsupported`] before the host starts if `renderer` can't draw on its targets; then the
-/// first frame's [`Error::Render`], or else the host's own [`Error::Host`].
+/// [`Error::WakeTaken`] before building the app if another app's runner, on any thread, is running:
+/// the app's build closure doesn't run and the host doesn't start. [`Error::Unsupported`] before the
+/// host starts if `renderer` can't draw on its targets; then the first frame's [`Error::Render`], or
+/// else the host's own [`Error::Host`].
 pub fn run<H: Host, R: Renderer + 'static>(host: H, renderer: R, app: App) -> Result<(), Error> {
+  let claim = WakeClaim::take().map_err(Error::WakeTaken)?;
+  let build = hooks::guard_build();
   let mut tree = UiTree::new();
   let root = (app.build)(&mut tree);
   let mut runner = Runner::new(tree, renderer, Box::new(artic_text::Engine::system()), root);
-  hooks::register(&mut runner);
+  runner.hold_wake(claim);
+  hooks::register(&mut runner, build);
   artic_platform::run(host, runner)
 }

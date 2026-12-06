@@ -3,9 +3,9 @@
 
 use crate::{
   Accessibility, AppHandler, Axes, Error, FrameServices, FrameStats, Hooks, HostContext, HostEvent, LogicalSize, Pipeline,
-  SurfaceInfo, SurfaceLoss, Waker, WindowDesc,
+  SurfaceInfo, SurfaceLoss, WakeClaim, Waker, WindowDesc,
 };
-use artic_core::dispatcher::Dispatcher;
+use artic_core::dispatcher::{Dispatcher, WakeTaken};
 use artic_core::reactive::flush_effects;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_element::{Chrome, Desktop, ElementTypes, Surface};
@@ -35,6 +35,7 @@ pub struct Runner<R> {
   checked: Option<u64>,
   spare: Vec<Spare>,
   lost: HashSet<NodeId>,
+  wake: Option<WakeClaim>,
 }
 
 /// What the runner lends every surface's pipeline: one element table and one text engine.
@@ -177,12 +178,27 @@ impl<R: Renderer> Runner<R> {
       checked: None,
       spare: Vec::new(),
       lost: HashSet::new(),
+      wake: None,
     }
   }
 
   /// The hooks each frame runs.
   pub fn hooks(&mut self) -> &mut Hooks {
     &mut self.hooks
+  }
+
+  /// Gives the runner the wake hook `claim` holds, claimed before the app was built, so the runner
+  /// hands it the host's waker when the loop starts instead of claiming the hook then.
+  pub fn hold_wake(&mut self, claim: WakeClaim) {
+    self.wake = Some(claim);
+  }
+
+  pub(crate) fn claim_wake(&mut self) -> Result<&WakeClaim, WakeTaken> {
+    let claim = match self.wake.take() {
+      Some(claim) => claim,
+      None => WakeClaim::take()?,
+    };
+    Ok(self.wake.insert(claim))
   }
 
   fn drain() {
@@ -205,6 +221,10 @@ impl<R: Renderer> Runner<R> {
   }
 
   fn settle(&mut self, cx: &mut dyn HostContext) {
+    Self::drain();
+    for hook in &mut self.hooks.after_drain {
+      hook(&mut self.tree);
+    }
     Self::drain();
     if self.tree.take_pending() {
       self.mark_all(cx, None);
@@ -432,13 +452,14 @@ impl<R: Renderer> Runner<R> {
         }
         None
       }
-      error => {
-        let error = Error::Render(error);
-        self.report(&error);
-        cx.exit();
-        Some(error)
-      }
+      error => Some(self.fail(cx, Error::Render(error))),
     }
+  }
+
+  fn fail(&mut self, cx: &mut dyn HostContext, error: Error) -> Error {
+    self.report(&error);
+    cx.exit();
+    error
   }
 
   fn report(&mut self, error: &Error) {
@@ -458,6 +479,12 @@ impl<R: Renderer> Runner<R> {
     target: Target<'_>,
     time: Duration,
   ) -> Option<Error> {
+    let failure = self.render(cx, surface, target, time);
+    self.settle(cx);
+    failure
+  }
+
+  fn render(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, target: Target<'_>, time: Duration) -> Option<Error> {
     let index = self.bound.iter().position(|bound| bound.id == surface && !bound.suspended)?;
     let info = self.bound[index].info?;
     let root = self.bound[index].node;
@@ -465,19 +492,21 @@ impl<R: Renderer> Runner<R> {
     self.check_surfaces();
     let open = self.tree.get_as::<Surface>(root).is_some_and(|surface| surface.is_open.get());
     if !self.surfaces.contains(&root) || !open {
-      self.settle(cx);
       return None;
     }
     let drawn = self.draw(index, root, &info, target, cx.accessibility())?;
-    let failure = self.after_frame(cx, index, root, drawn);
-    self.settle(cx);
-    failure
+    self.after_frame(cx, index, root, drawn)
   }
 }
 
 impl<R: Renderer> AppHandler for Runner<R> {
-  fn started(&mut self, cx: &mut dyn HostContext, _waker: Waker) {
-    self.settle(cx);
+  fn started(&mut self, cx: &mut dyn HostContext, waker: Waker) {
+    match self.claim_wake().map(|claim| claim.connect(waker)) {
+      Ok(()) => self.settle(cx),
+      Err(taken) => {
+        self.fail(cx, Error::WakeTaken(taken));
+      }
+    }
   }
 
   fn woken(&mut self, cx: &mut dyn HostContext) {

@@ -167,7 +167,8 @@ pub enum PixelFormat {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::{Brush, Color, Command, SceneItem, SolidColorBrush};
+  use crate::Color;
+  use crate::testing::FirstColor;
   use artic_layout::geometry::Rect;
   use pretty_assertions::assert_eq;
   use raw_window_handle::{DisplayHandle, HandleError, WindowHandle};
@@ -211,39 +212,6 @@ mod tests {
     }
   }
 
-  /// Fills `Pixels` targets with the color of the scene's first rectangle, ignoring layers.
-  struct FirstColor;
-
-  impl Renderer for FirstColor {
-    fn accepts(&self, kind: TargetKind) -> bool {
-      kind == TargetKind::Pixels
-    }
-
-    fn render(&mut self, scene: &Scene, surface: SurfaceView<'_>) -> Result<(), RenderError> {
-      let Target::Pixels(buffer) = surface.target else {
-        return Err(RenderError::Unsupported(surface.target.kind()));
-      };
-      if buffer.format != PixelFormat::Rgba8 {
-        return Err(RenderError::UnsupportedFormat(buffer.format));
-      }
-      let color = scene.items().iter().find_map(|item| match item {
-        SceneItem::Fragment(fragment) => fragment.commands().iter().find_map(|command| match command {
-          Command::Fill {
-            brush: Brush::Solid(SolidColorBrush { color, .. }),
-            ..
-          } => Some(*color),
-          _ => None,
-        }),
-        _ => None,
-      });
-      let Color { r, g, b, a } = color.unwrap_or_default();
-      for pixel in buffer.data.as_chunks_mut::<4>().0 {
-        *pixel = [r, g, b, a];
-      }
-      Ok(())
-    }
-  }
-
   // A size with no pixels on either axis is empty.
   #[test]
   fn a_size_without_width_or_height_is_empty() {
@@ -283,6 +251,23 @@ mod tests {
 
     assert_eq!(data, [255, 0, 0, 255, 255, 0, 0, 255]);
     assert!(renderer.accepts(TargetKind::Pixels) && !renderer.accepts(TargetKind::Handles));
+  }
+
+  // A scene with no fill paints every pixel transparent black.
+  #[test]
+  fn a_scene_without_a_fill_paints_transparent() {
+    let mut data = [9_u8; 8];
+    let buffer = PixelBuffer {
+      data: &mut data,
+      stride: 8,
+      format: PixelFormat::Rgba8,
+    };
+
+    FirstColor
+      .render(&Scene::record(|_| {}), surface(Target::Pixels(buffer)))
+      .expect("renders");
+
+    assert_eq!(data, [0; 8]);
   }
 
   // A target the renderer can't draw on is an error naming its kind or format.

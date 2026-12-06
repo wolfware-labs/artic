@@ -3,6 +3,7 @@
 
 mod common;
 
+use artic_core::testing::{rerun, run_child};
 use artic_view::testing::Silent;
 use artic_view_compiler::{CompileError, CratePaths, compile_dir, compile_into};
 use common::{Named, registry};
@@ -12,7 +13,7 @@ use std::path::{Path, PathBuf};
 const PANEL: &str = "Panel";
 
 /// A fresh directory for one test, with `files` written under `views/`.
-fn setup(test: &str, files: &[(&str, &str)]) -> PathBuf {
+fn setup(test: impl AsRef<Path>, files: &[(&str, &str)]) -> PathBuf {
   let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(test);
   let _ = fs::remove_dir_all(&root);
   fs::create_dir_all(&root).expect("a writable temp dir");
@@ -206,6 +207,108 @@ fn compile_dir_needs_out_dir() {
   assert!(matches!(result, Err(CompileError::NoOutDir)), "{result:?}");
 }
 
+/// Set in the child a `compile_dir` test runs through `run_as_build_script`, which then compiles.
+const VIEWS_DIR_CHILD: &str = "ARTIC_VIEWS_DIR_CHILD";
+
+/// Runs `test` again as a child, as Cargo runs a build script: in the crate folder `root`, with a
+/// `views/` in it and `OUT_DIR` set. Returns the child's stdout, after checking it ran the test and
+/// passed.
+fn run_as_build_script(test: &str, root: &Path) -> String {
+  fs::create_dir_all(root.join("views")).expect("a writable temp dir");
+  run_child(
+    rerun(test, VIEWS_DIR_CHILD)
+      .current_dir(root)
+      .env("CARGO_MANIFEST_DIR", root)
+      .env("OUT_DIR", root.join("out")),
+  )
+}
+
+// `compile_dir` sets `ARTIC_VIEWS_DIR` for the crate it builds to the views folder's absolute path,
+// though the build script names it relative to the crate. The test runs itself again as a child,
+// in a crate folder of its own with `OUT_DIR` set, and reads what the child prints for Cargo.
+#[test]
+fn compile_dir_tells_cargo_the_views_folder() {
+  if std::env::var_os(VIEWS_DIR_CHILD).is_some() {
+    compile_dir("views", &Named, &CratePaths::new()).expect("an empty directory compiles");
+    return;
+  }
+  let root = setup("views_dir", &[]);
+  let stdout = run_as_build_script("compile_dir_tells_cargo_the_views_folder", &root);
+  let expected = format!("cargo:rustc-env=ARTIC_VIEWS_DIR={}", root.join("views").display());
+  assert!(stdout.lines().any(|line| line.ends_with(&expected)), "{stdout}");
+}
+
+// A views folder whose path isn't UTF-8 can't reach the app through `option_env!`, which yields a
+// `&str`: `compile_dir` doesn't set `ARTIC_VIEWS_DIR` and warns, naming the folder, and the build
+// script still succeeds. The test runs itself again as a child in a crate folder so named; macOS
+// refuses such a folder name.
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn compile_dir_warns_for_a_views_folder_that_is_not_utf8() {
+  use std::os::unix::ffi::OsStrExt;
+  if std::env::var_os(VIEWS_DIR_CHILD).is_some() {
+    compile_dir("views", &Named, &CratePaths::new()).expect("an empty directory compiles");
+    return;
+  }
+  let root = setup(std::ffi::OsStr::from_bytes(b"views_dir_\xff"), &[]);
+  let stdout = run_as_build_script("compile_dir_warns_for_a_views_folder_that_is_not_utf8", &root);
+  let folder = root.join("views").display().to_string();
+  assert!(!stdout.contains("cargo:rustc-env="), "{stdout}");
+  assert!(
+    stdout
+      .lines()
+      .any(|line| line.contains("cargo:warning=") && line.contains("UTF-8") && line.ends_with(&folder)),
+    "{stdout}"
+  );
+}
+
+/// Checks that `compile_dir(dir)`, run by `test` as a build script in the crate folder
+/// `crate_folder`, is refused at the views folder's absolute path, before it touches its output or
+/// prints anything. The child that `test` runs calls `compile_dir` and checks the error.
+#[cfg(not(windows))]
+fn assert_compile_dir_refuses(test: &str, crate_folder: &str, dir: &str) {
+  if std::env::var_os(VIEWS_DIR_CHILD).is_some() {
+    let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("set by the parent"));
+    let result = compile_dir(dir, &Named, &CratePaths::new());
+    assert!(
+      matches!(result, Err(CompileError::ControlCharacter { ref path }) if *path == manifest.join(dir)),
+      "{result:?}"
+    );
+    return;
+  }
+  let root = setup(crate_folder, &[]);
+  fs::create_dir_all(root.join("out/views/stale")).expect("a writable temp dir");
+  let stdout = run_as_build_script(test, &root);
+  assert!(!stdout.contains("cargo:"), "{stdout}");
+  assert!(root.join("out/views/stale").is_dir(), "the earlier output is left as it is");
+}
+
+// A crate folder whose path holds a control character is refused before `compile_dir` touches its
+// output or prints anything, since the views folder's absolute path goes into Cargo's output too.
+// The test runs itself again as a child in such a folder, which checks the error. Windows can't
+// name a folder so.
+#[cfg(not(windows))]
+#[test]
+fn compile_dir_refuses_a_control_character_in_the_crate_folder() {
+  assert_compile_dir_refuses(
+    "compile_dir_refuses_a_control_character_in_the_crate_folder",
+    "crate_folder\nx",
+    "views",
+  );
+}
+
+// A control character in the folder the build script names is refused the same way, and the error
+// names that folder's absolute path, as for one in the crate folder.
+#[cfg(not(windows))]
+#[test]
+fn compile_dir_refuses_a_control_character_in_the_views_folder() {
+  assert_compile_dir_refuses(
+    "compile_dir_refuses_a_control_character_in_the_views_folder",
+    "views_folder",
+    "vi\nws",
+  );
+}
+
 /// Set in the child that `exit_reports_and_fails_the_build_script` runs, which then calls `exit`.
 const EXIT_CHILD: &str = "ARTIC_EXIT_CHILD";
 
@@ -218,14 +321,7 @@ fn exit_reports_and_fails_the_build_script() {
     let root = setup("exit", &[("a.view", "Gauge")]);
     run(&root, &root.join("views")).expect_err("a has an error").exit();
   }
-  let output = std::process::Command::new(std::env::current_exe().expect("the test binary"))
-    .args([
-      "exit_reports_and_fails_the_build_script",
-      "--exact",
-      "--nocapture",
-      "--test-threads=1",
-    ])
-    .env(EXIT_CHILD, "1")
+  let output = rerun("exit_reports_and_fails_the_build_script", EXIT_CHILD)
     .output()
     .expect("the test binary runs");
   let stdout = String::from_utf8_lossy(&output.stdout);

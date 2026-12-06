@@ -2,15 +2,18 @@
 
 mod common;
 
+use artic_core::dispatcher::Dispatcher;
 use artic_core::property::Property;
 use artic_core::reactive::{Signal, effect};
+use artic_core::testing::wake_turn;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_element::{Desktop, SizeToContent};
 use artic_layout::geometry::Size;
 use artic_platform::{AppHandler, Axes, Chrome, FrameStats, LogicalSize, Runner, SurfaceInfo, Waker, WindowDesc};
 use artic_render::SurfaceId;
 use common::{
-  Context, Counter, Leaf, LeafHandles, Recorder, Wrap, application, column, engine, info, label, leaf, pixels, surface, target,
+  Context, Counter, Leaf, LeafHandles, Recorder, Wrap, application, column, count_after_drain, engine, info, label, leaf,
+  one_window, pixels, surface, target,
 };
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
@@ -100,6 +103,7 @@ impl Fixture {
 // the last scene, and asks for no further frame, so the loop sleeps.
 #[test]
 fn clean_frame_is_skipped() {
+  let _turn = wake_turn();
   let mut fixture = Fixture::new(|_| {});
 
   let first = fixture.frame();
@@ -118,6 +122,7 @@ fn clean_frame_is_skipped() {
 // An OS redraw, a frame nobody asked for, presents the last scene again.
 #[test]
 fn os_redraw_presents_the_last_scene() {
+  let _turn = wake_turn();
   let mut fixture = Fixture::new(|_| {});
   let before = fixture.renderer.rendered.get();
 
@@ -129,6 +134,7 @@ fn os_redraw_presents_the_last_scene() {
 // A render-only change asks for a frame, which records the one node and lays out nothing.
 #[test]
 fn render_only_change_skips_layout() {
+  let _turn = wake_turn();
   let mut fixture = Fixture::new(|_| {});
 
   fixture.top.color.set(0xff0000);
@@ -151,6 +157,7 @@ fn render_only_change_skips_layout() {
 // and the parent's children, and records only the node whose size changed.
 #[test]
 fn layout_change_remeasures_subtree() {
+  let _turn = wake_turn();
   let mut fixture = Fixture::new(|_| {});
 
   fixture.top.height.set(30.0);
@@ -171,6 +178,7 @@ fn layout_change_remeasures_subtree() {
 // A resize lays out the whole window again.
 #[test]
 fn resize_invalidates_root() {
+  let _turn = wake_turn();
   let mut fixture = Fixture::new(|_| {});
 
   fixture.runner.surface_changed(&mut fixture.cx, FIRST, info(48, 64, 1.0));
@@ -184,6 +192,7 @@ fn resize_invalidates_root() {
 // arranges the window again and measures nothing.
 #[test]
 fn scale_change_measures_nothing() {
+  let _turn = wake_turn();
   let mut fixture = Fixture::new(|_| {});
 
   fixture.runner.surface_changed(&mut fixture.cx, FIRST, info(128, 128, 2.0));
@@ -196,6 +205,7 @@ fn scale_change_measures_nothing() {
 // Nodes layout gave a new size are recorded again although no property changed.
 #[test]
 fn resized_node_is_recorded_again() {
+  let _turn = wake_turn();
   let mut fixture = Fixture::new(|_| {});
 
   fixture.runner.surface_changed(&mut fixture.cx, FIRST, info(48, 64, 1.0));
@@ -208,6 +218,7 @@ fn resized_node_is_recorded_again() {
 // for no second one.
 #[test]
 fn style_write_lands_in_same_frame() {
+  let _turn = wake_turn();
   let color = Rc::new(Cell::new(None));
   let hook_color = Rc::clone(&color);
   let mut fixture = Fixture::new(|runner| {
@@ -229,6 +240,7 @@ fn style_write_lands_in_same_frame() {
 // write lands in the same frame too.
 #[test]
 fn hook_write_effects_land_in_same_frame() {
+  let _turn = wake_turn();
   let signal = Signal::new(0_u32);
   let armed = Rc::new(Cell::new(false));
   let hook_armed = Rc::clone(&armed);
@@ -255,6 +267,7 @@ fn hook_write_effects_land_in_same_frame() {
 // A write after the frame was presented asks for exactly one more frame.
 #[test]
 fn write_after_present_requests_one_frame() {
+  let _turn = wake_turn();
   let color = Rc::new(Cell::new(None));
   let hook_color = Rc::clone(&color);
   let mut fixture = Fixture::new(|runner| {
@@ -280,6 +293,7 @@ fn write_after_present_requests_one_frame() {
 // A hook that wants another frame, such as a running animation, gets one after each frame.
 #[test]
 fn wants_frame_requests_another() {
+  let _turn = wake_turn();
   let mut fixture = Fixture::new(|runner| runner.hooks().wants_frame(|| true));
 
   fixture.frame();
@@ -290,6 +304,7 @@ fn wants_frame_requests_another() {
 // Two hooks that want another frame ask for it once.
 #[test]
 fn two_hooks_wanting_frames_request_one() {
+  let _turn = wake_turn();
   let mut fixture = Fixture::new(|runner| {
     runner.hooks().wants_frame(|| true);
     runner.hooks().wants_frame(|| true);
@@ -300,10 +315,157 @@ fn two_hooks_wanting_frames_request_one() {
   assert_eq!(fixture.cx.frames, [FIRST]);
 }
 
+// An after-drain hook runs in every host call, once the tasks queued before it have run, and gets
+// the tree.
+#[test]
+fn after_drain_hook_runs_after_each_drain_with_the_tree() {
+  let _turn = wake_turn();
+  let seen = Rc::new(RefCell::new(Vec::new()));
+  let task_ran = Rc::new(Cell::new(false));
+  let watched = Rc::new(Cell::new(None));
+  let (hook_seen, hook_task_ran, hook_watched) = (Rc::clone(&seen), Rc::clone(&task_ran), Rc::clone(&watched));
+  let mut fixture = Fixture::new(|runner| {
+    runner.hooks().after_drain(move |tree| {
+      let in_tree = hook_watched.get().is_some_and(|node| tree.contains(node));
+      hook_seen.borrow_mut().push((hook_task_ran.get(), in_tree));
+    });
+  });
+  watched.set(Some(fixture.top.id));
+  seen.borrow_mut().clear();
+  let ran = Rc::clone(&task_ran);
+  Dispatcher::post_local(move || ran.set(true));
+
+  fixture.settle();
+
+  assert_eq!(*seen.borrow(), [(true, true)]);
+}
+
+// A write an after-drain hook makes asks for a frame in the same call.
+#[test]
+fn after_drain_write_requests_a_frame() {
+  let _turn = wake_turn();
+  let color = Rc::new(Cell::new(None));
+  let hook_color = Rc::clone(&color);
+  let mut fixture = Fixture::new(|runner| {
+    runner.hooks().after_drain(move |_| {
+      if let Some(property) = hook_color.take() {
+        common::set_color(property, 0x00ff00);
+      }
+    });
+  });
+  color.set(Some(fixture.top.color));
+
+  fixture.settle();
+
+  assert_eq!(fixture.cx.frames, [FIRST]);
+}
+
+// A task an after-drain hook posts runs in the same call, and its write asks for a frame.
+#[test]
+fn task_posted_by_an_after_drain_hook_runs_in_the_same_call() {
+  let _turn = wake_turn();
+  let color = Rc::new(Cell::new(None::<Property<u32>>));
+  let hook_color = Rc::clone(&color);
+  let mut fixture = Fixture::new(|runner| {
+    runner.hooks().after_drain(move |_| {
+      if let Some(property) = hook_color.take() {
+        Dispatcher::post_local(move || property.set(0x00ff00));
+      }
+    });
+  });
+  color.set(Some(fixture.top.color));
+
+  fixture.settle();
+
+  assert_eq!(fixture.top.color.get(), 0x00ff00);
+  assert!(Dispatcher::is_idle());
+  assert_eq!(fixture.cx.frames, [FIRST]);
+}
+
+// A frame for a suspended window draws nothing, and still ends with the after-drain hooks.
+#[test]
+fn frame_for_a_suspended_surface_runs_after_drain_hooks() {
+  let _turn = wake_turn();
+  let mut fixture = Fixture::new(|_| {});
+  let runs = count_after_drain(&mut fixture.runner);
+  fixture.runner.surface_lost(&mut fixture.cx, FIRST, SurfaceLoss::Suspended);
+  let rendered = fixture.renderer.rendered.get();
+  let before = runs.get();
+  let mut buffer = pixels();
+
+  fixture
+    .runner
+    .frame(&mut fixture.cx, FIRST, target(&mut buffer), Duration::ZERO);
+
+  assert_eq!(fixture.renderer.rendered.get(), rendered);
+  assert_eq!(runs.get(), before + 1);
+}
+
+// A frame before the surface's first size draws nothing, and still ends with the after-drain hooks.
+#[test]
+fn frame_before_surface_info_runs_after_drain_hooks() {
+  let _turn = wake_turn();
+  let renderer = Counter::default();
+  let mut runner = one_window(renderer.clone());
+  let runs = count_after_drain(&mut runner);
+  let mut cx = Context::default();
+  runner.started(&mut cx, Waker::new(|| {}));
+  let before = runs.get();
+  let mut buffer = pixels();
+
+  runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+
+  assert_eq!(renderer.rendered.get(), 0);
+  assert_eq!(runs.get(), before + 1);
+}
+
+// An OS redraw with no scene to present again, after a first frame too large to draw, draws
+// nothing, and still ends with the after-drain hooks.
+#[test]
+fn redraw_with_no_scene_runs_after_drain_hooks() {
+  let _turn = wake_turn();
+  let renderer = Counter::default();
+  let mut runner = one_window(renderer.clone());
+  let runs = count_after_drain(&mut runner);
+  let mut cx = Context::default();
+  let mut buffer = pixels();
+  runner.started(&mut cx, Waker::new(|| {}));
+  runner.surface_changed(&mut cx, FIRST, info(64, 64, 1.0));
+  *renderer.fail.borrow_mut() = Some(too_large());
+  runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+  let before = runs.get();
+
+  runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+
+  assert_eq!(renderer.rendered.get(), 0);
+  assert_eq!(runs.get(), before + 1);
+}
+
+// A frame that fails to render exits the app, and still ends with the after-drain hooks.
+#[test]
+fn failed_frame_runs_after_drain_hooks() {
+  let _turn = wake_turn();
+  let renderer = Counter::default();
+  let mut runner = one_window(renderer.clone());
+  let runs = count_after_drain(&mut runner);
+  let mut cx = Context::default();
+  let mut buffer = pixels();
+  runner.started(&mut cx, Waker::new(|| {}));
+  runner.surface_changed(&mut cx, FIRST, info(64, 64, 1.0));
+  *renderer.fail.borrow_mut() = Some(RenderError::Backend("no device".into()));
+  let before = runs.get();
+
+  runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+
+  assert!(cx.exited);
+  assert_eq!(runs.get(), before + 1);
+}
+
 // Two windows keep their own layout and drawings: a change in one doesn't make the other record
 // again.
 #[test]
 fn windows_keep_their_own_caches() {
+  let _turn = wake_turn();
   let mut tree = UiTree::new();
   let left = leaf(&mut tree, 20.0);
   let right = leaf(&mut tree, 20.0);
@@ -337,6 +499,7 @@ fn windows_keep_their_own_caches() {
 // the child itself never changed.
 #[test]
 fn node_resized_while_hidden_is_recorded_when_shown() {
+  let _turn = wake_turn();
   let mut tree = UiTree::new();
   let child = leaf(&mut tree, 20.0);
   let (inner, inner_visible) = column(&mut tree, &[child.id]);
@@ -366,6 +529,7 @@ fn node_resized_while_hidden_is_recorded_when_shown() {
 // nothing.
 #[test]
 fn frame_before_surface_info_is_ignored() {
+  let _turn = wake_turn();
   let mut tree = UiTree::new();
   let (root, _) = column(&mut tree, &[]);
   let (application, surfaces) = application(&mut tree, &[("main", root)]);
@@ -385,6 +549,7 @@ fn frame_before_surface_info_is_ignored() {
 // The first frame for a surface draws in full even when the host sends it unasked.
 #[test]
 fn first_frame_without_a_request_draws() {
+  let _turn = wake_turn();
   let mut tree = UiTree::new();
   let child = leaf(&mut tree, 20.0);
   let (root, _) = column(&mut tree, &[child.id]);
@@ -404,6 +569,7 @@ fn first_frame_without_a_request_draws() {
 // Closing the last surface's window writes IsOpen = false, closes it through the host and exits.
 #[test]
 fn last_surface_closing_exits() {
+  let _turn = wake_turn();
   let mut fixture = Fixture::new(|_| {});
 
   fixture
@@ -419,6 +585,7 @@ fn last_surface_closing_exits() {
 // for it, and the runner forgets the window.
 #[test]
 fn closed_window_is_released_from_the_renderer() {
+  let _turn = wake_turn();
   let mut fixture = Fixture::new(|_| {});
 
   fixture
@@ -438,6 +605,7 @@ fn closed_window_is_released_from_the_renderer() {
 // A lost surface makes the renderer drop what it kept and asks for a frame that rebuilds it.
 #[test]
 fn surface_lost_render_error_resets_the_renderer() {
+  let _turn = wake_turn();
   let mut fixture = Fixture::new(|_| {});
   *fixture.renderer.fail.borrow_mut() = Some(RenderError::SurfaceLost);
 
@@ -482,17 +650,10 @@ impl Host for HandlesOnly {
   }
 }
 
-/// A runner over a one-window tree drawing with `renderer`.
-fn one_window(renderer: Counter) -> Runner<Counter> {
-  let mut tree = UiTree::new();
-  let (root, _) = column(&mut tree, &[]);
-  let (application, _) = application(&mut tree, &[("main", root)]);
-  Runner::new(tree, renderer, Box::new(engine()), application)
-}
-
 // A frame that fails to render ends the loop, and `run` returns the error.
 #[test]
 fn render_error_is_returned_from_run() {
+  let _turn = wake_turn();
   let renderer = Counter::default();
   *renderer.fail.borrow_mut() = Some(RenderError::Backend("no device".into()));
 
@@ -505,6 +666,7 @@ fn render_error_is_returned_from_run() {
 // learns of it.
 #[test]
 fn render_error_reaches_on_error() {
+  let _turn = wake_turn();
   let renderer = Counter::default();
   *renderer.fail.borrow_mut() = Some(RenderError::Backend("no device".into()));
   let seen = Rc::new(Cell::new(0));
@@ -520,6 +682,7 @@ fn render_error_reaches_on_error() {
 // A renderer that can't draw on what the host offers is rejected before the host starts.
 #[test]
 fn mismatched_renderer_is_rejected() {
+  let _turn = wake_turn();
   let result = run(HandlesOnly, one_window(Counter::default()));
 
   assert!(matches!(result, Err(Error::Unsupported(TargetKind::Handles))));
@@ -559,6 +722,7 @@ impl Host for FailsAfterAFrame {
 // A host whose loop fails returns its error from `run`, as the source of `Error::Host`.
 #[test]
 fn host_error_is_returned_from_run() {
+  let _turn = wake_turn();
   let result = run(LoopFails, one_window(Counter::default()));
 
   let Err(Error::Host(source)) = result else {
@@ -576,6 +740,7 @@ fn host_error_is_returned_from_run() {
 // ended.
 #[test]
 fn render_error_comes_before_the_host_error() {
+  let _turn = wake_turn();
   let renderer = Counter::default();
   *renderer.fail.borrow_mut() = Some(RenderError::Backend("no device".into()));
 
@@ -587,6 +752,7 @@ fn render_error_comes_before_the_host_error() {
 // A loop that ends with neither the host nor a frame failing returns `Ok`.
 #[test]
 fn run_that_draws_returns_ok() {
+  let _turn = wake_turn();
   assert!(run(OneFrame, one_window(Counter::default())).is_ok());
 }
 
@@ -621,6 +787,7 @@ impl Host for Frames {
 // Of two failed frames, `run` returns the first, the one that ended the loop.
 #[test]
 fn first_render_error_is_returned() {
+  let _turn = wake_turn();
   let renderer = Counter::default();
   let fail = Rc::clone(&renderer.fail);
 
@@ -643,6 +810,7 @@ fn first_render_error_is_returned() {
 // A lost surface isn't a failure: the next frame rebuilds it, and `run` returns `Ok`.
 #[test]
 fn lost_surface_isnt_returned_from_run() {
+  let _turn = wake_turn();
   let renderer = Counter::default();
   let fail = Rc::clone(&renderer.fail);
   let outcomes = vec![Some(RenderError::SurfaceLost), None];
@@ -664,6 +832,7 @@ fn too_large() -> RenderError {
 // only after a frame that drew.
 #[test]
 fn too_large_surface_is_reported_once_and_keeps_running() {
+  let _turn = wake_turn();
   let renderer = Counter::default();
   let fail = Rc::clone(&renderer.fail);
   let outcomes = vec![Some(too_large()), Some(too_large()), None, Some(too_large())];
@@ -689,6 +858,7 @@ fn too_large_surface_is_reported_once_and_keeps_running() {
 // to wait on, and would spin the loop.
 #[test]
 fn too_large_surface_asks_for_no_frame_until_resized() {
+  let _turn = wake_turn();
   let mut fixture = Fixture::new(|runner| runner.hooks().wants_frame(|| true));
   *fixture.renderer.fail.borrow_mut() = Some(too_large());
 
@@ -734,6 +904,7 @@ impl Host for Scripted {
 // window, a loss releases the renderer.
 #[test]
 fn run_passes_every_host_call_to_the_runner() {
+  let _turn = wake_turn();
   let mut tree = UiTree::new();
   let content = leaf(&mut tree, 20.0);
   let (application, _) = application(&mut tree, &[("main", content.id)]);
@@ -784,6 +955,7 @@ impl Host for ReturnsAtOnce {
 // `on_error`.
 #[test]
 fn host_that_returns_at_once_runs_ok() {
+  let _turn = wake_turn();
   let renderer = Counter::default();
   *renderer.fail.borrow_mut() = Some(RenderError::Backend("no device".into()));
   let seen = Rc::new(Cell::new(0));
@@ -809,10 +981,8 @@ fn host_that_returns_at_once_runs_ok() {
 // and with no window left the app exits rather than running with none.
 #[test]
 fn window_that_failed_to_open_exits() {
-  let mut tree = UiTree::new();
-  let (root, _) = column(&mut tree, &[]);
-  let (application, _) = application(&mut tree, &[("main", root)]);
-  let mut runner = Runner::new(tree, Counter::default(), Box::new(engine()), application);
+  let _turn = wake_turn();
+  let mut runner = one_window(Counter::default());
   let mut cx = Context::default();
   runner.started(&mut cx, Waker::new(|| {}));
 
@@ -824,6 +994,7 @@ fn window_that_failed_to_open_exits() {
 // With a window that failed to open, closing the other one, the last open window, exits.
 #[test]
 fn closing_the_last_open_window_exits_past_a_failed_one() {
+  let _turn = wake_turn();
   let mut tree = UiTree::new();
   let (first_root, _) = column(&mut tree, &[]);
   let (second_root, _) = column(&mut tree, &[]);
@@ -843,6 +1014,7 @@ fn closing_the_last_open_window_exits_past_a_failed_one() {
 // A window lost while suspended keeps its place: it comes back on resume, so the app doesn't exit.
 #[test]
 fn suspended_window_is_kept() {
+  let _turn = wake_turn();
   let mut fixture = Fixture::new(|_| {});
 
   fixture.runner.surface_lost(&mut fixture.cx, FIRST, SurfaceLoss::Suspended);
@@ -857,6 +1029,7 @@ fn suspended_window_is_kept() {
 // A window the OS destroyed outside a suspend is gone for good, so with none left the app exits.
 #[test]
 fn destroyed_window_exits() {
+  let _turn = wake_turn();
   let mut fixture = Fixture::new(|_| {});
 
   fixture.runner.surface_lost(&mut fixture.cx, FIRST, SurfaceLoss::Gone);
@@ -901,6 +1074,7 @@ fn titled(titles: &[&str]) -> (UiTree, NodeId, Vec<NodeId>) {
 // wins: the window opens at the Desktop size with the inherited chrome, resizable on both axes.
 #[test]
 fn surface_opens_at_desktop_size() {
+  let _turn = wake_turn();
   let (mut tree, application, surfaces) = titled(&["main"]);
   Desktop::set_width(&mut tree, application, Some(300.0));
   Desktop::set_chrome(&mut tree, application, Chrome::None);
@@ -925,6 +1099,7 @@ fn surface_opens_at_desktop_size() {
 // A Desktop value the Application changes while its surfaces are open updates each of them.
 #[test]
 fn application_setting_updates_open_surfaces() {
+  let _turn = wake_turn();
   let (mut tree, application, _) = titled(&["first", "second"]);
   let chrome = tree.attached_property(application, Desktop::CHROME);
   let (mut runner, mut cx) = started(tree, application);
@@ -939,6 +1114,7 @@ fn application_setting_updates_open_surfaces() {
 // A new title updates the window once; settling again sends nothing.
 #[test]
 fn title_change_updates_once() {
+  let _turn = wake_turn();
   let mut fixture = Fixture::new(|_| {});
 
   fixture.title.set("renamed".to_owned());
@@ -957,6 +1133,7 @@ fn title_change_updates_once() {
 // A surface whose window description didn't change isn't updated.
 #[test]
 fn unchanged_surface_is_not_updated() {
+  let _turn = wake_turn();
   let mut fixture = Fixture::new(|_| {});
 
   fixture.title.set("renamed".to_owned());
@@ -970,6 +1147,7 @@ fn unchanged_surface_is_not_updated() {
 // window for the same surface.
 #[test]
 fn os_close_writes_is_open_and_reopens() {
+  let _turn = wake_turn();
   let (tree, application, surfaces) = titled(&["first", "second"]);
   let is_open = surface(&tree, surfaces[0]).is_open;
   let (mut runner, mut cx) = started(tree, application);
@@ -990,6 +1168,7 @@ fn os_close_writes_is_open_and_reopens() {
 // false and then true.
 #[test]
 fn failed_open_is_not_retried() {
+  let _turn = wake_turn();
   let (tree, application, surfaces) = titled(&["main"]);
   let is_open = surface(&tree, surfaces[0]).is_open;
   let (mut runner, mut cx) = started(tree, application);
@@ -1009,6 +1188,7 @@ fn failed_open_is_not_retried() {
 // A surface taken out of the Application closes its window; the other stays.
 #[test]
 fn removed_surface_closes() {
+  let _turn = wake_turn();
   let (tree, application, surfaces) = titled(&["first", "second"]);
   let second = surfaces[1];
   let mut runner = Runner::new(tree, Counter::default(), Box::new(engine()), application);
@@ -1032,6 +1212,7 @@ fn removed_surface_closes() {
 // An Application with no Surface has nothing to show, so the app exits.
 #[test]
 fn empty_application_exits() {
+  let _turn = wake_turn();
   let (tree, application, _) = titled(&[]);
 
   let (_runner, cx) = started(tree, application);
@@ -1052,6 +1233,7 @@ fn application_must_be_in_the_tree() {
 #[test]
 #[should_panic(expected = "isn't a Surface")]
 fn application_child_must_be_a_surface() {
+  let _turn = wake_turn();
   let (mut tree, application, _) = titled(&[]);
   let stray = leaf(&mut tree, 20.0);
   tree.add_child(TreeKind::Logical, application, stray.id);
@@ -1062,6 +1244,7 @@ fn application_child_must_be_a_surface() {
 // A host without windows binds open surfaces to the surfaces it reports, in tree order.
 #[test]
 fn windowless_host_binds_in_tree_order() {
+  let _turn = wake_turn();
   let (tree, application, surfaces) = titled(&["first", "second"]);
   let mut runner = Runner::new(tree, Counter::default(), Box::new(engine()), application);
   let drawn = Rc::new(Cell::new(None));
@@ -1085,6 +1268,7 @@ fn windowless_host_binds_in_tree_order() {
 // A host surface reported before any Surface takes it asks for a frame as soon as one does.
 #[test]
 fn lent_surface_reported_first_is_drawn_once_bound() {
+  let _turn = wake_turn();
   let (tree, application, _) = titled(&["first"]);
   let mut runner = Runner::new(tree, Counter::default(), Box::new(engine()), application);
   let mut cx = Context {
@@ -1102,6 +1286,7 @@ fn lent_surface_reported_first_is_drawn_once_bound() {
 // that takes it.
 #[test]
 fn spare_surface_reported_again_keeps_its_newest_size() {
+  let _turn = wake_turn();
   let mut tree = UiTree::new();
   let (first, second) = (leaf(&mut tree, 20.0), leaf(&mut tree, 20.0));
   let (application, surfaces) = application(&mut tree, &[("first", first.id), ("second", second.id)]);
@@ -1133,6 +1318,7 @@ fn spare_surface_reported_again_keeps_its_newest_size() {
 // A spare host surface the host loses is forgotten: a Surface opened later doesn't take it.
 #[test]
 fn lost_spare_surface_is_forgotten() {
+  let _turn = wake_turn();
   let (tree, application, surfaces) = titled(&["first", "second"]);
   let opened = surface(&tree, surfaces[1]).is_open;
   opened.set(false);
@@ -1155,6 +1341,7 @@ fn lost_spare_surface_is_forgotten() {
 // On a host without windows, a closed surface gives its host surface to the next open one.
 #[test]
 fn closed_surface_frees_its_host_surface() {
+  let _turn = wake_turn();
   let (tree, application, surfaces) = titled(&["first", "second"]);
   let first_open = surface(&tree, surfaces[0]).is_open;
   let mut runner = Runner::new(tree, Counter::default(), Box::new(engine()), application);
@@ -1181,6 +1368,7 @@ fn closed_surface_frees_its_host_surface() {
 // those axes.
 #[test]
 fn surface_opens_measured_to_content() {
+  let _turn = wake_turn();
   let mut tree = UiTree::new();
   let top = leaf(&mut tree, 20.0);
   let bottom = leaf(&mut tree, 30.0);
@@ -1204,6 +1392,7 @@ fn surface_opens_measured_to_content() {
 // the screen, the runner doesn't ask again.
 #[test]
 fn size_to_content_settles() {
+  let _turn = wake_turn();
   let (mut tree, application, surfaces) = titled(&["main"]);
   Desktop::set_size_to_content(&mut tree, surfaces[0], SizeToContent::Height);
   let (mut runner, mut cx) = started(tree, application);
@@ -1227,6 +1416,7 @@ fn size_to_content_settles() {
 // screen, still lays the content out at its full height, across the host's width.
 #[test]
 fn clamped_window_lays_content_out_at_its_desired_size() {
+  let _turn = wake_turn();
   let mut tree = UiTree::new();
   let content = leaf(&mut tree, 20.0);
   let (application, surfaces) = application(&mut tree, &[("main", content.id)]);
@@ -1249,6 +1439,7 @@ fn clamped_window_lays_content_out_at_its_desired_size() {
 // height instead of the content's.
 #[test]
 fn size_to_content_change_requests_a_frame() {
+  let _turn = wake_turn();
   let mut tree = UiTree::new();
   let content = leaf(&mut tree, 20.0);
   let (application, surfaces) = application(&mut tree, &[("main", content.id)]);
@@ -1269,6 +1460,7 @@ fn size_to_content_change_requests_a_frame() {
 // Content that grows resizes a window sized to it, once.
 #[test]
 fn content_growth_resizes_window() {
+  let _turn = wake_turn();
   let mut tree = UiTree::new();
   let content = leaf(&mut tree, 20.0);
   let (application, surfaces) = application(&mut tree, &[("main", content.id)]);
@@ -1296,6 +1488,7 @@ fn content_growth_resizes_window() {
 // Content that shrinks resizes a window sized to it too, once.
 #[test]
 fn shrinking_content_resizes_window() {
+  let _turn = wake_turn();
   let mut tree = UiTree::new();
   let content = leaf(&mut tree, 20.0);
   let (application, surfaces) = application(&mut tree, &[("main", content.id)]);
@@ -1323,6 +1516,7 @@ fn shrinking_content_resizes_window() {
 // A surface on a host without windows fills its host surface: SizeToContent doesn't apply.
 #[test]
 fn windowless_surface_ignores_size_to_content() {
+  let _turn = wake_turn();
   let mut tree = UiTree::new();
   let content = leaf(&mut tree, 20.0);
   let (application, surfaces) = application(&mut tree, &[("main", content.id)]);
@@ -1352,6 +1546,7 @@ fn windowless_surface_ignores_size_to_content() {
 // before updating the window, so the height sent with it fits.
 #[test]
 fn width_change_measures_content_at_the_new_width() {
+  let _turn = wake_turn();
   let mut tree = UiTree::new();
   let content = tree.alloc(Box::new(Wrap::Down));
   let (application, surfaces) = application(&mut tree, &[("main", content)]);
@@ -1384,6 +1579,7 @@ fn width_change_measures_content_at_the_new_width() {
 // new logical width at once, before a frame draws at the old height.
 #[test]
 fn host_width_refits_content_height_before_the_frame() {
+  let _turn = wake_turn();
   assert_eq!(
     refit(SizeToContent::Height, Wrap::Down, info(100, 40, 2.0)),
     [LogicalSize {
@@ -1396,6 +1592,7 @@ fn host_width_refits_content_height_before_the_frame() {
 // Turned, a window whose content sizes its width refits it to the new logical height.
 #[test]
 fn host_height_refits_content_width_before_the_frame() {
+  let _turn = wake_turn();
   assert_eq!(
     refit(SizeToContent::Width, Wrap::Across, info(40, 100, 2.0)),
     [LogicalSize {
@@ -1409,6 +1606,7 @@ fn host_height_refits_content_width_before_the_frame() {
 // user resizes it to: the height refits to it, and the next frames measure nothing again.
 #[test]
 fn host_width_wins_over_an_applied_desktop_width() {
+  let _turn = wake_turn();
   let mut tree = UiTree::new();
   let content = tree.alloc(Box::new(Wrap::Down));
   let (application, surfaces) = application(&mut tree, &[("main", content)]);
@@ -1452,6 +1650,7 @@ fn refit(sizes: SizeToContent, content: Wrap, info: SurfaceInfo) -> Vec<LogicalS
 // a hook that nests another surface under the one being drawn is caught before anything renders.
 #[test]
 fn surface_nested_in_another_panics_before_rendering() {
+  let _turn = wake_turn();
   let (tree, application, surfaces) = titled(&["first", "second"]);
   let (first, second) = (surfaces[0], surfaces[1]);
   let renderer = Counter::default();
@@ -1481,6 +1680,7 @@ fn surface_nested_in_another_panics_before_rendering() {
 // drawing it once more.
 #[test]
 fn surface_removed_by_a_hook_isnt_drawn() {
+  let _turn = wake_turn();
   let (tree, application, surfaces) = titled(&["first", "second"]);
   let first = surfaces[0];
   let renderer = Counter::default();
@@ -1505,6 +1705,7 @@ fn surface_removed_by_a_hook_isnt_drawn() {
 // renders.
 #[test]
 fn application_child_added_by_a_hook_panics_before_rendering() {
+  let _turn = wake_turn();
   let (mut tree, application, _) = titled(&["main"]);
   let stray = leaf(&mut tree, 20.0).id;
   let renderer = Counter::default();
@@ -1533,6 +1734,7 @@ fn application_child_added_by_a_hook_panics_before_rendering() {
 // caught before the outer surface draws it.
 #[test]
 fn surface_detached_into_another_panics_before_rendering() {
+  let _turn = wake_turn();
   let (tree, application, surfaces) = titled(&["first", "second"]);
   let (first, second) = (surfaces[0], surfaces[1]);
   let renderer = Counter::default();
@@ -1563,6 +1765,7 @@ fn surface_detached_into_another_panics_before_rendering() {
 // window opens.
 #[test]
 fn surface_nested_from_the_start_panics_at_started() {
+  let _turn = wake_turn();
   let (mut tree, application, surfaces) = titled(&["first", "second"]);
   let (first, second) = (surfaces[0], surfaces[1]);
   tree.detach(TreeKind::Logical, second);
@@ -1585,6 +1788,7 @@ fn surface_nested_from_the_start_panics_at_started() {
 // what is drawn.
 #[test]
 fn surface_nested_in_a_closed_surface_panics_at_started() {
+  let _turn = wake_turn();
   let (mut tree, application, surfaces) = titled(&["first", "second", "third"]);
   let (first, third) = (surfaces[0], surfaces[2]);
   surface(&tree, first).is_open.set(false);
@@ -1607,6 +1811,7 @@ fn surface_nested_in_a_closed_surface_panics_at_started() {
 // is drawn.
 #[test]
 fn surface_freed_by_a_hook_closes_its_window() {
+  let _turn = wake_turn();
   let (tree, application, surfaces) = titled(&["first", "second"]);
   let second = surfaces[1];
   let renderer = Counter::default();
@@ -1630,6 +1835,7 @@ fn surface_freed_by_a_hook_closes_its_window() {
 // A hook that closes the surface being drawn closes its window instead of drawing it once more.
 #[test]
 fn surface_closed_by_a_hook_isnt_drawn() {
+  let _turn = wake_turn();
   let (tree, application, surfaces) = titled(&["first", "second"]);
   let is_open = surface(&tree, surfaces[0]).is_open;
   let renderer = Counter::default();
@@ -1649,6 +1855,7 @@ fn surface_closed_by_a_hook_isnt_drawn() {
 // Every surface's layout shapes its text with the one engine the runner was given.
 #[test]
 fn one_engine_serves_every_surface() {
+  let _turn = wake_turn();
   let mut tree = UiTree::new();
   let (first, _) = label(&mut tree, "first");
   let (second, _) = label(&mut tree, "second");
@@ -1673,6 +1880,7 @@ fn one_engine_serves_every_surface() {
 // A window its content sizes is opened at the size of the text, measured through the engine.
 #[test]
 fn content_sized_window_measures_text() {
+  let _turn = wake_turn();
   let mut tree = UiTree::new();
   let (content, _) = label(&mut tree, "twelve chars");
   let (application, surfaces) = application(&mut tree, &[("main", content)]);
@@ -1695,6 +1903,7 @@ fn content_sized_window_measures_text() {
 // the whole tree: the surface, its content and the two leaves.
 #[test]
 fn accessibility_request_draws_the_whole_tree() {
+  let _turn = wake_turn();
   let mut fixture = Fixture::new(|_| {});
   fixture.cx.reading.push(FIRST);
 
@@ -1717,6 +1926,7 @@ fn accessibility_request_draws_the_whole_tree() {
 // frame after it comes back hands over the whole tree.
 #[test]
 fn accessibility_request_waits_for_a_suspended_window() {
+  let _turn = wake_turn();
   let mut fixture = Fixture::new(|_| {});
   fixture.cx.reading.push(FIRST);
   fixture
@@ -1741,6 +1951,7 @@ fn accessibility_request_waits_for_a_suspended_window() {
 // events, ask for no frame.
 #[test]
 fn other_events_ask_for_no_frame() {
+  let _turn = wake_turn();
   let mut fixture = Fixture::new(|_| {});
 
   for event in [
