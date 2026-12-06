@@ -20,7 +20,7 @@ fn xaml_reads_a_document() {
   let root = document.expect("a document").root;
   assert_eq!(root.ty.expect("Border is found").info.name, "Border");
   assert_eq!(root.members.len(), 1);
-  assert_eq!(xaml.extension(), "xaml");
+  assert_eq!(Xaml::EXTENSION, "xaml");
   assert!(xaml.crates().contains(&"artic_controls"), "{:?}", xaml.crates());
 }
 
