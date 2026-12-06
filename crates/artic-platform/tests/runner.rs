@@ -422,6 +422,25 @@ fn redraw_with_no_scene_runs_after_drain_hooks() {
   assert_eq!(runs.get(), before + 1);
 }
 
+// A frame that fails to render exits the app, and still ends with the after-drain hooks.
+#[test]
+fn failed_frame_runs_after_drain_hooks() {
+  let renderer = Counter::default();
+  let mut runner = one_window(renderer.clone());
+  let runs = count_after_drain(&mut runner);
+  let mut cx = Context::default();
+  let mut buffer = pixels();
+  runner.started(&mut cx, Waker::new(|| {}));
+  runner.surface_changed(&mut cx, FIRST, info(64, 64, 1.0));
+  *renderer.fail.borrow_mut() = Some(RenderError::Backend("no device".into()));
+  let before = runs.get();
+
+  runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+
+  assert!(cx.exited);
+  assert_eq!(runs.get(), before + 1);
+}
+
 // Two windows keep their own layout and drawings: a change in one doesn't make the other record
 // again.
 #[test]
