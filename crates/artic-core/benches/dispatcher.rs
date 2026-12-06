@@ -13,7 +13,9 @@
 //
 // `set_wake` times what a runner pays for the hook over its life: installing a hook that holds a
 // waker's captures, and dropping it, which removes the hook and releases them. It checks once,
-// before it's timed, that the drop releases them.
+// before it's timed, that the drop releases them. `set_wake_refused` times what a second app pays
+// while another runner holds the hook: the refusal, which drops the hook it was given. It checks
+// once, before it's timed, that the call is refused and the live hook stays.
 
 use artic_core::dispatcher::Dispatcher;
 use criterion::{Criterion, criterion_group, criterion_main};
@@ -75,5 +77,34 @@ fn set_wake(c: &mut Criterion) {
   group.finish();
 }
 
-criterion_group!(dispatcher, post, set_wake);
+/// Asks for a hook holding `captures` while another is live, which refuses it.
+fn ask_refused(captures: &Arc<AtomicU64>) {
+  let captures = Arc::clone(captures);
+  Dispatcher::set_wake(move || {
+    captures.fetch_add(1, Ordering::Relaxed);
+  })
+  .expect_err("another hook is live");
+}
+
+/// A wake hook refused while another is live, as for an app run while another app's runner lives.
+fn set_wake_refused(c: &mut Criterion) {
+  let wakes = Arc::new(AtomicU64::new(0));
+  let hook_wakes = Arc::clone(&wakes);
+  let _live = Dispatcher::set_wake(move || {
+    hook_wakes.fetch_add(1, Ordering::Relaxed);
+  })
+  .expect("no other hook is live");
+  let captures = Arc::new(AtomicU64::new(0));
+  ask_refused(&captures);
+  assert_eq!(Arc::strong_count(&captures), 1, "the refused hook's captures were kept");
+  Dispatcher::post(|| {});
+  assert_eq!(wakes.load(Ordering::Relaxed), 1, "the live hook was replaced");
+  Dispatcher::run_pending();
+
+  let mut group = c.benchmark_group("dispatcher");
+  group.bench_function("set_wake_refused", |b| b.iter(|| ask_refused(black_box(&captures))));
+  group.finish();
+}
+
+criterion_group!(dispatcher, post, set_wake, set_wake_refused);
 criterion_main!(dispatcher);

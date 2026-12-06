@@ -2,7 +2,7 @@
 // posted queue is process-wide, so these tests live in a file of their own and take turns.
 
 use artic_core::dispatcher::{Dispatcher, WakeHook, WakeTaken};
-use artic_core::testing::{rerun, run_child, wake_turn};
+use artic_core::testing::{counting_wake_hook, rerun, run_child, wake_turn};
 use pretty_assertions::assert_eq;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -159,7 +159,7 @@ fn task_posted_before_any_wake_hook_waits_for_the_first() {
 fn dropping_the_hook_stops_its_wakes_and_releases_its_captures() {
   let _turn = wake_turn();
   let wakes = Arc::new(AtomicUsize::new(0));
-  let hook = counting_hook(&wakes);
+  let hook = counting_wake_hook(&wakes);
 
   drop(hook);
   assert_eq!(Arc::strong_count(&wakes), 1, "the dropped hook still holds its captures");
@@ -169,15 +169,6 @@ fn dropping_the_hook_stops_its_wakes_and_releases_its_captures() {
   assert_eq!(wakes.load(Ordering::Relaxed), 0);
   let _next = Dispatcher::set_wake(|| {}).unwrap();
   Dispatcher::run_pending();
-}
-
-/// Installs a wake hook that counts its calls in `wakes`.
-fn counting_hook(wakes: &Arc<AtomicUsize>) -> WakeHook {
-  let hook_wakes = Arc::clone(wakes);
-  Dispatcher::set_wake(move || {
-    hook_wakes.fetch_add(1, Ordering::Relaxed);
-  })
-  .unwrap()
 }
 
 /// Checks that the hook counting in `wakes`, installed by this thread, still takes posts: a post
@@ -197,7 +188,7 @@ fn assert_hook_in_place(wakes: &Arc<AtomicUsize>) {
 fn second_hook_on_the_same_thread_is_refused_while_the_first_lives() {
   let _turn = wake_turn();
   let wakes = Arc::new(AtomicUsize::new(0));
-  let _first = counting_hook(&wakes);
+  let _first = counting_wake_hook(&wakes);
 
   let refused = Dispatcher::set_wake(|| {});
 
@@ -216,7 +207,7 @@ fn second_hook_on_the_same_thread_is_refused_while_the_first_lives() {
 fn hook_from_another_thread_is_refused_while_the_first_lives() {
   let _turn = wake_turn();
   let wakes = Arc::new(AtomicUsize::new(0));
-  let _first = counting_hook(&wakes);
+  let _first = counting_wake_hook(&wakes);
 
   let refused = thread::spawn(|| Dispatcher::set_wake(|| {}).map(drop)).join().unwrap();
 

@@ -3,8 +3,8 @@
 
 mod common;
 
-use artic_core::dispatcher::{Dispatcher, WakeHook, WakeTaken};
-use artic_core::testing::wake_turn;
+use artic_core::dispatcher::{Dispatcher, WakeTaken};
+use artic_core::testing::{counting_wake_hook, wake_turn};
 use artic_platform::{AppHandler, Error, Host, WakeClaim, Waker, run};
 use artic_render::TargetKind;
 use common::{Context, Counter, counting, one_window};
@@ -33,15 +33,6 @@ impl Host for Starts {
     app.started(&mut Context::default(), Waker::new(|| {}));
     Ok(())
   }
-}
-
-/// Installs a wake hook that counts its calls in `wakes`.
-fn counting_hook(wakes: &Arc<AtomicUsize>) -> WakeHook {
-  let hook_wakes = Arc::clone(wakes);
-  Dispatcher::set_wake(move || {
-    hook_wakes.fetch_add(1, Ordering::Relaxed);
-  })
-  .unwrap()
 }
 
 /// What running a one-window app on [`Starts`] left behind.
@@ -119,7 +110,7 @@ fn assert_hook_in_place(wakes: &Arc<AtomicUsize>) {
 fn run_on_the_hooks_thread_returns_wake_taken_before_the_host_starts() {
   let _turn = wake_turn();
   let wakes = Arc::new(AtomicUsize::new(0));
-  let _first = counting_hook(&wakes);
+  let _first = counting_wake_hook(&wakes);
 
   let ended = run_one_window();
 
@@ -133,7 +124,7 @@ fn run_on_the_hooks_thread_returns_wake_taken_before_the_host_starts() {
 fn run_on_another_thread_returns_wake_taken_before_the_host_starts() {
   let _turn = wake_turn();
   let wakes = Arc::new(AtomicUsize::new(0));
-  let _first = counting_hook(&wakes);
+  let _first = counting_wake_hook(&wakes);
   let owner = thread::current().id();
 
   thread::spawn(move || assert_refused(run_one_window(), owner)).join().unwrap();
@@ -147,7 +138,7 @@ fn run_on_another_thread_returns_wake_taken_before_the_host_starts() {
 fn runner_started_directly_while_a_hook_lives_exits_without_presenting() {
   let _turn = wake_turn();
   let wakes = Arc::new(AtomicUsize::new(0));
-  let _first = counting_hook(&wakes);
+  let _first = counting_wake_hook(&wakes);
   let mut runner = one_window(Counter::default());
   let reported = Rc::new(RefCell::new(Vec::new()));
   let hook_reported = Rc::clone(&reported);
@@ -169,7 +160,7 @@ fn runner_started_directly_while_a_hook_lives_exits_without_presenting() {
 fn claim_is_refused_while_a_hook_lives() {
   let _turn = wake_turn();
   let wakes = Arc::new(AtomicUsize::new(0));
-  let _first = counting_hook(&wakes);
+  let _first = counting_wake_hook(&wakes);
 
   let refused = WakeClaim::take().map(drop);
 

@@ -12,7 +12,7 @@ pub enum Error {
   /// A frame failed to render.
   #[error("a frame failed to render")]
   Render(#[source] RenderError),
-  /// Another runner's wake hook was live when the loop started, so this one couldn't install its own.
+  /// Another wake hook, such as another app's runner's, was live when this runner claimed its own.
   #[error("the runner couldn't install the dispatcher's wake hook")]
   WakeTaken(#[source] WakeTaken),
   /// The host's loop failed.

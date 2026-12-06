@@ -16,7 +16,9 @@
 //! - [`Written`]: how a UI language writes a value of a type: as text, an object or a child element.
 //!
 //! The `testing` feature adds `reactive::assert_no_reactive_leaks` for leak checks in other crates'
-//! tests, and `testing`: `rerun` and `run_child`, which run a test again alone in a child process.
+//! tests, and `testing`: `rerun` and `run_child`, which run a test again alone in a child process,
+//! `wake_turn`, which makes the tests of a process that install the dispatcher's wake hook take
+//! turns, and `counting_wake_hook`, a hook that counts its calls.
 
 pub(crate) mod arena;
 mod defer;

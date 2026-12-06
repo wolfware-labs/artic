@@ -3,14 +3,15 @@
 // file that names it, which needs a code type, so the fixture app's `tests/hot_reload.rs` tests it.
 //
 // The dispatcher takes one wake hook at a time, process-wide, and a started runner holds it, so this
-// file runs as a process of its own, and its tests that run one or install a hook take `RUNNER`
-// first. Hot reload runs in debug builds only, so the file builds in them alone;
+// file runs as a process of its own, and its tests that run one or install a hook take their
+// `wake_turn` first. Hot reload runs in debug builds only, so the file builds in them alone;
 // `xaml_hot_reload_release.rs` checks release builds.
 
 #![cfg(all(feature = "xaml-hot-reload", debug_assertions))]
 
 use artic::App;
 use artic::controls::Border;
+use artic::core::testing::wake_turn;
 use artic::core::tree::UiTree;
 use artic::element::Application;
 use artic::layout::geometry::Thickness;
@@ -27,13 +28,9 @@ use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver};
-use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
-
-/// Held by each test that runs a runner, since the last one started owns the posted queue.
-static RUNNER: Mutex<()> = Mutex::new(());
 
 /// How long a test waits for a reload before it gives up.
 const DEADLINE: Duration = Duration::from_secs(2);
@@ -365,7 +362,7 @@ fn run_watching(
   on_reload: impl FnMut(&mut UiTree, &Reload) + 'static,
   script: impl FnOnce(&mut Loop<'_>, &RefCell<Vec<Seen>>) + 'static,
 ) {
-  let _runner = RUNNER.lock().unwrap_or_else(PoisonError::into_inner);
+  let _turn = wake_turn();
   let seen = Rc::new(RefCell::new(Vec::new()));
   let reported = Rc::clone(&seen);
   let mut on_reload = on_reload;
@@ -684,7 +681,7 @@ fn a_folder_that_cannot_be_watched_again_warns() {
 #[test]
 fn a_rescan_posts_a_task_that_watches_the_folder_again() {
   use artic::core::dispatcher::Dispatcher;
-  let _runner = RUNNER.lock().unwrap_or_else(PoisonError::into_inner);
+  let _turn = wake_turn();
   let _hook = Dispatcher::set_wake(|| {}).unwrap();
   capture_logs();
   let (_root, views) = folder(&[]);

@@ -1,8 +1,10 @@
 //! Helpers for tests that must run alone in a process of their own, or take turns with the other
-//! tests in theirs.
+//! tests in theirs, and for tests of the dispatcher's wake hook.
 
+use crate::dispatcher::{Dispatcher, WakeHook};
 use std::process::Command;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// Makes the calling test the only one in its process that installs the dispatcher's wake hook,
 /// with [`set_wake`](crate::dispatcher::Dispatcher::set_wake) or by starting a runner, until the
@@ -11,6 +13,19 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 pub fn wake_turn() -> MutexGuard<'static, ()> {
   static TURN: Mutex<()> = Mutex::new(());
   TURN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Installs a wake hook that counts its calls in `wakes`, for a test that holds its [`wake_turn`].
+///
+/// # Panics
+///
+/// When another hook is installed.
+pub fn counting_wake_hook(wakes: &Arc<AtomicUsize>) -> WakeHook {
+  let hook_wakes = Arc::clone(wakes);
+  Dispatcher::set_wake(move || {
+    hook_wakes.fetch_add(1, Ordering::Relaxed);
+  })
+  .expect("no other wake hook is installed")
 }
 
 /// The current test binary, set to run `test` alone as a child, with the variable `child` set so the
