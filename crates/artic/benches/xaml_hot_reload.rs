@@ -15,7 +15,8 @@
 // - `rewatch`: a rescan on the folder of 100 cards: the request to watch it again sent through the
 //   channel, through the `testing` feature's `report_rescan`, then a settle whose after-drain hook
 //   watches the folder again, which walks it and watches each folder under it. Only on Linux and
-//   Android, the only targets where a rescan sends it; elsewhere it times nothing.
+//   Android, the only targets where a rescan sends it; elsewhere it times the rescan that sends
+//   nothing, and a settle.
 // - `register_held`: what `artic::run` adds to the runner of an app whose build started hot reload,
 //   through the `testing` feature's `register`: the hook registered and the runner's hold taken,
 //   then the runner dropped, which ends the service. Each run starts a service of its own first,
@@ -45,9 +46,11 @@
 //   cargo bench -p artic --bench xaml_hot_reload -- --baseline main
 //
 // Each bench checks once, before it's timed, the idle settle that it hands `on_reload` nothing and
-// each reload that it hands it the card once, or every card once after a rescan, the rescan that
-// it hands it nothing, the held runner's drop that the card no longer
-// reloads and the unheld one's that it still does, the debounce that no file is due before its
+// each reload that it hands it the card once, or every card once after a rescan, the rescan on
+// Linux and Android that a view written in a subfolder the watcher didn't watch then reloads
+// (`testing::make_unseen_subfolder`, unchecked for a user who may read a folder of mode 0, as root
+// may) and elsewhere that it hands `on_reload` nothing, the held runner's drop that the card no
+// longer reloads and the unheld one's that it still does, the debounce that no file is due before its
 // interval and every one is after it, the event that one view changed, and the rescan and the
 // folder renamed in that every view did.
 
@@ -70,14 +73,27 @@ use tempfile::TempDir;
 
 const BORDER: &str = include_str!("../../artic-xaml-lang/tests/fixtures/border.xaml");
 
-/// A host with no windows whose loop times, as `name`, `step` and then the app's `woken`, after one
-/// round that checks `on_reload` heard of `reloads` views.
+/// What a bench checks once before it's timed, given its step, a settle, and the count of views
+/// `on_reload` heard of.
+type Check = Box<dyn FnOnce(&mut dyn FnMut(), &mut dyn FnMut(), &Cell<u32>)>;
+
+/// The check that one round, the step and a settle, makes `on_reload` hear of `reloads` views.
+fn reloading(name: &'static str, reloads: u32) -> Check {
+  Box::new(move |step, settle, heard| {
+    step();
+    settle();
+    assert_eq!(heard.get(), reloads, "{name}: the views on_reload heard of");
+  })
+}
+
+/// A host with no windows whose loop times, as `name`, `step` and then the app's `woken`, after
+/// `check`.
 struct Timing<'a> {
   criterion: &'a mut Criterion,
   name: &'static str,
   step: Box<dyn FnMut()>,
   heard: Rc<Cell<u32>>,
-  reloads: u32,
+  check: Check,
 }
 
 impl Host for Timing<'_> {
@@ -93,12 +109,10 @@ impl Host for Timing<'_> {
       name,
       mut step,
       heard,
-      reloads,
+      check,
     } = self;
     app.started(&mut Idle, Waker::new(|| {}));
-    step();
-    app.woken(&mut Idle);
-    assert_eq!(heard.get(), reloads, "{name}: the views on_reload heard of");
+    check(&mut step, &mut || app.woken(&mut Idle), &heard);
     let mut group = criterion.benchmark_group("xaml_hot_reload");
     group.bench_function(name, |b| {
       b.iter(|| {
@@ -114,6 +128,12 @@ impl Host for Timing<'_> {
 /// Runs an app that runs hot reload on `views`, freeing each reloaded view, and times `step` and a
 /// settle as `name`, checking first that one round reloads `reloads` views.
 fn time_settles(c: &mut Criterion, views: &Path, name: &'static str, step: Box<dyn FnMut()>, reloads: u32) {
+  time_checked(c, views, name, step, reloading(name, reloads));
+}
+
+/// Runs an app that runs hot reload on `views`, freeing each reloaded view, and times `step` and a
+/// settle as `name`, after `check`.
+fn time_checked(c: &mut Criterion, views: &Path, name: &'static str, step: Box<dyn FnMut()>, check: Check) {
   let heard = Rc::new(Cell::new(0_u32));
   let counted = Rc::clone(&heard);
   let views = views.to_path_buf();
@@ -126,7 +146,7 @@ fn time_settles(c: &mut Criterion, views: &Path, name: &'static str, step: Box<d
     name,
     step,
     heard,
-    reloads,
+    check,
   };
   artic::run(host, Blank, app).expect("the run ends");
 }
@@ -198,13 +218,42 @@ fn reload_rescanned(c: &mut Criterion) {
 }
 
 /// A rescan's request sent through the service's channel, and the folder of cards watched again by
-/// the settle's hook, as on Linux and Android.
+/// the settle's hook, as on Linux and Android; elsewhere a rescan sends nothing, and the bench times
+/// that.
 fn rewatch(c: &mut Criterion) {
-  if !cfg!(any(target_os = "linux", target_os = "android")) {
-    return;
-  }
-  let (root, _, _) = cards_folder();
-  time_settles(c, root.path(), "rewatch", Box::new(testing::report_rescan), 0);
+  let (root, watched, _) = cards_folder();
+  let check = watched_again(watched.join("sub"));
+  time_checked(c, root.path(), "rewatch", Box::new(testing::report_rescan), check);
+}
+
+/// The check that a rescan watches the folder again: a subfolder `sub` the watcher doesn't watch is
+/// made, the rescan sent and settled, then a view written in it reaches `on_reload` within two
+/// seconds. When the user may read a folder of mode 0, as root may, the subfolder can't be hidden
+/// from the watcher, and the check falls back to the rescan reloading nothing.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn watched_again(sub: PathBuf) -> Check {
+  Box::new(move |step, settle, heard| {
+    if !testing::make_unseen_subfolder(&sub) {
+      eprintln!("rewatch: the folder watched again isn't checked, since this user may read a folder of mode 0");
+      reloading("rewatch", 0)(step, settle, heard);
+      return;
+    }
+    step();
+    settle();
+    std::fs::write(sub.join("card.xaml"), BORDER).expect("a view file");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while heard.get() == 0 && Instant::now() < deadline {
+      std::thread::sleep(Duration::from_millis(10));
+      settle();
+    }
+    assert!(heard.get() > 0, "rewatch: a view in a subfolder made unseen didn't reload");
+  })
+}
+
+/// The check off Linux and Android, where a rescan sends nothing: the rescan reloads nothing.
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn watched_again(_sub: PathBuf) -> Check {
+  reloading("rewatch", 0)
 }
 
 /// The runner of an app with no windows, as [`artic::run`] makes it but with no fonts, and with no

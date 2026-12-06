@@ -794,6 +794,30 @@ pub mod testing {
     fs::canonicalize(views).expect("the views folder")
   }
 
+  /// Makes the folder `sub` under a watched folder where the watcher doesn't watch it, as one made
+  /// while the watcher lost events: made unreadable, so the watcher can't watch it when it reports
+  /// it made, then readable once three debounce intervals have passed. Linux and Android only, whose
+  /// watcher watches folder by folder. Returns `false`, with `sub` made but readable from the start,
+  /// when the current user may read a folder of mode 0, as root may, so the watcher watches it.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `sub` can't be made, or its mode changed.
+  #[cfg(any(target_os = "linux", target_os = "android"))]
+  pub fn make_unseen_subfolder(sub: &Path) -> bool {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    fs::DirBuilder::new()
+      .mode(0o000)
+      .create(sub)
+      .expect("a subfolder no one may read");
+    let unseen = fs::read_dir(sub).is_err();
+    if unseen {
+      thread::sleep(INTERVAL.saturating_mul(3));
+    }
+    fs::set_permissions(sub, fs::Permissions::from_mode(0o755)).expect("the subfolder readable");
+    unseen
+  }
+
   /// The path the watcher reports for the view `name` under `views`, as [`report_due`] takes it:
   /// under the folder's resolved path, which the service watches, with `name` as given, so a link
   /// there stays the link's path.

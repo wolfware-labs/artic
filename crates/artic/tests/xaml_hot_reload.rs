@@ -631,7 +631,6 @@ fn removing_a_link_to_a_subfolder_keeps_it_watched() {
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[test]
 fn watching_the_folder_again_watches_a_subfolder_made_unseen() {
-  use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
   let (_root, views) = folder(&[]);
   let sub = views.join("sub");
 
@@ -639,16 +638,10 @@ fn watching_the_folder_again_watches_a_subfolder_made_unseen() {
     &views,
     |_, _| {},
     move |main, seen| {
-      std::fs::DirBuilder::new()
-        .mode(0o000)
-        .create(&sub)
-        .expect("a subfolder no one may read");
-      if std::fs::read_dir(&sub).is_ok() {
+      if !testing::make_unseen_subfolder(&sub) {
         eprintln!("skipped: needs a non-root user, since root may read a folder of mode 0");
         return;
       }
-      thread::sleep(QUIET);
-      std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o755)).expect("the subfolder readable");
       testing::report_rescan();
       reload_due(&mut UiTree::new());
       save(&sub.join("card.xaml"), &card(1));
