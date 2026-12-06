@@ -10,6 +10,8 @@
 //   path to it.
 // - `reload_rescanned`: the same for every view of a folder of 100 cards, marked due before one
 //   settle, as after a rescan, whose hook loads each once.
+// - `rewatch`: the task the watcher thread posts on a rescan, through the `testing` feature: the
+//   folder of 100 cards watched again, which walks it and watches each folder under it.
 // - `register_held`: what `artic::run` adds to the runner of an app whose build started hot reload,
 //   through the `testing` feature's `register`: the hook registered and the runner's hold taken,
 //   then the runner dropped, which ends the service. Each run starts a service of its own first,
@@ -36,10 +38,11 @@
 //   cargo bench -p artic --bench xaml_hot_reload -- --baseline main
 //
 // Each bench checks once, before it's timed, the idle settle that it hands `on_reload` nothing and
-// each reload that it hands it the card once, or every card once after a rescan, the held runner's
-// drop that the card no longer reloads and the unheld one's that it still does, the debounce that no
-// file is due before its interval and every one is after it, the event that one view changed, and the
-// rescan that every view did.
+// each reload that it hands it the card once, or every card once after a rescan, the folder watched
+// again that its service still reloads a card, the held runner's drop that the card no longer
+// reloads and the unheld one's that it still does, the debounce that no file is due before its
+// interval and every one is after it, the event that one view changed, and the rescan that every
+// view did.
 
 use artic::core::tree::UiTree;
 use artic::element::Application;
@@ -185,6 +188,22 @@ fn reload_rescanned(c: &mut Criterion) {
   };
   let reloads = u32::try_from(FILES).expect("a count of views");
   time_settles(c, root.path(), "reload_rescanned", Box::new(step), reloads);
+}
+
+/// The folder of cards watched again on the UI thread, as the task a rescan posts does.
+fn rewatch(c: &mut Criterion) {
+  let (root, watched, _) = cards_folder();
+  let heard = Rc::new(Cell::new(0_u32));
+  start_counting(root.path(), Rc::clone(&heard));
+  testing::rewatch();
+  assert!(
+    reloads(&watched.join("card0.xaml"), &heard),
+    "the service runs once watching again"
+  );
+
+  let mut group = c.benchmark_group("xaml_hot_reload");
+  group.bench_function("rewatch", |b| b.iter(testing::rewatch));
+  group.finish();
 }
 
 /// The runner of an app with no windows, as [`artic::run`] makes it but with no fonts, and with no
@@ -342,6 +361,7 @@ criterion_group!(
   reload,
   reload_marked_twice,
   reload_rescanned,
+  rewatch,
   register_held,
   register_unheld,
   debounce,

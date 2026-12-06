@@ -10,8 +10,10 @@
 //! The watcher thread holds only paths. For each file whose writes have stopped for
 //! [`INTERVAL`], it posts a task with [`Dispatcher::post`] that records the file as due; the
 //! runner's after-drain hook, [`reload_due`], then loads each due file into the tree and hands the
-//! result to the app's `on_reload`. When the watcher asks for a rescan, since it lost events, every
-//! view under the folder counts as written, so each loads again and its code type is mapped afresh.
+//! result to the app's `on_reload`. When the watcher asks for a rescan, since it lost events, the
+//! thread posts [`rewatch`] at once, which watches the folder again, since a subfolder made meanwhile
+//! may be unwatched; every view under the folder then counts as written, so each loads again after
+//! it and its code type is mapped afresh.
 
 use super::Reload;
 use crate::view::{Diagnostics, LoadedView, RegistryError, SourceId, SourceMap, TypeInfo};
@@ -143,7 +145,8 @@ enum StartError {
 
 /// The UI thread's hot reload: its id, the watched folder, its loader, the view file of each code
 /// type, the files due, the app's `on_reload` (none while it's lent out) and the reports made
-/// meanwhile, and the watcher, whose drop ends its thread.
+/// meanwhile, and the watcher, which [`rewatch`] watches the folder with again, and whose drop ends
+/// its thread.
 struct Service {
   id: u64,
   dir: PathBuf,
@@ -152,7 +155,7 @@ struct Service {
   due: Vec<PathBuf>,
   on_reload: Option<OnReload>,
   pending: VecDeque<Reload>,
-  _watcher: RecommendedWatcher,
+  watcher: RecommendedWatcher,
 }
 
 impl Service {
@@ -169,7 +172,14 @@ impl Service {
     let watched = dir.clone();
     thread::Builder::new()
       .name("artic-hot-reload".to_owned())
-      .spawn(move || watch(&watched, &events, |file| Dispatcher::post(move || mark_due(file))))
+      .spawn(move || {
+        watch(
+          &watched,
+          &events,
+          |file| Dispatcher::post(move || mark_due(file)),
+          || Dispatcher::post(rewatch),
+        );
+      })
       .map_err(StartError::Thread)?;
     let mut code_types = CodeTypes::default();
     for file in find_views(&dir) {
@@ -187,7 +197,7 @@ impl Service {
       due: Vec::new(),
       on_reload: Some(on_reload),
       pending: VecDeque::new(),
-      _watcher: watcher,
+      watcher,
     })
   }
 
@@ -492,10 +502,30 @@ pub fn mark_due(file: PathBuf) {
   });
 }
 
+/// Watches the current service's folder again on the UI thread, as the watcher thread asks after a
+/// rescan: the watcher watches a subfolder once it reports the subfolder made, so one made while it
+/// lost events isn't watched until the folder is watched again, which watches every subfolder under
+/// it. A failure is logged as a warning, since changes may be missed.
+pub fn rewatch() {
+  SERVICE.with(|service| {
+    if let Some(service) = service.borrow_mut().as_mut()
+      && let Err(error) = service.watcher.watch(&service.dir, RecursiveMode::Recursive)
+    {
+      log::warn!(
+        "view hot reload may miss changes in {}: the folder can't be watched again: {}",
+        service.dir.display(),
+        Chain(&error)
+      );
+    }
+  });
+}
+
 /// The watcher thread of the folder `dir`: debounces the changed view files of `events` and hands
-/// each due one to `post`, which posts it to the UI thread, until the watcher is dropped. An error
-/// the watcher reports is logged as a warning, since changes may have been missed.
-pub fn watch(dir: &Path, events: &Receiver<notify::Result<Event>>, mut post: impl FnMut(PathBuf)) {
+/// each due one to `post`, which posts it to the UI thread, until the watcher is dropped. A rescan
+/// calls `rewatch` at once, which posts [`rewatch`] to the UI thread, so the folder is watched again
+/// before the views the rescan counts are due. An error the watcher reports is logged as a warning,
+/// since changes may have been missed.
+pub fn watch(dir: &Path, events: &Receiver<notify::Result<Event>>, mut post: impl FnMut(PathBuf), mut rewatch: impl FnMut()) {
   #[cfg(feature = "testing")]
   let _running = testing::Running::new();
   let mut debounce = Debounce::default();
@@ -506,6 +536,9 @@ pub fn watch(dir: &Path, events: &Receiver<notify::Result<Event>>, mut post: imp
     };
     match received {
       Ok(Ok(event)) => {
+        if event.need_rescan() {
+          rewatch();
+        }
         let now = Instant::now();
         for file in changed_views(dir, event) {
           debounce.push(file, now);
@@ -529,7 +562,8 @@ pub fn watch(dir: &Path, events: &Receiver<notify::Result<Event>>, mut post: imp
 /// changes don't count. A rename whose side is unknown, as macOS reports each one, counts both
 /// paths: the one renamed away is no longer a file when it's due, and isn't loaded. A rescan, which
 /// the watcher asks for once it has lost events, as when its queue overflowed, counts every view
-/// under `dir`, the watched folder, so each loads again and maps its code type afresh.
+/// under `dir`, the watched folder, so each loads again and maps its code type afresh; [`watch`]
+/// watches the folder again on a rescan, apart from this.
 pub fn changed_views(dir: &Path, event: Event) -> impl Iterator<Item = PathBuf> {
   let files = match event.kind {
     _ if event.need_rescan() => find_views(dir),
@@ -570,8 +604,9 @@ impl Debounce {
 }
 
 /// The service's parts, for the facade's own tests and benches and an app's: the watcher thread's,
-/// the folder it watches, the path it reports for a view, the after-drain hook, how many watcher
-/// threads run, and the log lines a thread wrote. Not part of the stable API.
+/// the task it posts on a rescan, the folder it watches, the path it reports for a view, the
+/// after-drain hook, how many watcher threads run, and the log lines a thread wrote. Not part of the
+/// stable API.
 #[cfg(feature = "testing")]
 pub mod testing {
   use super::{NamespaceMap, Reload, Renderer, Runner, UiTree, start_service};
@@ -582,7 +617,7 @@ pub mod testing {
   use std::sync::{Mutex, Once, PoisonError};
   use std::thread::{self, ThreadId};
 
-  pub use super::{Debounce, changed_views, mark_due, reload_due, watch};
+  pub use super::{Debounce, changed_views, mark_due, reload_due, rewatch, watch};
 
   /// Starts hot reload as [`HotReload::start`](crate::xaml::HotReload::start) does, in every build: the
   /// benches run in the `bench` profile, which has no debug assertions.

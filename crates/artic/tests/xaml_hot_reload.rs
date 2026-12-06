@@ -107,9 +107,17 @@ fn a_folder_that_cannot_be_watched_warns() {
   );
 }
 
+/// What the watcher thread posted: a view due, or a task that watches the folder again.
+#[derive(Debug, PartialEq)]
+enum Posted {
+  Due(PathBuf),
+  Rewatch,
+}
+
 // The watcher thread hands on a changed view once it's due, however many changes to it it reads at
-// once, warns of an error the watcher reports, since changes may have been missed, and returns,
-// within the deadline, once the watcher's side of the channel is gone.
+// once, and posts no task that watches the folder again, warns of an error the watcher reports, since
+// changes may have been missed, and returns, within the deadline, once the watcher's side of the
+// channel is gone.
 #[test]
 fn the_watcher_thread_posts_due_views_warns_of_errors_and_ends_with_its_watcher() {
   capture_logs();
@@ -130,9 +138,16 @@ fn the_watcher_thread_posts_due_views_warns_of_errors_and_ends_with_its_watcher(
   let (post, posted) = mpsc::channel();
   let (done, returned) = mpsc::channel();
   thread::spawn(move || {
-    testing::watch(Path::new("views"), &events, |file| {
-      let _ = post.send(file);
-    });
+    testing::watch(
+      Path::new("views"),
+      &events,
+      |file| {
+        let _ = post.send(Posted::Due(file));
+      },
+      || {
+        let _ = post.send(Posted::Rewatch);
+      },
+    );
     let _ = done.send(logged());
   });
 
@@ -141,8 +156,8 @@ fn the_watcher_thread_posts_due_views_warns_of_errors_and_ends_with_its_watcher(
   let lines = returned
     .recv_timeout(DEADLINE)
     .expect("the watcher thread returns once its watcher is gone");
-  let posted: Vec<PathBuf> = [first].into_iter().chain(posted.try_iter()).collect();
-  assert_eq!(posted, [PathBuf::from("views/a.xaml")]);
+  let posted: Vec<Posted> = [first].into_iter().chain(posted.try_iter()).collect();
+  assert_eq!(posted, [Posted::Due(PathBuf::from("views/a.xaml"))]);
   assert!(
     lines.contains(&(
       Level::Warn,
@@ -153,9 +168,10 @@ fn the_watcher_thread_posts_due_views_warns_of_errors_and_ends_with_its_watcher(
 }
 
 // When the watcher asks for a rescan, as once its queue overflowed and it lost events, the watcher
-// thread posts every view under the folder, and each loads once.
+// thread posts a task that watches the folder again, at once, then every view under the folder, and
+// each loads once.
 #[test]
-fn a_rescan_reloads_every_view_under_the_folder() {
+fn a_rescan_watches_the_folder_again_and_reloads_every_view_under_it() {
   let (_root, views) = folder(&[
     ("views/a.xaml", &card(1)),
     ("views/notes.txt", ""),
@@ -174,17 +190,34 @@ fn a_rescan_reloads_every_view_under_the_folder() {
   let (post, posted) = mpsc::channel();
   let scanned = watched.clone();
   thread::spawn(move || {
-    testing::watch(&scanned, &events, |file| {
-      let _ = post.send(file);
-    });
+    testing::watch(
+      &scanned,
+      &events,
+      |file| {
+        let _ = post.send(Posted::Due(file));
+      },
+      || {
+        let _ = post.send(Posted::Rewatch);
+      },
+    );
   });
 
-  let first = posted.recv_timeout(DEADLINE).expect("the views are posted once they're due");
+  let first = posted.recv_timeout(DEADLINE).expect("the rescan's tasks are posted");
+  let due = posted.recv_timeout(DEADLINE).expect("the views are posted once they're due");
   drop(sender);
-  let posted: Vec<PathBuf> = [first].into_iter().chain(posted.iter()).collect();
-  assert_eq!(posted, [watched.join("a.xaml"), watched.join("sub/b.xaml")]);
-  for file in posted {
-    mark_due(file);
+  let posted: Vec<Posted> = [first, due].into_iter().chain(posted.iter()).collect();
+  assert_eq!(
+    posted,
+    [
+      Posted::Rewatch,
+      Posted::Due(watched.join("a.xaml")),
+      Posted::Due(watched.join("sub/b.xaml"))
+    ]
+  );
+  for posted in posted {
+    if let Posted::Due(file) = posted {
+      mark_due(file);
+    }
   }
   reload_due(&mut UiTree::new());
 
@@ -462,6 +495,62 @@ fn removing_a_link_to_a_subfolder_keeps_it_watched() {
       assert_eq!(seen[0].file, "card.xaml");
       assert_eq!(seen[0].result, Ok(Thickness::uniform(1.0)));
     },
+  );
+}
+
+// A subfolder made where the watcher didn't watch it, here one it couldn't read when it was made, is
+// watched once the folder is watched again, as after a rescan: a save in it then reloads.
+#[cfg(unix)]
+#[test]
+fn watching_the_folder_again_watches_a_subfolder_made_unseen() {
+  use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+  let (_root, views) = folder(&[]);
+  let sub = views.join("sub");
+
+  run_watching(
+    &views,
+    |_, _| {},
+    move |main, seen| {
+      std::fs::DirBuilder::new()
+        .mode(0o000)
+        .create(&sub)
+        .expect("a subfolder no one may read");
+      thread::sleep(QUIET);
+      std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o755)).expect("the subfolder readable");
+      testing::rewatch();
+      save(&sub.join("card.xaml"), &card(1));
+      main.run_until(DEADLINE, || !seen.borrow().is_empty());
+
+      let seen = seen.borrow();
+      assert_eq!(seen.len(), 1, "{seen:?}");
+      assert_eq!(seen[0].file, "card.xaml");
+      assert_eq!(seen[0].result, Ok(Thickness::uniform(1.0)));
+    },
+  );
+}
+
+// A folder that can't be watched again, here one removed since the start, warns that changes may be
+// missed, naming it and the step that failed.
+#[test]
+fn a_folder_that_cannot_be_watched_again_warns() {
+  capture_logs();
+  let (_root, views) = folder(&[]);
+  HotReload::start(namespaces(), Some(&views), |_, _| panic!("nothing loads"));
+  let watched = watched_folder(&views);
+  std::fs::remove_dir(&views).expect("the views folder");
+
+  testing::rewatch();
+
+  let lines = logged();
+  let missed = format!(
+    "view hot reload may miss changes in {}: the folder can't be watched again: ",
+    watched.display()
+  );
+  assert!(
+    lines
+      .iter()
+      .any(|(level, line)| *level == Level::Warn && line.starts_with(&missed)),
+    "{lines:?}"
   );
 }
 
