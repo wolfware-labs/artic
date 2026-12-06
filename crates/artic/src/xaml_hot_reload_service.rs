@@ -10,10 +10,10 @@
 //! The watcher thread holds only paths. For each file whose writes have stopped for
 //! [`INTERVAL`], it posts a task with [`Dispatcher::post`] that records the file as due; the
 //! runner's after-drain hook, [`reload_due`], then loads each due file into the tree and hands the
-//! result to the app's `on_reload`. When the watcher asks for a rescan, since it lost events, the
-//! thread posts [`rewatch`] at once, which watches the folder again, since a subfolder made meanwhile
-//! may be unwatched; every view under the folder then counts as written, so each loads again after
-//! it and its code type is mapped afresh.
+//! result to the app's `on_reload`. When the watcher asks for a rescan, since it lost events, every
+//! view under the folder counts as written, so each loads again and its code type is mapped afresh;
+//! where the watcher watches folder by folder ([`REWATCH_ON_RESCAN`]), the thread first posts
+//! [`rewatch`], which watches the folder again, since a subfolder made meanwhile may be unwatched.
 
 use super::Reload;
 use crate::view::{Diagnostics, LoadedView, RegistryError, SourceId, SourceMap, TypeInfo};
@@ -35,6 +35,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 use std::{fs, io, thread};
+
+/// Whether a rescan watches the folder again: on Linux and Android, whose watcher (inotify) watches
+/// each folder on its own and adds a subfolder only when it reports it made, so one made while it
+/// lost events stays unwatched. Elsewhere the watcher covers the whole tree, and watching again
+/// gains nothing: on macOS it restarts the watcher's stream, which drops the events in between.
+const REWATCH_ON_RESCAN: bool = cfg!(any(target_os = "linux", target_os = "android"));
 
 /// How long a view file must go unwritten before it loads again: editors write a file several
 /// times in one save, and each burst of writes loads it once.
@@ -177,7 +183,11 @@ impl Service {
           &watched,
           &events,
           |file| Dispatcher::post(move || mark_due(file)),
-          || Dispatcher::post(rewatch),
+          || {
+            if REWATCH_ON_RESCAN {
+              Dispatcher::post(rewatch);
+            }
+          },
         );
       })
       .map_err(StartError::Thread)?;
@@ -503,9 +513,9 @@ pub fn mark_due(file: PathBuf) {
 }
 
 /// Watches the current service's folder again on the UI thread, as the watcher thread asks after a
-/// rescan: the watcher watches a subfolder once it reports the subfolder made, so one made while it
-/// lost events isn't watched until the folder is watched again, which watches every subfolder under
-/// it. A failure is logged as a warning, since changes may be missed.
+/// rescan on Linux and Android: their watcher watches a subfolder once it reports the subfolder
+/// made, so one made while it lost events isn't watched until the folder is watched again, which
+/// watches every subfolder under it. A failure is logged as a warning, since changes may be missed.
 pub fn rewatch() {
   SERVICE.with(|service| {
     if let Some(service) = service.borrow_mut().as_mut()
@@ -522,9 +532,9 @@ pub fn rewatch() {
 
 /// The watcher thread of the folder `dir`: debounces the changed view files of `events` and hands
 /// each due one to `post`, which posts it to the UI thread, until the watcher is dropped. A rescan
-/// calls `rewatch` at once, which posts [`rewatch`] to the UI thread, so the folder is watched again
-/// before the views the rescan counts are due. An error the watcher reports is logged as a warning,
-/// since changes may have been missed.
+/// calls `rewatch` at once, which posts [`rewatch`] to the UI thread on Linux and Android, so the
+/// folder is watched again before the views the rescan counts are due. An error the watcher reports
+/// is logged as a warning, since changes may have been missed.
 pub fn watch(dir: &Path, events: &Receiver<notify::Result<Event>>, mut post: impl FnMut(PathBuf), mut rewatch: impl FnMut()) {
   #[cfg(feature = "testing")]
   let _running = testing::Running::new();
@@ -563,7 +573,7 @@ pub fn watch(dir: &Path, events: &Receiver<notify::Result<Event>>, mut post: imp
 /// paths: the one renamed away is no longer a file when it's due, and isn't loaded. A rescan, which
 /// the watcher asks for once it has lost events, as when its queue overflowed, counts every view
 /// under `dir`, the watched folder, so each loads again and maps its code type afresh; [`watch`]
-/// watches the folder again on a rescan, apart from this.
+/// asks for the folder to be watched again on a rescan, apart from this.
 pub fn changed_views(dir: &Path, event: Event) -> impl Iterator<Item = PathBuf> {
   let files = match event.kind {
     _ if event.need_rescan() => find_views(dir),

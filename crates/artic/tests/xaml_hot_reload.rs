@@ -499,8 +499,9 @@ fn removing_a_link_to_a_subfolder_keeps_it_watched() {
 }
 
 // A subfolder made where the watcher didn't watch it, here one it couldn't read when it was made, is
-// watched once the folder is watched again, as after a rescan: a save in it then reloads.
-#[cfg(unix)]
+// watched once the folder is watched again, as after a rescan on Linux and Android, whose watcher
+// watches folder by folder: a save in it then reloads.
+#[cfg(any(target_os = "linux", target_os = "android"))]
 #[test]
 fn watching_the_folder_again_watches_a_subfolder_made_unseen() {
   use std::os::unix::fs::{DirBuilderExt, PermissionsExt};

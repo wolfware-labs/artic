@@ -11,7 +11,8 @@
 // - `reload_rescanned`: the same for every view of a folder of 100 cards, marked due before one
 //   settle, as after a rescan, whose hook loads each once.
 // - `rewatch`: the task the watcher thread posts on a rescan, through the `testing` feature: the
-//   folder of 100 cards watched again, which walks it and watches each folder under it.
+//   folder of 100 cards watched again, which walks it and watches each folder under it. Only on
+//   Linux and Android, the only targets where a rescan posts it; elsewhere it times nothing.
 // - `register_held`: what `artic::run` adds to the runner of an app whose build started hot reload,
 //   through the `testing` feature's `register`: the hook registered and the runner's hold taken,
 //   then the runner dropped, which ends the service. Each run starts a service of its own first,
@@ -190,8 +191,12 @@ fn reload_rescanned(c: &mut Criterion) {
   time_settles(c, root.path(), "reload_rescanned", Box::new(step), reloads);
 }
 
-/// The folder of cards watched again on the UI thread, as the task a rescan posts does.
+/// The folder of cards watched again on the UI thread, as the task a rescan posts does on Linux and
+/// Android.
 fn rewatch(c: &mut Criterion) {
+  if !cfg!(any(target_os = "linux", target_os = "android")) {
+    return;
+  }
   let (root, watched, _) = cards_folder();
   let heard = Rc::new(Cell::new(0_u32));
   start_counting(root.path(), Rc::clone(&heard));
