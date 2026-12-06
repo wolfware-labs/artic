@@ -9,7 +9,7 @@ pub use artic_registry::RegistryError;
 #[cfg(feature = "view-loader")]
 pub use artic_registry::TypeInfo;
 #[cfg(feature = "view-compiler")]
-pub use artic_view_compiler::{CompileError, CratePaths, compile_dir};
+pub use artic_view_compiler::{CompileError, CratePaths, Extension, compile_dir};
 #[cfg(feature = "view-loader")]
 pub use artic_view_loader::{LoadedView, Names};
 

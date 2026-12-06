@@ -89,6 +89,66 @@ impl CompileError {
   }
 }
 
+/// The extension [`compile_dir`] picks a language's files by, written without its dot, such as `ui`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Extension(&'static str);
+
+impl Extension {
+  /// The extension named `name`. Panics when `name` is empty or holds a `.`, a `/` or a `\`, which
+  /// no file name's extension does; in a `const` that is a compile error:
+  ///
+  /// ```
+  /// # use artic_view_compiler::Extension;
+  /// const UI: Extension = Extension::new("ui");
+  /// ```
+  ///
+  /// ```compile_fail
+  /// # use artic_view_compiler::Extension;
+  /// const UI: Extension = Extension::new("");
+  /// ```
+  ///
+  /// ```compile_fail
+  /// # use artic_view_compiler::Extension;
+  /// const UI: Extension = Extension::new(".ui");
+  /// ```
+  ///
+  /// ```compile_fail
+  /// # use artic_view_compiler::Extension;
+  /// const UI: Extension = Extension::new("ui.bak");
+  /// ```
+  ///
+  /// ```compile_fail
+  /// # use artic_view_compiler::Extension;
+  /// const UI: Extension = Extension::new("a/ui");
+  /// ```
+  ///
+  /// ```compile_fail
+  /// # use artic_view_compiler::Extension;
+  /// const UI: Extension = Extension::new("a\\ui");
+  /// ```
+  #[must_use]
+  pub const fn new(name: &'static str) -> Extension {
+    let bytes = name.as_bytes();
+    assert!(!bytes.is_empty(), "an extension is not empty");
+    let mut index = 0;
+    while index < bytes.len() {
+      assert!(bytes[index] != b'.', "an extension is written without a dot");
+      assert!(
+        bytes[index] != b'/' && bytes[index] != b'\\',
+        "an extension holds no path separator"
+      );
+      index += 1;
+    }
+    Extension(name)
+  }
+
+  /// The name, without its dot.
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    self.0
+  }
+}
+
 /// Compiles every file of `language` under `dir` into `$OUT_DIR/views/`, for a build script.
 ///
 /// `dir` is read relative to the crate, where Cargo runs build scripts. Each view is written at
@@ -297,5 +357,46 @@ mod tests {
     ] {
       assert_eq!(shown(Path::new(dir), login), PathBuf::from(shown_as), "{dir}");
     }
+  }
+
+  // An extension keeps the name it is built from.
+  #[test]
+  fn an_extension_keeps_its_name() {
+    assert_eq!(Extension::new("ui").as_str(), "ui");
+  }
+
+  // An empty name is no extension.
+  #[test]
+  #[should_panic(expected = "an extension is not empty")]
+  fn an_empty_extension_is_refused() {
+    let _ = Extension::new(std::hint::black_box(""));
+  }
+
+  // A leading dot is refused: `Path::extension` reads the name without it.
+  #[test]
+  #[should_panic(expected = "an extension is written without a dot")]
+  fn a_leading_dot_is_refused() {
+    let _ = Extension::new(std::hint::black_box(".ui"));
+  }
+
+  // A dot inside the name is refused: `Path::extension` reads only what follows the last one.
+  #[test]
+  #[should_panic(expected = "an extension is written without a dot")]
+  fn an_inner_dot_is_refused() {
+    let _ = Extension::new(std::hint::black_box("ui.bak"));
+  }
+
+  // A forward slash is refused, since no file name holds one.
+  #[test]
+  #[should_panic(expected = "an extension holds no path separator")]
+  fn a_forward_slash_is_refused() {
+    let _ = Extension::new(std::hint::black_box("a/ui"));
+  }
+
+  // A backslash is refused on every platform, so a constant that compiles on one compiles on all.
+  #[test]
+  #[should_panic(expected = "an extension holds no path separator")]
+  fn a_backslash_is_refused() {
+    let _ = Extension::new(std::hint::black_box("a\\ui"));
   }
 }
