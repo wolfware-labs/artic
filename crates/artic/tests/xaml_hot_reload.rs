@@ -638,10 +638,7 @@ fn watching_the_folder_again_watches_a_subfolder_made_unseen() {
     &views,
     |_, _| {},
     move |main, seen| {
-      if !testing::make_unseen_subfolder(&sub) {
-        eprintln!("skipped: needs a non-root user, since root may read a folder of mode 0");
-        return;
-      }
+      testing::make_unseen_subfolder(&sub);
       testing::report_rescan();
       reload_due(&mut UiTree::new());
       save(&sub.join("card.xaml"), &card(1));

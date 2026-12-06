@@ -797,25 +797,26 @@ pub mod testing {
   /// Makes the folder `sub` under a watched folder where the watcher doesn't watch it, as one made
   /// while the watcher lost events: made unreadable, so the watcher can't watch it when it reports
   /// it made, then readable once three debounce intervals have passed. Linux and Android only, whose
-  /// watcher watches folder by folder. Returns `false`, with `sub` made but readable from the start,
-  /// when the current user may read a folder of mode 0, as root may, so the watcher watches it.
+  /// watcher watches folder by folder.
   ///
   /// # Panics
   ///
-  /// Panics when `sub` can't be made, or its mode changed.
+  /// Panics when `sub` can't be made, or its mode changed, and, leaving `sub` readable, when the
+  /// current user may read a folder of mode 0, as root may: the suite runs as a non-root user.
   #[cfg(any(target_os = "linux", target_os = "android"))]
-  pub fn make_unseen_subfolder(sub: &Path) -> bool {
+  pub fn make_unseen_subfolder(sub: &Path) {
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let readable = || fs::set_permissions(sub, fs::Permissions::from_mode(0o755)).expect("the subfolder readable");
     fs::DirBuilder::new()
       .mode(0o000)
       .create(sub)
       .expect("a subfolder no one may read");
-    let unseen = fs::read_dir(sub).is_err();
-    if unseen {
-      thread::sleep(INTERVAL.saturating_mul(3));
+    if fs::read_dir(sub).is_ok() {
+      readable();
+      panic!("this user may read a folder of mode 0, as root may: run the suite as a non-root user");
     }
-    fs::set_permissions(sub, fs::Permissions::from_mode(0o755)).expect("the subfolder readable");
-    unseen
+    thread::sleep(INTERVAL.saturating_mul(3));
+    readable();
   }
 
   /// The path the watcher reports for the view `name` under `views`, as [`report_due`] takes it:

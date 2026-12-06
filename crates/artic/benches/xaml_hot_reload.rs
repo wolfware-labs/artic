@@ -48,11 +48,11 @@
 // Each bench checks once, before it's timed, the idle settle that it hands `on_reload` nothing and
 // each reload that it hands it the card once, or every card once after a rescan, the rescan on
 // Linux and Android that a view written in a subfolder the watcher didn't watch then reloads
-// (`testing::make_unseen_subfolder`, unchecked for a user who may read a folder of mode 0, as root
-// may) and elsewhere that it hands `on_reload` nothing, the held runner's drop that the card no
-// longer reloads and the unheld one's that it still does, the debounce that no file is due before its
-// interval and every one is after it, the event that one view changed, and the rescan and the
-// folder renamed in that every view did.
+// (`testing::make_unseen_subfolder`, which needs a non-root user) and elsewhere that it hands
+// `on_reload` nothing, the held runner's drop that the card no longer reloads and the unheld one's
+// that it still does, the debounce that no file is due before its interval and every one is after
+// it, the event that one view changed, and the rescan and the folder renamed in that every view
+// did.
 
 use artic::core::tree::UiTree;
 use artic::element::Application;
@@ -228,16 +228,11 @@ fn rewatch(c: &mut Criterion) {
 
 /// The check that a rescan watches the folder again: a subfolder `sub` the watcher doesn't watch is
 /// made, the rescan sent and settled, then a view written in it reaches `on_reload` within two
-/// seconds. When the user may read a folder of mode 0, as root may, the subfolder can't be hidden
-/// from the watcher, and the check falls back to the rescan reloading nothing.
+/// seconds.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn watched_again(sub: PathBuf) -> Check {
   Box::new(move |step, settle, heard| {
-    if !testing::make_unseen_subfolder(&sub) {
-      eprintln!("rewatch: the folder watched again isn't checked, since this user may read a folder of mode 0");
-      reloading("rewatch", 0)(step, settle, heard);
-      return;
-    }
+    testing::make_unseen_subfolder(&sub);
     step();
     settle();
     std::fs::write(sub.join("card.xaml"), BORDER).expect("a view file");
