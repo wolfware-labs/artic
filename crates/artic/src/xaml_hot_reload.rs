@@ -58,8 +58,9 @@ impl HotReload {
   /// replaced it while that app ran. One started while an app runs that replaces none of those, as
   /// by an event handler of an app whose build closure started none, is held by no runner: it lasts
   /// until a later call replaces it. One started outside any app, as in `main` before `run`, is
-  /// held by the runner of the next app run on the thread. These rules assume one app at a time on
-  /// the UI thread.
+  /// held by the runner of the next app run on the thread. One app runs at a time: an app run while
+  /// another's runner lives is refused before its build closure runs, so it starts no service and
+  /// takes no hold.
   ///
   /// A link in `dir` to a file outside it is a view, but on Linux, macOS and Windows a save to that
   /// file doesn't hot reload: the OS reports the write against the file's own folder, which isn't

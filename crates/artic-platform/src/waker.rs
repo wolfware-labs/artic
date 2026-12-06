@@ -1,7 +1,8 @@
 //! Waking a host's loop from another thread.
 
+use artic_core::dispatcher::{Dispatcher, WakeHook, WakeTaken};
 use std::fmt::{Debug, Formatter, Result};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// Wakes a host's loop from any thread, so it calls
 /// [`AppHandler::woken`](crate::AppHandler::woken) there.
@@ -27,6 +28,43 @@ impl Waker {
 impl Debug for Waker {
   fn fmt(&self, formatter: &mut Formatter<'_>) -> Result {
     formatter.write_str("Waker")
+  }
+}
+
+/// The dispatcher's wake hook, claimed before a host starts, so the app that will run on this thread
+/// has it before anything of the app is built.
+///
+/// [`Runner::hold_wake`](crate::Runner::hold_wake) gives the claim to the app's runner, which hands
+/// it the host's [`Waker`] when the loop starts. Until then a post from another thread wakes no one,
+/// and its task waits for the start, whose first drain runs it. Dropping the claim, or the runner
+/// that holds it, removes the hook.
+#[derive(Debug)]
+pub struct WakeClaim {
+  _hook: WakeHook,
+  waker: Arc<Mutex<Option<Waker>>>,
+}
+
+impl WakeClaim {
+  /// Claims the wake hook for the current thread.
+  ///
+  /// # Errors
+  ///
+  /// [`WakeTaken`] while another hook is installed, from any thread, such as another app's runner.
+  pub fn take() -> std::result::Result<WakeClaim, WakeTaken> {
+    let waker = Arc::new(Mutex::new(None::<Waker>));
+    let forward = Arc::clone(&waker);
+    let hook = Dispatcher::set_wake(move || {
+      let waker = forward.lock().unwrap_or_else(PoisonError::into_inner).clone();
+      if let Some(waker) = waker {
+        waker.wake();
+      }
+    })?;
+    Ok(WakeClaim { _hook: hook, waker })
+  }
+
+  /// Makes `waker` the one each post wakes from now on.
+  pub(crate) fn connect(&self, waker: Waker) {
+    *self.waker.lock().unwrap_or_else(PoisonError::into_inner) = Some(waker);
   }
 }
 

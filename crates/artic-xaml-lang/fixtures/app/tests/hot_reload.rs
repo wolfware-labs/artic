@@ -825,14 +825,35 @@ impl<F: FnOnce(Box<dyn AppHandler>)> Host for Scripted<F> {
   }
 }
 
-/// Runs an app whose build closure calls `build`, then makes an application its root, on a host
-/// that hands it to `script`; the app's runner drops with the app.
-fn run_app(build: impl FnOnce(&mut UiTree) + 'static, script: impl FnOnce(Box<dyn AppHandler>) + 'static) {
-  let app = artic::App::new(move |tree| {
+/// An app whose build closure calls `build`, then makes an application its root.
+fn app_building(build: impl FnOnce(&mut UiTree) + 'static) -> artic::App {
+  artic::App::new(move |tree| {
     build(tree);
     Application::new().build(tree)
+  })
+}
+
+/// Runs an app whose build closure calls `build` on a host that hands it to `script`; the app's
+/// runner drops with the app.
+fn run_app(build: impl FnOnce(&mut UiTree) + 'static, script: impl FnOnce(Box<dyn AppHandler>) + 'static) {
+  artic::run(Scripted { script }, Blank, app_building(build)).expect("the run ends");
+}
+
+/// Runs an app whose build closure would call `build`, while another app's runner lives, and checks
+/// that the run returns `Error::WakeTaken` without running the build closure or starting the host.
+fn assert_run_refused(build: impl FnOnce(&mut UiTree) + 'static) {
+  let built = Rc::new(Cell::new(false));
+  let ran = Rc::clone(&built);
+  let app = app_building(move |tree| {
+    ran.set(true);
+    build(tree);
   });
-  artic::run(Scripted { script }, Blank, app).expect("the run ends");
+  let script = |_: Box<dyn AppHandler>| panic!("the refused app's host started");
+
+  let result = artic::run(Scripted { script }, Blank, app);
+
+  assert!(matches!(result, Err(artic::Error::WakeTaken(_))), "{result:?}");
+  assert!(!built.get(), "the refused app's build closure ran");
 }
 
 /// Starts hot reload on `views`, with an `on_reload` that frees the view it loaded and starts hot
@@ -926,51 +947,52 @@ fn run_kept_watching(views: &Path) -> Box<dyn AppHandler> {
   })
 }
 
-// Only the runner of an app that started hot reload holds it: with two apps kept on the thread, the
-// runner of the later one, which started none, leaves the earlier one's service when it drops, and
-// the earlier runner still ends it.
+// An app run while another app's runner lives is refused before it builds: the live app's hot
+// reload survives the refusal, and the live app's runner still ends it when it drops.
 #[test]
-fn a_runner_of_an_app_that_started_no_hot_reload_leaves_it_alone() {
+fn a_refused_app_leaves_the_live_apps_hot_reload_alone() {
   let _turn = wake_turn();
   let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
   let first = run_kept_watching(&views);
 
-  drop(run_kept(|_| {}));
+  assert_run_refused(|_| {});
   let kept = login_status();
   drop(first);
 
   assert_eq!((kept.as_str(), login_status().as_str()), ("From file", COMPILED));
 }
 
-// The same when the earlier app's `on_reload` started hot reload again while it ran: the new service
-// stays with the runner that held the one it replaced, not with the next app's.
+// The same when the live app's `on_reload` started hot reload again while it ran: the new service
+// survives the refusal and stays with the runner that held the one it replaced.
 #[test]
-fn hot_reload_restarted_by_on_reload_stays_with_its_runner() {
+fn a_refused_app_leaves_hot_reload_restarted_by_on_reload_alone() {
   let _turn = wake_turn();
   let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
   let watched = views.clone();
   let mut first = run_kept(move |_| start_restarting(&watched, Rc::default()));
   mark_login_due(&views, first.as_mut());
 
-  drop(run_kept(|_| {}));
+  assert_run_refused(|_| {});
   let kept = login_status();
   drop(first);
 
   assert_eq!((kept.as_str(), login_status().as_str()), ("From file", COMPILED));
 }
 
-// A later app that starts hot reload again takes the hold: the earlier app's runner leaves the later
-// one's service when it drops, and the later runner ends it.
+// A refused app whose build closure would start hot reload on a folder of its own starts none, so
+// it neither replaces the live app's service nor takes its hold: the live app's runner ends it.
 #[test]
-fn an_earlier_runner_leaves_a_later_runners_hot_reload_alone() {
+fn a_refused_app_that_would_start_hot_reload_starts_none() {
   let _turn = wake_turn();
   let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+  let (_other_root, other) = folder(&[("signin.xaml", login("From the refused app"))]);
   let first = run_kept_watching(&views);
-  let second = run_kept_watching(&views);
 
-  drop(first);
+  assert_run_refused(move |_| {
+    start(&other);
+  });
   let kept = login_status();
-  drop(second);
+  drop(first);
 
   assert_eq!((kept.as_str(), login_status().as_str()), ("From file", COMPILED));
 }

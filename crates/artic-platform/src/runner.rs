@@ -3,9 +3,9 @@
 
 use crate::{
   Accessibility, AppHandler, Axes, Error, FrameServices, FrameStats, Hooks, HostContext, HostEvent, LogicalSize, Pipeline,
-  SurfaceInfo, SurfaceLoss, Waker, WindowDesc,
+  SurfaceInfo, SurfaceLoss, WakeClaim, Waker, WindowDesc,
 };
-use artic_core::dispatcher::{Dispatcher, WakeHook};
+use artic_core::dispatcher::{Dispatcher, WakeTaken};
 use artic_core::reactive::flush_effects;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_element::{Chrome, Desktop, ElementTypes, Surface};
@@ -35,7 +35,7 @@ pub struct Runner<R> {
   checked: Option<u64>,
   spare: Vec<Spare>,
   lost: HashSet<NodeId>,
-  wake: Option<WakeHook>,
+  wake: Option<WakeClaim>,
 }
 
 /// What the runner lends every surface's pipeline: one element table and one text engine.
@@ -185,6 +185,20 @@ impl<R: Renderer> Runner<R> {
   /// The hooks each frame runs.
   pub fn hooks(&mut self) -> &mut Hooks {
     &mut self.hooks
+  }
+
+  /// Gives the runner the wake hook `claim` holds, claimed before the app was built, so the runner
+  /// hands it the host's waker when the loop starts instead of claiming the hook then.
+  pub fn hold_wake(&mut self, claim: WakeClaim) {
+    self.wake = Some(claim);
+  }
+
+  pub(crate) fn claim_wake(&mut self) -> Result<&WakeClaim, WakeTaken> {
+    let claim = match self.wake.take() {
+      Some(claim) => claim,
+      None => WakeClaim::take()?,
+    };
+    Ok(self.wake.insert(claim))
   }
 
   fn drain() {
@@ -438,14 +452,14 @@ impl<R: Renderer> Runner<R> {
         }
         None
       }
-      error => self.fail(cx, Error::Render(error)),
+      error => Some(self.fail(cx, Error::Render(error))),
     }
   }
 
-  fn fail(&mut self, cx: &mut dyn HostContext, error: Error) -> Option<Error> {
+  fn fail(&mut self, cx: &mut dyn HostContext, error: Error) -> Error {
     self.report(&error);
     cx.exit();
-    Some(error)
+    error
   }
 
   fn report(&mut self, error: &Error) {
@@ -456,17 +470,6 @@ impl<R: Renderer> Runner<R> {
 
   pub(crate) fn accepts(&self, kind: TargetKind) -> bool {
     self.renderer.accepts(kind)
-  }
-
-  pub(crate) fn start(&mut self, cx: &mut dyn HostContext, waker: Waker) -> Option<Error> {
-    match Dispatcher::set_wake(move || waker.wake()) {
-      Ok(hook) => {
-        self.wake = Some(hook);
-        self.settle(cx);
-        None
-      }
-      Err(taken) => self.fail(cx, Error::WakeTaken(taken)),
-    }
   }
 
   pub(crate) fn render_frame(
@@ -498,7 +501,12 @@ impl<R: Renderer> Runner<R> {
 
 impl<R: Renderer> AppHandler for Runner<R> {
   fn started(&mut self, cx: &mut dyn HostContext, waker: Waker) {
-    self.start(cx, waker);
+    match self.claim_wake().map(|claim| claim.connect(waker)) {
+      Ok(()) => self.settle(cx),
+      Err(taken) => {
+        self.fail(cx, Error::WakeTaken(taken));
+      }
+    }
   }
 
   fn woken(&mut self, cx: &mut dyn HostContext) {

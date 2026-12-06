@@ -29,5 +29,9 @@ static_assertions.workspace = true
 name = "settle"
 harness = false
 
+[[bench]]
+name = "wake"
+harness = false
+
 [lints]
 workspace = true
