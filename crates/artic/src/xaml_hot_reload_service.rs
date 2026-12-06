@@ -11,11 +11,14 @@
 //! [`INTERVAL`], it posts a task with [`Dispatcher::post`] that records the file as due; the
 //! runner's after-drain hook, [`reload_due`], then loads each due file into the tree and hands the
 //! result to the app's `on_reload`. A folder that appears under the folder, created or renamed
-//! there, counts each view under it as written, since the watcher names only the folder. When the
-//! watcher asks for a rescan, since it lost events, every view under the folder counts as written,
-//! so each loads again and its code type is mapped afresh; where the watcher watches folder by
-//! folder ([`REWATCH_ON_RESCAN`]), the thread first posts [`rewatch`] through [`on_rescan`], which
-//! watches the folder again, since a subfolder made meanwhile may be unwatched.
+//! there, waits like a file, and once due counts each view under it as written, since the watcher
+//! names only the folder: scanned then, it holds the views written into it before the watcher
+//! watched it, as on Linux, whose watcher watches a new folder only after reporting it. When the
+//! watcher asks for a rescan, since it lost events, the folder waits the same way, and every view
+//! under it counts as written, so each loads again and its code type is mapped afresh; where the
+//! watcher watches folder by folder ([`REWATCH_ON_RESCAN`]), the thread first posts [`rewatch`]
+//! through [`on_rescan`], which watches the folder again, since a subfolder made meanwhile may be
+//! unwatched.
 
 use super::Reload;
 use crate::view::{Diagnostics, LoadedView, RegistryError, SourceId, SourceMap, TypeInfo};
@@ -31,7 +34,7 @@ use artic_render::Renderer;
 use notify::event::{ModifyKind, RenameMode};
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -536,10 +539,11 @@ pub fn on_rescan() {
   }
 }
 
-/// The watcher thread of the folder `dir`: debounces the changed view files of `events` and hands
-/// each due one to `post`, which posts it to the UI thread, until the watcher is dropped. A rescan
-/// calls `rewatch` at once, the service's [`on_rescan`], so the folder is watched again before the
-/// views the rescan counts are due. An error the watcher reports is logged as a warning, since
+/// The watcher thread of the folder `dir`: debounces the changed view files and the folders that
+/// appeared of `events`, and hands each due view, every view under a due folder included
+/// ([`due_views`]), to `post`, which posts it to the UI thread, until the watcher is dropped. A
+/// rescan calls `rewatch` at once, the service's [`on_rescan`], so the folder is watched again before
+/// the views the rescan counts are due. An error the watcher reports is logged as a warning, since
 /// changes may have been missed.
 pub fn watch(dir: &Path, events: &Receiver<notify::Result<Event>>, mut post: impl FnMut(PathBuf), mut rewatch: impl FnMut()) {
   #[cfg(feature = "testing")]
@@ -568,20 +572,21 @@ pub fn watch(dir: &Path, events: &Receiver<notify::Result<Event>>, mut post: imp
       Err(RecvTimeoutError::Timeout) => {}
       Err(RecvTimeoutError::Disconnected) => return,
     }
-    for file in debounce.take_due(Instant::now()) {
+    for file in due_views(debounce.take_due(Instant::now())) {
       post(file);
     }
   }
 }
 
-/// The `.xaml` files `event` created, wrote or renamed to; removals, renames away and metadata
-/// changes don't count. A rename whose side is unknown, as macOS reports each one, counts both
-/// paths: the one renamed away is no longer a file when it's due, and isn't loaded. A folder created
-/// or renamed to counts every view under it, as nothing reports the views it brings; one only
-/// written to, as Windows reports a folder whose entries changed, counts none. A rescan, which
-/// the watcher asks for once it has lost events, as when its queue overflowed, counts every view
-/// under `dir`, the watched folder, so each loads again and maps its code type afresh; [`watch`]
-/// asks for the folder to be watched again on a rescan, apart from this.
+/// The `.xaml` files `event` created, wrote or renamed to, and the folders it created or renamed
+/// to; removals, renames away and metadata changes don't count. A rename whose side is unknown, as
+/// macOS reports each one, counts both paths: the one renamed away is no longer a file when it's
+/// due, and isn't loaded. A folder counts because nothing reports the views it brings, which
+/// [`due_views`] lists once it's due; one only written to, as Windows reports a folder whose entries
+/// changed, doesn't, even when it's named as a view, and a link to a folder isn't followed. A
+/// rescan, which the watcher asks for once it has lost events, as when its queue overflowed, counts
+/// `dir`, the watched folder, so every view under it loads again and maps its code type afresh;
+/// [`watch`] asks for the folder to be watched again on a rescan, apart from this.
 pub fn changed_views(dir: &Path, event: Event) -> impl Iterator<Item = PathBuf> {
   let (paths, appeared) = match event.kind {
     _ if event.need_rescan() => (vec![dir.to_path_buf()], true),
@@ -590,19 +595,29 @@ pub fn changed_views(dir: &Path, event: Event) -> impl Iterator<Item = PathBuf> 
     EventKind::Modify(ModifyKind::Name(RenameMode::Both)) => (event.paths.into_iter().skip(1).collect(), true),
     _ => (Vec::new(), false),
   };
-  paths.into_iter().flat_map(move |path| {
-    if appeared && is_folder(&path) {
-      find_views(&path)
-    } else if is_view(&path) {
-      vec![path]
+  paths.into_iter().filter(move |path| {
+    if appeared {
+      is_view(path) || is_folder(path)
     } else {
-      Vec::new()
+      is_view(path) && !is_folder(path)
     }
   })
 }
 
-/// The changed files the watcher thread waits on, each until 100 ms have passed since its last
-/// change.
+/// The view files that the paths `due` names, in path order: each file as it is, and every view
+/// under each folder, as the start scan lists them, read now, so a view written into the folder
+/// after the watcher named it, and before the watcher watched it, counts. A view named on its own
+/// and under a folder counts once.
+pub fn due_views(due: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+  let views: BTreeSet<PathBuf> = due
+    .into_iter()
+    .flat_map(|path| if is_folder(&path) { find_views(&path) } else { vec![path] })
+    .collect();
+  views.into_iter().collect()
+}
+
+/// The changed files and appeared folders the watcher thread waits on, each until 100 ms have passed
+/// since its last change.
 #[derive(Debug, Default)]
 pub struct Debounce {
   due: HashMap<PathBuf, Instant>,
@@ -628,9 +643,9 @@ impl Debounce {
 }
 
 /// The service's parts, for the facade's own tests and benches and an app's: the watcher thread's,
-/// what it calls on a rescan and the task that posts, the folder it watches, the path it reports for
-/// a view, the after-drain hook, how many watcher threads run, and the log lines a thread wrote. Not
-/// part of the stable API.
+/// with the views its due paths name, what it calls on a rescan and the task that posts, the folder
+/// it watches, the path it reports for a view, the after-drain hook, how many watcher threads run,
+/// and the log lines a thread wrote. Not part of the stable API.
 #[cfg(feature = "testing")]
 pub mod testing {
   use super::{NamespaceMap, Reload, Renderer, Runner, UiTree, start_service};
@@ -641,7 +656,7 @@ pub mod testing {
   use std::sync::{Mutex, Once, PoisonError};
   use std::thread::{self, ThreadId};
 
-  pub use super::{Debounce, changed_views, mark_due, on_rescan, reload_due, rewatch, watch};
+  pub use super::{Debounce, changed_views, due_views, mark_due, on_rescan, reload_due, rewatch, watch};
 
   /// Starts hot reload as [`HotReload::start`](crate::xaml::HotReload::start) does, in every build: the
   /// benches run in the `bench` profile, which has no debug assertions.
@@ -881,21 +896,14 @@ mod tests {
     assert_eq!(changed(EventKind::Other, &["a.xaml"]), Vec::<PathBuf>::new());
   }
 
-  // A rescan, which the watcher asks for once it has lost events, names no path and counts every
-  // view under the folder, in its subfolders too, as the start scan finds them.
+  // A rescan, which the watcher asks for once it has lost events, names no path and counts the
+  // watched folder.
   #[test]
-  fn a_rescan_counts_every_view_under_the_folder() {
+  fn a_rescan_counts_the_folder() {
     let views = tempfile::tempdir().expect("a views folder");
-    fs::create_dir(views.path().join("sub")).expect("a subfolder");
-    for name in ["a.xaml", "notes.txt", "sub/b.xaml"] {
-      fs::write(views.path().join(name), "").expect("a file");
-    }
     let rescan = Event::new(EventKind::Other).set_flag(Flag::Rescan);
 
-    assert_eq!(
-      changed_views(views.path(), rescan).collect::<Vec<_>>(),
-      [views.path().join("a.xaml"), views.path().join("sub/b.xaml")]
-    );
+    assert_eq!(changed_views(views.path(), rescan).collect::<Vec<_>>(), [views.path()]);
   }
 
   /// A temporary views folder holding the folder `cards`, with a view in its subfolder `sub` and a
@@ -911,11 +919,11 @@ mod tests {
   }
 
   // A folder renamed into the folder, as Linux reports one moved in and the new side of one renamed
-  // there, and as macOS reports a rename, counts every view under it, in its subfolders too; a
-  // folder only written to, as Windows reports one whose entries changed, counts none.
+  // there, and as macOS reports a rename, counts; a folder only written to, as Windows reports one
+  // whose entries changed, doesn't, even when it's named as a view.
   #[test]
-  fn a_folder_renamed_in_counts_every_view_under_it() {
-    let (views, cards, view) = folder_of_views();
+  fn a_folder_renamed_in_counts() {
+    let (views, cards, _) = folder_of_views();
     let renamed = |mode, paths: Vec<PathBuf>| {
       let event = paths
         .into_iter()
@@ -923,24 +931,45 @@ mod tests {
       changed_views(views.path(), event).collect::<Vec<_>>()
     };
     let gone = views.path().join("old");
+    let named_as_view = views.path().join("a.xaml");
+    fs::create_dir(&named_as_view).expect("a folder named as a view");
+    let written = |folder: &Path| {
+      changed_views(
+        views.path(),
+        Event::new(EventKind::Modify(ModifyKind::Any)).add_path(folder.to_path_buf()),
+      )
+      .collect::<Vec<_>>()
+    };
 
-    assert_eq!(renamed(RenameMode::To, vec![cards.clone()]), [view.as_path()]);
-    assert_eq!(renamed(RenameMode::Both, vec![gone.clone(), cards.clone()]), [view.as_path()]);
-    assert_eq!(renamed(RenameMode::Any, vec![gone, cards.clone()]), [view.as_path()]);
-    assert_eq!(renamed(RenameMode::From, vec![cards.clone()]), Vec::<PathBuf>::new());
+    assert_eq!(renamed(RenameMode::To, vec![cards.clone()]), [cards.as_path()]);
     assert_eq!(
-      changed_views(views.path(), Event::new(EventKind::Modify(ModifyKind::Any)).add_path(cards)).collect::<Vec<_>>(),
-      Vec::<PathBuf>::new()
+      renamed(RenameMode::Both, vec![gone.clone(), cards.clone()]),
+      [cards.as_path()]
     );
+    assert_eq!(renamed(RenameMode::Any, vec![gone, cards.clone()]), [cards.as_path()]);
+    assert_eq!(renamed(RenameMode::From, vec![cards.clone()]), Vec::<PathBuf>::new());
+    assert_eq!(written(&cards), Vec::<PathBuf>::new());
+    assert_eq!(written(&named_as_view), Vec::<PathBuf>::new());
   }
 
-  // A folder created in the folder counts every view under it, as one copied in is reported.
+  // A folder created in the folder counts, as one copied in is reported.
   #[test]
-  fn a_folder_created_in_counts_every_view_under_it() {
-    let (views, cards, view) = folder_of_views();
-    let created = Event::new(EventKind::Create(CreateKind::Folder)).add_path(cards);
+  fn a_folder_created_in_counts() {
+    let (views, cards, _) = folder_of_views();
+    let created = Event::new(EventKind::Create(CreateKind::Folder)).add_path(cards.clone());
 
-    assert_eq!(changed_views(views.path(), created).collect::<Vec<_>>(), [view]);
+    assert_eq!(changed_views(views.path(), created).collect::<Vec<_>>(), [cards]);
+  }
+
+  // A due folder counts every view under it, in its subfolders too, as the start scan finds them,
+  // and a due file counts as itself, removed or not; a view due on its own and under a due folder
+  // counts once, and all come in path order.
+  #[test]
+  fn a_due_folder_counts_every_view_under_it_once() {
+    let (views, cards, view) = folder_of_views();
+    let removed = views.path().join("a.xaml");
+
+    assert_eq!(due_views([removed.clone(), view.clone(), cards]), [removed, view]);
   }
 
   // A link to a folder made in the folder isn't followed, as the scan doesn't follow one: it counts

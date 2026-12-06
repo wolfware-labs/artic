@@ -20,7 +20,9 @@ use artic::controls::TextBlock;
 use artic::core::tree::{Handle, TreeKind, UiTree};
 use artic::element::Application;
 use artic::render::TargetKind;
-use artic::xaml::testing::{capture_logs, changed_views, logged, mark_due, reload_due, reported_path, watched_folder};
+use artic::xaml::testing::{
+  capture_logs, changed_views, due_views, logged, mark_due, reload_due, reported_path, watched_folder,
+};
 use artic::xaml::{HotReload, Reload, namespaces};
 use artic_platform::{AppHandler, Host, Waker};
 use artic_test::doubles::{Blank, Idle};
@@ -299,7 +301,8 @@ fn assert_removed_view_unmapped(views: &Path, file: &Path) {
 /// Marks every view under `views` due, as the watcher thread does once the watcher asks for a
 /// rescan, and runs the runner's after-drain hook on `tree`.
 fn rescan(tree: &mut UiTree, views: &Path) {
-  for file in changed_views(&watched_folder(views), Event::new(EventKind::Other).set_flag(Flag::Rescan)) {
+  let rescan = Event::new(EventKind::Other).set_flag(Flag::Rescan);
+  for file in due_views(changed_views(&watched_folder(views), rescan)) {
     mark_due(file);
   }
   reload_due(tree);

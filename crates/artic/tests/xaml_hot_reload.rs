@@ -172,6 +172,44 @@ fn the_watcher_thread_posts_due_views_warns_of_errors_and_ends_with_its_watcher(
   );
 }
 
+// A folder made in the folder is scanned once it's due, not when the watcher names it: a view
+// written into it after the watcher thread read the folder's event, before the watcher could name
+// the view, is posted once due.
+#[test]
+fn a_view_written_into_a_new_folder_before_it_is_due_is_posted() {
+  let (_root, views) = folder(&[]);
+  let watched = watched_folder(&views);
+  let cards = watched.join("cards");
+  std::fs::create_dir(&cards).expect("a new folder");
+  let (sender, events) = mpsc::sync_channel(0);
+  let (post, posted) = mpsc::channel();
+  let scanned = watched.clone();
+  thread::spawn(move || {
+    testing::watch(
+      &scanned,
+      &events,
+      |file| {
+        let _ = post.send(file);
+      },
+      || {},
+    );
+  });
+  sender
+    .send(Ok(Event::new(EventKind::Create(CreateKind::Folder)).add_path(cards.clone())))
+    .expect("the watcher thread's channel");
+  sender
+    .send(Ok(Event::new(EventKind::Other)))
+    .expect("the watcher thread reads the next event once it has handled the folder's");
+  std::fs::write(cards.join("a.xaml"), card(1)).expect("a view file");
+
+  let first = posted
+    .recv_timeout(DEADLINE)
+    .expect("the view is posted once the folder is due");
+  drop(sender);
+  let posted: Vec<PathBuf> = [first].into_iter().chain(posted.iter()).collect();
+  assert_eq!(posted, [cards.join("a.xaml")]);
+}
+
 // When the watcher asks for a rescan, as once its queue overflowed and it lost events, the watcher
 // thread posts a task that watches the folder again, at once, then every view under the folder, and
 // each loads once.
