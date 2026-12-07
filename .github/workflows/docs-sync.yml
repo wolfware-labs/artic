@@ -18,13 +18,20 @@ jobs:
     # docs-workaround (any close reason; the receiver refuses duplicates). A
     # docs-workaround label added after the issue closed counts too. A label
     # added before the close needs no second path: the closed event comes later.
+    # A self-close by an author who is not on the team is skipped here too, so
+    # an outsider's close never loads the bot key. The receiver's docsDecision
+    # stays the full rule; change it, this condition and CONTRIBUTING.md
+    # together.
     if: >-
-      (github.event.action == 'closed' &&
+      ((github.event.action == 'closed' &&
       (github.event.issue.state_reason == 'completed' ||
       contains(github.event.issue.labels.*.name, 'docs-workaround'))) ||
       (github.event.action == 'labeled' &&
       github.event.label.name == 'docs-workaround' &&
-      github.event.issue.state == 'closed')
+      github.event.issue.state == 'closed'))
+      && (github.event.sender.login != github.event.issue.user.login ||
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association) ||
+      contains(github.event.issue.labels.*.name, 'docs-workaround'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
