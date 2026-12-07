@@ -8,9 +8,8 @@
 //   cargo bench -p artic-platform --bench wake -- --save-baseline main
 //   cargo bench -p artic-platform --bench wake -- --baseline main
 //
-// Each bench takes and drops its own claim, since under CodSpeed each bench runs in a process of
-// its own, and checks once, before it's timed, that a batch runs every task and wakes the host once
-// per post.
+// Each bench takes and drops its own claim, so that it runs alone under a name filter, and checks
+// once, before it's timed, that a batch runs every task and wakes the host once per post.
 
 #[path = "../tests/common/mod.rs"]
 mod common;

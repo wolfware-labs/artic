@@ -17,7 +17,6 @@ jobs:
       - run: cargo llvm-cov --workspace --lcov # flagged
       - run: cargo tree -i linkme --depth 0 # flagged
       - run: cargo deny check # flagged
-      - run: cargo codspeed build -m simulation # flagged
       - run: cargo mutants --workspace # flagged
       - run: cargo bench # flagged
       - run: cargo fetch # flagged
@@ -92,7 +91,6 @@ jobs:
       - run: cargo --color $X fmt # flagged
       - run: cargo -Z$X version # flagged
       - run: cargo --config $X help # flagged
-      - run: cargo +$TC codspeed run # flagged
       - run: cargo +$TC machete # flagged
       # A word that may expand before the flag, which can move the flag past a `--`.
       - run: cargo +$TC test --locked # flagged
@@ -159,6 +157,6 @@ jobs:
       - run: cargo -Z "a&b" build # flagged
       - run: v=$(cargo -V) # flagged
       # An action input named `run`.
-      - uses: CodSpeedHQ/action@0000000000000000000000000000000000000000
+      - uses: example/action@0000000000000000000000000000000000000000
         with:
           run: cargo build # flagged

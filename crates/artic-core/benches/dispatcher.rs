@@ -8,8 +8,8 @@
 //   cargo bench -p artic-core --bench dispatcher -- --save-baseline main
 //   cargo bench -p artic-core --bench dispatcher -- --baseline main
 //
-// The bench installs its own wake hook, since under CodSpeed each bench runs in a process of its
-// own, and checks once, before it's timed, that a batch runs every task and wakes once per post.
+// The bench installs its own wake hook, so that it runs alone under a name filter, and checks once,
+// before it's timed, that a batch runs every task and wakes once per post.
 //
 // `set_wake` times what a runner pays for the hook over its life: installing a hook that holds a
 // waker's captures, and dropping it, which removes the hook and releases them. It checks once,
