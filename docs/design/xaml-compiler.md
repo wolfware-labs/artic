@@ -21,17 +21,17 @@ Generated code lives in the app crate, which depends on the `artic` facade, not 
 
 ```rust,ignore
 impl CratePaths {
-  /// Generated code reaches `krate` as `path`, such as `artic_controls` as `::artic::controls`.
-  /// A second call for the same crate replaces the first.
-  pub fn path(&mut self, krate: &str, path: &str);
-  /// The path for `krate`: the one set with `path`, or `::krate`.
-  pub fn path_of(&self, krate: &str) -> String;
-  /// Every crate given a path, in sorted order.
-  pub fn crates_named(&self) -> impl Iterator<Item = &str>;
-  /// Where generated code reaches the item at `rust_path`: its crate's path and the item's name.
-  pub fn item(&self, rust_path: &str) -> String;
-  /// Where generated code reaches `module`: its crate's path, then the rest of `module`.
-  pub fn module(&self, module: &str) -> String;
+    /// Generated code reaches `krate` as `path`, such as `artic_controls` as `::artic::controls`.
+    /// A second call for the same crate replaces the first.
+    pub fn path(&mut self, krate: &str, path: &str);
+    /// The path for `krate`: the one set with `path`, or `::krate`.
+    pub fn path_of(&self, krate: &str) -> String;
+    /// Every crate given a path, in sorted order.
+    pub fn crates_named(&self) -> impl Iterator<Item = &str>;
+    /// Where generated code reaches the item at `rust_path`: its crate's path and the item's name.
+    pub fn item(&self, rust_path: &str) -> String;
+    /// Where generated code reaches `module`: its crate's path, then the rest of `module`.
+    pub fn module(&self, module: &str) -> String;
 }
 ```
 
@@ -45,24 +45,24 @@ Text such as `Padding="4,8"` is parsed in the build script and written out as an
 ```rust,ignore
 /// A value that can write the Rust expression that builds it, for code generated at build time.
 pub trait ToRust {
-  /// Writes an expression that evaluates to this value.
-  fn to_rust(&self, out: &mut RustExpr);
+    /// Writes an expression that evaluates to this value.
+    fn to_rust(&self, out: &mut RustExpr);
 }
 
 /// The expression being written, and the paths generated code reaches crates by.
 pub struct RustExpr { /* text, and a crate -> path lookup */ }
 
 impl RustExpr {
-  /// Writes the path of an item at `path` in crate `krate`, such as `Thickness` in
-  /// `artic_layout`, as generated code reaches it: `::artic::layout::Thickness`.
-  pub fn type_path(&mut self, krate: &str, path: &str);
-  /// Writes `value` as a literal that reads back exactly: `4.0_f32`, `-0.0_f32`, `f32::NAN`,
-  /// `f32::INFINITY`.
-  pub fn f32(&mut self, value: f32);
-  /// Writes `text` as an escaped string literal.
-  pub fn str(&mut self, text: &str);
-  /// Writes Rust source as is, such as `::new(` or `, `.
-  pub fn raw(&mut self, source: &str);
+    /// Writes the path of an item at `path` in crate `krate`, such as `Thickness` in
+    /// `artic_layout`, as generated code reaches it: `::artic::layout::Thickness`.
+    pub fn type_path(&mut self, krate: &str, path: &str);
+    /// Writes `value` as a literal that reads back exactly: `4.0_f32`, `-0.0_f32`, `f32::NAN`,
+    /// `f32::INFINITY`.
+    pub fn f32(&mut self, value: f32);
+    /// Writes `text` as an escaped string literal.
+    pub fn str(&mut self, text: &str);
+    /// Writes Rust source as is, such as `::new(` or `, `.
+    pub fn raw(&mut self, source: &str);
 }
 ```
 
@@ -93,23 +93,23 @@ pub const CODE_TYPE: Option<&str> = None;
 /// The nodes of `login_view.xaml`: its root and one handle per named element.
 #[derive(Clone, Copy, Debug)]
 pub struct View {
-  /// The view's root.
-  pub root: Handle<::artic::controls::UserControl>,
-  /// The element named `email`.
-  pub email: Handle<::artic::controls::TextBox>,
+    /// The view's root.
+    pub root: Handle<::artic::controls::UserControl>,
+    /// The element named `email`.
+    pub email: Handle<::artic::controls::TextBox>,
 }
 
 /// Builds `login_view.xaml` in `tree` and returns its nodes.
 pub fn build(tree: &mut UiTree) -> View {
-  let __e0 = ::artic::controls::TextBox::new().placeholder("Email").build(tree);
-  let __e1 = ::artic::controls::Button::new().content("Sign in").build(tree);
-  let __e2 = ::artic::controls::StackPanel::new()
-    .spacing(8.0_f32)
-    .margin(::artic::layout::Thickness::uniform(16.0_f32))
-    .children([__e0.id(), __e1.id()])
-    .build(tree);
-  let __e3 = ::artic::controls::UserControl::new().child(__e2).build(tree);
-  View { root: __e3, email: __e0 }
+    let __e0 = ::artic::controls::TextBox::new().placeholder("Email").build(tree);
+    let __e1 = ::artic::controls::Button::new().content("Sign in").build(tree);
+    let __e2 = ::artic::controls::StackPanel::new()
+        .spacing(8.0_f32)
+        .margin(::artic::layout::Thickness::uniform(16.0_f32))
+        .children([__e0.id(), __e1.id()])
+        .build(tree);
+    let __e3 = ::artic::controls::UserControl::new().child(__e2).build(tree);
+    View { root: __e3, email: __e0 }
 }
 ```
 
@@ -165,31 +165,31 @@ Rendering them as `file:line:col` lines in `cargo build` output is #51. Here `co
 ```rust,ignore
 /// Compiles one document of `language` to the Rust module body for it.
 pub fn compile_str(
-  sources: &SourceMap,
-  file: SourceId,
-  language: &(impl Language + ?Sized),
-  registry: &Registry,
-  paths: &CratePaths,
+    sources: &SourceMap,
+    file: SourceId,
+    language: &(impl Language + ?Sized),
+    registry: &Registry,
+    paths: &CratePaths,
 ) -> Result<String, Diagnostics>;
 
 /// Compiles every file with `extension` under `dir`, read as `language`, into `$OUT_DIR/views/`,
 /// for a build script.
 pub fn compile_dir(
-  dir: impl AsRef<Path>,
-  extension: Extension,
-  language: &(impl Language + ?Sized),
-  paths: &CratePaths,
+    dir: impl AsRef<Path>,
+    extension: Extension,
+    language: &(impl Language + ?Sized),
+    paths: &CratePaths,
 ) -> Result<(), CompileError>;
 
 /// Compiles every file with `extension` under `dir`, read as `language`, into `out`, mirroring the
 /// layout, and returns the views read, sorted.
 pub fn compile_into(
-  dir: &Path,
-  out: &Path,
-  extension: Extension,
-  language: &(impl Language + ?Sized),
-  registry: &Registry,
-  paths: &CratePaths,
+    dir: &Path,
+    out: &Path,
+    extension: Extension,
+    language: &(impl Language + ?Sized),
+    registry: &Registry,
+    paths: &CratePaths,
 ) -> Result<Vec<PathBuf>, CompileError>;
 ```
 
@@ -204,15 +204,15 @@ A build script reaches them through the facade: `artic::view::compile_dir(dir, X
 ## The build script
 
 ```rust,ignore
-// The app's build.rs. artic (feature "xaml-compiler") and acme_controls are build-dependencies, so the
-// compiler's registry has their types, and also normal dependencies, since the generated code compiles
-// in the app and names them.
+// The app's build.rs. artic (feature "xaml-compiler") and acme_controls are build-dependencies, so
+// the compiler's registry has their types, and also normal dependencies, since the generated code
+// compiles in the app and names them.
 use acme_controls as _;
 
 fn main() {
-  let mut namespaces = artic::xaml::namespaces();
-  namespaces.alias("https://acme.com/ui", &["acme_controls"]);
-  artic::xaml::compile_dir("src/views", &namespaces).unwrap_or_else(|error| error.exit());
+    let mut namespaces = artic::xaml::namespaces();
+    namespaces.alias("https://acme.com/ui", &["acme_controls"]);
+    artic::xaml::compile_dir("src/views", &namespaces).unwrap_or_else(|error| error.exit());
 }
 ```
 

@@ -7,15 +7,15 @@ A layout test builds a tree with no window and no GPU, runs `LayoutManager`, and
 ```rust,ignore
 #[test]
 fn stack_puts_children_top_to_bottom() {
-  let mut layout = Headless::new();
-  let first = layout.add("first", Fixed::new(100.0, 20.0));
-  let second = layout.add("second", Fixed::new(80.0, 30.0));
-  let root = layout.parent("stack", Stack::new(), &[first, second]);
+    let mut layout = Headless::new();
+    let first = layout.add("first", Fixed::new(100.0, 20.0));
+    let second = layout.add("second", Fixed::new(80.0, 30.0));
+    let root = layout.parent("stack", Stack::new(), &[first, second]);
 
-  layout.run(root, Size::new(400.0, 300.0), 1.0);
+    layout.run(root, Size::new(400.0, 300.0), 1.0);
 
-  layout.assert_desired(root, Size::new(100.0, 50.0));
-  layout.assert_rect(second, Rect::new(0.0, 20.0, 400.0, 30.0));
+    layout.assert_desired(root, Size::new(100.0, 50.0));
+    layout.assert_rect(second, Rect::new(0.0, 20.0, 400.0, 30.0));
 }
 ```
 
@@ -27,15 +27,15 @@ The helpers live in `artic_test::layout`. The module imports `artic-core`, `arti
 pub struct Headless { /* tree, manager, element types, labels */ }
 
 impl Headless {
-  pub fn new() -> Headless;
-  pub fn add(&mut self, label: &str, object: impl Object) -> NodeId;
-  pub fn parent(&mut self, label: &str, object: impl Object, children: &[NodeId]) -> NodeId;
-  pub fn tree(&mut self) -> &mut UiTree;
-  pub fn manager(&mut self) -> &mut LayoutManager;
-  pub fn set_snap(&mut self, snap: bool);
-  pub fn run(&mut self, root: NodeId, available: Size, scale: f32) -> LayoutStats;
-  pub fn label(&self, node: NodeId) -> String;
-  pub fn record(&mut self, node: NodeId) -> Vec<Command>;
+    pub fn new() -> Headless;
+    pub fn add(&mut self, label: &str, object: impl Object) -> NodeId;
+    pub fn parent(&mut self, label: &str, object: impl Object, children: &[NodeId]) -> NodeId;
+    pub fn tree(&mut self) -> &mut UiTree;
+    pub fn manager(&mut self) -> &mut LayoutManager;
+    pub fn set_snap(&mut self, snap: bool);
+    pub fn run(&mut self, root: NodeId, available: Size, scale: f32) -> LayoutStats;
+    pub fn label(&self, node: NodeId) -> String;
+    pub fn record(&mut self, node: NodeId) -> Vec<Command>;
 }
 ```
 
@@ -51,10 +51,11 @@ impl Headless {
 pub const TOLERANCE: f32 = 0.001;
 
 impl Headless {
-  #[track_caller] pub fn assert_desired(&self, node: NodeId, expected: Size);
-  #[track_caller] pub fn assert_desired_within(&self, node: NodeId, expected: Size, tolerance: f32);
-  #[track_caller] pub fn assert_rect(&self, node: NodeId, expected: Rect);
-  #[track_caller] pub fn assert_rect_within(&self, node: NodeId, expected: Rect, tolerance: f32);
+    #[track_caller] pub fn assert_desired(&self, node: NodeId, expected: Size);
+    #[track_caller]
+    pub fn assert_desired_within(&self, node: NodeId, expected: Size, tolerance: f32);
+    #[track_caller] pub fn assert_rect(&self, node: NodeId, expected: Rect);
+    #[track_caller] pub fn assert_rect_within(&self, node: NodeId, expected: Rect, tolerance: f32);
 }
 ```
 
@@ -83,8 +84,8 @@ Both are elements that draw nothing, made so by `artic_test::layout_element!`, w
 
 ```rust,ignore
 pub mod strategy {
-  pub fn available() -> impl Strategy<Value = Size>;
-  pub fn scale() -> impl Strategy<Value = f32>;
+    pub fn available() -> impl Strategy<Value = Size>;
+    pub fn scale() -> impl Strategy<Value = f32>;
 }
 ```
 
@@ -95,9 +96,9 @@ pub mod strategy {
 pub struct Invariants { /* contained: bool */ }
 
 impl Invariants {
-  pub fn contained(self) -> Invariants;
-  #[track_caller]
-  pub fn assert(&self, layout: &mut Headless, root: NodeId, available: Size, scale: f32);
+    pub fn contained(self) -> Invariants;
+    #[track_caller]
+    pub fn assert(&self, layout: &mut Headless, root: NodeId, available: Size, scale: f32);
 }
 ```
 
@@ -112,21 +113,21 @@ Containment is opt-in because some layouts break it on purpose: a negative margi
 
 ```rust,ignore
 proptest! {
-  #[test]
-  fn layout_invariants_hold(
-    sizes in vec((0.0..500.0f32, 0.0..500.0f32), 0..6),
-    available in strategy::available(),
-    scale in strategy::scale(),
-  ) {
-    let mut layout = Headless::new();
-    let children: Vec<_> = sizes
-      .iter()
-      .enumerate()
-      .map(|(index, (w, h))| layout.add(&format!("child {index}"), Fixed::new(*w, *h)))
-      .collect();
-    let root = layout.parent("stack", Stack::new(), &children);
-    Invariants::default().assert(&mut layout, root, available, scale);
-  }
+    #[test]
+    fn layout_invariants_hold(
+        sizes in vec((0.0..500.0f32, 0.0..500.0f32), 0..6),
+        available in strategy::available(),
+        scale in strategy::scale(),
+    ) {
+        let mut layout = Headless::new();
+        let children: Vec<_> = sizes
+            .iter()
+            .enumerate()
+            .map(|(index, (w, h))| layout.add(&format!("child {index}"), Fixed::new(*w, *h)))
+            .collect();
+        let root = layout.parent("stack", Stack::new(), &children);
+        Invariants::default().assert(&mut layout, root, available, scale);
+    }
 }
 ```
 
