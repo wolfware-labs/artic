@@ -10,23 +10,23 @@ struct Telemetry;
 static TELEMETRY: TypeInfo = TypeInfo::node("Telemetry", "telemetry::Telemetry", |_| false);
 
 impl UiType for Telemetry {
-  const TYPE_INFO: &'static TypeInfo = &TELEMETRY;
+    const TYPE_INFO: &'static TypeInfo = &TELEMETRY;
 }
 
 impl Object for Telemetry {
-  fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
 }
 
 impl FromUiObject for Telemetry {
-  fn from_object(tree: &mut UiTree, object: NodeId) -> Result<Telemetry, ValueError> {
-    drop(tree.take(object));
-    Ok(Telemetry)
-  }
+    fn from_object(tree: &mut UiTree, object: NodeId) -> Result<Telemetry, ValueError> {
+        drop(tree.take(object));
+        Ok(Telemetry)
+    }
 }
 
 impl Written for Telemetry {
-  type As = AsObject;
-  type FromObject = TakesObject;
+    type As = AsObject;
+    type FromObject = TakesObject;
 }
 
 #[derive(Debug, UiType)]

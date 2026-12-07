@@ -13,8 +13,8 @@ pub struct InputEvent {}
 
 #[cfg(test)]
 mod tests {
-  use super::*;
-  use static_assertions::assert_impl_all;
+    use super::*;
+    use static_assertions::assert_impl_all;
 
-  assert_impl_all!(InputEvent: Clone, Default, Send, Sync);
+    assert_impl_all!(InputEvent: Clone, Default, Send, Sync);
 }

@@ -1,5 +1,5 @@
 error: `#[ui]` makes this field a collection of children, and only the content can be one: mark it `#[ui(content)]`, or make it a `Property` field
- --> tests/ui/ui_on_plain_field.rs:6:9
+ --> tests/ui/ui_on_plain_field.rs:6:11
   |
-6 |   text: String,
-  |         ^^^^^^
+6 |     text: String,
+  |           ^^^^^^

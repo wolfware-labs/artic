@@ -11,9 +11,9 @@ A brush is the paint behind `Background="#3B82F6"`, `BorderBrush="Red"` or a gra
 ```rust,ignore
 builder.fill(bounds, Color::STEEL_BLUE);
 builder.fill(bounds, LinearGradientBrush::new(
-  RelativePoint::relative(0.0, 0.0),
-  RelativePoint::relative(1.0, 0.0),
-  [GradientStop::new(0.0, Color::WHITE), GradientStop::new(1.0, Color::STEEL_BLUE)],
+    RelativePoint::relative(0.0, 0.0),
+    RelativePoint::relative(1.0, 0.0),
+    [GradientStop::new(0.0, Color::WHITE), GradientStop::new(1.0, Color::STEEL_BLUE)],
 ));
 ```
 
@@ -46,19 +46,19 @@ One struct per kind of brush, and `Brush` as the family a property holds:
 
 ```rust,ignore
 pub enum Brush {
-  Solid(SolidColorBrush),
-  Linear(LinearGradientBrush),
-  Radial(RadialGradientBrush),
+    Solid(SolidColorBrush),
+    Linear(LinearGradientBrush),
+    Radial(RadialGradientBrush),
 }
 
 pub struct SolidColorBrush { pub color: Color, pub opacity: f32 }
 pub struct LinearGradientBrush { pub start: RelativePoint, pub end: RelativePoint, pub stops: Arc<[GradientStop]>, pub opacity: f32 }
 pub struct RadialGradientBrush {
-  pub center: RelativePoint,
-  pub radius_x: RelativeScalar,
-  pub radius_y: RelativeScalar,
-  pub stops: Arc<[GradientStop]>,
-  pub opacity: f32,
+    pub center: RelativePoint,
+    pub radius_x: RelativeScalar,
+    pub radius_y: RelativeScalar,
+    pub stops: Arc<[GradientStop]>,
+    pub opacity: f32,
 }
 pub struct GradientStop { pub offset: f32, pub color: Color }
 ```

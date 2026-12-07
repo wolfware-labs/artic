@@ -57,14 +57,14 @@ Two types in one crate may share a name when their Rust paths differ, such as `m
 
 ```rust,ignore
 pub enum Lookup {
-  Found(&'static TypeInfo),
-  Ambiguous(Vec<&'static TypeInfo>),
-  Missing,
+    Found(&'static TypeInfo),
+    Ambiguous(Vec<&'static TypeInfo>),
+    Missing,
 }
 
 impl Registry {
-  pub fn type_by_name(&self, namespace: &str, name: &str) -> Lookup;
-  pub fn type_by_rust_path(&self, path: &str) -> Option<&'static TypeInfo>;
+    pub fn type_by_name(&self, namespace: &str, name: &str) -> Lookup;
+    pub fn type_by_rust_path(&self, path: &str) -> Option<&'static TypeInfo>;
 }
 ```
 
@@ -81,13 +81,13 @@ The XAML back ends that look types up, the loader and the compiler, weren't buil
 pub struct NamespaceMap { /* URI -> crate names */ }
 
 impl NamespaceMap {
-  /// Adds `crates` to what `uri` stands for. A crate it already stands for is kept once, so
-  /// declaring an alias twice changes nothing.
-  pub fn alias(&mut self, uri: &str, crates: &[&str]);
-  /// The crates `uri` stands for, or `None` for a URI nobody declared.
-  pub fn crates(&self, uri: &str) -> Option<&[String]>;
-  /// Every crate a URI stands for, each once and in sorted order.
-  pub fn crates_named(&self) -> impl Iterator<Item = &str>;
+    /// Adds `crates` to what `uri` stands for. A crate it already stands for is kept once, so
+    /// declaring an alias twice changes nothing.
+    pub fn alias(&mut self, uri: &str, crates: &[&str]);
+    /// The crates `uri` stands for, or `None` for a URI nobody declared.
+    pub fn crates(&self, uri: &str) -> Option<&[String]>;
+    /// Every crate a URI stands for, each once and in sorted order.
+    pub fn crates_named(&self) -> impl Iterator<Item = &str>;
 }
 ```
 

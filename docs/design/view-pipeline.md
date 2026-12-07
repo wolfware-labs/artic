@@ -44,79 +44,79 @@ Today's compiler reports a problem only where it looks: a property's value is re
 /// A view as its language wrote it: types looked up, members not yet checked.
 #[derive(Debug, Clone)]
 pub struct Document {
-  /// The view's root element.
-  pub root: Element,
+    /// The view's root element.
+    pub root: Element,
 }
 
 /// An element of the view.
 #[derive(Debug, Clone)]
 pub struct Element {
-  /// The element's type, or what the checker reports if it reaches the element.
-  pub ty: Result<TypeUse, Problem>,
-  /// Where the element is written.
-  pub span: Span,
-  /// Its members, in the language's member order: for XAML, attributes, then property elements,
-  /// then the content.
-  pub members: Vec<Member>,
+    /// The element's type, or what the checker reports if it reaches the element.
+    pub ty: Result<TypeUse, Problem>,
+    /// Where the element is written.
+    pub span: Span,
+    /// Its members, in the language's member order: for XAML, attributes, then property elements,
+    /// then the content.
+    pub members: Vec<Member>,
 }
 
 /// A type an element uses, and where the document reached it.
 #[derive(Debug, Clone)]
 pub struct TypeUse {
-  /// The type's descriptor.
-  pub info: &'static TypeInfo,
-  /// The module the document named the type in, such as `artic_controls::border`, or `None` when
-  /// the type is reached at its crate's root.
-  pub module: Option<String>,
-  /// Where the type's name is written.
-  pub span: Span,
+    /// The type's descriptor.
+    pub info: &'static TypeInfo,
+    /// The module the document named the type in, such as `artic_controls::border`, or `None` when
+    /// the type is reached at its crate's root.
+    pub module: Option<String>,
+    /// Where the type's name is written.
+    pub span: Span,
 }
 
 /// One member of an element.
 #[derive(Debug, Clone)]
 pub enum Member {
-  /// A property set to text: `name` as written, the member's `span`, and the value or what the
-  /// checker reports once it finds the property.
-  Property { name: String, span: Span, value: Result<Text, Problem> },
-  /// The name the view's code reaches the element by.
-  Name(Result<Text, Problem>),
-  /// The Rust type the view's code is, such as `app::views::login::LoginView`: written on the
-  /// root, it takes the root's place.
-  CodeType(Result<Text, Problem>),
-  /// The visibility of the field the element's name gives, such as `pub(crate)`.
-  FieldVisibility(Result<Text, Problem>),
-  /// What is written directly inside the element, every node kept, blank text included.
-  Content { span: Span, nodes: Vec<Content> },
-  /// A member the document can't hold yet, reported whenever the checker reaches the element.
-  Unsupported(Problem),
+    /// A property set to text: `name` as written, the member's `span`, and the value or what the
+    /// checker reports once it finds the property.
+    Property { name: String, span: Span, value: Result<Text, Problem> },
+    /// The name the view's code reaches the element by.
+    Name(Result<Text, Problem>),
+    /// The Rust type the view's code is, such as `app::views::login::LoginView`: written on the
+    /// root, it takes the root's place.
+    CodeType(Result<Text, Problem>),
+    /// The visibility of the field the element's name gives, such as `pub(crate)`.
+    FieldVisibility(Result<Text, Problem>),
+    /// What is written directly inside the element, every node kept, blank text included.
+    Content { span: Span, nodes: Vec<Content> },
+    /// A member the document can't hold yet, reported whenever the checker reaches the element.
+    Unsupported(Problem),
 }
 
 /// Something written directly inside an element.
 #[derive(Debug, Clone)]
 pub enum Content {
-  /// Text: `text` after the language's whitespace rules, `raw` as written. Blank text has an
-  /// empty `text`.
-  Text { text: String, raw: String, span: Span },
-  /// A child element.
-  Element(Element),
-  /// A node the document can't hold yet, reported if the checker reads the content as text.
-  Unsupported(Problem),
+    /// Text: `text` after the language's whitespace rules, `raw` as written. Blank text has an
+    /// empty `text`.
+    Text { text: String, raw: String, span: Span },
+    /// A child element.
+    Element(Element),
+    /// A node the document can't hold yet, reported if the checker reads the content as text.
+    Unsupported(Problem),
 }
 
 /// Text with the span it was written at.
 #[derive(Debug, Clone)]
 pub struct Text {
-  pub text: String,
-  pub span: Span,
+    pub text: String,
+    pub span: Span,
 }
 
 /// A problem a front end found, which the checker reports if it reaches it.
 #[derive(Debug, Clone)]
 pub struct Problem {
-  pub diagnostic: Diagnostic,
-  /// A key reported only once per view, at the first use the checker reaches, prefixed by its
-  /// kind, such as `namespace:` and the URI of an undeclared namespace.
-  pub once: Option<String>,
+    pub diagnostic: Diagnostic,
+    /// A key reported only once per view, at the first use the checker reaches, prefixed by its
+    /// kind, such as `namespace:` and the URI of an undeclared namespace.
+    pub once: Option<String>,
 }
 ```
 
@@ -132,14 +132,19 @@ pub struct Problem {
 ```rust,ignore
 /// A UI language: what reads its files into documents.
 pub trait Language {
-  /// Reads `file` into a document, looking each type up in `registry`. Returns `None` when the
-  /// file can't be read as a document, with at least one diagnostic saying why.
-  fn read(&self, sources: &SourceMap, file: SourceId, registry: &Registry) -> (Option<Document>, Diagnostics);
+    /// Reads `file` into a document, looking each type up in `registry`. Returns `None` when the
+    /// file can't be read as a document, with at least one diagnostic saying why.
+    fn read(
+        &self,
+        sources: &SourceMap,
+        file: SourceId,
+        registry: &Registry,
+    ) -> (Option<Document>, Diagnostics);
 
-  /// The crates its configuration names, for XAML the crates its URIs stand for, which generated
-  /// code references so the app links them. A crate a view reaches only by its Rust path, as
-  /// XAML's `using:` does, is linked by the app itself, as today.
-  fn crates(&self) -> Vec<&str>;
+    /// The crates its configuration names, for XAML the crates its URIs stand for, which generated
+    /// code references so the app links them. A crate a view reaches only by its Rust path, as
+    /// XAML's `using:` does, is linked by the app itself, as today.
+    fn crates(&self) -> Vec<&str>;
 }
 ```
 
@@ -175,55 +180,55 @@ An element whose type isn't found still has its name checked and the elements in
 /// A view whose members are all found, ready for a back end.
 #[derive(Debug, Clone)]
 pub struct CheckedView {
-  /// Every element whose type was found, children before their parent.
-  pub elements: Vec<CheckedElement>,
-  /// The root's index, or `None` when its type wasn't found.
-  pub root: Option<usize>,
-  /// Where the root element is written, for problems with the whole file.
-  pub span: Span,
-  /// Each valid name, its field and its element's index, in the order the elements are built.
-  pub names: Vec<CheckedName>,
-  /// The Rust type the view's code is, which takes the root's place, as the view writes it.
-  pub code_type: Option<Text>,
+    /// Every element whose type was found, children before their parent.
+    pub elements: Vec<CheckedElement>,
+    /// The root's index, or `None` when its type wasn't found.
+    pub root: Option<usize>,
+    /// Where the root element is written, for problems with the whole file.
+    pub span: Span,
+    /// Each valid name, its field and its element's index, in the order the elements are built.
+    pub names: Vec<CheckedName>,
+    /// The Rust type the view's code is, which takes the root's place, as the view writes it.
+    pub code_type: Option<Text>,
 }
 
 /// A valid name: what the view writes and the field a back end gives the element.
 #[derive(Debug, Clone)]
 pub struct CheckedName {
-  /// The name as the view writes it.
-  pub name: Text,
-  /// The field it gives, unique in the view.
-  pub field: String,
-  /// The named element's index.
-  pub element: usize,
-  /// The visibility the view writes for the field, or `None` for the back end's default.
-  pub visibility: Option<FieldVisibility>,
+    /// The name as the view writes it.
+    pub name: Text,
+    /// The field it gives, unique in the view.
+    pub field: String,
+    /// The named element's index.
+    pub element: usize,
+    /// The visibility the view writes for the field, or `None` for the back end's default.
+    pub visibility: Option<FieldVisibility>,
 }
 
 /// The visibility a view writes for the field a name gives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldVisibility {
-  /// `pub(crate)`: visible in the crate.
-  Crate,
-  /// `pub`: visible wherever the code type is.
-  Public,
+    /// `pub(crate)`: visible in the crate.
+    Crate,
+    /// `pub`: visible wherever the code type is.
+    Public,
 }
 
 /// An element ready to build: its type, its properties and its children.
 #[derive(Debug, Clone)]
 pub struct CheckedElement {
-  pub ty: TypeUse,
-  /// Each property with the text it's set to, in member order.
-  pub properties: Vec<(PropertyRef, Text)>,
-  pub content: CheckedContent,
+    pub ty: TypeUse,
+    /// Each property with the text it's set to, in member order.
+    pub properties: Vec<(PropertyRef, Text)>,
+    pub content: CheckedContent,
 }
 
 /// The children an element's content method takes.
 #[derive(Debug, Clone)]
 pub enum CheckedContent {
-  None,
-  Child(usize),
-  Children(Vec<usize>),
+    None,
+    Child(usize),
+    Children(Vec<usize>),
 }
 ```
 
@@ -248,54 +253,54 @@ Each name becomes the field its `CheckedName` holds, the one `field_name` gives.
 pub struct CratePaths { /* crate → path */ }
 
 impl CratePaths {
-  /// Generated code reaches `krate` as `path`, such as `artic_controls` as `::artic::controls`.
-  pub fn path(&mut self, krate: &str, path: &str);
-  /// The path for `krate`: the one set with `path`, or `::krate`.
-  pub fn path_of(&self, krate: &str) -> String;
-  /// Every crate given a path, sorted.
-  pub fn crates_named(&self) -> impl Iterator<Item = &str>;
-  /// Where generated code reaches the item at `rust_path`: its crate's path and the item's name.
-  pub fn item(&self, rust_path: &str) -> String;
-  /// Where generated code reaches `module`: its crate's path, then the rest of `module`.
-  pub fn module(&self, module: &str) -> String;
+    /// Generated code reaches `krate` as `path`, such as `artic_controls` as `::artic::controls`.
+    pub fn path(&mut self, krate: &str, path: &str);
+    /// The path for `krate`: the one set with `path`, or `::krate`.
+    pub fn path_of(&self, krate: &str) -> String;
+    /// Every crate given a path, sorted.
+    pub fn crates_named(&self) -> impl Iterator<Item = &str>;
+    /// Where generated code reaches the item at `rust_path`: its crate's path and the item's name.
+    pub fn item(&self, rust_path: &str) -> String;
+    /// Where generated code reaches `module`: its crate's path, then the rest of `module`.
+    pub fn module(&self, module: &str) -> String;
 }
 
 /// Compiles one file to the Rust module body for it.
 pub fn compile_str(
-  sources: &SourceMap,
-  file: SourceId,
-  language: &(impl Language + ?Sized),
-  registry: &Registry,
-  paths: &CratePaths,
+    sources: &SourceMap,
+    file: SourceId,
+    language: &(impl Language + ?Sized),
+    registry: &Registry,
+    paths: &CratePaths,
 ) -> Result<String, Diagnostics>;
 
-/// The extension a language's files are picked by, such as `ui`, written without its dot. `new` is a
-/// `const fn` that panics for an empty name or one holding a `.`, a `/` or a `\`, so a misspelled
+/// The extension a language's files are picked by, such as `ui`, written without its dot. `new` is
+/// a `const fn` that panics for an empty name or one holding a `.`, a `/` or a `\`, so a misspelled
 /// `const` fails to compile.
 pub struct Extension(/* a `&'static str` */);
 
 impl Extension {
-  pub const fn new(name: &'static str) -> Extension;
-  pub const fn as_str(self) -> &'static str;
+    pub const fn new(name: &'static str) -> Extension;
+    pub const fn as_str(self) -> &'static str;
 }
 
 /// Compiles every file with `extension` under `dir`, read as `language`, to `$OUT_DIR/views/`, each
 /// view at its path in the crate, for a build script.
 pub fn compile_dir(
-  dir: impl AsRef<Path>,
-  extension: Extension,
-  language: &(impl Language + ?Sized),
-  paths: &CratePaths,
+    dir: impl AsRef<Path>,
+    extension: Extension,
+    language: &(impl Language + ?Sized),
+    paths: &CratePaths,
 ) -> Result<(), CompileError>;
 
 /// `compile_dir`'s work with every input passed in, for a tool that isn't a build script.
 pub fn compile_into(
-  dir: &Path,
-  out: &Path,
-  extension: Extension,
-  language: &(impl Language + ?Sized),
-  registry: &Registry,
-  paths: &CratePaths,
+    dir: &Path,
+    out: &Path,
+    extension: Extension,
+    language: &(impl Language + ?Sized),
+    registry: &Registry,
+    paths: &CratePaths,
 ) -> Result<Vec<PathBuf>, CompileError>;
 ```
 

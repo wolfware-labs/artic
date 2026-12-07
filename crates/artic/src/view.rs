@@ -19,38 +19,39 @@ pub use artic_view_loader::{LoadedView, Names};
 #[cfg(feature = "view-compiler")]
 #[must_use]
 pub fn crate_paths() -> CratePaths {
-  let mut paths = CratePaths::new();
-  paths.path("artic_controls", "::artic::controls");
-  paths.path("artic_core", "::artic::core");
-  paths.path("artic_element", "::artic::element");
-  paths.path("artic_layout", "::artic::layout");
-  paths.path("artic_render", "::artic::render");
-  paths
+    let mut paths = CratePaths::new();
+    paths.path("artic_controls", "::artic::controls");
+    paths.path("artic_core", "::artic::core");
+    paths.path("artic_element", "::artic::element");
+    paths.path("artic_layout", "::artic::layout");
+    paths.path("artic_render", "::artic::render");
+    paths
 }
 
 #[cfg(all(test, feature = "view-compiler"))]
 mod tests {
-  use super::*;
+    use super::*;
 
-  // Each artic crate generated code names is reached through the facade module it's re-exported as.
-  #[test]
-  fn crate_paths_map_crates_to_facade_modules() {
-    let paths = crate_paths();
+    // Each artic crate generated code names is reached through the facade module it's re-exported
+    // as.
+    #[test]
+    fn crate_paths_map_crates_to_facade_modules() {
+        let paths = crate_paths();
 
-    assert_eq!(paths.path_of("artic_controls"), "::artic::controls");
-    assert_eq!(paths.path_of("artic_core"), "::artic::core");
-    assert_eq!(paths.path_of("artic_element"), "::artic::element");
-    assert_eq!(paths.path_of("artic_layout"), "::artic::layout");
-    assert_eq!(paths.path_of("artic_render"), "::artic::render");
-    assert_eq!(
-      paths.crates_named().collect::<Vec<_>>(),
-      [
-        "artic_controls",
-        "artic_core",
-        "artic_element",
-        "artic_layout",
-        "artic_render"
-      ]
-    );
-  }
+        assert_eq!(paths.path_of("artic_controls"), "::artic::controls");
+        assert_eq!(paths.path_of("artic_core"), "::artic::core");
+        assert_eq!(paths.path_of("artic_element"), "::artic::element");
+        assert_eq!(paths.path_of("artic_layout"), "::artic::layout");
+        assert_eq!(paths.path_of("artic_render"), "::artic::render");
+        assert_eq!(
+            paths.crates_named().collect::<Vec<_>>(),
+            [
+                "artic_controls",
+                "artic_core",
+                "artic_element",
+                "artic_layout",
+                "artic_render"
+            ]
+        );
+    }
 }

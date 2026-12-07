@@ -4,8 +4,8 @@
 //! A code type is built by its generated `create`, which asks the service for the file that names
 //! the type as its `x:Class`; only this module knows that a view is a file. The service maps each
 //! code type to its file when it starts, by reading each view under the folder once, and again
-//! whenever it loads a file. Like the view compiler, it doesn't follow a link to a folder, so a view
-//! reached only through one isn't watched and builds compiled.
+//! whenever it loads a file. Like the view compiler, it doesn't follow a link to a folder, so a
+//! view reached only through one isn't watched and builds compiled.
 //!
 //! The watcher thread holds only paths. It sends each file whose writes have stopped for
 //! [`INTERVAL`] to its service, through a channel the service owns, and posts a task with
@@ -65,37 +65,51 @@ static NEXT_SERVICE: AtomicU64 = AtomicU64::new(0);
 type OnReload = Box<dyn FnMut(&mut UiTree, Reload)>;
 
 thread_local! {
-  /// The UI thread's service, from the last [`start_service`].
-  static SERVICE: RefCell<Option<Service>> = const { RefCell::new(None) };
-  /// Whether [`start_service`] ran on the UI thread since a runner last registered there, or since
-  /// a runner's after-drain hook last ran: the app being built started hot reload.
-  static STARTED: Cell<bool> = const { Cell::new(false) };
+    /// The UI thread's service, from the last [`start_service`].
+    static SERVICE: RefCell<Option<Service>> = const { RefCell::new(None) };
+    /// Whether [`start_service`] ran on the UI thread since a runner last registered there, or
+    /// since a runner's after-drain hook last ran: the app being built started hot reload.
+    static STARTED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Puts the service watching `dir` on the current thread, in place of the last one, or none when
 /// there's no `dir` or the service can't be made, logging why.
 pub(super) fn start_service(namespaces: NamespaceMap, dir: Option<&Path>, on_reload: OnReload) {
-  let service = match dir {
-    Some(dir) => match Service::new(namespaces, dir, on_reload) {
-      Ok(service) => Some(service),
-      Err(error) => {
-        log::warn!("view hot reload is off for {}: {}", dir.display(), Chain(&error));
-        None
-      }
-    },
-    None => {
-      log::debug!("view hot reload is off: this is a release build, or no views folder was compiled");
-      None
-    }
-  };
-  SERVICE.with(|current| current.replace(service));
-  STARTED.set(true);
+    let service = match dir {
+        Some(dir) => match Service::new(namespaces, dir, on_reload) {
+            Ok(service) => Some(service),
+            Err(error) => {
+                log::warn!(
+                    "view hot reload is off for {}: {}",
+                    dir.display(),
+                    Chain(&error)
+                );
+                None
+            }
+        },
+        None => {
+            log::debug!(
+                "view hot reload is off: this is a release build, or no views folder was compiled"
+            );
+            None
+        }
+    };
+    SERVICE.with(|current| current.replace(service));
+    STARTED.set(true);
 }
 
 /// Starts the service as [`HotReload::start`](super::HotReload::start) does: on no folder in a
 /// build without debug assertions.
-pub(super) fn start(namespaces: NamespaceMap, dir: Option<&Path>, on_reload: impl FnMut(&mut UiTree, Reload) + 'static) {
-  start_service(namespaces, dir.filter(|_| cfg!(debug_assertions)), Box::new(on_reload));
+pub(super) fn start(
+    namespaces: NamespaceMap,
+    dir: Option<&Path>,
+    on_reload: impl FnMut(&mut UiTree, Reload) + 'static,
+) {
+    start_service(
+        namespaces,
+        dir.filter(|_| cfg!(debug_assertions)),
+        Box::new(on_reload),
+    );
 }
 
 /// Registers [`reload_due`] as `runner`'s after-drain hook, taking over `build`'s hold. When the
@@ -105,12 +119,12 @@ pub(super) fn start(namespaces: NamespaceMap, dir: Option<&Path>, on_reload: imp
 /// Hot reload started while a runner runs, as by `on_reload`, stays with the runner that holds it,
 /// or with none when none does, since every runner's hook clears the record of the start.
 pub(crate) fn register<R: Renderer>(runner: &mut Runner<R>, build: BuildGuard) {
-  let owner = build.into_owner();
-  runner.hooks().after_drain(move |tree| {
-    let _ = &owner;
-    reload_due(tree);
-    STARTED.set(false);
-  });
+    let owner = build.into_owner();
+    runner.hooks().after_drain(move |tree| {
+        let _ = &owner;
+        reload_due(tree);
+        STARTED.set(false);
+    });
 }
 
 /// Hot reload's hold while an app builds, before its runner exists, taken before the build closure
@@ -121,28 +135,32 @@ pub(crate) fn register<R: Renderer>(runner: &mut Runner<R>, build: BuildGuard) {
 pub(crate) struct BuildGuard(());
 
 impl BuildGuard {
-  /// Takes the hold before an app's build closure runs.
-  pub(crate) fn new() -> BuildGuard {
-    BuildGuard(())
-  }
+    /// Takes the hold before an app's build closure runs.
+    pub(crate) fn new() -> BuildGuard {
+        BuildGuard(())
+    }
 
-  /// The runner's hold: an owner when hot reload was started since the last registration, which
-  /// clears the record of the start, so this guard's own drop then ends nothing.
-  fn into_owner(self) -> Option<Owner> {
-    take_start()
-  }
+    /// The runner's hold: an owner when hot reload was started since the last registration, which
+    /// clears the record of the start, so this guard's own drop then ends nothing.
+    fn into_owner(self) -> Option<Owner> {
+        take_start()
+    }
 }
 
 impl Drop for BuildGuard {
-  fn drop(&mut self) {
-    drop(take_start());
-  }
+    fn drop(&mut self) {
+        drop(take_start());
+    }
 }
 
 /// An owner of the service when hot reload was started since the last registration, clearing the
 /// record of the start.
 fn take_start() -> Option<Owner> {
-  if STARTED.replace(false) { Some(Owner) } else { None }
+    if STARTED.replace(false) {
+        Some(Owner)
+    } else {
+        None
+    }
 }
 
 /// A runner's hold on the thread's hot reload: dropping it ends the current service. One app runs
@@ -151,60 +169,60 @@ fn take_start() -> Option<Owner> {
 struct Owner;
 
 impl Drop for Owner {
-  fn drop(&mut self) {
-    let _ = SERVICE.try_with(|service| service.try_borrow_mut().ok()?.take());
-  }
+    fn drop(&mut self) {
+        let _ = SERVICE.try_with(|service| service.try_borrow_mut().ok()?.take());
+    }
 }
 
 /// Why hot reload can't start on a folder: which step failed, with its cause.
 #[derive(Debug, thiserror::Error)]
 enum StartError {
-  /// The registry of the linked types has duplicates.
-  #[error("the view loader can't be made")]
-  Loader(#[from] RegistryError),
-  /// The OS can't watch the folder, as when it doesn't exist.
-  #[error("the folder can't be watched")]
-  Watch(#[from] notify::Error),
-  /// The thread that debounces the watcher's events can't be spawned.
-  #[error("the watcher thread can't start")]
-  Thread(#[source] std::io::Error),
+    /// The registry of the linked types has duplicates.
+    #[error("the view loader can't be made")]
+    Loader(#[from] RegistryError),
+    /// The OS can't watch the folder, as when it doesn't exist.
+    #[error("the folder can't be watched")]
+    Watch(#[from] notify::Error),
+    /// The thread that debounces the watcher's events can't be spawned.
+    #[error("the watcher thread can't start")]
+    Thread(#[source] std::io::Error),
 }
 
 /// What a watcher thread sends its service: a view due, or a request to watch the folder again.
 enum Change {
-  Due(PathBuf),
-  Rescan,
+    Due(PathBuf),
+    Rescan,
 }
 
 /// A watcher thread's way to its service: the sending side of the service's channel, and whether a
 /// wake is posted that the UI thread hasn't answered yet, which the service shares.
 #[derive(Clone)]
 struct Outbox {
-  sender: Sender<Change>,
-  waiting: Arc<AtomicBool>,
+    sender: Sender<Change>,
+    waiting: Arc<AtomicBool>,
 }
 
 impl Outbox {
-  /// Sends `file`, a due view, as the watcher reported it.
-  fn due(&self, file: PathBuf) {
-    self.send(Change::Due(file));
-  }
-
-  /// Asks the service to watch its folder again after a rescan, on Linux and Android
-  /// ([`REWATCH_ON_RESCAN`]); elsewhere it sends nothing.
-  fn rescan(&self) {
-    if REWATCH_ON_RESCAN {
-      self.send(Change::Rescan);
+    /// Sends `file`, a due view, as the watcher reported it.
+    fn due(&self, file: PathBuf) {
+        self.send(Change::Due(file));
     }
-  }
 
-  /// Sends `change`, and posts [`wake`] when no wake waits for the UI thread. A service that
-  /// stopped gets nothing, and no wake is posted for it.
-  fn send(&self, change: Change) {
-    if self.sender.send(change).is_ok() && !self.waiting.swap(true, Ordering::AcqRel) {
-      Dispatcher::post(wake);
+    /// Asks the service to watch its folder again after a rescan, on Linux and Android
+    /// ([`REWATCH_ON_RESCAN`]); elsewhere it sends nothing.
+    fn rescan(&self) {
+        if REWATCH_ON_RESCAN {
+            self.send(Change::Rescan);
+        }
     }
-  }
+
+    /// Sends `change`, and posts [`wake`] when no wake waits for the UI thread. A service that
+    /// stopped gets nothing, and no wake is posted for it.
+    fn send(&self, change: Change) {
+        if self.sender.send(change).is_ok() && !self.waiting.swap(true, Ordering::AcqRel) {
+            Dispatcher::post(wake);
+        }
+    }
 }
 
 /// The task a watcher thread posts: it only wakes the UI thread, whose after-drain hook,
@@ -214,27 +232,27 @@ fn wake() {}
 /// A service's side of the channel its watcher thread sends on, with the [`Outbox`] it hands the
 /// thread.
 struct Inbox {
-  outbox: Outbox,
-  changes: Receiver<Change>,
+    outbox: Outbox,
+    changes: Receiver<Change>,
 }
 
 impl Inbox {
-  /// An empty channel, with no wake waiting.
-  fn new() -> Inbox {
-    let (sender, changes) = mpsc::channel();
-    let waiting = Arc::new(AtomicBool::new(false));
-    Inbox {
-      outbox: Outbox { sender, waiting },
-      changes,
+    /// An empty channel, with no wake waiting.
+    fn new() -> Inbox {
+        let (sender, changes) = mpsc::channel();
+        let waiting = Arc::new(AtomicBool::new(false));
+        Inbox {
+            outbox: Outbox { sender, waiting },
+            changes,
+        }
     }
-  }
 
-  /// What the thread sent since the last call, in order. The wake is answered first, so a change
-  /// sent while these are taken posts another.
-  fn take(&self) -> TryIter<'_, Change> {
-    self.outbox.waiting.swap(false, Ordering::AcqRel);
-    self.changes.try_iter()
-  }
+    /// What the thread sent since the last call, in order. The wake is answered first, so a change
+    /// sent while these are taken posts another.
+    fn take(&self) -> TryIter<'_, Change> {
+        self.outbox.waiting.swap(false, Ordering::AcqRel);
+        self.changes.try_iter()
+    }
 }
 
 /// The UI thread's hot reload: its id, the watched folder, its loader, the view file of each code
@@ -242,112 +260,128 @@ impl Inbox {
 /// out) and the reports made meanwhile, and the watcher, which a rescan watches the folder with
 /// again, and whose drop ends its thread.
 struct Service {
-  id: u64,
-  dir: PathBuf,
-  loader: Loader,
-  code_types: CodeTypes,
-  due: Vec<PathBuf>,
-  inbox: Inbox,
-  on_reload: Option<OnReload>,
-  pending: VecDeque<Reload>,
-  watcher: RecommendedWatcher,
+    id: u64,
+    dir: PathBuf,
+    loader: Loader,
+    code_types: CodeTypes,
+    due: Vec<PathBuf>,
+    inbox: Inbox,
+    on_reload: Option<OnReload>,
+    pending: VecDeque<Reload>,
+    watcher: RecommendedWatcher,
 }
 
 impl Service {
-  /// The service watching `dir` by its resolved path, as the watcher reports it, and following no
-  /// link to a folder under it, with the view file of each code type the files under it name, or the
-  /// reason it can't: the loader, the watcher or its thread can't be made. It watches before it
-  /// reads the files, so a save made while it reads them reloads once the service runs.
-  fn new(namespaces: NamespaceMap, dir: &Path, on_reload: OnReload) -> Result<Service, StartError> {
-    let dir = canonical(dir);
-    let loader = Loader::new(namespaces)?;
-    let (sender, events) = mpsc::channel();
-    let mut watcher = RecommendedWatcher::new(sender, Config::default().with_follow_symlinks(false))?;
-    watcher.watch(&dir, RecursiveMode::Recursive)?;
-    let inbox = Inbox::new();
-    let outbox = inbox.outbox.clone();
-    let watched = dir.clone();
-    thread::Builder::new()
-      .name("artic-hot-reload".to_owned())
-      .spawn(move || {
-        watch(&watched, &events, |file| outbox.due(file), || outbox.rescan());
-      })
-      .map_err(StartError::Thread)?;
-    let mut code_types = CodeTypes::default();
-    for file in find_views(&dir) {
-      let mut sources = SourceMap::new();
-      if let Ok(source) = read(&mut sources, &file) {
-        code_types.map(&file, loader.check(&sources, source).code_type());
-      }
+    /// The service watching `dir` by its resolved path, as the watcher reports it, and following no
+    /// link to a folder under it, with the view file of each code type the files under it name, or
+    /// the reason it can't: the loader, the watcher or its thread can't be made. It watches before
+    /// it reads the files, so a save made while it reads them reloads once the service runs.
+    fn new(
+        namespaces: NamespaceMap,
+        dir: &Path,
+        on_reload: OnReload,
+    ) -> Result<Service, StartError> {
+        let dir = canonical(dir);
+        let loader = Loader::new(namespaces)?;
+        let (sender, events) = mpsc::channel();
+        let mut watcher =
+            RecommendedWatcher::new(sender, Config::default().with_follow_symlinks(false))?;
+        watcher.watch(&dir, RecursiveMode::Recursive)?;
+        let inbox = Inbox::new();
+        let outbox = inbox.outbox.clone();
+        let watched = dir.clone();
+        thread::Builder::new()
+            .name("artic-hot-reload".to_owned())
+            .spawn(move || {
+                watch(
+                    &watched,
+                    &events,
+                    |file| outbox.due(file),
+                    || outbox.rescan(),
+                );
+            })
+            .map_err(StartError::Thread)?;
+        let mut code_types = CodeTypes::default();
+        for file in find_views(&dir) {
+            let mut sources = SourceMap::new();
+            if let Ok(source) = read(&mut sources, &file) {
+                code_types.map(&file, loader.check(&sources, source).code_type());
+            }
+        }
+        log::debug!("watching views in {}", dir.display());
+        Ok(Service {
+            id: NEXT_SERVICE.fetch_add(1, Ordering::Relaxed),
+            dir,
+            loader,
+            code_types,
+            due: Vec::new(),
+            inbox,
+            on_reload: Some(on_reload),
+            pending: VecDeque::new(),
+            watcher,
+        })
     }
-    log::debug!("watching views in {}", dir.display());
-    Ok(Service {
-      id: NEXT_SERVICE.fetch_add(1, Ordering::Relaxed),
-      dir,
-      loader,
-      code_types,
-      due: Vec::new(),
-      inbox,
-      on_reload: Some(on_reload),
-      pending: VecDeque::new(),
-      watcher,
-    })
-  }
 
-  /// Loads `file`, a view's path under the folder, into `tree`, maps the code type it names to it,
-  /// and logs how it went. With `expected`, the path of the code type the caller is building, a view
-  /// that builds another one, or none, is freed and the mismatch is the problem.
-  fn load(&mut self, tree: &mut UiTree, file: PathBuf, expected: Option<&str>) -> Reload {
-    let started = Instant::now();
-    let mut sources = SourceMap::new();
-    let result = match read(&mut sources, &file) {
-      Ok(source) => {
-        let checked = self.loader.check(&sources, source);
-        self.code_types.map(&file, checked.code_type());
-        checked.build(tree).and_then(|view| expecting(tree, view, source, expected))
-      }
-      Err(error) => {
-        let source = sources.add(&file, "");
-        Err(problem(source, format!("the view can't be read: {error}")))
-      }
-    };
-    match &result {
-      Ok(_) => log::debug!("loaded {} in {:?}", file.display(), started.elapsed()),
-      Err(diagnostics) => log::debug!(
-        "{} has {} problems, found in {:?}",
-        file.display(),
-        diagnostics.len(),
-        started.elapsed()
-      ),
+    /// Loads `file`, a view's path under the folder, into `tree`, maps the code type it names to
+    /// it, and logs how it went. With `expected`, the path of the code type the caller is building,
+    /// a view that builds another one, or none, is freed and the mismatch is the problem.
+    fn load(&mut self, tree: &mut UiTree, file: PathBuf, expected: Option<&str>) -> Reload {
+        let started = Instant::now();
+        let mut sources = SourceMap::new();
+        let result = match read(&mut sources, &file) {
+            Ok(source) => {
+                let checked = self.loader.check(&sources, source);
+                self.code_types.map(&file, checked.code_type());
+                checked
+                    .build(tree)
+                    .and_then(|view| expecting(tree, view, source, expected))
+            }
+            Err(error) => {
+                let source = sources.add(&file, "");
+                Err(problem(source, format!("the view can't be read: {error}")))
+            }
+        };
+        match &result {
+            Ok(_) => log::debug!("loaded {} in {:?}", file.display(), started.elapsed()),
+            Err(diagnostics) => log::debug!(
+                "{} has {} problems, found in {:?}",
+                file.display(),
+                diagnostics.len(),
+                started.elapsed()
+            ),
+        }
+        Reload {
+            file,
+            sources,
+            result,
+        }
     }
-    Reload { file, sources, result }
-  }
 
-  /// Takes what the watcher thread sent: each due view under the folder into `due`, by the path
-  /// reported, and, on a rescan, watches the folder again. A path outside the folder isn't kept.
-  fn receive(&mut self) {
-    for change in self.inbox.take() {
-      match change {
-        Change::Due(file) if file.starts_with(&self.dir) => self.due.push(file),
-        Change::Due(_) => {}
-        Change::Rescan => rewatch(&mut self.watcher, &self.dir),
-      }
+    /// Takes what the watcher thread sent: each due view under the folder into `due`, by the path
+    /// reported, and, on a rescan, watches the folder again. A path outside the folder isn't kept.
+    fn receive(&mut self) {
+        for change in self.inbox.take() {
+            match change {
+                Change::Due(file) if file.starts_with(&self.dir) => self.due.push(file),
+                Change::Due(_) => {}
+                Change::Rescan => rewatch(&mut self.watcher, &self.dir),
+            }
+        }
     }
-  }
 }
 
 /// Watches `dir` again with `watcher`, as a rescan asks on Linux and Android: their watcher watches
 /// a subfolder once it reports the subfolder made, so one made while it lost events isn't watched
-/// until the folder is watched again, which watches every subfolder under it. A failure is logged as
-/// a warning, since changes may be missed.
+/// until the folder is watched again, which watches every subfolder under it. A failure is logged
+/// as a warning, since changes may be missed.
 fn rewatch(watcher: &mut RecommendedWatcher, dir: &Path) {
-  if let Err(error) = watcher.watch(dir, RecursiveMode::Recursive) {
-    log::warn!(
-      "view hot reload may miss changes in {}: the folder can't be watched again: {}",
-      dir.display(),
-      Chain(&error)
-    );
-  }
+    if let Err(error) = watcher.watch(dir, RecursiveMode::Recursive) {
+        log::warn!(
+            "view hot reload may miss changes in {}: the folder can't be watched again: {}",
+            dir.display(),
+            Chain(&error)
+        );
+    }
 }
 
 /// The view files of each code type: the files whose `x:Class` names it, each under every path in
@@ -355,7 +389,7 @@ fn rewatch(watcher: &mut RecommendedWatcher, dir: &Path) {
 /// are one file.
 #[derive(Debug, Default)]
 struct CodeTypes {
-  files: HashMap<&'static str, Vec<ViewFile>>,
+    files: HashMap<&'static str, Vec<ViewFile>>,
 }
 
 /// A view file in the map: its path with its links resolved when it was last read, so telling two
@@ -363,221 +397,243 @@ struct CodeTypes {
 /// found at, in the order found: never none, since a file with no path left is dropped.
 #[derive(Debug)]
 struct ViewFile {
-  resolved: PathBuf,
-  paths: Vec<PathBuf>,
+    resolved: PathBuf,
+    paths: Vec<PathBuf>,
 }
 
 impl ViewFile {
-  /// Adds `path` to its paths, unless it's one of them.
-  fn add(&mut self, path: &Path) {
-    if !self.paths.iter().any(|known| known == path) {
-      self.paths.push(path.to_path_buf());
+    /// Adds `path` to its paths, unless it's one of them.
+    fn add(&mut self, path: &Path) {
+        if !self.paths.iter().any(|known| known == path) {
+            self.paths.push(path.to_path_buf());
+        }
     }
-  }
 
-  /// The first of its paths that is still a file, the one it's loaded from, if any is: with none,
-  /// the view was removed.
-  fn present(&self) -> Option<&PathBuf> {
-    self.paths.iter().find(|path| path.is_file())
-  }
+    /// The first of its paths that is still a file, the one it's loaded from, if any is: with none,
+    /// the view was removed.
+    fn present(&self) -> Option<&PathBuf> {
+        self.paths.iter().find(|path| path.is_file())
+    }
 }
 
 impl CodeTypes {
-  /// Records what reading `file` found: its code type, or none. A file that can't be read as a
-  /// view, or whose code type the registry doesn't hold, keeps the code type it had, so a type is
-  /// still built from it, and the problems reported, until a save fixes it.
-  fn map(&mut self, file: &Path, read: Result<Option<&'static TypeInfo>, Diagnostics>) {
-    if let Ok(code_type) = read {
-      self.set(file, code_type);
-    }
-  }
-
-  /// Records that `file` names `code_type`, or no code type, in place of what it named before: every
-  /// path the file was found at moves with it, or is dropped with it. A path that now reaches another
-  /// file leaves the one it reached. Another file of that type with no path that is still a file, as
-  /// after a rename, is forgotten; when one that has remains, the type has no one file, which is
-  /// logged.
-  fn set(&mut self, file: &Path, code_type: Option<&'static TypeInfo>) {
-    let resolved = canonical(file);
-    let mut paths = Vec::new();
-    self.reach(file, &resolved, |known| paths.append(&mut known.paths));
-    let Some(code_type) = code_type else {
-      return;
-    };
-    let mut view = ViewFile { resolved, paths };
-    view.add(file);
-    let files = self.files.entry(code_type.rust_path).or_default();
-    files.retain(|known| known.present().is_some());
-    files.push(view);
-    if files.len() > 1 {
-      let named: Vec<_> = files
-        .iter()
-        .filter_map(ViewFile::present)
-        .map(|path| path.display().to_string())
-        .collect();
-      log::warn!(
-        "`{}` is the code type of several view files, {}; it builds compiled until one of them changes",
-        code_type.rust_path,
-        named.join(", ")
-      );
-    }
-  }
-
-  /// Records `file` as one more path of the file at `resolved`, its path with its links resolved,
-  /// when the map holds that file, as reading `file` would, without reading it.
-  fn add_path(&mut self, file: &Path, resolved: &Path) {
-    self.reach(file, resolved, |known| known.add(file));
-  }
-
-  /// Hands the file at `resolved` to `found`, drops `file` from every other file's paths, since it
-  /// reaches `resolved` now, and forgets each file left with no path.
-  fn reach(&mut self, file: &Path, resolved: &Path, mut found: impl FnMut(&mut ViewFile)) {
-    self.files.retain(|_, files| {
-      files.retain_mut(|known| {
-        if known.resolved == resolved {
-          found(known);
-        } else {
-          known.paths.retain(|path| path != file);
+    /// Records what reading `file` found: its code type, or none. A file that can't be read as a
+    /// view, or whose code type the registry doesn't hold, keeps the code type it had, so a type is
+    /// still built from it, and the problems reported, until a save fixes it.
+    fn map(&mut self, file: &Path, read: Result<Option<&'static TypeInfo>, Diagnostics>) {
+        if let Ok(code_type) = read {
+            self.set(file, code_type);
         }
-        !known.paths.is_empty()
-      });
-      !files.is_empty()
-    });
-  }
+    }
 
-  /// The path of the one file that names the code type at `rust_path` and still has a path that is
-  /// a file, or none when no such file does, as once its view was removed, or several do, in which
-  /// case the type builds compiled.
-  fn file_of(&self, rust_path: &str) -> Option<PathBuf> {
-    let mut present = self.files.get(rust_path)?.iter().filter_map(ViewFile::present);
-    let path = present.next()?;
-    present.next().is_none().then(|| path.clone())
-  }
+    /// Records that `file` names `code_type`, or no code type, in place of what it named before:
+    /// every path the file was found at moves with it, or is dropped with it. A path that now
+    /// reaches another file leaves the one it reached. Another file of that type with no path that
+    /// is still a file, as after a rename, is forgotten; when one that has remains, the type has no
+    /// one file, which is logged.
+    fn set(&mut self, file: &Path, code_type: Option<&'static TypeInfo>) {
+        let resolved = canonical(file);
+        let mut paths = Vec::new();
+        self.reach(file, &resolved, |known| paths.append(&mut known.paths));
+        let Some(code_type) = code_type else {
+            return;
+        };
+        let mut view = ViewFile { resolved, paths };
+        view.add(file);
+        let files = self.files.entry(code_type.rust_path).or_default();
+        files.retain(|known| known.present().is_some());
+        files.push(view);
+        if files.len() > 1 {
+            let named: Vec<_> = files
+                .iter()
+                .filter_map(ViewFile::present)
+                .map(|path| path.display().to_string())
+                .collect();
+            log::warn!(
+                "`{}` is the code type of several view files, {}; it builds compiled until one of them changes",
+                code_type.rust_path,
+                named.join(", ")
+            );
+        }
+    }
+
+    /// Records `file` as one more path of the file at `resolved`, its path with its links resolved,
+    /// when the map holds that file, as reading `file` would, without reading it.
+    fn add_path(&mut self, file: &Path, resolved: &Path) {
+        self.reach(file, resolved, |known| known.add(file));
+    }
+
+    /// Hands the file at `resolved` to `found`, drops `file` from every other file's paths, since
+    /// it reaches `resolved` now, and forgets each file left with no path.
+    fn reach(&mut self, file: &Path, resolved: &Path, mut found: impl FnMut(&mut ViewFile)) {
+        self.files.retain(|_, files| {
+            files.retain_mut(|known| {
+                if known.resolved == resolved {
+                    found(known);
+                } else {
+                    known.paths.retain(|path| path != file);
+                }
+                !known.paths.is_empty()
+            });
+            !files.is_empty()
+        });
+    }
+
+    /// The path of the one file that names the code type at `rust_path` and still has a path that
+    /// is a file, or none when no such file does, as once its view was removed, or several do, in
+    /// which case the type builds compiled.
+    fn file_of(&self, rust_path: &str) -> Option<PathBuf> {
+        let mut present = self
+            .files
+            .get(rust_path)?
+            .iter()
+            .filter_map(ViewFile::present);
+        let path = present.next()?;
+        present.next().is_none().then(|| path.clone())
+    }
 }
 
 /// `path` with its links resolved, so a file reached through two paths is one file; `path` as given
 /// when it can't be resolved, as when it was removed.
 fn canonical(path: &Path) -> PathBuf {
-  fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// Reads `file` into `sources`, returning its id.
 fn read(sources: &mut SourceMap, file: &Path) -> io::Result<SourceId> {
-  fs::read_to_string(file).map(|text| sources.add(file, text))
+    fs::read_to_string(file).map(|text| sources.add(file, text))
 }
 
 /// Whether `file` is a view: a `.xaml` file.
 fn is_view(file: &Path) -> bool {
-  file.extension().is_some_and(|extension| extension == Xaml::EXTENSION)
+    file.extension()
+        .is_some_and(|extension| extension == Xaml::EXTENSION)
 }
 
 /// Whether `path` is a folder, not a link to one, as [`find_views`] tells them apart.
 fn is_folder(path: &Path) -> bool {
-  fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
+    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
 }
 
 /// The views under `dir`, in path order: the regular files, as [`reload_due`] loads. A folder that
-/// can't be read has none, and a link to a folder isn't followed, as the watcher doesn't follow one,
-/// so a link back to an ancestor can't loop.
+/// can't be read has none, and a link to a folder isn't followed, as the watcher doesn't follow
+/// one, so a link back to an ancestor can't loop.
 fn find_views(dir: &Path) -> Vec<PathBuf> {
-  let Ok(entries) = fs::read_dir(dir) else {
-    return Vec::new();
-  };
-  let mut entries: Vec<(PathBuf, bool)> = entries
-    .filter_map(Result::ok)
-    .filter_map(|entry| Some((entry.path(), entry.file_type().ok()?.is_dir())))
-    .collect();
-  entries.sort();
-  let mut views = Vec::new();
-  for (path, is_dir) in entries {
-    if is_dir {
-      views.extend(find_views(&path));
-    } else if is_view(&path) && path.is_file() {
-      views.push(path);
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut entries: Vec<(PathBuf, bool)> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| Some((entry.path(), entry.file_type().ok()?.is_dir())))
+        .collect();
+    entries.sort();
+    let mut views = Vec::new();
+    for (path, is_dir) in entries {
+        if is_dir {
+            views.extend(find_views(&path));
+        } else if is_view(&path) && path.is_file() {
+            views.push(path);
+        }
     }
-  }
-  views
+    views
 }
 
 /// One error at the start of `source`.
 fn problem(source: SourceId, message: impl Into<String>) -> Diagnostics {
-  Diagnostic::error(Span::new(source, 0, 0), message).into()
+    Diagnostic::error(Span::new(source, 0, 0), message).into()
 }
 
 /// `view`, when it was built as the code type at the path `expected`, or whatever it is built as
 /// when none is expected; otherwise its nodes are freed and the mismatch is the problem.
-fn expecting(tree: &mut UiTree, view: LoadedView, source: SourceId, expected: Option<&str>) -> Result<LoadedView, Diagnostics> {
-  match expected {
-    Some(path) if view.code_type.is_none_or(|built| built.rust_path != path) => {
-      tree.free(view.root);
-      Err(problem(source, format!("the view no longer names `{path}` as its code type")))
+fn expecting(
+    tree: &mut UiTree,
+    view: LoadedView,
+    source: SourceId,
+    expected: Option<&str>,
+) -> Result<LoadedView, Diagnostics> {
+    match expected {
+        Some(path) if view.code_type.is_none_or(|built| built.rust_path != path) => {
+            tree.free(view.root);
+            Err(problem(
+                source,
+                format!("the view no longer names `{path}` as its code type"),
+            ))
+        }
+        _ => Ok(view),
     }
-    _ => Ok(view),
-  }
 }
 
 /// Builds the view of the code type `T` in `tree`: from the file that names `T` when the current
 /// thread's service maps one, or else, and whenever that load fails, with its compiled `build`. A
 /// failed load is handed to `on_reload` and leaves no node in the tree.
-pub(crate) fn create_view<T: ElementKind + UiType>(tree: &mut UiTree, build: fn(&mut UiTree) -> Handle<T>) -> Handle<T> {
-  let rust_path = T::TYPE_INFO.rust_path;
-  let reload = SERVICE.with(|service| {
-    let mut service = service.borrow_mut();
-    let service = service.as_mut()?;
-    let file = service.code_types.file_of(rust_path)?;
-    Some(service.load(tree, file, Some(rust_path)))
-  });
-  let Some(reload) = reload else {
-    return build(tree);
-  };
-  if let Ok(view) = &reload.result {
-    return tree
-      .handle::<T>(view.root)
-      .expect("`load` keeps only a view built as the code type it was asked for");
-  }
-  report(tree, reload);
-  build(tree)
+pub(crate) fn create_view<T: ElementKind + UiType>(
+    tree: &mut UiTree,
+    build: fn(&mut UiTree) -> Handle<T>,
+) -> Handle<T> {
+    let rust_path = T::TYPE_INFO.rust_path;
+    let reload = SERVICE.with(|service| {
+        let mut service = service.borrow_mut();
+        let service = service.as_mut()?;
+        let file = service.code_types.file_of(rust_path)?;
+        Some(service.load(tree, file, Some(rust_path)))
+    });
+    let Some(reload) = reload else {
+        return build(tree);
+    };
+    if let Ok(view) = &reload.result {
+        return tree
+            .handle::<T>(view.root)
+            .expect("`load` keeps only a view built as the code type it was asked for");
+    }
+    report(tree, reload);
+    build(tree)
 }
 
 /// Hands `reload` to the service's `on_reload`, or, while the service has lent it out, queues it
 /// for whoever holds it, which hands it on once it returns.
 fn report(tree: &mut UiTree, reload: Reload) {
-  let lent = SERVICE.with(|service| {
-    let mut service = service.borrow_mut();
-    let service = service.as_mut()?;
-    match service.on_reload.take() {
-      Some(on_reload) => Some((service.id, on_reload, reload)),
-      None => {
-        service.pending.push_back(reload);
-        None
-      }
+    let lent = SERVICE.with(|service| {
+        let mut service = service.borrow_mut();
+        let service = service.as_mut()?;
+        match service.on_reload.take() {
+            Some(on_reload) => Some((service.id, on_reload, reload)),
+            None => {
+                service.pending.push_back(reload);
+                None
+            }
+        }
+    });
+    if let Some((id, mut on_reload, reload)) = lent {
+        deliver(tree, id, &mut on_reload, reload);
+        give_back(id, on_reload);
     }
-  });
-  if let Some((id, mut on_reload, reload)) = lent {
-    deliver(tree, id, &mut on_reload, reload);
-    give_back(id, on_reload);
-  }
 }
 
 /// Calls `on_reload`, which the service `id` lent out, with `reload`, then with each report made
 /// while it ran, in order. The reports of a service that `on_reload` stopped or replaced are left
 /// with it.
 fn deliver(tree: &mut UiTree, id: u64, on_reload: &mut OnReload, reload: Reload) {
-  let mut next = Some(reload);
-  while let Some(reload) = next {
-    on_reload(tree, reload);
-    next = with_service(id, |service| service.pending.pop_front()).flatten();
-  }
+    let mut next = Some(reload);
+    while let Some(reload) = next {
+        on_reload(tree, reload);
+        next = with_service(id, |service| service.pending.pop_front()).flatten();
+    }
 }
 
 /// Puts `on_reload` back in the service `id`, unless `on_reload` stopped or replaced it.
 fn give_back(id: u64, on_reload: OnReload) {
-  with_service(id, |service| service.on_reload = Some(on_reload));
+    with_service(id, |service| service.on_reload = Some(on_reload));
 }
 
 /// Runs `f` on the current service, when it's the one with `id`.
 fn with_service<R>(id: u64, f: impl FnOnce(&mut Service) -> R) -> Option<R> {
-  SERVICE.with(|service| service.borrow_mut().as_mut().filter(|service| service.id == id).map(f))
+    SERVICE.with(|service| {
+        service
+            .borrow_mut()
+            .as_mut()
+            .filter(|service| service.id == id)
+            .map(f)
+    })
 }
 
 /// The runner's after-drain hook: takes what the watcher thread sent the current service, then
@@ -586,76 +642,81 @@ fn with_service<R>(id: u64, f: impl FnOnce(&mut Service) -> R) -> Option<R> {
 /// service lends it out meanwhile. Once `on_reload` stops hot reload or starts it again, the files
 /// still due load no more: they belong to the service the batch came from.
 pub fn reload_due(tree: &mut UiTree) {
-  let taken = SERVICE.with(|service| {
-    let mut service = service.borrow_mut();
-    let service = service.as_mut()?;
-    service.receive();
-    if service.due.is_empty() {
-      return None;
-    }
-    let on_reload = service.on_reload.take()?;
-    Some((service.id, std::mem::take(&mut service.due), on_reload))
-  });
-  let Some((id, due, mut on_reload)) = taken else {
-    return;
-  };
-  let mut loaded = HashSet::new();
-  for file in due {
-    if !file.is_file() {
-      continue;
-    }
-    let resolved = canonical(&file);
-    if loaded.contains(&resolved) {
-      with_service(id, |service| service.code_types.add_path(&file, &resolved));
-      continue;
-    }
-    loaded.insert(resolved);
-    let Some(reload) = with_service(id, |service| service.load(tree, file, None)) else {
-      break;
+    let taken = SERVICE.with(|service| {
+        let mut service = service.borrow_mut();
+        let service = service.as_mut()?;
+        service.receive();
+        if service.due.is_empty() {
+            return None;
+        }
+        let on_reload = service.on_reload.take()?;
+        Some((service.id, std::mem::take(&mut service.due), on_reload))
+    });
+    let Some((id, due, mut on_reload)) = taken else {
+        return;
     };
-    deliver(tree, id, &mut on_reload, reload);
-  }
-  give_back(id, on_reload);
+    let mut loaded = HashSet::new();
+    for file in due {
+        if !file.is_file() {
+            continue;
+        }
+        let resolved = canonical(&file);
+        if loaded.contains(&resolved) {
+            with_service(id, |service| service.code_types.add_path(&file, &resolved));
+            continue;
+        }
+        loaded.insert(resolved);
+        let Some(reload) = with_service(id, |service| service.load(tree, file, None)) else {
+            break;
+        };
+        deliver(tree, id, &mut on_reload, reload);
+    }
+    give_back(id, on_reload);
 }
 
 /// The watcher thread of the folder `dir`: debounces the changed view files and the folders that
 /// appeared of `events`, and hands each due view, every view under a due folder included
 /// ([`Debounce::due_views`]), to `post`, which sends it to the service, until the watcher is
 /// dropped. A rescan calls `rewatch` at once, so the folder can be watched again before the views
-/// the rescan counts are due. An error the watcher reports is logged as a warning, since changes may
-/// have been missed.
-pub fn watch(dir: &Path, events: &Receiver<notify::Result<Event>>, mut post: impl FnMut(PathBuf), mut rewatch: impl FnMut()) {
-  #[cfg(feature = "testing")]
-  let _running = testing::Running::new();
-  let mut debounce = Debounce::default();
-  loop {
-    let received = match debounce.next_due() {
-      Some(due) => events.recv_timeout(due.saturating_duration_since(Instant::now())),
-      None => events.recv().map_err(|_| RecvTimeoutError::Disconnected),
-    };
-    match received {
-      Ok(Ok(event)) => {
-        if event.need_rescan() {
-          rewatch();
+/// the rescan counts are due. An error the watcher reports is logged as a warning, since changes
+/// may have been missed.
+pub fn watch(
+    dir: &Path,
+    events: &Receiver<notify::Result<Event>>,
+    mut post: impl FnMut(PathBuf),
+    mut rewatch: impl FnMut(),
+) {
+    #[cfg(feature = "testing")]
+    let _running = testing::Running::new();
+    let mut debounce = Debounce::default();
+    loop {
+        let received = match debounce.next_due() {
+            Some(due) => events.recv_timeout(due.saturating_duration_since(Instant::now())),
+            None => events.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        };
+        match received {
+            Ok(Ok(event)) => {
+                if event.need_rescan() {
+                    rewatch();
+                }
+                let now = Instant::now();
+                for file in changed_views(dir, event) {
+                    debounce.push(file, now);
+                }
+            }
+            Ok(Err(error)) => log::warn!(
+                "view hot reload may have missed changes in {}: the watcher failed: {}",
+                dir.display(),
+                Chain(&error)
+            ),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
         }
-        let now = Instant::now();
-        for file in changed_views(dir, event) {
-          debounce.push(file, now);
+        let due = debounce.take_due(Instant::now());
+        for file in debounce.due_views(due) {
+            post(file);
         }
-      }
-      Ok(Err(error)) => log::warn!(
-        "view hot reload may have missed changes in {}: the watcher failed: {}",
-        dir.display(),
-        Chain(&error)
-      ),
-      Err(RecvTimeoutError::Timeout) => {}
-      Err(RecvTimeoutError::Disconnected) => return,
     }
-    let due = debounce.take_due(Instant::now());
-    for file in debounce.due_views(due) {
-      post(file);
-    }
-  }
 }
 
 /// The `.xaml` files `event` created, wrote or renamed to, and the folders it created or renamed
@@ -669,70 +730,81 @@ pub fn watch(dir: &Path, events: &Receiver<notify::Result<Event>>, mut post: imp
 /// code type afresh; [`watch`] asks for the folder to be watched again on a rescan, apart from
 /// this.
 pub fn changed_views(dir: &Path, event: Event) -> impl Iterator<Item = PathBuf> {
-  let (paths, appeared) = match event.kind {
-    _ if event.need_rescan() => (vec![dir.to_path_buf()], true),
-    EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(RenameMode::To | RenameMode::Any)) => (event.paths, true),
-    EventKind::Modify(ModifyKind::Any | ModifyKind::Data(_) | ModifyKind::Other) => (event.paths, false),
-    EventKind::Modify(ModifyKind::Name(RenameMode::Both)) => (event.paths.into_iter().skip(1).collect(), true),
-    _ => (Vec::new(), false),
-  };
-  paths.into_iter().filter(move |path| {
-    if appeared {
-      is_view(path) || is_folder(path)
-    } else {
-      is_view(path) && !is_folder(path)
-    }
-  })
+    let (paths, appeared) = match event.kind {
+        _ if event.need_rescan() => (vec![dir.to_path_buf()], true),
+        EventKind::Create(_)
+        | EventKind::Modify(ModifyKind::Name(RenameMode::To | RenameMode::Any)) => {
+            (event.paths, true)
+        }
+        EventKind::Modify(ModifyKind::Any | ModifyKind::Data(_) | ModifyKind::Other) => {
+            (event.paths, false)
+        }
+        EventKind::Modify(ModifyKind::Name(RenameMode::Both)) => {
+            (event.paths.into_iter().skip(1).collect(), true)
+        }
+        _ => (Vec::new(), false),
+    };
+    paths.into_iter().filter(move |path| {
+        if appeared {
+            is_view(path) || is_folder(path)
+        } else {
+            is_view(path) && !is_folder(path)
+        }
+    })
 }
 
-/// The changed files and appeared folders the watcher thread waits on, each until 100 ms have passed
-/// since its last change.
+/// The changed files and appeared folders the watcher thread waits on, each until 100 ms have
+/// passed since its last change.
 #[derive(Debug, Default)]
 pub struct Debounce {
-  due: HashMap<PathBuf, Instant>,
+    due: HashMap<PathBuf, Instant>,
 }
 
 impl Debounce {
-  /// Records that `path` changed at `now`, which puts its load off to `INTERVAL` after it.
-  pub fn push(&mut self, path: PathBuf, now: Instant) {
-    self.due.insert(path, now + INTERVAL);
-  }
+    /// Records that `path` changed at `now`, which puts its load off to `INTERVAL` after it.
+    pub fn push(&mut self, path: PathBuf, now: Instant) {
+        self.due.insert(path, now + INTERVAL);
+    }
 
-  /// When the next file is due, if any is waiting.
-  pub fn next_due(&self) -> Option<Instant> {
-    self.due.values().min().copied()
-  }
+    /// When the next file is due, if any is waiting.
+    pub fn next_due(&self) -> Option<Instant> {
+        self.due.values().min().copied()
+    }
 
-  /// Removes and returns the files due at `now`, in path order.
-  pub fn take_due(&mut self, now: Instant) -> Vec<PathBuf> {
-    let mut due: Vec<PathBuf> = self.due.extract_if(|_, at| *at <= now).map(|(path, _)| path).collect();
-    due.sort();
-    due
-  }
+    /// Removes and returns the files due at `now`, in path order.
+    pub fn take_due(&mut self, now: Instant) -> Vec<PathBuf> {
+        let mut due: Vec<PathBuf> = self
+            .due
+            .extract_if(|_, at| *at <= now)
+            .map(|(path, _)| path)
+            .collect();
+        due.sort();
+        due
+    }
 
-  /// The view files that the paths `due`, taken from it, name, in path order: each file as it is,
-  /// and every view under each folder, as the start scan lists them, read now, so a view written
-  /// into the folder after the watcher named it, and before the watcher watched it, counts. A view
-  /// under a folder that still waits here under its own path or a folder above it, as a subfolder
-  /// the watcher reported on its own, is left out, since it comes when that entry is due, so each
-  /// burst of writes posts it once; a view named on its own and under a folder in one batch counts
-  /// once.
-  pub fn due_views(&self, due: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
-    let views: BTreeSet<PathBuf> = due
-      .into_iter()
-      .flat_map(|path| {
-        if is_folder(&path) {
-          find_views(&path)
+    /// The view files that the paths `due`, taken from it, name, in path order: each file as it is,
+    /// and every view under each folder, as the start scan lists them, read now, so a view written
+    /// into the folder after the watcher named it, and before the watcher watched it, counts. A
+    /// view under a folder that still waits here under its own path or a folder above it, as a
+    /// subfolder the watcher reported on its own, is left out, since it comes when that entry is
+    /// due, so each burst of writes posts it once; a view named on its own and under a folder in
+    /// one batch counts once.
+    pub fn due_views(&self, due: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+        let views: BTreeSet<PathBuf> = due
             .into_iter()
-            .filter(|view| !self.due.keys().any(|waiting| view.starts_with(waiting)))
-            .collect()
-        } else {
-          vec![path]
-        }
-      })
-      .collect();
-    views.into_iter().collect()
-  }
+            .flat_map(|path| {
+                if is_folder(&path) {
+                    find_views(&path)
+                        .into_iter()
+                        .filter(|view| !self.due.keys().any(|waiting| view.starts_with(waiting)))
+                        .collect()
+                } else {
+                    vec![path]
+                }
+            })
+            .collect();
+        views.into_iter().collect()
+    }
 }
 
 /// The service's parts, for the facade's own tests and benches and an app's: the watcher thread's,
@@ -741,453 +813,547 @@ impl Debounce {
 /// thread wrote. Not part of the stable API.
 #[cfg(feature = "testing")]
 pub mod testing {
-  use super::{NamespaceMap, Outbox, Reload, Renderer, Runner, SERVICE, UiTree, start_service};
-  use log::{Level, LevelFilter, Log, Metadata, Record};
-  use std::fs;
-  use std::path::{Path, PathBuf};
-  use std::sync::atomic::{AtomicUsize, Ordering};
-  use std::sync::{Mutex, Once, PoisonError};
-  use std::thread::{self, ThreadId};
+    use super::{NamespaceMap, Outbox, Reload, Renderer, Runner, SERVICE, UiTree, start_service};
+    use log::{Level, LevelFilter, Log, Metadata, Record};
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Mutex, Once, PoisonError};
+    use std::thread::{self, ThreadId};
 
-  pub use super::{Debounce, INTERVAL, changed_views, reload_due, watch};
+    pub use super::{Debounce, INTERVAL, changed_views, reload_due, watch};
 
-  /// Starts hot reload as [`HotReload::start`](crate::xaml::HotReload::start) does, in every build: the
-  /// benches run in the `bench` profile, which has no debug assertions.
-  pub fn start(namespaces: NamespaceMap, dir: Option<impl AsRef<Path>>, on_reload: impl FnMut(&mut UiTree, Reload) + 'static) {
-    start_service(namespaces, dir.as_ref().map(AsRef::as_ref), Box::new(on_reload));
-  }
-
-  /// Registers hot reload's after-drain hook on `runner` as [`run`](crate::run) does, so a bench
-  /// can time the registration and the runner's drop apart from the run.
-  pub fn register<R: Renderer>(runner: &mut Runner<R>) {
-    super::register(runner, super::BuildGuard::new());
-  }
-
-  /// Sends `file` to the current service as its watcher thread sends a due view: through the
-  /// service's channel, posting a wake when none waits. With no service, nothing is sent.
-  pub fn report_due(file: PathBuf) {
-    if let Some(outbox) = outbox() {
-      outbox.due(file);
-    }
-  }
-
-  /// Sends the current service what its watcher thread sends on a rescan: on Linux and Android a
-  /// request to watch the folder again, which the next [`reload_due`] answers; elsewhere nothing.
-  pub fn report_rescan() {
-    if let Some(outbox) = outbox() {
-      outbox.rescan();
-    }
-  }
-
-  /// The way to the current service that its watcher thread has, if a service runs.
-  fn outbox() -> Option<Outbox> {
-    SERVICE.with(|service| service.borrow().as_ref().map(|service| service.inbox.outbox.clone()))
-  }
-
-  /// The folder the service watches for `views`: its resolved path, the one [`watch`] and
-  /// [`changed_views`] take.
-  ///
-  /// # Panics
-  ///
-  /// Panics when `views` can't be resolved, as when it doesn't exist.
-  #[must_use]
-  pub fn watched_folder(views: &Path) -> PathBuf {
-    fs::canonicalize(views).expect("the views folder")
-  }
-
-  /// Makes the folder `sub` under a watched folder where the watcher doesn't watch it, as one made
-  /// while the watcher lost events: made unreadable, so the watcher can't watch it when it reports
-  /// it made, then readable once three debounce intervals have passed. Linux and Android only, whose
-  /// watcher watches folder by folder.
-  ///
-  /// # Panics
-  ///
-  /// Panics when `sub` can't be made, or its mode changed, and, leaving `sub` readable, when the
-  /// current user may read a folder of mode 0, as root may: the suite runs as a non-root user.
-  #[cfg(any(target_os = "linux", target_os = "android"))]
-  pub fn make_unseen_subfolder(sub: &Path) {
-    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-    let readable = || fs::set_permissions(sub, fs::Permissions::from_mode(0o755)).expect("the subfolder readable");
-    fs::DirBuilder::new()
-      .mode(0o000)
-      .create(sub)
-      .expect("a subfolder no one may read");
-    if fs::read_dir(sub).is_ok() {
-      readable();
-      panic!("this user may read a folder of mode 0, as root may: run the suite as a non-root user");
-    }
-    thread::sleep(INTERVAL.saturating_mul(3));
-    readable();
-  }
-
-  /// The path the watcher reports for the view `name` under `views`, as [`report_due`] takes it:
-  /// under the folder's resolved path, which the service watches, with `name` as given, so a link
-  /// there stays the link's path.
-  ///
-  /// # Panics
-  ///
-  /// Panics when `views` can't be resolved, as when it doesn't exist.
-  #[must_use]
-  pub fn reported_path(views: &Path, name: &str) -> PathBuf {
-    watched_folder(views).join(name)
-  }
-
-  /// The watcher threads running; nothing else depends on it, so it's counted relaxed.
-  static WATCHERS: AtomicUsize = AtomicUsize::new(0);
-
-  /// How many watcher threads run, in the process.
-  pub fn watchers() -> usize {
-    WATCHERS.load(Ordering::Relaxed)
-  }
-
-  /// The log lines every thread wrote since [`capture_logs`], each with its thread and level.
-  static LINES: Mutex<Vec<(ThreadId, Level, String)>> = Mutex::new(Vec::new());
-
-  /// A logger that keeps every line in `LINES`.
-  struct Capture;
-
-  impl Log for Capture {
-    fn enabled(&self, _metadata: &Metadata<'_>) -> bool {
-      true
+    /// Starts hot reload as [`HotReload::start`](crate::xaml::HotReload::start) does, in every
+    /// build: the benches run in the `bench` profile, which has no debug assertions.
+    pub fn start(
+        namespaces: NamespaceMap,
+        dir: Option<impl AsRef<Path>>,
+        on_reload: impl FnMut(&mut UiTree, Reload) + 'static,
+    ) {
+        start_service(
+            namespaces,
+            dir.as_ref().map(AsRef::as_ref),
+            Box::new(on_reload),
+        );
     }
 
-    fn log(&self, record: &Record<'_>) {
-      let line = (thread::current().id(), record.level(), record.args().to_string());
-      LINES.lock().unwrap_or_else(PoisonError::into_inner).push(line);
+    /// Registers hot reload's after-drain hook on `runner` as [`run`](crate::run) does, so a bench
+    /// can time the registration and the runner's drop apart from the run.
+    pub fn register<R: Renderer>(runner: &mut Runner<R>) {
+        super::register(runner, super::BuildGuard::new());
     }
 
-    fn flush(&self) {}
-  }
-
-  /// Installs a logger that keeps every line at every level, the first time it's called; the
-  /// process's logger, so no other may be installed.
-  ///
-  /// # Panics
-  ///
-  /// Panics when the process already has another logger.
-  pub fn capture_logs() {
-    static INSTALL: Once = Once::new();
-    INSTALL.call_once(|| {
-      log::set_logger(&Capture).expect("no other logger in this process");
-      log::set_max_level(LevelFilter::Trace);
-    });
-  }
-
-  /// The lines the current thread logged since [`capture_logs`], each with its level.
-  #[must_use]
-  pub fn logged() -> Vec<(Level, String)> {
-    let current = thread::current().id();
-    LINES
-      .lock()
-      .unwrap_or_else(PoisonError::into_inner)
-      .iter()
-      .filter(|(thread, _, _)| *thread == current)
-      .map(|(_, level, line)| (*level, line.clone()))
-      .collect()
-  }
-
-  /// Counts a watcher thread while it lives.
-  pub(super) struct Running;
-
-  impl Running {
-    /// Counts the current thread as a watcher until the guard drops.
-    pub(super) fn new() -> Running {
-      WATCHERS.fetch_add(1, Ordering::Relaxed);
-      Running
+    /// Sends `file` to the current service as its watcher thread sends a due view: through the
+    /// service's channel, posting a wake when none waits. With no service, nothing is sent.
+    pub fn report_due(file: PathBuf) {
+        if let Some(outbox) = outbox() {
+            outbox.due(file);
+        }
     }
-  }
 
-  impl Drop for Running {
-    fn drop(&mut self) {
-      WATCHERS.fetch_sub(1, Ordering::Relaxed);
+    /// Sends the current service what its watcher thread sends on a rescan: on Linux and Android a
+    /// request to watch the folder again, which the next [`reload_due`] answers; elsewhere nothing.
+    pub fn report_rescan() {
+        if let Some(outbox) = outbox() {
+            outbox.rescan();
+        }
     }
-  }
+
+    /// The way to the current service that its watcher thread has, if a service runs.
+    fn outbox() -> Option<Outbox> {
+        SERVICE.with(|service| {
+            service
+                .borrow()
+                .as_ref()
+                .map(|service| service.inbox.outbox.clone())
+        })
+    }
+
+    /// The folder the service watches for `views`: its resolved path, the one [`watch`] and
+    /// [`changed_views`] take.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `views` can't be resolved, as when it doesn't exist.
+    #[must_use]
+    pub fn watched_folder(views: &Path) -> PathBuf {
+        fs::canonicalize(views).expect("the views folder")
+    }
+
+    /// Makes the folder `sub` under a watched folder where the watcher doesn't watch it, as one
+    /// made while the watcher lost events: made unreadable, so the watcher can't watch it when it
+    /// reports it made, then readable once three debounce intervals have passed. Linux and Android
+    /// only, whose watcher watches folder by folder.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `sub` can't be made, or its mode changed, and, leaving `sub` readable, when the
+    /// current user may read a folder of mode 0, as root may: the suite runs as a non-root user.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    pub fn make_unseen_subfolder(sub: &Path) {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        let readable = || {
+            fs::set_permissions(sub, fs::Permissions::from_mode(0o755))
+                .expect("the subfolder readable")
+        };
+        fs::DirBuilder::new()
+            .mode(0o000)
+            .create(sub)
+            .expect("a subfolder no one may read");
+        if fs::read_dir(sub).is_ok() {
+            readable();
+            panic!(
+                "this user may read a folder of mode 0, as root may: run the suite as a non-root user"
+            );
+        }
+        thread::sleep(INTERVAL.saturating_mul(3));
+        readable();
+    }
+
+    /// The path the watcher reports for the view `name` under `views`, as [`report_due`] takes it:
+    /// under the folder's resolved path, which the service watches, with `name` as given, so a link
+    /// there stays the link's path.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `views` can't be resolved, as when it doesn't exist.
+    #[must_use]
+    pub fn reported_path(views: &Path, name: &str) -> PathBuf {
+        watched_folder(views).join(name)
+    }
+
+    /// The watcher threads running; nothing else depends on it, so it's counted relaxed.
+    static WATCHERS: AtomicUsize = AtomicUsize::new(0);
+
+    /// How many watcher threads run, in the process.
+    pub fn watchers() -> usize {
+        WATCHERS.load(Ordering::Relaxed)
+    }
+
+    /// The log lines every thread wrote since [`capture_logs`], each with its thread and level.
+    static LINES: Mutex<Vec<(ThreadId, Level, String)>> = Mutex::new(Vec::new());
+
+    /// A logger that keeps every line in `LINES`.
+    struct Capture;
+
+    impl Log for Capture {
+        fn enabled(&self, _metadata: &Metadata<'_>) -> bool {
+            true
+        }
+
+        fn log(&self, record: &Record<'_>) {
+            let line = (
+                thread::current().id(),
+                record.level(),
+                record.args().to_string(),
+            );
+            LINES
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(line);
+        }
+
+        fn flush(&self) {}
+    }
+
+    /// Installs a logger that keeps every line at every level, the first time it's called; the
+    /// process's logger, so no other may be installed.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the process already has another logger.
+    pub fn capture_logs() {
+        static INSTALL: Once = Once::new();
+        INSTALL.call_once(|| {
+            log::set_logger(&Capture).expect("no other logger in this process");
+            log::set_max_level(LevelFilter::Trace);
+        });
+    }
+
+    /// The lines the current thread logged since [`capture_logs`], each with its level.
+    #[must_use]
+    pub fn logged() -> Vec<(Level, String)> {
+        let current = thread::current().id();
+        LINES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|(thread, _, _)| *thread == current)
+            .map(|(_, level, line)| (*level, line.clone()))
+            .collect()
+    }
+
+    /// Counts a watcher thread while it lives.
+    pub(super) struct Running;
+
+    impl Running {
+        /// Counts the current thread as a watcher until the guard drops.
+        pub(super) fn new() -> Running {
+            WATCHERS.fetch_add(1, Ordering::Relaxed);
+            Running
+        }
+    }
+
+    impl Drop for Running {
+        fn drop(&mut self) {
+            WATCHERS.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-  use super::*;
-  use notify::event::{CreateKind, DataChange, Flag, MetadataKind, RemoveKind};
-  use pretty_assertions::assert_eq;
+    use super::*;
+    use notify::event::{CreateKind, DataChange, Flag, MetadataKind, RemoveKind};
+    use pretty_assertions::assert_eq;
 
-  /// The milliseconds `at` is after `start`.
-  fn millis(start: Instant, at: Instant) -> u128 {
-    at.duration_since(start).as_millis()
-  }
-
-  /// The view files an event of `kind` on `paths` counts as changed.
-  fn changed(kind: EventKind, paths: &[&str]) -> Vec<PathBuf> {
-    let event = paths
-      .iter()
-      .fold(Event::new(kind), |event, path| event.add_path(PathBuf::from(path)));
-    changed_views(Path::new("views"), event).collect()
-  }
-
-  // Three changes 40 ms apart make the file due once, 100 ms after the last, and not before.
-  #[test]
-  fn a_burst_of_changes_is_due_once_after_the_last() {
-    let start = Instant::now();
-    let file = PathBuf::from("views/card.xaml");
-    let mut debounce = Debounce::default();
-
-    for step in 0..3 {
-      debounce.push(file.clone(), start + Duration::from_millis(40 * step));
+    /// The milliseconds `at` is after `start`.
+    fn millis(start: Instant, at: Instant) -> u128 {
+        at.duration_since(start).as_millis()
     }
 
-    assert_eq!(debounce.next_due().map(|due| millis(start, due)), Some(180));
-    assert_eq!(debounce.take_due(start + Duration::from_millis(179)), Vec::<PathBuf>::new());
-    assert_eq!(debounce.take_due(start + Duration::from_millis(180)), [file]);
-    assert_eq!(debounce.next_due(), None);
-    assert_eq!(debounce.take_due(start + Duration::from_millis(500)), Vec::<PathBuf>::new());
-  }
-
-  // Each file waits on its own changes: a change to one doesn't put the other off.
-  #[test]
-  fn files_are_due_apart() {
-    let start = Instant::now();
-    let card = PathBuf::from("views/card.xaml");
-    let list = PathBuf::from("views/list.xaml");
-    let mut debounce = Debounce::default();
-
-    debounce.push(card.clone(), start);
-    debounce.push(list.clone(), start + Duration::from_millis(50));
-    debounce.push(list.clone(), start + Duration::from_millis(90));
-
-    assert_eq!(debounce.next_due().map(|due| millis(start, due)), Some(100));
-    assert_eq!(debounce.take_due(start + Duration::from_millis(100)), [card]);
-    assert_eq!(debounce.next_due().map(|due| millis(start, due)), Some(190));
-    assert_eq!(debounce.take_due(start + Duration::from_millis(190)), [list]);
-  }
-
-  // Files due together come out in path order, whatever order they changed in.
-  #[test]
-  fn files_due_together_come_in_path_order() {
-    let start = Instant::now();
-    let files: Vec<PathBuf> = (0..8).map(|index| PathBuf::from(format!("views/{index}.xaml"))).collect();
-    let mut debounce = Debounce::default();
-
-    for file in files.iter().rev() {
-      debounce.push(file.clone(), start);
+    /// The view files an event of `kind` on `paths` counts as changed.
+    fn changed(kind: EventKind, paths: &[&str]) -> Vec<PathBuf> {
+        let event = paths.iter().fold(Event::new(kind), |event, path| {
+            event.add_path(PathBuf::from(path))
+        });
+        changed_views(Path::new("views"), event).collect()
     }
 
-    assert_eq!(debounce.take_due(start + INTERVAL), files);
-  }
+    // Three changes 40 ms apart make the file due once, 100 ms after the last, and not before.
+    #[test]
+    fn a_burst_of_changes_is_due_once_after_the_last() {
+        let start = Instant::now();
+        let file = PathBuf::from("views/card.xaml");
+        let mut debounce = Debounce::default();
 
-  // With nothing changed, nothing is due and the thread has no deadline to wait for.
-  #[test]
-  fn nothing_changed_is_nothing_due() {
-    let mut debounce = Debounce::default();
+        for step in 0..3 {
+            debounce.push(file.clone(), start + Duration::from_millis(40 * step));
+        }
 
-    assert_eq!(debounce.next_due(), None);
-    assert_eq!(debounce.take_due(Instant::now()), Vec::<PathBuf>::new());
-  }
+        assert_eq!(debounce.next_due().map(|due| millis(start, due)), Some(180));
+        assert_eq!(
+            debounce.take_due(start + Duration::from_millis(179)),
+            Vec::<PathBuf>::new()
+        );
+        assert_eq!(
+            debounce.take_due(start + Duration::from_millis(180)),
+            [file]
+        );
+        assert_eq!(debounce.next_due(), None);
+        assert_eq!(
+            debounce.take_due(start + Duration::from_millis(500)),
+            Vec::<PathBuf>::new()
+        );
+    }
 
-  // Creating, writing and renaming to a view file count, as do the writes Windows reports without
-  // a kind and macOS's renames, whose side it doesn't say; other files, removals, renames away and
-  // metadata changes don't.
-  #[test]
-  fn only_written_view_files_count() {
-    let write = EventKind::Modify(ModifyKind::Data(DataChange::Content));
-    let one = [PathBuf::from("a.xaml")];
+    // Each file waits on its own changes: a change to one doesn't put the other off.
+    #[test]
+    fn files_are_due_apart() {
+        let start = Instant::now();
+        let card = PathBuf::from("views/card.xaml");
+        let list = PathBuf::from("views/list.xaml");
+        let mut debounce = Debounce::default();
 
-    assert_eq!(changed(EventKind::Modify(ModifyKind::Any), &["a.xaml", "b.rs"]), one);
-    assert_eq!(changed(EventKind::Modify(ModifyKind::Other), &["a.xaml", "b.rs"]), one);
-    assert_eq!(
-      changed(EventKind::Modify(ModifyKind::Name(RenameMode::Any)), &["a.xaml", "b.rs"]),
-      one
-    );
+        debounce.push(card.clone(), start);
+        debounce.push(list.clone(), start + Duration::from_millis(50));
+        debounce.push(list.clone(), start + Duration::from_millis(90));
 
-    assert_eq!(
-      changed(EventKind::Create(CreateKind::File), &["a.xaml"]),
-      [PathBuf::from("a.xaml")]
-    );
-    assert_eq!(changed(write, &["a.xaml", "a.xaml~", "b.rs"]), [PathBuf::from("a.xaml")]);
-    assert_eq!(
-      changed(EventKind::Modify(ModifyKind::Name(RenameMode::To)), &["a.xaml"]),
-      [PathBuf::from("a.xaml")]
-    );
-    assert_eq!(
-      changed(
-        EventKind::Modify(ModifyKind::Name(RenameMode::Both)),
-        &["a.xaml.tmp", "a.xaml"]
-      ),
-      [PathBuf::from("a.xaml")]
-    );
-    assert_eq!(
-      changed(
-        EventKind::Modify(ModifyKind::Name(RenameMode::Both)),
-        &["a.xaml", "a.xaml.bak"]
-      ),
-      Vec::<PathBuf>::new()
-    );
-    assert_eq!(
-      changed(EventKind::Modify(ModifyKind::Name(RenameMode::From)), &["a.xaml"]),
-      Vec::<PathBuf>::new()
-    );
-    assert_eq!(
-      changed(EventKind::Remove(RemoveKind::File), &["a.xaml"]),
-      Vec::<PathBuf>::new()
-    );
-    assert_eq!(
-      changed(EventKind::Modify(ModifyKind::Metadata(MetadataKind::Any)), &["a.xaml"]),
-      Vec::<PathBuf>::new()
-    );
-    assert_eq!(changed(EventKind::Other, &["a.xaml"]), Vec::<PathBuf>::new());
-  }
+        assert_eq!(debounce.next_due().map(|due| millis(start, due)), Some(100));
+        assert_eq!(
+            debounce.take_due(start + Duration::from_millis(100)),
+            [card]
+        );
+        assert_eq!(debounce.next_due().map(|due| millis(start, due)), Some(190));
+        assert_eq!(
+            debounce.take_due(start + Duration::from_millis(190)),
+            [list]
+        );
+    }
 
-  // A rescan, which the watcher asks for once it has lost events, names no path and counts the
-  // watched folder.
-  #[test]
-  fn a_rescan_counts_the_folder() {
-    let views = tempfile::tempdir().expect("a views folder");
-    let rescan = Event::new(EventKind::Other).set_flag(Flag::Rescan);
+    // Files due together come out in path order, whatever order they changed in.
+    #[test]
+    fn files_due_together_come_in_path_order() {
+        let start = Instant::now();
+        let files: Vec<PathBuf> = (0..8)
+            .map(|index| PathBuf::from(format!("views/{index}.xaml")))
+            .collect();
+        let mut debounce = Debounce::default();
 
-    assert_eq!(changed_views(views.path(), rescan).collect::<Vec<_>>(), [views.path()]);
-  }
+        for file in files.iter().rev() {
+            debounce.push(file.clone(), start);
+        }
 
-  /// A temporary views folder holding the folder `cards`, with a view in its subfolder `sub` and a
-  /// file that isn't a view, and the paths of the folder and of the view.
-  fn folder_of_views() -> (tempfile::TempDir, PathBuf, PathBuf) {
-    let views = tempfile::tempdir().expect("a views folder");
-    let cards = views.path().join("cards");
-    fs::create_dir_all(cards.join("sub")).expect("a folder of views");
-    fs::write(cards.join("notes.txt"), "").expect("a file");
-    fs::write(cards.join("sub/b.xaml"), "").expect("a view file");
-    let view = cards.join("sub/b.xaml");
-    (views, cards, view)
-  }
+        assert_eq!(debounce.take_due(start + INTERVAL), files);
+    }
 
-  // A folder renamed into the folder, as Linux reports one moved in and the new side of one renamed
-  // there, and as macOS reports a rename, counts; a folder only written to, as Windows reports one
-  // whose entries changed, doesn't, even when it's named as a view.
-  #[test]
-  fn a_folder_renamed_in_counts() {
-    let (views, cards, _) = folder_of_views();
-    let renamed = |mode, paths: Vec<PathBuf>| {
-      let event = paths
-        .into_iter()
-        .fold(Event::new(EventKind::Modify(ModifyKind::Name(mode))), Event::add_path);
-      changed_views(views.path(), event).collect::<Vec<_>>()
-    };
-    let gone = views.path().join("old");
-    let named_as_view = views.path().join("a.xaml");
-    fs::create_dir(&named_as_view).expect("a folder named as a view");
-    let written = |folder: &Path| {
-      changed_views(
-        views.path(),
-        Event::new(EventKind::Modify(ModifyKind::Any)).add_path(folder.to_path_buf()),
-      )
-      .collect::<Vec<_>>()
-    };
+    // With nothing changed, nothing is due and the thread has no deadline to wait for.
+    #[test]
+    fn nothing_changed_is_nothing_due() {
+        let mut debounce = Debounce::default();
 
-    assert_eq!(renamed(RenameMode::To, vec![cards.clone()]), [cards.as_path()]);
-    assert_eq!(
-      renamed(RenameMode::Both, vec![gone.clone(), cards.clone()]),
-      [cards.as_path()]
-    );
-    assert_eq!(renamed(RenameMode::Any, vec![gone, cards.clone()]), [cards.as_path()]);
-    assert_eq!(renamed(RenameMode::From, vec![cards.clone()]), Vec::<PathBuf>::new());
-    assert_eq!(written(&cards), Vec::<PathBuf>::new());
-    assert_eq!(written(&named_as_view), Vec::<PathBuf>::new());
-  }
+        assert_eq!(debounce.next_due(), None);
+        assert_eq!(debounce.take_due(Instant::now()), Vec::<PathBuf>::new());
+    }
 
-  // A folder created in the folder counts, as one copied in is reported.
-  #[test]
-  fn a_folder_created_in_counts() {
-    let (views, cards, _) = folder_of_views();
-    let created = Event::new(EventKind::Create(CreateKind::Folder)).add_path(cards.clone());
+    // Creating, writing and renaming to a view file count, as do the writes Windows reports without
+    // a kind and macOS's renames, whose side it doesn't say; other files, removals, renames away
+    // and metadata changes don't.
+    #[test]
+    fn only_written_view_files_count() {
+        let write = EventKind::Modify(ModifyKind::Data(DataChange::Content));
+        let one = [PathBuf::from("a.xaml")];
 
-    assert_eq!(changed_views(views.path(), created).collect::<Vec<_>>(), [cards]);
-  }
+        assert_eq!(
+            changed(EventKind::Modify(ModifyKind::Any), &["a.xaml", "b.rs"]),
+            one
+        );
+        assert_eq!(
+            changed(EventKind::Modify(ModifyKind::Other), &["a.xaml", "b.rs"]),
+            one
+        );
+        assert_eq!(
+            changed(
+                EventKind::Modify(ModifyKind::Name(RenameMode::Any)),
+                &["a.xaml", "b.rs"]
+            ),
+            one
+        );
 
-  // A due folder counts every view under it, in its subfolders too, as the start scan finds them,
-  // and a due file counts as itself, removed or not; a view due on its own and under a due folder
-  // counts once, and all come in path order.
-  #[test]
-  fn a_due_folder_counts_every_view_under_it_once() {
-    let (views, cards, view) = folder_of_views();
-    let removed = views.path().join("a.xaml");
+        assert_eq!(
+            changed(EventKind::Create(CreateKind::File), &["a.xaml"]),
+            [PathBuf::from("a.xaml")]
+        );
+        assert_eq!(
+            changed(write, &["a.xaml", "a.xaml~", "b.rs"]),
+            [PathBuf::from("a.xaml")]
+        );
+        assert_eq!(
+            changed(
+                EventKind::Modify(ModifyKind::Name(RenameMode::To)),
+                &["a.xaml"]
+            ),
+            [PathBuf::from("a.xaml")]
+        );
+        assert_eq!(
+            changed(
+                EventKind::Modify(ModifyKind::Name(RenameMode::Both)),
+                &["a.xaml.tmp", "a.xaml"]
+            ),
+            [PathBuf::from("a.xaml")]
+        );
+        assert_eq!(
+            changed(
+                EventKind::Modify(ModifyKind::Name(RenameMode::Both)),
+                &["a.xaml", "a.xaml.bak"]
+            ),
+            Vec::<PathBuf>::new()
+        );
+        assert_eq!(
+            changed(
+                EventKind::Modify(ModifyKind::Name(RenameMode::From)),
+                &["a.xaml"]
+            ),
+            Vec::<PathBuf>::new()
+        );
+        assert_eq!(
+            changed(EventKind::Remove(RemoveKind::File), &["a.xaml"]),
+            Vec::<PathBuf>::new()
+        );
+        assert_eq!(
+            changed(
+                EventKind::Modify(ModifyKind::Metadata(MetadataKind::Any)),
+                &["a.xaml"]
+            ),
+            Vec::<PathBuf>::new()
+        );
+        assert_eq!(
+            changed(EventKind::Other, &["a.xaml"]),
+            Vec::<PathBuf>::new()
+        );
+    }
 
-    assert_eq!(
-      Debounce::default().due_views([removed.clone(), view.clone(), cards]),
-      [removed, view]
-    );
-  }
+    // A rescan, which the watcher asks for once it has lost events, names no path and counts the
+    // watched folder.
+    #[test]
+    fn a_rescan_counts_the_folder() {
+        let views = tempfile::tempdir().expect("a views folder");
+        let rescan = Event::new(EventKind::Other).set_flag(Flag::Rescan);
 
-  // A view under a due folder that still waits under its own path is left out: it comes when its own
-  // entry is due, so it's posted once.
-  #[test]
-  fn a_due_folder_leaves_out_a_view_still_waiting_on_its_own() {
-    let (_views, cards, view) = folder_of_views();
-    let other = cards.join("c.xaml");
-    fs::write(&other, "").expect("a view file");
-    let mut debounce = Debounce::default();
-    debounce.push(view, Instant::now());
+        assert_eq!(
+            changed_views(views.path(), rescan).collect::<Vec<_>>(),
+            [views.path()]
+        );
+    }
 
-    assert_eq!(debounce.due_views([cards]), [other]);
-  }
+    /// A temporary views folder holding the folder `cards`, with a view in its subfolder `sub` and
+    /// a file that isn't a view, and the paths of the folder and of the view.
+    fn folder_of_views() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let views = tempfile::tempdir().expect("a views folder");
+        let cards = views.path().join("cards");
+        fs::create_dir_all(cards.join("sub")).expect("a folder of views");
+        fs::write(cards.join("notes.txt"), "").expect("a file");
+        fs::write(cards.join("sub/b.xaml"), "").expect("a view file");
+        let view = cards.join("sub/b.xaml");
+        (views, cards, view)
+    }
 
-  // A view under a due folder that is under a folder still waiting, as a subfolder the watcher
-  // reported on its own, is left out: it comes when that folder is due, so it's posted once.
-  #[test]
-  fn a_due_folder_leaves_out_the_views_of_a_subfolder_still_waiting() {
-    let (_views, cards, view) = folder_of_views();
-    let other = cards.join("c.xaml");
-    fs::write(&other, "").expect("a view file");
-    let mut debounce = Debounce::default();
-    debounce.push(view.parent().expect("the view's folder").to_path_buf(), Instant::now());
+    // A folder renamed into the folder, as Linux reports one moved in and the new side of one
+    // renamed there, and as macOS reports a rename, counts; a folder only written to, as Windows
+    // reports one whose entries changed, doesn't, even when it's named as a view.
+    #[test]
+    fn a_folder_renamed_in_counts() {
+        let (views, cards, _) = folder_of_views();
+        let renamed = |mode, paths: Vec<PathBuf>| {
+            let event = paths.into_iter().fold(
+                Event::new(EventKind::Modify(ModifyKind::Name(mode))),
+                Event::add_path,
+            );
+            changed_views(views.path(), event).collect::<Vec<_>>()
+        };
+        let gone = views.path().join("old");
+        let named_as_view = views.path().join("a.xaml");
+        fs::create_dir(&named_as_view).expect("a folder named as a view");
+        let written = |folder: &Path| {
+            changed_views(
+                views.path(),
+                Event::new(EventKind::Modify(ModifyKind::Any)).add_path(folder.to_path_buf()),
+            )
+            .collect::<Vec<_>>()
+        };
 
-    assert_eq!(debounce.due_views([cards]), [other]);
-  }
+        assert_eq!(
+            renamed(RenameMode::To, vec![cards.clone()]),
+            [cards.as_path()]
+        );
+        assert_eq!(
+            renamed(RenameMode::Both, vec![gone.clone(), cards.clone()]),
+            [cards.as_path()]
+        );
+        assert_eq!(
+            renamed(RenameMode::Any, vec![gone, cards.clone()]),
+            [cards.as_path()]
+        );
+        assert_eq!(
+            renamed(RenameMode::From, vec![cards.clone()]),
+            Vec::<PathBuf>::new()
+        );
+        assert_eq!(written(&cards), Vec::<PathBuf>::new());
+        assert_eq!(written(&named_as_view), Vec::<PathBuf>::new());
+    }
 
-  // A link to a folder made in the folder isn't followed, as the scan doesn't follow one: it counts
-  // no view.
-  #[cfg(unix)]
-  #[test]
-  fn a_link_to_a_folder_made_in_counts_no_view() {
-    let (views, cards, _) = folder_of_views();
-    let link = views.path().join("link");
-    std::os::unix::fs::symlink(&cards, &link).expect("a link to the folder");
-    let created = Event::new(EventKind::Create(CreateKind::Any)).add_path(link);
+    // A folder created in the folder counts, as one copied in is reported.
+    #[test]
+    fn a_folder_created_in_counts() {
+        let (views, cards, _) = folder_of_views();
+        let created = Event::new(EventKind::Create(CreateKind::Folder)).add_path(cards.clone());
 
-    assert_eq!(
-      changed_views(views.path(), created).collect::<Vec<_>>(),
-      Vec::<PathBuf>::new()
-    );
-  }
+        assert_eq!(
+            changed_views(views.path(), created).collect::<Vec<_>>(),
+            [cards]
+        );
+    }
 
-  // The scan lists regular files only: a `.xaml` entry that isn't one, here a named pipe, which a
-  // read would wait on for ever, isn't listed, and the scan never opens it.
-  #[cfg(unix)]
-  #[test]
-  fn the_scan_lists_only_regular_view_files() {
-    let views = tempfile::tempdir().expect("a views folder");
-    let view = views.path().join("b.xaml");
-    fs::write(&view, "").expect("a view file");
-    let pipe = views.path().join("a.xaml");
-    let made = std::process::Command::new("mkfifo").arg(&pipe).status().expect("mkfifo runs");
-    assert!(made.success(), "a named pipe");
+    // A due folder counts every view under it, in its subfolders too, as the start scan finds them,
+    // and a due file counts as itself, removed or not; a view due on its own and under a due folder
+    // counts once, and all come in path order.
+    #[test]
+    fn a_due_folder_counts_every_view_under_it_once() {
+        let (views, cards, view) = folder_of_views();
+        let removed = views.path().join("a.xaml");
 
-    assert_eq!(find_views(views.path()), [view]);
-  }
+        assert_eq!(
+            Debounce::default().due_views([removed.clone(), view.clone(), cards]),
+            [removed, view]
+        );
+    }
 
-  // Each step that keeps hot reload from starting names itself, and its cause is the source.
-  #[test]
-  fn a_start_error_names_its_step_and_keeps_its_cause() {
-    let errors = [
-      StartError::Loader(RegistryError { duplicates: Vec::new() }),
-      StartError::Watch(notify::Error::generic("no folder")),
-      StartError::Thread(std::io::Error::other("no thread")),
-    ];
+    // A view under a due folder that still waits under its own path is left out: it comes when its
+    // own entry is due, so it's posted once.
+    #[test]
+    fn a_due_folder_leaves_out_a_view_still_waiting_on_its_own() {
+        let (_views, cards, view) = folder_of_views();
+        let other = cards.join("c.xaml");
+        fs::write(&other, "").expect("a view file");
+        let mut debounce = Debounce::default();
+        debounce.push(view, Instant::now());
 
-    assert_eq!(
-      errors.iter().map(ToString::to_string).collect::<Vec<_>>(),
-      [
-        "the view loader can't be made",
-        "the folder can't be watched",
-        "the watcher thread can't start"
-      ]
-    );
-    assert!(errors.iter().all(|error| std::error::Error::source(error).is_some()));
-  }
+        assert_eq!(debounce.due_views([cards]), [other]);
+    }
+
+    // A view under a due folder that is under a folder still waiting, as a subfolder the watcher
+    // reported on its own, is left out: it comes when that folder is due, so it's posted once.
+    #[test]
+    fn a_due_folder_leaves_out_the_views_of_a_subfolder_still_waiting() {
+        let (_views, cards, view) = folder_of_views();
+        let other = cards.join("c.xaml");
+        fs::write(&other, "").expect("a view file");
+        let mut debounce = Debounce::default();
+        debounce.push(
+            view.parent().expect("the view's folder").to_path_buf(),
+            Instant::now(),
+        );
+
+        assert_eq!(debounce.due_views([cards]), [other]);
+    }
+
+    // A link to a folder made in the folder isn't followed, as the scan doesn't follow one: it
+    // counts no view.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_folder_made_in_counts_no_view() {
+        let (views, cards, _) = folder_of_views();
+        let link = views.path().join("link");
+        std::os::unix::fs::symlink(&cards, &link).expect("a link to the folder");
+        let created = Event::new(EventKind::Create(CreateKind::Any)).add_path(link);
+
+        assert_eq!(
+            changed_views(views.path(), created).collect::<Vec<_>>(),
+            Vec::<PathBuf>::new()
+        );
+    }
+
+    // The scan lists regular files only: a `.xaml` entry that isn't one, here a named pipe, which a
+    // read would wait on for ever, isn't listed, and the scan never opens it.
+    #[cfg(unix)]
+    #[test]
+    fn the_scan_lists_only_regular_view_files() {
+        let views = tempfile::tempdir().expect("a views folder");
+        let view = views.path().join("b.xaml");
+        fs::write(&view, "").expect("a view file");
+        let pipe = views.path().join("a.xaml");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .expect("mkfifo runs");
+        assert!(made.success(), "a named pipe");
+
+        assert_eq!(find_views(views.path()), [view]);
+    }
+
+    // Each step that keeps hot reload from starting names itself, and its cause is the source.
+    #[test]
+    fn a_start_error_names_its_step_and_keeps_its_cause() {
+        let errors = [
+            StartError::Loader(RegistryError {
+                duplicates: Vec::new(),
+            }),
+            StartError::Watch(notify::Error::generic("no folder")),
+            StartError::Thread(std::io::Error::other("no thread")),
+        ];
+
+        assert_eq!(
+            errors.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            [
+                "the view loader can't be made",
+                "the folder can't be watched",
+                "the watcher thread can't start"
+            ]
+        );
+        assert!(
+            errors
+                .iter()
+                .all(|error| std::error::Error::source(error).is_some())
+        );
+    }
 }

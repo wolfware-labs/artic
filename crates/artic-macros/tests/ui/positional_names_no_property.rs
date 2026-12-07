@@ -5,10 +5,10 @@ use artic_macros::UiType;
 #[derive(Debug, UiType)]
 #[ui(value_provider(positional(key, changed)))]
 struct Localize {
-  #[ui]
-  key: Property<String>,
-  #[ui]
-  changed: Event<()>,
+    #[ui]
+    key: Property<String>,
+    #[ui]
+    changed: Event<()>,
 }
 
 fn main() {}

@@ -1,17 +1,17 @@
 //! The UI tree: every node, the two trees that link them, and what each node needs redone.
 //!
-//! [`UiTree`] owns every node as a `Box<dyn Object>`, and [`NodeId`] is the handle used to reach one.
-//! Handles are checked against a per-slot generation, so a handle to a freed node stops resolving instead of
-//! pointing at whatever node reuses its slot.
+//! [`UiTree`] owns every node as a `Box<dyn Object>`, and [`NodeId`] is the handle used to reach
+//! one. Handles are checked against a per-slot generation, so a handle to a freed node stops
+//! resolving instead of pointing at whatever node reuses its slot.
 //!
-//! Every node belongs to two trees at once, each with its own parent and ordered children: the logical tree
-//! the view declares, and the visual tree that is laid out and drawn. Methods that work on links take a
-//! [`TreeKind`] to say which one, such as [`add_child`](UiTree::add_child) and
+//! Every node belongs to two trees at once, each with its own parent and ordered children: the
+//! logical tree the view declares, and the visual tree that is laid out and drawn. Methods that
+//! work on links take a [`TreeKind`] to say which one, such as [`add_child`](UiTree::add_child) and
 //! [`descendants`](UiTree::descendants).
 //!
-//! Every node also has dirty flags saying which frame stages it needs redone. A new node starts with
-//! layout and rendering dirty, and a change to one of its properties adds the stages the property's key
-//! affects; see [`dirty`](UiTree::dirty).
+//! Every node also has dirty flags saying which frame stages it needs redone. A new node starts
+//! with layout and rendering dirty, and a change to one of its properties adds the stages the
+//! property's key affects; see [`dirty`](UiTree::dirty).
 //!
 //! # How this module is organized
 //!
@@ -72,12 +72,13 @@ use std::hash::{BuildHasherDefault, DefaultHasher};
 /// The UI tree: owns every node, links them into the logical and visual trees, and tracks what each
 /// node needs redone.
 ///
-/// Every node is stored as a `Box<dyn Object>` in a slot and referenced by a [`NodeId`] handle instead of a
-/// pointer or an `Rc<RefCell<_>>`. A handle stays valid until its node is [freed](UiTree::free); after that,
-/// every lookup through it returns `None`, even once the slot has been reused for another node.
+/// Every node is stored as a `Box<dyn Object>` in a slot and referenced by a [`NodeId`] handle
+/// instead of a pointer or an `Rc<RefCell<_>>`. A handle stays valid until its node is
+/// [freed](UiTree::free); after that, every lookup through it returns `None`, even once the slot
+/// has been reused for another node.
 ///
-/// Freed slots are kept in a free list and reused by later allocations, so the backing storage only grows
-/// when there is no free slot left.
+/// Freed slots are kept in a free list and reused by later allocations, so the backing storage only
+/// grows when there is no free slot left.
 ///
 /// # Examples
 ///
@@ -89,7 +90,7 @@ use std::hash::{BuildHasherDefault, DefaultHasher};
 /// #[derive(Debug)]
 /// struct Label(&'static str);
 /// impl Object for Label {
-///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
 /// }
 ///
 /// let mut tree = UiTree::new();
@@ -102,45 +103,47 @@ use std::hash::{BuildHasherDefault, DefaultHasher};
 /// ```
 #[derive(Debug, Default)]
 pub struct UiTree {
-  objects: Objects,
-  logical: Tree,
-  visual: Tree,
-  dirty_flags: DirtyFlags,
-  attached_values: AttachedValues,
-  /// The properties each node's fields hold, which `free` disposes; its attached values are kept
-  /// in `attached_values`. Each property has a sink that marks the node dirty when its effective
-  /// value changes, and that goes when the property is disposed.
-  listed: SlotMap<Vec<SignalId>>,
-  structure_generation: u64,
-  /// The parents each tree, logical first, made or cut a link under since a root above them last
-  /// took them.
-  relinked: [NodeMap<()>; 2],
-  /// The queued nodes under no root that `take_dirty` found, and those it set aside off the queue.
-  outside: Outside<Affects>,
-  /// The relinked parents under no root that `take_relinked` found, and those it set aside.
-  relinked_outside: Outside<TreeKind>,
-  #[cfg(debug_assertions)]
-  touched: RefCell<HashMap<NodeId, Vec<SignalId>, BuildHasherDefault<DefaultHasher>>>,
+    objects: Objects,
+    logical: Tree,
+    visual: Tree,
+    dirty_flags: DirtyFlags,
+    attached_values: AttachedValues,
+    /// The properties each node's fields hold, which `free` disposes; its attached values are kept
+    /// in `attached_values`. Each property has a sink that marks the node dirty when its effective
+    /// value changes, and that goes when the property is disposed.
+    listed: SlotMap<Vec<SignalId>>,
+    structure_generation: u64,
+    /// The parents each tree, logical first, made or cut a link under since a root above them last
+    /// took them.
+    relinked: [NodeMap<()>; 2],
+    /// The queued nodes under no root that `take_dirty` found, and those it set aside off the
+    /// queue.
+    outside: Outside<Affects>,
+    /// The relinked parents under no root that `take_relinked` found, and those it set aside.
+    relinked_outside: Outside<TreeKind>,
+    #[cfg(debug_assertions)]
+    touched: RefCell<HashMap<NodeId, Vec<SignalId>, BuildHasherDefault<DefaultHasher>>>,
 }
 
 /// A handle to a node stored in a [`UiTree`].
 ///
-/// A `NodeId` pairs a slot index with the generation that slot had when the node was allocated. Lookups
-/// compare both, so an id whose node was freed never resolves to whatever node later takes its slot.
+/// A `NodeId` pairs a slot index with the generation that slot had when the node was allocated.
+/// Lookups compare both, so an id whose node was freed never resolves to whatever node later takes
+/// its slot.
 ///
-/// Ids are cheap to copy and compare, and `Option<NodeId>` is the same size as `NodeId`. An id is only
-/// meaningful for the tree that returned it.
+/// Ids are cheap to copy and compare, and `Option<NodeId>` is the same size as `NodeId`. An id is
+/// only meaningful for the tree that returned it.
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
 pub struct NodeId(SlotId);
 
 impl NodeId {
-  /// The id as one number: the generation in the high 32 bits, the slot index in the low 32. Stable
-  /// for the node's life; a node that later reuses the slot has another generation, so its bits
-  /// differ from the old node's.
-  #[must_use]
-  pub const fn to_bits(self) -> u64 {
-    self.0.to_bits()
-  }
+    /// The id as one number: the generation in the high 32 bits, the slot index in the low 32.
+    /// Stable for the node's life; a node that later reuses the slot has another generation, so its
+    /// bits differ from the old node's.
+    #[must_use]
+    pub const fn to_bits(self) -> u64 {
+        self.0.to_bits()
+    }
 }
 
 /// Which of a node's two trees an operation works on.
@@ -151,1065 +154,1138 @@ impl NodeId {
 /// control's template adds around its content.
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
 pub enum TreeKind {
-  /// The tree the view declares.
-  Logical,
-  /// The tree that is laid out and drawn.
-  Visual,
+    /// The tree the view declares.
+    Logical,
+    /// The tree that is laid out and drawn.
+    Visual,
 }
 
 impl TreeKind {
-  /// Both trees, logical first.
-  pub const ALL: [TreeKind; 2] = [TreeKind::Logical, TreeKind::Visual];
+    /// Both trees, logical first.
+    pub const ALL: [TreeKind; 2] = [TreeKind::Logical, TreeKind::Visual];
 }
 
 /// Why a link between two nodes can't be made, or a node isn't where it was expected.
 #[derive(Debug, Clone, Copy, Eq, PartialEq, thiserror::Error)]
 pub enum LinkError {
-  /// A node was freed, or never belonged to this tree.
-  #[error("node {0:?} is not in the arena")]
-  NotInTree(NodeId),
-  /// An insertion index past the end of the parent's children.
-  #[error("child index {index} is out of range for {len} children")]
-  IndexOutOfRange {
-    /// The index asked for.
-    index: usize,
-    /// How many children the parent has, not counting the node being moved.
-    len: usize,
-  },
-  /// The parent is the child or one of its descendants.
-  #[error("adding node {child:?} under {parent:?} would create a cycle in the {tree:?} tree")]
-  Cycle {
-    /// The tree the link is in.
-    tree: TreeKind,
-    /// The would-be parent.
-    parent: NodeId,
-    /// The would-be child.
-    child: NodeId,
-  },
-  /// A node's logical and visual children differ, where they should be the same, in order.
-  #[error("the logical and visual children of node {parent:?} differ")]
-  ChildrenDiffer {
-    /// The node.
-    parent: NodeId,
-  },
-  /// A node expected under `parent` isn't its child.
-  #[error("node {child:?} is not a child of {parent:?}")]
-  NotAChild {
-    /// The expected parent.
-    parent: NodeId,
-    /// The node.
-    child: NodeId,
-  },
+    /// A node was freed, or never belonged to this tree.
+    #[error("node {0:?} is not in the arena")]
+    NotInTree(NodeId),
+    /// An insertion index past the end of the parent's children.
+    #[error("child index {index} is out of range for {len} children")]
+    IndexOutOfRange {
+        /// The index asked for.
+        index: usize,
+        /// How many children the parent has, not counting the node being moved.
+        len: usize,
+    },
+    /// The parent is the child or one of its descendants.
+    #[error("adding node {child:?} under {parent:?} would create a cycle in the {tree:?} tree")]
+    Cycle {
+        /// The tree the link is in.
+        tree: TreeKind,
+        /// The would-be parent.
+        parent: NodeId,
+        /// The would-be child.
+        child: NodeId,
+    },
+    /// A node's logical and visual children differ, where they should be the same, in order.
+    #[error("the logical and visual children of node {parent:?} differ")]
+    ChildrenDiffer {
+        /// The node.
+        parent: NodeId,
+    },
+    /// A node expected under `parent` isn't its child.
+    #[error("node {child:?} is not a child of {parent:?}")]
+    NotAChild {
+        /// The expected parent.
+        parent: NodeId,
+        /// The node.
+        child: NodeId,
+    },
 }
 
 /// Dropping a tree frees every node still in it, as [`free`](UiTree::free) would, so their
 /// properties and attached values don't outlive it.
 impl Drop for UiTree {
-  fn drop(&mut self) {
-    let nodes: Vec<NodeId> = self.objects.ids().collect();
-    for node in nodes {
-      self.free_node(node);
+    fn drop(&mut self) {
+        let nodes: Vec<NodeId> = self.objects.ids().collect();
+        for node in nodes {
+            self.free_node(node);
+        }
     }
-  }
 }
 
 impl UiTree {
-  /// Creates an empty tree.
-  ///
-  /// It doesn't allocate until the first node is added.
-  #[must_use]
-  pub const fn new() -> Self {
-    Self {
-      objects: Objects::new(),
-      logical: Tree::new(),
-      visual: Tree::new(),
-      dirty_flags: DirtyFlags::new(),
-      attached_values: AttachedValues::new(),
-      listed: SlotMap::new(),
-      structure_generation: 0,
-      relinked: [NodeMap::new(), NodeMap::new()],
-      outside: Outside::new(),
-      relinked_outside: Outside::new(),
-      #[cfg(debug_assertions)]
-      touched: RefCell::new(HashMap::with_hasher(BuildHasherDefault::new())),
+    /// Creates an empty tree.
+    ///
+    /// It doesn't allocate until the first node is added.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            objects: Objects::new(),
+            logical: Tree::new(),
+            visual: Tree::new(),
+            dirty_flags: DirtyFlags::new(),
+            attached_values: AttachedValues::new(),
+            listed: SlotMap::new(),
+            structure_generation: 0,
+            relinked: [NodeMap::new(), NodeMap::new()],
+            outside: Outside::new(),
+            relinked_outside: Outside::new(),
+            #[cfg(debug_assertions)]
+            touched: RefCell::new(HashMap::with_hasher(BuildHasherDefault::new())),
+        }
     }
-  }
 
-  /// Moves `value` into the tree and returns the id that refers to it.
-  ///
-  /// The most recently freed slot is reused if there is one; otherwise a new slot is appended. The new
-  /// node has no parent or children in either tree and starts with layout and rendering dirty. Each
-  /// property it lists through [`Object::visit_properties`] is connected to its dirty flags, so a later
-  /// change to that property marks the node dirty.
-  ///
-  /// # Panics
-  ///
-  /// Panics if the tree would need more than `u32::MAX` slots, or, leaving the tree as it was, if
-  /// `value` lists a property that was disposed or that another node in a tree already lists.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use artic_core::{Object};
-  /// use artic_core::property::PropertyVisitor;
-  /// use artic_core::tree::UiTree;
-  ///
-  /// #[derive(Debug)]
-  /// struct Label;
-  /// impl Object for Label {
-  ///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
-  /// }
-  ///
-  /// let mut tree = UiTree::new();
-  /// let id = tree.alloc(Box::new(Label));
-  ///
-  /// assert!(tree.get(id).is_some());
-  /// assert_eq!(tree.len(), 1);
-  /// ```
-  #[must_use = "node ID needed to get or free the node from the tree"]
-  pub fn alloc(&mut self, value: Box<dyn Object>) -> NodeId {
-    for_each_property(value.as_ref(), |property| {
-      assert!(
-        !property.is_listed(),
-        "a property belongs to one node, and this one is already listed by another"
-      );
-    });
-    let id = self.objects.alloc(value);
-    self.structure_generation += 1;
-    self.logical.insert(id);
-    self.visual.insert(id);
-    let dirty = self.dirty_flags.insert(id);
-    let mut listed: Vec<SignalId> = Vec::new();
-    for_each_property(self.objects.object(id), |property| {
-      if !listed.contains(&property.id()) {
-        marking(property, &dirty);
-        listed.push(property.id());
-      }
-    });
-    self.listed.insert(id.0, listed);
-    id
-  }
-
-  /// Adds `node` to the tree, as [`alloc`](UiTree::alloc) does, and returns a handle that knows
-  /// its type.
-  #[must_use = "the handle is needed to get or free the node"]
-  pub fn alloc_typed<T: Object>(&mut self, node: T) -> Handle<T> {
-    Handle::new(self.alloc(Box::new(node)))
-  }
-
-  /// Removes one live node from the arena and disposes its properties and attached values. Its
-  /// links are left to [`free`](UiTree::free), which only calls this once no surviving node names
-  /// it, and to dropping the tree, which frees every node. A property is disposed only if this node
-  /// lists it: where a field replaced through `get_mut` goes unreported, in release builds or when the
-  /// tree is dropped, one swapped in from another node stays that node's, and a new one is left.
-  fn free_node(&mut self, node_id: NodeId) -> Box<dyn Object> {
-    let object = self.objects.free(node_id).expect("free passes only live nodes");
-    let listed = self.listed.remove(node_id.0).unwrap_or_default();
-    for_each_property(object.as_ref(), |property| {
-      if listed.contains(&property.id()) {
-        property.dispose();
-      }
-    });
-    self.attached_values.of(node_id).for_each(|property| property.dispose());
-    self.attached_values.remove(node_id);
-    self.dirty_flags.remove(node_id);
-    for relinked in &mut self.relinked {
-      relinked.remove(node_id);
+    /// Moves `value` into the tree and returns the id that refers to it.
+    ///
+    /// The most recently freed slot is reused if there is one; otherwise a new slot is appended.
+    /// The new node has no parent or children in either tree and starts with layout and rendering
+    /// dirty. Each property it lists through [`Object::visit_properties`] is connected to its dirty
+    /// flags, so a later change to that property marks the node dirty.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the tree would need more than `u32::MAX` slots, or, leaving the tree as it was, if
+    /// `value` lists a property that was disposed or that another node in a tree already lists.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use artic_core::{Object};
+    /// use artic_core::property::PropertyVisitor;
+    /// use artic_core::tree::UiTree;
+    ///
+    /// #[derive(Debug)]
+    /// struct Label;
+    /// impl Object for Label {
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    /// }
+    ///
+    /// let mut tree = UiTree::new();
+    /// let id = tree.alloc(Box::new(Label));
+    ///
+    /// assert!(tree.get(id).is_some());
+    /// assert_eq!(tree.len(), 1);
+    /// ```
+    #[must_use = "node ID needed to get or free the node from the tree"]
+    pub fn alloc(&mut self, value: Box<dyn Object>) -> NodeId {
+        for_each_property(value.as_ref(), |property| {
+            assert!(
+                !property.is_listed(),
+                "a property belongs to one node, and this one is already listed by another"
+            );
+        });
+        let id = self.objects.alloc(value);
+        self.structure_generation += 1;
+        self.logical.insert(id);
+        self.visual.insert(id);
+        let dirty = self.dirty_flags.insert(id);
+        let mut listed: Vec<SignalId> = Vec::new();
+        for_each_property(self.objects.object(id), |property| {
+            if !listed.contains(&property.id()) {
+                marking(property, &dirty);
+                listed.push(property.id());
+            }
+        });
+        self.listed.insert(id.0, listed);
+        id
     }
-    self.logical.remove(node_id);
-    self.visual.remove(node_id);
-    self.structure_generation += 1;
-    object
-  }
 
-  /// Returns a reference to the node referred to by `id`, or `None` if `id` is stale.
-  ///
-  /// Use [`get_as`](UiTree::get_as) to get the node as its concrete type.
-  #[must_use]
-  pub fn get(&self, id: NodeId) -> Option<&dyn Object> {
-    self.objects.get(id)
-  }
+    /// Adds `node` to the tree, as [`alloc`](UiTree::alloc) does, and returns a handle that knows
+    /// its type.
+    #[must_use = "the handle is needed to get or free the node"]
+    pub fn alloc_typed<T: Object>(&mut self, node: T) -> Handle<T> {
+        Handle::new(self.alloc(Box::new(node)))
+    }
 
-  /// Returns a reference to the node referred to by `id` as a `T`.
-  ///
-  /// Returns `None` if `id` is stale or if the node isn't a `T`.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use artic_core::{Object};
-  /// use artic_core::property::PropertyVisitor;
-  /// use artic_core::tree::UiTree;
-  ///
-  /// #[derive(Debug)]
-  /// struct Label(&'static str);
-  /// impl Object for Label {
-  ///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
-  /// }
-  ///
-  /// #[derive(Debug)]
-  /// struct Button;
-  /// impl Object for Button {
-  ///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
-  /// }
-  ///
-  /// let mut tree = UiTree::new();
-  /// let id = tree.alloc(Box::new(Label("hello")));
-  ///
-  /// assert_eq!(tree.get_as::<Label>(id).map(|label| label.0), Some("hello"));
-  /// assert!(tree.get_as::<Button>(id).is_none()); // wrong type
-  /// ```
-  #[must_use]
-  pub fn get_as<T>(&self, id: NodeId) -> Option<&T>
-  where
-    T: Object,
-  {
-    self.get(id)?.downcast_ref()
-  }
+    /// Removes one live node from the arena and disposes its properties and attached values. Its
+    /// links are left to [`free`](UiTree::free), which only calls this once no surviving node names
+    /// it, and to dropping the tree, which frees every node. A property is disposed only if this
+    /// node lists it: where a field replaced through `get_mut` goes unreported, in release builds
+    /// or when the tree is dropped, one swapped in from another node stays that node's, and a new
+    /// one is left.
+    fn free_node(&mut self, node_id: NodeId) -> Box<dyn Object> {
+        let object = self
+            .objects
+            .free(node_id)
+            .expect("free passes only live nodes");
+        let listed = self.listed.remove(node_id.0).unwrap_or_default();
+        for_each_property(object.as_ref(), |property| {
+            if listed.contains(&property.id()) {
+                property.dispose();
+            }
+        });
+        self.attached_values
+            .of(node_id)
+            .for_each(|property| property.dispose());
+        self.attached_values.remove(node_id);
+        self.dirty_flags.remove(node_id);
+        for relinked in &mut self.relinked {
+            relinked.remove(node_id);
+        }
+        self.logical.remove(node_id);
+        self.visual.remove(node_id);
+        self.structure_generation += 1;
+        object
+    }
 
-  /// Returns a handle to the node referred to by `id`, as [`alloc_typed`](UiTree::alloc_typed)
-  /// returns one.
-  ///
-  /// Returns `None` if `id` is stale or if the node isn't a `T`.
-  #[must_use]
-  pub fn handle<T>(&self, id: NodeId) -> Option<Handle<T>>
-  where
-    T: Object,
-  {
-    self.get_as::<T>(id).map(|_| Handle::new(id))
-  }
+    /// Returns a reference to the node referred to by `id`, or `None` if `id` is stale.
+    ///
+    /// Use [`get_as`](UiTree::get_as) to get the node as its concrete type.
+    #[must_use]
+    pub fn get(&self, id: NodeId) -> Option<&dyn Object> {
+        self.objects.get(id)
+    }
 
-  /// Returns a mutable reference to the node referred to by `id`, or `None` if `id` is stale.
-  ///
-  /// Use [`get_as_mut`](UiTree::get_as_mut) to get the node as its concrete type. Write a
-  /// property with `set` rather than replacing its field; in debug builds a replaced property field
-  /// panics at the next [`take_pending`](UiTree::take_pending) or [`free`](UiTree::free).
-  #[must_use]
-  pub fn get_mut(&mut self, id: NodeId) -> Option<&mut dyn Object> {
-    let object = self.objects.get_mut(id)?;
-    #[cfg(debug_assertions)]
+    /// Returns a reference to the node referred to by `id` as a `T`.
+    ///
+    /// Returns `None` if `id` is stale or if the node isn't a `T`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use artic_core::{Object};
+    /// use artic_core::property::PropertyVisitor;
+    /// use artic_core::tree::UiTree;
+    ///
+    /// #[derive(Debug)]
+    /// struct Label(&'static str);
+    /// impl Object for Label {
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    /// }
+    ///
+    /// #[derive(Debug)]
+    /// struct Button;
+    /// impl Object for Button {
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    /// }
+    ///
+    /// let mut tree = UiTree::new();
+    /// let id = tree.alloc(Box::new(Label("hello")));
+    ///
+    /// assert_eq!(tree.get_as::<Label>(id).map(|label| label.0), Some("hello"));
+    /// assert!(tree.get_as::<Button>(id).is_none()); // wrong type
+    /// ```
+    #[must_use]
+    pub fn get_as<T>(&self, id: NodeId) -> Option<&T>
+    where
+        T: Object,
     {
-      self.touched.get_mut().entry(id).or_insert_with(|| property_ids(object));
+        self.get(id)?.downcast_ref()
     }
-    Some(object)
-  }
 
-  /// Returns a mutable reference to the node referred to by `id` as a `T`.
-  ///
-  /// Returns `None` if `id` is stale or if the node isn't a `T`.
-  ///
-  /// Write a property through the property itself, with `set`, rather than replacing the field: the
-  /// tree connected the property the node had when it was added, and a replacement isn't the node's.
-  /// In debug builds, a replaced property field panics at the next
-  /// [`take_pending`](UiTree::take_pending) or [`free`](UiTree::free).
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use artic_core::{Object};
-  /// use artic_core::property::PropertyVisitor;
-  /// use artic_core::tree::UiTree;
-  ///
-  /// #[derive(Debug)]
-  /// struct Counter(u32);
-  /// impl Object for Counter {
-  ///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
-  /// }
-  ///
-  /// let mut tree = UiTree::new();
-  /// let id = tree.alloc(Box::new(Counter(0)));
-  ///
-  /// if let Some(counter) = tree.get_as_mut::<Counter>(id) {
-  ///   counter.0 += 1;
-  /// }
-  /// assert_eq!(tree.get_as::<Counter>(id).map(|counter| counter.0), Some(1));
-  /// ```
-  #[must_use]
-  pub fn get_as_mut<T>(&mut self, id: NodeId) -> Option<&mut T>
-  where
-    T: Object,
-  {
-    self.get_mut(id)?.downcast_mut()
-  }
-
-  /// Returns the number of live nodes in the tree.
-  ///
-  /// Freed slots waiting to be reused aren't counted.
-  #[must_use]
-  pub fn len(&self) -> usize {
-    self.objects.len()
-  }
-
-  /// Returns `true` if the tree holds no live nodes.
-  #[must_use]
-  pub fn is_empty(&self) -> bool {
-    self.objects.is_empty()
-  }
-
-  /// A number that changes whenever a node is allocated or freed or a link is made or cut in
-  /// either tree, and at no other time, so comparing it with an earlier read tells whether the
-  /// structure may have changed without walking the tree. Linking a child where it already is
-  /// counts, since the link is cut and made again.
-  #[must_use]
-  pub fn structure_generation(&self) -> u64 {
-    self.structure_generation
-  }
-
-  /// Whether a link was made or cut in `tree` under `root`, or at `root` itself, since a call for
-  /// a root above it last took it; takes those links, and leaves the ones under other roots for
-  /// theirs. A node allocated or freed with no link counts for nothing, and neither does the other
-  /// tree. Layout asks it to know when a surface's subtree may have changed shape.
-  pub fn take_relinked(&mut self, tree: TreeKind, root: NodeId) -> bool {
-    let links = match tree {
-      TreeKind::Logical => &self.logical,
-      TreeKind::Visual => &self.visual,
-    };
-    let key = (tree, tree, root);
-    if self.relinked[tree as usize].is_empty() && self.relinked_outside.idle(self.structure_generation, key) {
-      return false;
-    }
-    let (requeue, mut take) = self.relinked_outside.begin(self.structure_generation, key);
-    let relinked = &mut self.relinked[tree as usize];
-    for parent in requeue.into_iter().filter(|&parent| self.objects.contains(parent)) {
-      relinked.insert(parent, ());
-    }
-    let mut found = false;
-    relinked.retain(|parent, ()| {
-      let place = self
-        .relinked_outside
-        .place(&mut take, parent, || links.is_within(parent, root));
-      found |= place == Place::Within;
-      place == Place::Queued
-    });
-    self.relinked_outside.end(take);
-    found
-  }
-
-  /// Returns `true` if `id` refers to a live node.
-  ///
-  /// This is `false` once the node has been freed, even if its slot has since been reused by another node.
-  /// The answer is only meaningful for ids returned by this tree: an id from another tree can match a live
-  /// node here by chance.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use artic_core::{Object};
-  /// use artic_core::property::PropertyVisitor;
-  /// use artic_core::tree::UiTree;
-  ///
-  /// #[derive(Debug)]
-  /// struct Label;
-  /// impl Object for Label {
-  ///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
-  /// }
-  ///
-  /// let mut tree = UiTree::new();
-  /// let id = tree.alloc(Box::new(Label));
-  /// assert!(tree.contains(id));
-  ///
-  /// tree.free(id);
-  /// let reused = tree.alloc(Box::new(Label)); // takes the freed slot
-  /// assert!(!tree.contains(id));
-  /// assert!(tree.contains(reused));
-  /// ```
-  #[must_use]
-  pub fn contains(&self, id: NodeId) -> bool {
-    self.objects.contains(id)
-  }
-
-  /// Returns the parent of `id` in `tree`, or `None` if it has none or `id` is stale.
-  #[must_use]
-  pub fn parent(&self, tree: TreeKind, id: NodeId) -> Option<NodeId> {
-    self.tree(tree).parent(id)
-  }
-
-  /// Makes `child` the last child of `parent` in `tree`.
-  ///
-  /// If `child` already has a parent in `tree`, it leaves that parent first, so a node is never in
-  /// two child lists of the same tree. Its links in the other tree don't change.
-  ///
-  /// # Panics
-  ///
-  /// Panics if `parent` or `child` is stale, or if `child` is `parent` or one of its ancestors in
-  /// `tree`, because the tree would then contain a cycle.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use artic_core::Object;
-  /// use artic_core::property::PropertyVisitor;
-  /// use artic_core::tree::{TreeKind, UiTree};
-  ///
-  /// #[derive(Debug)]
-  /// struct Stack;
-  /// impl Object for Stack {
-  ///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
-  /// }
-  ///
-  /// let mut tree = UiTree::new();
-  /// let panel = tree.alloc(Box::new(Stack));
-  /// let first = tree.alloc(Box::new(Stack));
-  /// let second = tree.alloc(Box::new(Stack));
-  ///
-  /// tree.add_child(TreeKind::Logical, panel, first);
-  /// tree.add_child(TreeKind::Logical, panel, second);
-  /// assert_eq!(tree.children(TreeKind::Logical, panel).collect::<Vec<_>>(), [first, second]);
-  /// assert_eq!(tree.parent(TreeKind::Logical, first), Some(panel));
-  /// assert_eq!(tree.parent(TreeKind::Visual, first), None);
-  /// ```
-  #[track_caller]
-  pub fn add_child(&mut self, tree: TreeKind, parent: NodeId, child: NodeId) {
-    self.check_attach(tree, parent, None, child);
-    self.place(tree, parent, None, child);
-  }
-
-  /// Makes `child` the child of `parent` at `index` in `tree`, shifting later children right.
-  ///
-  /// Like [`add_child`](UiTree::add_child), `child` first leaves its current parent in `tree`.
-  /// `index` counts the children after that, so moving a node within one parent's list works the
-  /// same as inserting a new one.
-  ///
-  /// # Panics
-  ///
-  /// Panics in the same cases as [`add_child`](UiTree::add_child), and if `index` is greater than
-  /// the number of children.
-  #[track_caller]
-  pub fn insert_child(&mut self, tree: TreeKind, parent: NodeId, index: usize, child: NodeId) {
-    self.check_attach(tree, parent, Some(index), child);
-    self.place(tree, parent, Some(index), child);
-  }
-
-  /// Makes `child` the child of `parent` in both trees, at `index` or at the end, moving it from
-  /// any parent it had.
-  ///
-  /// Both trees are checked before either changes, so a link one of them refuses leaves both as
-  /// they were.
-  ///
-  /// # Errors
-  ///
-  /// [`LinkError::ChildrenDiffer`] when `parent`'s logical and visual children differ, and every
-  /// case [`insert_child`](UiTree::insert_child) panics on, in either tree.
-  pub fn link_both(&mut self, parent: NodeId, index: Option<usize>, child: NodeId) -> Result<(), LinkError> {
-    self.shared(parent)?;
-    for tree in TreeKind::ALL {
-      self.check_link(tree, parent, index, child)?;
-    }
-    for tree in TreeKind::ALL {
-      self.place(tree, parent, index, child);
-    }
-    Ok(())
-  }
-
-  /// Makes `child` the child of `parent` in `tree`, at `index` or at the end, moving it from any
-  /// parent it had there; its links in the other tree don't change. Like
-  /// [`insert_child`](UiTree::insert_child), but a link it refuses is an error rather than a panic.
-  ///
-  /// # Errors
-  ///
-  /// Every case [`insert_child`](UiTree::insert_child) panics on. Nothing changes then.
-  pub fn link(&mut self, tree: TreeKind, parent: NodeId, index: Option<usize>, child: NodeId) -> Result<(), LinkError> {
-    self.check_link(tree, parent, index, child)?;
-    self.place(tree, parent, index, child);
-    Ok(())
-  }
-
-  /// Detaches `child` from `parent` in both trees; the node stays in the tree.
-  ///
-  /// # Errors
-  ///
-  /// [`LinkError::ChildrenDiffer`] when `parent`'s logical and visual children differ, and
-  /// [`LinkError::NotAChild`] when `child` isn't `parent`'s child. Nothing changes then.
-  pub fn unlink_both(&mut self, parent: NodeId, child: NodeId) -> Result<(), LinkError> {
-    if !self.shared(parent)?.contains(&child) {
-      return Err(LinkError::NotAChild { parent, child });
-    }
-    for tree in TreeKind::ALL {
-      self.detach(tree, child);
-    }
-    Ok(())
-  }
-
-  /// Returns the children of `parent`, which its logical and visual trees hold alike.
-  ///
-  /// # Errors
-  ///
-  /// [`LinkError::ChildrenDiffer`] when the two trees hold different children, or the same in a
-  /// different order.
-  pub fn shared_children(&self, parent: NodeId) -> Result<Vec<NodeId>, LinkError> {
-    self.shared(parent).map(<[NodeId]>::to_vec)
-  }
-
-  /// Removes `node` from its parent's children in `tree` and returns that parent.
-  ///
-  /// Returns `None`, and changes nothing, if `node` has no parent in `tree`. The node stays in the
-  /// tree with its own children; only the link to its parent is cut. In the logical tree, the
-  /// node and its descendants then inherit only from what is left above them.
-  ///
-  /// # Panics
-  ///
-  /// Panics if `node` is stale.
-  #[track_caller]
-  pub fn detach(&mut self, tree: TreeKind, node: NodeId) -> Option<NodeId> {
-    let parent = self.unlink(tree, node)?;
-    if tree == TreeKind::Logical {
-      inheritance::relink(&self.objects, &self.attached_values, &self.logical, node);
-    }
-    Some(parent)
-  }
-
-  /// Returns the children of `id` in `tree`, in order.
-  ///
-  /// A stale `id` has no children.
-  pub fn children(&self, tree: TreeKind, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
-    self.tree(tree).children(id).iter().copied()
-  }
-
-  /// Returns the ancestors of `id` in `tree`: its parent, then that node's parent, up to the root.
-  ///
-  /// `id` itself isn't included, and a stale `id` has no ancestors.
-  pub fn ancestors(&self, tree: TreeKind, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
-    self.tree(tree).ancestors(id)
-  }
-
-  /// Returns whether `id` is `root` or one of its descendants in `tree`. A stale `id` has no
-  /// ancestors, so it's within only itself.
-  #[must_use]
-  pub fn is_within(&self, tree: TreeKind, id: NodeId, root: NodeId) -> bool {
-    self.tree(tree).is_within(id, root)
-  }
-
-  /// Returns every descendant of `id` in `tree`, depth-first in pre-order: a node, then its first
-  /// child's whole subtree, then its next child's.
-  ///
-  /// `id` itself isn't included, and a stale `id` has no descendants.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use artic_core::Object;
-  /// use artic_core::property::PropertyVisitor;
-  /// use artic_core::tree::{TreeKind, UiTree};
-  ///
-  /// #[derive(Debug)]
-  /// struct Stack;
-  /// impl Object for Stack {
-  ///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
-  /// }
-  ///
-  /// let mut tree = UiTree::new();
-  /// let [root, a, a1, b] = [(); 4].map(|_| tree.alloc(Box::new(Stack)));
-  /// tree.add_child(TreeKind::Visual, root, a);
-  /// tree.add_child(TreeKind::Visual, a, a1);
-  /// tree.add_child(TreeKind::Visual, root, b);
-  ///
-  /// assert_eq!(tree.descendants(TreeKind::Visual, root).collect::<Vec<_>>(), [a, a1, b]);
-  /// ```
-  pub fn descendants(&self, tree: TreeKind, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
-    self.tree(tree).descendants(id)
-  }
-
-  /// Frees `id` and everything below it in either tree.
-  ///
-  /// The subtree is every node reachable from `id` through child links of either tree, so template
-  /// parts that only exist in the visual tree go too. Any freed node whose parent survives is
-  /// detached from that parent first, so no live node keeps the id of a freed child, and every child
-  /// of a freed node is freed with it.
-  ///
-  /// Each freed node's properties and attached values are disposed with it: a copy of one kept
-  /// outside the tree panics when used. An effect or memo that read one stops depending on it, and
-  /// panics if it runs again for another reason and reads it; give such observers a
-  /// [`Scope`](crate::reactive::Scope) disposed with the nodes they read. A property its scope
-  /// already disposed is skipped, so freeing a node after disposing that scope is fine.
-  ///
-  /// Freeing bumps each slot's generation, which invalidates the freed ids and every copy of them.
-  /// The generation wraps around after `u32::MAX` reuses of the same slot, so an id kept across
-  /// that many reuses could in principle match a newer node.
-  ///
-  /// # Panics
-  ///
-  /// Panics if `id` is stale: it was already freed, or never returned by this tree. In debug
-  /// builds it also panics, before freeing anything, if a node handed out by
-  /// [`get_mut`](UiTree::get_mut) since the last check had a property field replaced.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use artic_core::Object;
-  /// use artic_core::property::PropertyVisitor;
-  /// use artic_core::tree::{TreeKind, UiTree};
-  ///
-  /// #[derive(Debug)]
-  /// struct Panel;
-  /// impl Object for Panel {
-  ///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
-  /// }
-  ///
-  /// let mut tree = UiTree::new();
-  /// let [root, panel, label] = [(); 3].map(|_| tree.alloc(Box::new(Panel)));
-  /// tree.add_child(TreeKind::Logical, root, panel);
-  /// tree.add_child(TreeKind::Logical, panel, label);
-  ///
-  /// tree.free(panel);
-  /// assert!(!tree.contains(label));
-  /// assert_eq!(tree.children(TreeKind::Logical, root).count(), 0);
-  /// ```
-  #[track_caller]
-  pub fn free(&mut self, id: NodeId) {
-    drop(self.free_subtree(id));
-  }
-
-  /// Frees `id` as [`free`](UiTree::free) does, and returns its object instead of dropping it.
-  ///
-  /// Its properties and attached values are disposed with it, as `free` disposes them, so the
-  /// object comes back holding its plain fields only: take a node whose state is plain data, such
-  /// as a value a UI language staged in the tree before moving it into a property.
-  ///
-  /// # Panics
-  ///
-  /// As [`free`](UiTree::free) does.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use artic_core::Object;
-  /// use artic_core::property::PropertyVisitor;
-  /// use artic_core::tree::UiTree;
-  ///
-  /// #[derive(Debug)]
-  /// struct Stop {
-  ///   offset: f32,
-  /// }
-  /// impl Object for Stop {
-  ///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
-  /// }
-  ///
-  /// let mut tree = UiTree::new();
-  /// let staged = tree.alloc(Box::new(Stop { offset: 0.5 }));
-  ///
-  /// let object = tree.take(staged);
-  /// assert_eq!(object.downcast::<Stop>().map(|stop| stop.offset).ok(), Some(0.5));
-  /// assert!(!tree.contains(staged));
-  /// ```
-  #[track_caller]
-  #[must_use = "the object is dropped if unused; free the node instead"]
-  pub fn take(&mut self, id: NodeId) -> Box<dyn Object> {
-    self.free_subtree(id)
-  }
-
-  /// Frees `id` and its subtree, and returns `id`'s object.
-  #[track_caller]
-  fn free_subtree(&mut self, id: NodeId) -> Box<dyn Object> {
-    self.check_touched();
-    self.check(id);
-    let mut subtree = HashSet::from([id]);
-    let mut pending = vec![id];
-    while let Some(node) = pending.pop() {
-      for tree in TreeKind::ALL {
-        for child in self.tree(tree).children(node) {
-          if subtree.insert(*child) {
-            pending.push(*child);
-          }
-        }
-      }
-    }
-    for node in &subtree {
-      for tree in TreeKind::ALL {
-        if self.parent(tree, *node).is_some_and(|parent| !subtree.contains(&parent)) {
-          self.unlink(tree, *node);
-        }
-      }
-    }
-    subtree.remove(&id);
-    for node in subtree {
-      drop(self.free_node(node));
-    }
-    self.free_node(id)
-  }
-
-  /// Returns the frame stages `id` needs redone, or none if `id` is stale.
-  ///
-  /// A new node starts with layout and rendering dirty. A change to the effective value of one of
-  /// its properties adds the stages its key [`affects`](crate::property::PropertyKey::affects).
-  #[must_use]
-  pub fn dirty(&self, id: NodeId) -> Affects {
-    self.dirty_flags.get(id)
-  }
-
-  /// Adds `stages` to the frame stages `id` needs redone.
-  ///
-  /// # Panics
-  ///
-  /// Panics if `id` is stale.
-  #[track_caller]
-  pub fn mark_dirty(&mut self, id: NodeId, stages: Affects) {
-    self.check(id);
-    self.dirty_flags.mark(id, stages);
-  }
-
-  /// Says whether `id` is drawn by its logical parent rather than on its own, as an inline run is
-  /// drawn by the text block that holds it.
-  ///
-  /// While it is and has a logical parent, `id` keeps no dirty flags: every stage marked on it, by a
-  /// property change or [`mark_dirty`](Self::mark_dirty), is marked on its logical parent instead,
-  /// and on up while that parent is drawn by its own. Without a parent it keeps its marks, and they
-  /// move up when it joins one. Joining or leaving a parent marks the parent for layout and
-  /// rendering, since what it draws changed, and so does turning this on or off; a node that draws
-  /// on its own again is marked too.
-  ///
-  /// # Panics
-  ///
-  /// Panics if `id` is stale.
-  #[track_caller]
-  pub fn set_drawn_by_parent(&mut self, id: NodeId, drawn: bool) {
-    self.check(id);
-    if self.dirty_flags.is_drawn_by_parent(id) == drawn {
-      return;
-    }
-    self.dirty_flags.set_drawn_by_parent(id, drawn);
-    let parent = self.parent(TreeKind::Logical, id);
-    self.dirty_flags.redirect(id, if drawn { parent } else { None });
-    if !drawn {
-      self.mark_dirty(id, Affects::LAYOUT | Affects::RENDER);
-    }
-    if let Some(parent) = parent {
-      self.mark_dirty(parent, Affects::LAYOUT | Affects::RENDER);
-    }
-  }
-
-  /// Removes `stages` from the frame stages `id` needs redone, once they have been redone.
-  ///
-  /// # Panics
-  ///
-  /// Panics if `id` is stale.
-  #[track_caller]
-  pub fn clear_dirty(&mut self, id: NodeId, stages: Affects) {
-    self.check(id);
-    self.dirty_flags.clear(id, stages);
-  }
-
-  /// Hands over the nodes marked `stage` that are `root` or under it in `tree`, each once and in no
-  /// particular order, and clears `stage` from them. Nodes marked `stage` elsewhere stay for the
-  /// stage's other roots, such as another surface's.
-  ///
-  /// The tree queues a node when a mark adds `stage` to it, so this costs what was marked, not the
-  /// size of the tree. A queued node every root asking for `stage` has found outside it leaves the
-  /// queue, and comes back when the structure of a tree changes or a root asks for the first time
-  /// since it did. Only [`Affects::LAYOUT`] is queued.
-  ///
-  /// # Panics
-  ///
-  /// Panics if `root` is stale, or if `stage` isn't queued.
-  #[track_caller]
-  pub fn take_dirty(&mut self, stage: Affects, tree: TreeKind, root: NodeId) -> Vec<NodeId> {
-    self.check(root);
-    let key = (stage, tree, root);
-    if self.dirty_flags.is_queue_empty(stage) && self.outside.idle(self.structure_generation, key) {
-      return Vec::new();
-    }
-    let (requeue, mut take) = self.outside.begin(self.structure_generation, key);
-    self.dirty_flags.requeue(stage, requeue);
-    let mut taken = Vec::new();
-    self.dirty_flags.retain_queued(stage, |node| {
-      if !self.dirty_flags.get(node).contains(stage) {
-        return false;
-      }
-      match self.outside.place(&mut take, node, || self.is_within(tree, node, root)) {
-        Place::Within => {
-          self.dirty_flags.clear(node, stage);
-          taken.push(node);
-          false
-        }
-        Place::Queued => true,
-        Place::Parked => false,
-      }
-    });
-    self.outside.end(take);
-    taken
-  }
-
-  /// Returns whether any node was marked dirty since the last call, and clears that.
-  ///
-  /// Every path that marks a node dirty sets it: a property change, [`mark_dirty`](Self::mark_dirty),
-  /// a new node and a change to a node's visual children. Clearing flags doesn't. The frame
-  /// pipeline asks after each change it handles, so it needn't walk the tree to know a frame is
-  /// needed.
-  ///
-  /// # Panics
-  ///
-  /// In debug builds, if a node handed out by [`get_mut`](UiTree::get_mut) since the last check had
-  /// a property field replaced: write a property with `set` instead.
-  #[must_use = "the flag is cleared, so a caller that ignores it loses the request for a frame"]
-  pub fn take_pending(&self) -> bool {
-    self.check_touched();
-    self.dirty_flags.take_pending()
-  }
-
-  /// Returns `node`'s value of the attached property `key`: the value it holds, or for an
-  /// inheriting key the value of its nearest logical ancestor that holds one, as an attached value
-  /// or a field sharing the key, or the key's default. Reading never stores anything on the node.
-  ///
-  /// # Panics
-  ///
-  /// Panics if `node` is stale.
-  #[track_caller]
-  #[must_use]
-  pub fn attached<T>(&self, node: NodeId, key: &'static AttachedKey<T>) -> T
-  where
-    T: PartialEq + Clone + 'static,
-  {
-    if let Some(property) = self.held(node, key) {
-      return property.get();
-    }
-    let inheritance = key.key().inheritance();
-    let source = key
-      .key()
-      .inherits()
-      .then(|| self.logical.ancestors(node).find_map(|ancestor| self.held(ancestor, key)))
-      .flatten();
-    match source {
-      Some(source) => source.with(|inherited| inheritance.resolve(None, || key.default_value(), Some(inherited), T::clone)),
-      None => key.default_value(),
-    }
-  }
-
-  /// Returns `node`'s property for the attached property `key`: a field that shares the key, or
-  /// its attached value, created at the key's default the first time. A new property is connected
-  /// to the node's dirty flags like any of its fields, and its levels let a style value and a local
-  /// value compete as usual. An inheriting property follows its nearest logical ancestor that
-  /// holds the key, and the node's descendants that hold it follow the new one.
-  ///
-  /// # Panics
-  ///
-  /// Panics if `node` is stale.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use artic_core::Object;
-  /// use artic_core::property::{Affects, PropertyVisitor, AttachedKey, Inheritance, Precedence};
-  /// use artic_core::tree::UiTree;
-  ///
-  /// static ROW: AttachedKey<usize> = AttachedKey::new("Row", Affects::LAYOUT, Inheritance::None, || 0);
-  ///
-  /// #[derive(Debug)]
-  /// struct Button;
-  /// impl Object for Button {
-  ///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
-  /// }
-  ///
-  /// let mut tree = UiTree::new();
-  /// let button = tree.alloc(Box::new(Button));
-  /// assert_eq!(tree.attached(button, &ROW), 0);
-  ///
-  /// tree.attached_property(button, &ROW).set_at(Precedence::StyleSetter, 2);
-  /// tree.attached_property(button, &ROW).set(1);
-  /// assert_eq!(tree.attached(button, &ROW), 1, "a local value overrides a style value");
-  /// ```
-  #[track_caller]
-  pub fn attached_property<T>(&mut self, node: NodeId, key: &'static AttachedKey<T>) -> Property<T>
-  where
-    T: PartialEq + 'static,
-  {
-    if let Some(property) = self.held(node, key) {
-      return property;
-    }
-    let property = Property::new_unowned(key.key(), key.default_value());
-    marking(AnyProperty::new(&property), &self.dirty_flags.shared(node));
-    self.attached_values.insert(node, Box::new(property));
-    if key.key().inherits() {
-      inheritance::relink(&self.objects, &self.attached_values, &self.logical, node);
-    }
-    property
-  }
-
-  /// Returns `node`'s property of the kind `key`: its field of that kind, else its attached value,
-  /// or `None` when it has neither. Reading never stores anything on the node.
-  ///
-  /// It reaches a property without knowing the node's type, so code that has only a key, such as
-  /// a UI language's runtime loader, writes the same property whichever type declared it.
-  ///
-  /// # Panics
-  ///
-  /// Panics if `node` is stale.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use artic_core::Object;
-  /// use artic_core::property::{Affects, Inheritance, Precedence, Property, PropertyKey, PropertyVisitor};
-  /// use artic_core::tree::UiTree;
-  ///
-  /// static WIDTH: PropertyKey<f32> = PropertyKey::new("Width", Affects::LAYOUT, Inheritance::None);
-  /// static HEIGHT: PropertyKey<f32> = PropertyKey::new("Height", Affects::LAYOUT, Inheritance::None);
-  ///
-  /// #[derive(Debug)]
-  /// struct Panel {
-  ///   width: Property<f32>,
-  /// }
-  /// impl Object for Panel {
-  ///   fn visit_properties(&self, visitor: &mut PropertyVisitor<'_>) {
-  ///     visitor.visit(&self.width);
-  ///   }
-  /// }
-  ///
-  /// let mut tree = UiTree::new();
-  /// let panel = tree.alloc(Box::new(Panel { width: Property::new(&WIDTH, 0.0) }));
-  ///
-  /// tree.property(panel, &WIDTH).expect("a field of that kind").set_at(Precedence::Local, 120.0);
-  /// assert_eq!(tree.get_as::<Panel>(panel).map(|panel| panel.width.get()), Some(120.0));
-  /// assert!(tree.property(panel, &HEIGHT).is_none());
-  /// ```
-  #[track_caller]
-  #[must_use]
-  pub fn property<T>(&self, node: NodeId, key: &'static PropertyKey<T>) -> Option<Property<T>>
-  where
-    T: PartialEq + 'static,
-  {
-    inheritance::with_property(&self.objects, &self.attached_values, node, KeyId::of(key), |property| {
-      *property.downcast::<T>().expect("a key's property has the key's value type")
-    })
-  }
-
-  /// Panics if `id` is stale: every edit checks its nodes before it reaches their parts.
-  #[track_caller]
-  fn check(&self, id: NodeId) {
-    self.objects.object(id);
-  }
-
-  fn tree(&self, tree: TreeKind) -> &Tree {
-    match tree {
-      TreeKind::Logical => &self.logical,
-      TreeKind::Visual => &self.visual,
-    }
-  }
-
-  fn tree_mut(&mut self, tree: TreeKind) -> &mut Tree {
-    match tree {
-      TreeKind::Logical => &mut self.logical,
-      TreeKind::Visual => &mut self.visual,
-    }
-  }
-
-  #[track_caller]
-  fn check_attach(&self, tree: TreeKind, parent: NodeId, index: Option<usize>, child: NodeId) {
-    if let Err(error) = self.check_link(tree, parent, index, child) {
-      panic!("{error}");
-    }
-  }
-
-  /// Whether linking `child` under `parent` in `tree` would succeed, at `index` or at the end: both
-  /// nodes in the tree, `index` in range once `child` has left its current parent, and no cycle.
-  /// Changes nothing.
-  fn check_link(&self, tree: TreeKind, parent: NodeId, index: Option<usize>, child: NodeId) -> Result<(), LinkError> {
-    for node in [parent, child] {
-      if !self.contains(node) {
-        return Err(LinkError::NotInTree(node));
-      }
-    }
-    if self.tree(tree).is_within(parent, child) {
-      return Err(LinkError::Cycle { tree, parent, child });
-    }
-    if let Some(index) = index {
-      let mut len = self.tree(tree).children(parent).len();
-      if self.tree(tree).parent(child) == Some(parent) {
-        len -= 1;
-      }
-      if index > len {
-        return Err(LinkError::IndexOutOfRange { index, len });
-      }
-    }
-    Ok(())
-  }
-
-  fn shared(&self, parent: NodeId) -> Result<&[NodeId], LinkError> {
-    let [logical, visual] = TreeKind::ALL.map(|tree| self.tree(tree).children(parent));
-    if logical == visual {
-      Ok(logical)
-    } else {
-      Err(LinkError::ChildrenDiffer { parent })
-    }
-  }
-
-  fn place(&mut self, tree: TreeKind, parent: NodeId, index: Option<usize>, child: NodeId) {
-    self.unlink(tree, child);
-    let index = index.unwrap_or_else(|| self.tree(tree).children(parent).len());
-    self.attach(tree, parent, index, child);
-  }
-
-  fn attach(&mut self, tree: TreeKind, parent: NodeId, index: usize, child: NodeId) {
-    self.tree_mut(tree).link(parent, index, child);
-    self.structure_generation += 1;
-    self.children_changed(tree, parent);
-    if tree == TreeKind::Logical {
-      inheritance::relink(&self.objects, &self.attached_values, &self.logical, child);
-      self.redraw_parent(child, Some(parent), parent);
-    }
-  }
-
-  #[track_caller]
-  fn unlink(&mut self, tree: TreeKind, node: NodeId) -> Option<NodeId> {
-    let parent = self.tree_mut(tree).unlink(node)?;
-    self.structure_generation += 1;
-    self.children_changed(tree, parent);
-    if tree == TreeKind::Logical {
-      self.redraw_parent(node, None, parent);
-    }
-    Some(parent)
-  }
-
-  /// When `node` is drawn by its logical parent, points its marks at `into` and marks `parent`, the
-  /// parent it joined or left, since what that parent draws changed.
-  fn redraw_parent(&mut self, node: NodeId, into: Option<NodeId>, parent: NodeId) {
-    if self.dirty_flags.is_drawn_by_parent(node) {
-      self.dirty_flags.redirect(node, into);
-      self.mark_dirty(parent, Affects::LAYOUT | Affects::RENDER);
-    }
-  }
-
-  /// A node's visual children size and place it, so changing them means laying it out again.
-  fn children_changed(&mut self, tree: TreeKind, parent: NodeId) {
-    self.relinked[tree as usize].insert(parent, ());
-    if tree == TreeKind::Visual {
-      self.mark_dirty(parent, Affects::LAYOUT);
-    }
-  }
-
-  /// Panics, in debug builds, if a node `get_mut` handed out lists other properties than it did then.
-  fn check_touched(&self) {
-    #[cfg(debug_assertions)]
+    /// Returns a handle to the node referred to by `id`, as [`alloc_typed`](UiTree::alloc_typed)
+    /// returns one.
+    ///
+    /// Returns `None` if `id` is stale or if the node isn't a `T`.
+    #[must_use]
+    pub fn handle<T>(&self, id: NodeId) -> Option<Handle<T>>
+    where
+        T: Object,
     {
-      for (node, listed) in self.touched.borrow().iter() {
-        assert!(
-          property_ids(self.objects.object(*node)) == *listed,
-          "node {node:?}: a property field was replaced through get_mut or get_as_mut; write it with set instead"
-        );
-      }
-      self.touched.borrow_mut().clear();
+        self.get_as::<T>(id).map(|_| Handle::new(id))
     }
-  }
 
-  #[track_caller]
-  fn held<T>(&self, node: NodeId, key: &'static AttachedKey<T>) -> Option<Property<T>>
-  where
-    T: PartialEq + 'static,
-  {
-    self.property(node, key.key())
-  }
+    /// Returns a mutable reference to the node referred to by `id`, or `None` if `id` is stale.
+    ///
+    /// Use [`get_as_mut`](UiTree::get_as_mut) to get the node as its concrete type. Write a
+    /// property with `set` rather than replacing its field; in debug builds a replaced property
+    /// field panics at the next [`take_pending`](UiTree::take_pending) or [`free`](UiTree::free).
+    #[must_use]
+    pub fn get_mut(&mut self, id: NodeId) -> Option<&mut dyn Object> {
+        let object = self.objects.get_mut(id)?;
+        #[cfg(debug_assertions)]
+        {
+            self.touched
+                .get_mut()
+                .entry(id)
+                .or_insert_with(|| property_ids(object));
+        }
+        Some(object)
+    }
+
+    /// Returns a mutable reference to the node referred to by `id` as a `T`.
+    ///
+    /// Returns `None` if `id` is stale or if the node isn't a `T`.
+    ///
+    /// Write a property through the property itself, with `set`, rather than replacing the field:
+    /// the tree connected the property the node had when it was added, and a replacement isn't the
+    /// node's. In debug builds, a replaced property field panics at the next
+    /// [`take_pending`](UiTree::take_pending) or [`free`](UiTree::free).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use artic_core::{Object};
+    /// use artic_core::property::PropertyVisitor;
+    /// use artic_core::tree::UiTree;
+    ///
+    /// #[derive(Debug)]
+    /// struct Counter(u32);
+    /// impl Object for Counter {
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    /// }
+    ///
+    /// let mut tree = UiTree::new();
+    /// let id = tree.alloc(Box::new(Counter(0)));
+    ///
+    /// if let Some(counter) = tree.get_as_mut::<Counter>(id) {
+    ///     counter.0 += 1;
+    /// }
+    /// assert_eq!(tree.get_as::<Counter>(id).map(|counter| counter.0), Some(1));
+    /// ```
+    #[must_use]
+    pub fn get_as_mut<T>(&mut self, id: NodeId) -> Option<&mut T>
+    where
+        T: Object,
+    {
+        self.get_mut(id)?.downcast_mut()
+    }
+
+    /// Returns the number of live nodes in the tree.
+    ///
+    /// Freed slots waiting to be reused aren't counted.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.objects.len()
+    }
+
+    /// Returns `true` if the tree holds no live nodes.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.objects.is_empty()
+    }
+
+    /// A number that changes whenever a node is allocated or freed or a link is made or cut in
+    /// either tree, and at no other time, so comparing it with an earlier read tells whether the
+    /// structure may have changed without walking the tree. Linking a child where it already is
+    /// counts, since the link is cut and made again.
+    #[must_use]
+    pub fn structure_generation(&self) -> u64 {
+        self.structure_generation
+    }
+
+    /// Whether a link was made or cut in `tree` under `root`, or at `root` itself, since a call for
+    /// a root above it last took it; takes those links, and leaves the ones under other roots for
+    /// theirs. A node allocated or freed with no link counts for nothing, and neither does the
+    /// other tree. Layout asks it to know when a surface's subtree may have changed shape.
+    pub fn take_relinked(&mut self, tree: TreeKind, root: NodeId) -> bool {
+        let links = match tree {
+            TreeKind::Logical => &self.logical,
+            TreeKind::Visual => &self.visual,
+        };
+        let key = (tree, tree, root);
+        if self.relinked[tree as usize].is_empty()
+            && self.relinked_outside.idle(self.structure_generation, key)
+        {
+            return false;
+        }
+        let (requeue, mut take) = self.relinked_outside.begin(self.structure_generation, key);
+        let relinked = &mut self.relinked[tree as usize];
+        for parent in requeue
+            .into_iter()
+            .filter(|&parent| self.objects.contains(parent))
+        {
+            relinked.insert(parent, ());
+        }
+        let mut found = false;
+        relinked.retain(|parent, ()| {
+            let place = self
+                .relinked_outside
+                .place(&mut take, parent, || links.is_within(parent, root));
+            found |= place == Place::Within;
+            place == Place::Queued
+        });
+        self.relinked_outside.end(take);
+        found
+    }
+
+    /// Returns `true` if `id` refers to a live node.
+    ///
+    /// This is `false` once the node has been freed, even if its slot has since been reused by
+    /// another node. The answer is only meaningful for ids returned by this tree: an id from
+    /// another tree can match a live node here by chance.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use artic_core::{Object};
+    /// use artic_core::property::PropertyVisitor;
+    /// use artic_core::tree::UiTree;
+    ///
+    /// #[derive(Debug)]
+    /// struct Label;
+    /// impl Object for Label {
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    /// }
+    ///
+    /// let mut tree = UiTree::new();
+    /// let id = tree.alloc(Box::new(Label));
+    /// assert!(tree.contains(id));
+    ///
+    /// tree.free(id);
+    /// let reused = tree.alloc(Box::new(Label)); // takes the freed slot
+    /// assert!(!tree.contains(id));
+    /// assert!(tree.contains(reused));
+    /// ```
+    #[must_use]
+    pub fn contains(&self, id: NodeId) -> bool {
+        self.objects.contains(id)
+    }
+
+    /// Returns the parent of `id` in `tree`, or `None` if it has none or `id` is stale.
+    #[must_use]
+    pub fn parent(&self, tree: TreeKind, id: NodeId) -> Option<NodeId> {
+        self.tree(tree).parent(id)
+    }
+
+    /// Makes `child` the last child of `parent` in `tree`.
+    ///
+    /// If `child` already has a parent in `tree`, it leaves that parent first, so a node is never
+    /// in two child lists of the same tree. Its links in the other tree don't change.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `parent` or `child` is stale, or if `child` is `parent` or one of its ancestors in
+    /// `tree`, because the tree would then contain a cycle.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use artic_core::Object;
+    /// use artic_core::property::PropertyVisitor;
+    /// use artic_core::tree::{TreeKind, UiTree};
+    ///
+    /// #[derive(Debug)]
+    /// struct Stack;
+    /// impl Object for Stack {
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    /// }
+    ///
+    /// let mut tree = UiTree::new();
+    /// let panel = tree.alloc(Box::new(Stack));
+    /// let first = tree.alloc(Box::new(Stack));
+    /// let second = tree.alloc(Box::new(Stack));
+    ///
+    /// tree.add_child(TreeKind::Logical, panel, first);
+    /// tree.add_child(TreeKind::Logical, panel, second);
+    /// assert_eq!(tree.children(TreeKind::Logical, panel).collect::<Vec<_>>(), [first, second]);
+    /// assert_eq!(tree.parent(TreeKind::Logical, first), Some(panel));
+    /// assert_eq!(tree.parent(TreeKind::Visual, first), None);
+    /// ```
+    #[track_caller]
+    pub fn add_child(&mut self, tree: TreeKind, parent: NodeId, child: NodeId) {
+        self.check_attach(tree, parent, None, child);
+        self.place(tree, parent, None, child);
+    }
+
+    /// Makes `child` the child of `parent` at `index` in `tree`, shifting later children right.
+    ///
+    /// Like [`add_child`](UiTree::add_child), `child` first leaves its current parent in `tree`.
+    /// `index` counts the children after that, so moving a node within one parent's list works the
+    /// same as inserting a new one.
+    ///
+    /// # Panics
+    ///
+    /// Panics in the same cases as [`add_child`](UiTree::add_child), and if `index` is greater than
+    /// the number of children.
+    #[track_caller]
+    pub fn insert_child(&mut self, tree: TreeKind, parent: NodeId, index: usize, child: NodeId) {
+        self.check_attach(tree, parent, Some(index), child);
+        self.place(tree, parent, Some(index), child);
+    }
+
+    /// Makes `child` the child of `parent` in both trees, at `index` or at the end, moving it from
+    /// any parent it had.
+    ///
+    /// Both trees are checked before either changes, so a link one of them refuses leaves both as
+    /// they were.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError::ChildrenDiffer`] when `parent`'s logical and visual children differ, and every
+    /// case [`insert_child`](UiTree::insert_child) panics on, in either tree.
+    pub fn link_both(
+        &mut self,
+        parent: NodeId,
+        index: Option<usize>,
+        child: NodeId,
+    ) -> Result<(), LinkError> {
+        self.shared(parent)?;
+        for tree in TreeKind::ALL {
+            self.check_link(tree, parent, index, child)?;
+        }
+        for tree in TreeKind::ALL {
+            self.place(tree, parent, index, child);
+        }
+        Ok(())
+    }
+
+    /// Makes `child` the child of `parent` in `tree`, at `index` or at the end, moving it from any
+    /// parent it had there; its links in the other tree don't change. Like
+    /// [`insert_child`](UiTree::insert_child), but a link it refuses is an error rather than a
+    /// panic.
+    ///
+    /// # Errors
+    ///
+    /// Every case [`insert_child`](UiTree::insert_child) panics on. Nothing changes then.
+    pub fn link(
+        &mut self,
+        tree: TreeKind,
+        parent: NodeId,
+        index: Option<usize>,
+        child: NodeId,
+    ) -> Result<(), LinkError> {
+        self.check_link(tree, parent, index, child)?;
+        self.place(tree, parent, index, child);
+        Ok(())
+    }
+
+    /// Detaches `child` from `parent` in both trees; the node stays in the tree.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError::ChildrenDiffer`] when `parent`'s logical and visual children differ, and
+    /// [`LinkError::NotAChild`] when `child` isn't `parent`'s child. Nothing changes then.
+    pub fn unlink_both(&mut self, parent: NodeId, child: NodeId) -> Result<(), LinkError> {
+        if !self.shared(parent)?.contains(&child) {
+            return Err(LinkError::NotAChild { parent, child });
+        }
+        for tree in TreeKind::ALL {
+            self.detach(tree, child);
+        }
+        Ok(())
+    }
+
+    /// Returns the children of `parent`, which its logical and visual trees hold alike.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError::ChildrenDiffer`] when the two trees hold different children, or the same in a
+    /// different order.
+    pub fn shared_children(&self, parent: NodeId) -> Result<Vec<NodeId>, LinkError> {
+        self.shared(parent).map(<[NodeId]>::to_vec)
+    }
+
+    /// Removes `node` from its parent's children in `tree` and returns that parent.
+    ///
+    /// Returns `None`, and changes nothing, if `node` has no parent in `tree`. The node stays in
+    /// the tree with its own children; only the link to its parent is cut. In the logical tree, the
+    /// node and its descendants then inherit only from what is left above them.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `node` is stale.
+    #[track_caller]
+    pub fn detach(&mut self, tree: TreeKind, node: NodeId) -> Option<NodeId> {
+        let parent = self.unlink(tree, node)?;
+        if tree == TreeKind::Logical {
+            inheritance::relink(&self.objects, &self.attached_values, &self.logical, node);
+        }
+        Some(parent)
+    }
+
+    /// Returns the children of `id` in `tree`, in order.
+    ///
+    /// A stale `id` has no children.
+    pub fn children(&self, tree: TreeKind, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        self.tree(tree).children(id).iter().copied()
+    }
+
+    /// Returns the ancestors of `id` in `tree`: its parent, then that node's parent, up to the
+    /// root.
+    ///
+    /// `id` itself isn't included, and a stale `id` has no ancestors.
+    pub fn ancestors(&self, tree: TreeKind, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        self.tree(tree).ancestors(id)
+    }
+
+    /// Returns whether `id` is `root` or one of its descendants in `tree`. A stale `id` has no
+    /// ancestors, so it's within only itself.
+    #[must_use]
+    pub fn is_within(&self, tree: TreeKind, id: NodeId, root: NodeId) -> bool {
+        self.tree(tree).is_within(id, root)
+    }
+
+    /// Returns every descendant of `id` in `tree`, depth-first in pre-order: a node, then its first
+    /// child's whole subtree, then its next child's.
+    ///
+    /// `id` itself isn't included, and a stale `id` has no descendants.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use artic_core::Object;
+    /// use artic_core::property::PropertyVisitor;
+    /// use artic_core::tree::{TreeKind, UiTree};
+    ///
+    /// #[derive(Debug)]
+    /// struct Stack;
+    /// impl Object for Stack {
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    /// }
+    ///
+    /// let mut tree = UiTree::new();
+    /// let [root, a, a1, b] = [(); 4].map(|_| tree.alloc(Box::new(Stack)));
+    /// tree.add_child(TreeKind::Visual, root, a);
+    /// tree.add_child(TreeKind::Visual, a, a1);
+    /// tree.add_child(TreeKind::Visual, root, b);
+    ///
+    /// assert_eq!(tree.descendants(TreeKind::Visual, root).collect::<Vec<_>>(), [a, a1, b]);
+    /// ```
+    pub fn descendants(&self, tree: TreeKind, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        self.tree(tree).descendants(id)
+    }
+
+    /// Frees `id` and everything below it in either tree.
+    ///
+    /// The subtree is every node reachable from `id` through child links of either tree, so
+    /// template parts that only exist in the visual tree go too. Any freed node whose parent
+    /// survives is detached from that parent first, so no live node keeps the id of a freed child,
+    /// and every child of a freed node is freed with it.
+    ///
+    /// Each freed node's properties and attached values are disposed with it: a copy of one kept
+    /// outside the tree panics when used. An effect or memo that read one stops depending on it,
+    /// and panics if it runs again for another reason and reads it; give such observers a
+    /// [`Scope`](crate::reactive::Scope) disposed with the nodes they read. A property its scope
+    /// already disposed is skipped, so freeing a node after disposing that scope is fine.
+    ///
+    /// Freeing bumps each slot's generation, which invalidates the freed ids and every copy of
+    /// them. The generation wraps around after `u32::MAX` reuses of the same slot, so an id kept
+    /// across that many reuses could in principle match a newer node.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `id` is stale: it was already freed, or never returned by this tree. In debug
+    /// builds it also panics, before freeing anything, if a node handed out by
+    /// [`get_mut`](UiTree::get_mut) since the last check had a property field replaced.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use artic_core::Object;
+    /// use artic_core::property::PropertyVisitor;
+    /// use artic_core::tree::{TreeKind, UiTree};
+    ///
+    /// #[derive(Debug)]
+    /// struct Panel;
+    /// impl Object for Panel {
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    /// }
+    ///
+    /// let mut tree = UiTree::new();
+    /// let [root, panel, label] = [(); 3].map(|_| tree.alloc(Box::new(Panel)));
+    /// tree.add_child(TreeKind::Logical, root, panel);
+    /// tree.add_child(TreeKind::Logical, panel, label);
+    ///
+    /// tree.free(panel);
+    /// assert!(!tree.contains(label));
+    /// assert_eq!(tree.children(TreeKind::Logical, root).count(), 0);
+    /// ```
+    #[track_caller]
+    pub fn free(&mut self, id: NodeId) {
+        drop(self.free_subtree(id));
+    }
+
+    /// Frees `id` as [`free`](UiTree::free) does, and returns its object instead of dropping it.
+    ///
+    /// Its properties and attached values are disposed with it, as `free` disposes them, so the
+    /// object comes back holding its plain fields only: take a node whose state is plain data, such
+    /// as a value a UI language staged in the tree before moving it into a property.
+    ///
+    /// # Panics
+    ///
+    /// As [`free`](UiTree::free) does.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use artic_core::Object;
+    /// use artic_core::property::PropertyVisitor;
+    /// use artic_core::tree::UiTree;
+    ///
+    /// #[derive(Debug)]
+    /// struct Stop {
+    ///     offset: f32,
+    /// }
+    /// impl Object for Stop {
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    /// }
+    ///
+    /// let mut tree = UiTree::new();
+    /// let staged = tree.alloc(Box::new(Stop { offset: 0.5 }));
+    ///
+    /// let object = tree.take(staged);
+    /// assert_eq!(object.downcast::<Stop>().map(|stop| stop.offset).ok(), Some(0.5));
+    /// assert!(!tree.contains(staged));
+    /// ```
+    #[track_caller]
+    #[must_use = "the object is dropped if unused; free the node instead"]
+    pub fn take(&mut self, id: NodeId) -> Box<dyn Object> {
+        self.free_subtree(id)
+    }
+
+    /// Frees `id` and its subtree, and returns `id`'s object.
+    #[track_caller]
+    fn free_subtree(&mut self, id: NodeId) -> Box<dyn Object> {
+        self.check_touched();
+        self.check(id);
+        let mut subtree = HashSet::from([id]);
+        let mut pending = vec![id];
+        while let Some(node) = pending.pop() {
+            for tree in TreeKind::ALL {
+                for child in self.tree(tree).children(node) {
+                    if subtree.insert(*child) {
+                        pending.push(*child);
+                    }
+                }
+            }
+        }
+        for node in &subtree {
+            for tree in TreeKind::ALL {
+                if self
+                    .parent(tree, *node)
+                    .is_some_and(|parent| !subtree.contains(&parent))
+                {
+                    self.unlink(tree, *node);
+                }
+            }
+        }
+        subtree.remove(&id);
+        for node in subtree {
+            drop(self.free_node(node));
+        }
+        self.free_node(id)
+    }
+
+    /// Returns the frame stages `id` needs redone, or none if `id` is stale.
+    ///
+    /// A new node starts with layout and rendering dirty. A change to the effective value of one of
+    /// its properties adds the stages its key [`affects`](crate::property::PropertyKey::affects).
+    #[must_use]
+    pub fn dirty(&self, id: NodeId) -> Affects {
+        self.dirty_flags.get(id)
+    }
+
+    /// Adds `stages` to the frame stages `id` needs redone.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `id` is stale.
+    #[track_caller]
+    pub fn mark_dirty(&mut self, id: NodeId, stages: Affects) {
+        self.check(id);
+        self.dirty_flags.mark(id, stages);
+    }
+
+    /// Says whether `id` is drawn by its logical parent rather than on its own, as an inline run is
+    /// drawn by the text block that holds it.
+    ///
+    /// While it is and has a logical parent, `id` keeps no dirty flags: every stage marked on it,
+    /// by a property change or [`mark_dirty`](Self::mark_dirty), is marked on its logical parent
+    /// instead, and on up while that parent is drawn by its own. Without a parent it keeps its
+    /// marks, and they move up when it joins one. Joining or leaving a parent marks the parent for
+    /// layout and rendering, since what it draws changed, and so does turning this on or off; a
+    /// node that draws on its own again is marked too.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `id` is stale.
+    #[track_caller]
+    pub fn set_drawn_by_parent(&mut self, id: NodeId, drawn: bool) {
+        self.check(id);
+        if self.dirty_flags.is_drawn_by_parent(id) == drawn {
+            return;
+        }
+        self.dirty_flags.set_drawn_by_parent(id, drawn);
+        let parent = self.parent(TreeKind::Logical, id);
+        self.dirty_flags
+            .redirect(id, if drawn { parent } else { None });
+        if !drawn {
+            self.mark_dirty(id, Affects::LAYOUT | Affects::RENDER);
+        }
+        if let Some(parent) = parent {
+            self.mark_dirty(parent, Affects::LAYOUT | Affects::RENDER);
+        }
+    }
+
+    /// Removes `stages` from the frame stages `id` needs redone, once they have been redone.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `id` is stale.
+    #[track_caller]
+    pub fn clear_dirty(&mut self, id: NodeId, stages: Affects) {
+        self.check(id);
+        self.dirty_flags.clear(id, stages);
+    }
+
+    /// Hands over the nodes marked `stage` that are `root` or under it in `tree`, each once and in
+    /// no particular order, and clears `stage` from them. Nodes marked `stage` elsewhere stay for
+    /// the stage's other roots, such as another surface's.
+    ///
+    /// The tree queues a node when a mark adds `stage` to it, so this costs what was marked, not
+    /// the size of the tree. A queued node every root asking for `stage` has found outside it
+    /// leaves the queue, and comes back when the structure of a tree changes or a root asks for the
+    /// first time since it did. Only [`Affects::LAYOUT`] is queued.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `root` is stale, or if `stage` isn't queued.
+    #[track_caller]
+    pub fn take_dirty(&mut self, stage: Affects, tree: TreeKind, root: NodeId) -> Vec<NodeId> {
+        self.check(root);
+        let key = (stage, tree, root);
+        if self.dirty_flags.is_queue_empty(stage)
+            && self.outside.idle(self.structure_generation, key)
+        {
+            return Vec::new();
+        }
+        let (requeue, mut take) = self.outside.begin(self.structure_generation, key);
+        self.dirty_flags.requeue(stage, requeue);
+        let mut taken = Vec::new();
+        self.dirty_flags.retain_queued(stage, |node| {
+            if !self.dirty_flags.get(node).contains(stage) {
+                return false;
+            }
+            match self
+                .outside
+                .place(&mut take, node, || self.is_within(tree, node, root))
+            {
+                Place::Within => {
+                    self.dirty_flags.clear(node, stage);
+                    taken.push(node);
+                    false
+                }
+                Place::Queued => true,
+                Place::Parked => false,
+            }
+        });
+        self.outside.end(take);
+        taken
+    }
+
+    /// Returns whether any node was marked dirty since the last call, and clears that.
+    ///
+    /// Every path that marks a node dirty sets it: a property change,
+    /// [`mark_dirty`](Self::mark_dirty), a new node and a change to a node's visual children.
+    /// Clearing flags doesn't. The frame pipeline asks after each change it handles, so it needn't
+    /// walk the tree to know a frame is needed.
+    ///
+    /// # Panics
+    ///
+    /// In debug builds, if a node handed out by [`get_mut`](UiTree::get_mut) since the last check
+    /// had a property field replaced: write a property with `set` instead.
+    #[must_use = "the flag is cleared, so a caller that ignores it loses the request for a frame"]
+    pub fn take_pending(&self) -> bool {
+        self.check_touched();
+        self.dirty_flags.take_pending()
+    }
+
+    /// Returns `node`'s value of the attached property `key`: the value it holds, or for an
+    /// inheriting key the value of its nearest logical ancestor that holds one, as an attached
+    /// value or a field sharing the key, or the key's default. Reading never stores anything on the
+    /// node.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `node` is stale.
+    #[track_caller]
+    #[must_use]
+    pub fn attached<T>(&self, node: NodeId, key: &'static AttachedKey<T>) -> T
+    where
+        T: PartialEq + Clone + 'static,
+    {
+        if let Some(property) = self.held(node, key) {
+            return property.get();
+        }
+        let inheritance = key.key().inheritance();
+        let source = key
+            .key()
+            .inherits()
+            .then(|| {
+                self.logical
+                    .ancestors(node)
+                    .find_map(|ancestor| self.held(ancestor, key))
+            })
+            .flatten();
+        match source {
+            Some(source) => source.with(|inherited| {
+                inheritance.resolve(None, || key.default_value(), Some(inherited), T::clone)
+            }),
+            None => key.default_value(),
+        }
+    }
+
+    /// Returns `node`'s property for the attached property `key`: a field that shares the key, or
+    /// its attached value, created at the key's default the first time. A new property is connected
+    /// to the node's dirty flags like any of its fields, and its levels let a style value and a
+    /// local value compete as usual. An inheriting property follows its nearest logical ancestor
+    /// that holds the key, and the node's descendants that hold it follow the new one.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `node` is stale.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use artic_core::Object;
+    /// use artic_core::property::{Affects, PropertyVisitor, AttachedKey, Inheritance, Precedence};
+    /// use artic_core::tree::UiTree;
+    ///
+    /// static ROW: AttachedKey<usize> =
+    ///     AttachedKey::new("Row", Affects::LAYOUT, Inheritance::None, || 0);
+    ///
+    /// #[derive(Debug)]
+    /// struct Button;
+    /// impl Object for Button {
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    /// }
+    ///
+    /// let mut tree = UiTree::new();
+    /// let button = tree.alloc(Box::new(Button));
+    /// assert_eq!(tree.attached(button, &ROW), 0);
+    ///
+    /// tree.attached_property(button, &ROW).set_at(Precedence::StyleSetter, 2);
+    /// tree.attached_property(button, &ROW).set(1);
+    /// assert_eq!(tree.attached(button, &ROW), 1, "a local value overrides a style value");
+    /// ```
+    #[track_caller]
+    pub fn attached_property<T>(
+        &mut self,
+        node: NodeId,
+        key: &'static AttachedKey<T>,
+    ) -> Property<T>
+    where
+        T: PartialEq + 'static,
+    {
+        if let Some(property) = self.held(node, key) {
+            return property;
+        }
+        let property = Property::new_unowned(key.key(), key.default_value());
+        marking(AnyProperty::new(&property), &self.dirty_flags.shared(node));
+        self.attached_values.insert(node, Box::new(property));
+        if key.key().inherits() {
+            inheritance::relink(&self.objects, &self.attached_values, &self.logical, node);
+        }
+        property
+    }
+
+    /// Returns `node`'s property of the kind `key`: its field of that kind, else its attached
+    /// value, or `None` when it has neither. Reading never stores anything on the node.
+    ///
+    /// It reaches a property without knowing the node's type, so code that has only a key, such as
+    /// a UI language's runtime loader, writes the same property whichever type declared it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `node` is stale.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use artic_core::Object;
+    /// use artic_core::property::{
+    ///     Affects, Inheritance, Precedence, Property, PropertyKey, PropertyVisitor,
+    /// };
+    /// use artic_core::tree::UiTree;
+    ///
+    /// static WIDTH: PropertyKey<f32> =
+    ///     PropertyKey::new("Width", Affects::LAYOUT, Inheritance::None);
+    /// static HEIGHT: PropertyKey<f32> =
+    ///     PropertyKey::new("Height", Affects::LAYOUT, Inheritance::None);
+    ///
+    /// #[derive(Debug)]
+    /// struct Panel {
+    ///     width: Property<f32>,
+    /// }
+    /// impl Object for Panel {
+    ///     fn visit_properties(&self, visitor: &mut PropertyVisitor<'_>) {
+    ///         visitor.visit(&self.width);
+    ///     }
+    /// }
+    ///
+    /// let mut tree = UiTree::new();
+    /// let panel = tree.alloc(Box::new(Panel { width: Property::new(&WIDTH, 0.0) }));
+    ///
+    /// tree.property(panel, &WIDTH)
+    ///     .expect("a field of that kind")
+    ///     .set_at(Precedence::Local, 120.0);
+    /// assert_eq!(tree.get_as::<Panel>(panel).map(|panel| panel.width.get()), Some(120.0));
+    /// assert!(tree.property(panel, &HEIGHT).is_none());
+    /// ```
+    #[track_caller]
+    #[must_use]
+    pub fn property<T>(&self, node: NodeId, key: &'static PropertyKey<T>) -> Option<Property<T>>
+    where
+        T: PartialEq + 'static,
+    {
+        inheritance::with_property(
+            &self.objects,
+            &self.attached_values,
+            node,
+            KeyId::of(key),
+            |property| {
+                *property
+                    .downcast::<T>()
+                    .expect("a key's property has the key's value type")
+            },
+        )
+    }
+
+    /// Panics if `id` is stale: every edit checks its nodes before it reaches their parts.
+    #[track_caller]
+    fn check(&self, id: NodeId) {
+        self.objects.object(id);
+    }
+
+    fn tree(&self, tree: TreeKind) -> &Tree {
+        match tree {
+            TreeKind::Logical => &self.logical,
+            TreeKind::Visual => &self.visual,
+        }
+    }
+
+    fn tree_mut(&mut self, tree: TreeKind) -> &mut Tree {
+        match tree {
+            TreeKind::Logical => &mut self.logical,
+            TreeKind::Visual => &mut self.visual,
+        }
+    }
+
+    #[track_caller]
+    fn check_attach(&self, tree: TreeKind, parent: NodeId, index: Option<usize>, child: NodeId) {
+        if let Err(error) = self.check_link(tree, parent, index, child) {
+            panic!("{error}");
+        }
+    }
+
+    /// Whether linking `child` under `parent` in `tree` would succeed, at `index` or at the end:
+    /// both nodes in the tree, `index` in range once `child` has left its current parent, and no
+    /// cycle. Changes nothing.
+    fn check_link(
+        &self,
+        tree: TreeKind,
+        parent: NodeId,
+        index: Option<usize>,
+        child: NodeId,
+    ) -> Result<(), LinkError> {
+        for node in [parent, child] {
+            if !self.contains(node) {
+                return Err(LinkError::NotInTree(node));
+            }
+        }
+        if self.tree(tree).is_within(parent, child) {
+            return Err(LinkError::Cycle {
+                tree,
+                parent,
+                child,
+            });
+        }
+        if let Some(index) = index {
+            let mut len = self.tree(tree).children(parent).len();
+            if self.tree(tree).parent(child) == Some(parent) {
+                len -= 1;
+            }
+            if index > len {
+                return Err(LinkError::IndexOutOfRange { index, len });
+            }
+        }
+        Ok(())
+    }
+
+    fn shared(&self, parent: NodeId) -> Result<&[NodeId], LinkError> {
+        let [logical, visual] = TreeKind::ALL.map(|tree| self.tree(tree).children(parent));
+        if logical == visual {
+            Ok(logical)
+        } else {
+            Err(LinkError::ChildrenDiffer { parent })
+        }
+    }
+
+    fn place(&mut self, tree: TreeKind, parent: NodeId, index: Option<usize>, child: NodeId) {
+        self.unlink(tree, child);
+        let index = index.unwrap_or_else(|| self.tree(tree).children(parent).len());
+        self.attach(tree, parent, index, child);
+    }
+
+    fn attach(&mut self, tree: TreeKind, parent: NodeId, index: usize, child: NodeId) {
+        self.tree_mut(tree).link(parent, index, child);
+        self.structure_generation += 1;
+        self.children_changed(tree, parent);
+        if tree == TreeKind::Logical {
+            inheritance::relink(&self.objects, &self.attached_values, &self.logical, child);
+            self.redraw_parent(child, Some(parent), parent);
+        }
+    }
+
+    #[track_caller]
+    fn unlink(&mut self, tree: TreeKind, node: NodeId) -> Option<NodeId> {
+        let parent = self.tree_mut(tree).unlink(node)?;
+        self.structure_generation += 1;
+        self.children_changed(tree, parent);
+        if tree == TreeKind::Logical {
+            self.redraw_parent(node, None, parent);
+        }
+        Some(parent)
+    }
+
+    /// When `node` is drawn by its logical parent, points its marks at `into` and marks `parent`,
+    /// the parent it joined or left, since what that parent draws changed.
+    fn redraw_parent(&mut self, node: NodeId, into: Option<NodeId>, parent: NodeId) {
+        if self.dirty_flags.is_drawn_by_parent(node) {
+            self.dirty_flags.redirect(node, into);
+            self.mark_dirty(parent, Affects::LAYOUT | Affects::RENDER);
+        }
+    }
+
+    /// A node's visual children size and place it, so changing them means laying it out again.
+    fn children_changed(&mut self, tree: TreeKind, parent: NodeId) {
+        self.relinked[tree as usize].insert(parent, ());
+        if tree == TreeKind::Visual {
+            self.mark_dirty(parent, Affects::LAYOUT);
+        }
+    }
+
+    /// Panics, in debug builds, if a node `get_mut` handed out lists other properties than it did
+    /// then.
+    fn check_touched(&self) {
+        #[cfg(debug_assertions)]
+        {
+            for (node, listed) in self.touched.borrow().iter() {
+                assert!(
+                    property_ids(self.objects.object(*node)) == *listed,
+                    "node {node:?}: a property field was replaced through get_mut or get_as_mut; write it with set instead"
+                );
+            }
+            self.touched.borrow_mut().clear();
+        }
+    }
+
+    #[track_caller]
+    fn held<T>(&self, node: NodeId, key: &'static AttachedKey<T>) -> Option<Property<T>>
+    where
+        T: PartialEq + 'static,
+    {
+        self.property(node, key.key())
+    }
 }
 
 /// Gives `property` a sink that adds its stages to the node's flags in `dirty` when its effective
 /// value changes.
 fn marking(property: AnyProperty<'_>, dirty: &DirtyHandle) {
-  let (dirty, affects) = (dirty.clone(), property.affects());
-  property.sink(move || dirty.mark(affects));
+    let (dirty, affects) = (dirty.clone(), property.affects());
+    property.sink(move || dirty.mark(affects));
 }
 
 #[cfg(debug_assertions)]
 fn property_ids(object: &dyn Object) -> Vec<SignalId> {
-  let mut ids = Vec::new();
-  for_each_property(object, |property| ids.push(property.id()));
-  ids
+    let mut ids = Vec::new();
+    for_each_property(object, |property| ids.push(property.id()));
+    ids
 }
 
 #[cfg(test)]

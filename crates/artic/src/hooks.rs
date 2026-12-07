@@ -15,13 +15,13 @@ pub(crate) use crate::xaml::reload::BuildGuard;
 /// Takes the facade's hold before an app's build closure runs.
 #[cfg(not(feature = "xaml-hot-reload"))]
 pub(crate) fn guard_build() -> BuildGuard {
-  BuildGuard
+    BuildGuard
 }
 
 /// Takes the facade's hold before an app's build closure runs: hot reload's.
 #[cfg(feature = "xaml-hot-reload")]
 pub(crate) fn guard_build() -> BuildGuard {
-  BuildGuard::new()
+    BuildGuard::new()
 }
 
 /// Registers the facade's frame hooks on `runner`, which takes over `build`'s hold.
@@ -32,5 +32,5 @@ pub(crate) fn register<R: Renderer>(_runner: &mut Runner<R>, _build: BuildGuard)
 /// reload, its after-drain hook.
 #[cfg(feature = "xaml-hot-reload")]
 pub(crate) fn register<R: Renderer>(runner: &mut Runner<R>, build: BuildGuard) {
-  crate::xaml::reload::register(runner, build);
+    crate::xaml::reload::register(runner, build);
 }

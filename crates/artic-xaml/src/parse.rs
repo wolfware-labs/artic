@@ -28,7 +28,10 @@ use builder::Builder;
 /// use artic_xaml::parse;
 ///
 /// let mut sources = SourceMap::new();
-/// let file = sources.add("view.xaml", r#"<Button xmlns="https://artic.rs/ui" Width="100">OK</Button>"#);
+/// let file = sources.add(
+///     "view.xaml",
+///     r#"<Button xmlns="https://artic.rs/ui" Width="100">OK</Button>"#,
+/// );
 /// let document = parse(&sources, file).expect("valid XAML");
 /// let XamlNode::Object { ty, members, .. } = &document.root else { unreachable!() };
 /// assert_eq!(ty.name, "Button");
@@ -36,7 +39,7 @@ use builder::Builder;
 /// assert_eq!(members[1].key, MemberKey::Content);
 /// ```
 pub fn parse(sources: &SourceMap, file: SourceId) -> Result<XamlDocument, Diagnostics> {
-  Builder::new(file, sources.get(file)).run()
+    Builder::new(file, sources.get(file)).run()
 }
 
 /// Marks an error that was already recorded and stops the work in progress: the whole parse in the
@@ -46,33 +49,35 @@ struct Fatal;
 
 /// An error if `members` already sets `member`'s key, pointing at both.
 fn duplicate_of(members: &[Member], member: &Member) -> Option<Diagnostic> {
-  let first = members.iter().find(|existing| same_member(&existing.key, &member.key))?;
-  Some(
-    Diagnostic::error(member.span, "this member is set twice on the same element")
-      .with_label("set again here")
-      .with_secondary(first.span, "first set here"),
-  )
+    let first = members
+        .iter()
+        .find(|existing| same_member(&existing.key, &member.key))?;
+    Some(
+        Diagnostic::error(member.span, "this member is set twice on the same element")
+            .with_label("set again here")
+            .with_secondary(first.span, "first set here"),
+    )
 }
 
 /// Whether two keys name the same member, whatever prefixes their owner types are written with.
 fn same_member(a: &MemberKey, b: &MemberKey) -> bool {
-  match (a, b) {
-    (
-      MemberKey::Attached {
-        owner: a_owner,
-        name: a_name,
-      },
-      MemberKey::Attached {
-        owner: b_owner,
-        name: b_name,
-      },
-    ) => a_owner.is_same_type(b_owner) && a_name == b_name,
-    _ => a == b,
-  }
+    match (a, b) {
+        (
+            MemberKey::Attached {
+                owner: a_owner,
+                name: a_name,
+            },
+            MemberKey::Attached {
+                owner: b_owner,
+                name: b_name,
+            },
+        ) => a_owner.is_same_type(b_owner) && a_name == b_name,
+        _ => a == b,
+    }
 }
 
 /// The namespace of a [`TypeRef`](crate::infoset::TypeRef) until the builder resolves it. It stays
 /// only in documents with errors, which [`parse`] never returns.
 fn unresolved() -> XamlNamespace {
-  XamlNamespace::Uri(String::new())
+    XamlNamespace::Uri(String::new())
 }

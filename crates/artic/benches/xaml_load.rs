@@ -29,44 +29,49 @@ const STACK_PANEL: &str = include_str!("../../artic-xaml-lang/tests/fixtures/sta
 
 /// The card and the stack panel loaded into fresh trees.
 fn xaml_load(c: &mut Criterion) {
-  let loader = Loader::new(namespaces()).expect("no duplicate types");
-  let mut sources = SourceMap::new();
-  let border = sources.add("border.xaml", BORDER);
-  let stack_panel = sources.add("stack_panel.xaml", STACK_PANEL);
+    let loader = Loader::new(namespaces()).expect("no duplicate types");
+    let mut sources = SourceMap::new();
+    let border = sources.add("border.xaml", BORDER);
+    let stack_panel = sources.add("stack_panel.xaml", STACK_PANEL);
 
-  let mut tree = UiTree::new();
-  let root = loader.load(&mut tree, &sources, border).expect("the card loads").root;
-  assert_eq!(
-    tree.get_as::<Border>(root).map(|border| border.padding.get()),
-    Some(Thickness::new(12.0, 8.0, 12.0, 8.0))
-  );
-  assert_eq!(tree.len(), 2);
-  let mut tree = UiTree::new();
-  let root = loader
-    .load(&mut tree, &sources, stack_panel)
-    .expect("the stack panel loads")
-    .root;
-  assert!(tree.get_as::<StackPanel>(root).is_some());
-  assert_eq!(tree.children(TreeKind::Logical, root).count(), 3);
-  assert_eq!(tree.len(), 5);
+    let mut tree = UiTree::new();
+    let root = loader
+        .load(&mut tree, &sources, border)
+        .expect("the card loads")
+        .root;
+    assert_eq!(
+        tree.get_as::<Border>(root)
+            .map(|border| border.padding.get()),
+        Some(Thickness::new(12.0, 8.0, 12.0, 8.0))
+    );
+    assert_eq!(tree.len(), 2);
+    let mut tree = UiTree::new();
+    let root = loader
+        .load(&mut tree, &sources, stack_panel)
+        .expect("the stack panel loads")
+        .root;
+    assert!(tree.get_as::<StackPanel>(root).is_some());
+    assert_eq!(tree.children(TreeKind::Logical, root).count(), 3);
+    assert_eq!(tree.len(), 5);
 
-  let mut group = c.benchmark_group("xaml_load");
-  for (name, file) in [("border", border), ("stack_panel", stack_panel)] {
-    group.bench_function(name, |b| {
-      b.iter_batched(
-        UiTree::new,
-        |mut tree| {
-          black_box(loader.load(&mut tree, &sources, black_box(file))).expect("the view loads");
-          tree
-        },
-        BatchSize::SmallInput,
-      );
+    let mut group = c.benchmark_group("xaml_load");
+    for (name, file) in [("border", border), ("stack_panel", stack_panel)] {
+        group.bench_function(name, |b| {
+            b.iter_batched(
+                UiTree::new,
+                |mut tree| {
+                    black_box(loader.load(&mut tree, &sources, black_box(file)))
+                        .expect("the view loads");
+                    tree
+                },
+                BatchSize::SmallInput,
+            );
+        });
+    }
+    group.bench_function("new_loader", |b| {
+        b.iter(|| black_box(Loader::new(black_box(namespaces()))).expect("no duplicate types"));
     });
-  }
-  group.bench_function("new_loader", |b| {
-    b.iter(|| black_box(Loader::new(black_box(namespaces()))).expect("no duplicate types"));
-  });
-  group.finish();
+    group.finish();
 }
 
 criterion_group!(benches, xaml_load);

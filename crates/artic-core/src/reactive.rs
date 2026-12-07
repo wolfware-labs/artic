@@ -1,14 +1,14 @@
 //! Fine-grained reactivity: values that know who reads them.
 //!
 //! A [`Signal`] holds a value and remembers which observers read it. An observer is something that
-//! reads signals and is marked dirty when they change; a [`Memo`] and an [`effect`](fn@effect) each use one to
-//! know when their last run is out of date. Reading a signal while an observer runs subscribes that
-//! observer to the signal, and writing the signal marks every subscribed observer as dirty. Nothing
-//! subscribes explicitly: the reads themselves record the dependencies.
+//! reads signals and is marked dirty when they change; a [`Memo`] and an [`effect`](fn@effect) each
+//! use one to know when their last run is out of date. Reading a signal while an observer runs
+//! subscribes that observer to the signal, and writing the signal marks every subscribed observer
+//! as dirty. Nothing subscribes explicitly: the reads themselves record the dependencies.
 //!
 //! The runtime that stores signal values is thread-local, and signals can only be used on the
-//! thread that created them. A `Signal<T>` is a small `Copy` handle into that runtime, so copying it
-//! never copies the value.
+//! thread that created them. A `Signal<T>` is a small `Copy` handle into that runtime, so copying
+//! it never copies the value.
 //!
 //! ```
 //! use artic_core::reactive::Signal;
@@ -35,10 +35,11 @@
 //!
 //! # Effects
 //!
-//! An [`effect`](fn@effect) runs a closure once when created and again after something it read changes. It
-//! doesn't run at the moment of the write: writes only mark it dirty, and it runs at the next flush
-//! point. A flush point is a call to [`flush_effects`], the end of the outermost [`batch`], and the
-//! end of each task run by [`Dispatcher::run_pending`](crate::dispatcher::Dispatcher::run_pending).
+//! An [`effect`](fn@effect) runs a closure once when created and again after something it read
+//! changes. It doesn't run at the moment of the write: writes only mark it dirty, and it runs at
+//! the next flush point. A flush point is a call to [`flush_effects`], the end of the outermost
+//! [`batch`], and the end of each task run by
+//! [`Dispatcher::run_pending`](crate::dispatcher::Dispatcher::run_pending).
 //!
 //! A flush visits only the effects that the writes since the last flush can reach: it follows each
 //! written signal to the memos that read it, and on to the effects behind them. Its cost depends on
@@ -86,10 +87,10 @@
 //!
 //! let view = Scope::new_root();
 //! view.run(|| {
-//!   effect(move || {
-//!     theme.get();
-//!     border_updates_in_effect.set(border_updates_in_effect.get() + 1);
-//!   });
+//!     effect(move || {
+//!         theme.get();
+//!         border_updates_in_effect.set(border_updates_in_effect.get() + 1);
+//!     });
 //! });
 //!
 //! view.dispose();
@@ -105,8 +106,9 @@
 //! only the latest one.
 //!
 //! A signal or memo that outlives an effect that read it forgets that effect when the effect is
-//! disposed. Using a signal or memo after its scope was disposed panics; in debug builds the message
-//! says where it was created. [`live_counts`](fn@live_counts) reports how many nodes are alive, for leak checks.
+//! disposed. Using a signal or memo after its scope was disposed panics; in debug builds the
+//! message says where it was created. [`live_counts`](fn@live_counts) reports how many nodes are
+//! alive, for leak checks.
 //!
 //! # Skipping writes that change nothing
 //!
@@ -115,10 +117,10 @@
 //! [`Signal::set_if_changed`] compares first and does nothing when the values are equal.
 //!
 //! The skip is a separate method because stable Rust can't give one method two behaviors depending
-//! on whether `T: PartialEq` (that would need specialization). Requiring `PartialEq` on `set` itself
-//! would rule out signals of types that can't be compared, such as closures or handles, and storing
-//! a comparison function per signal at construction would cost every signal for a choice most
-//! writes don't need. A separate method keeps `set` unrestricted and makes skipping a visible,
+//! on whether `T: PartialEq` (that would need specialization). Requiring `PartialEq` on `set`
+//! itself would rule out signals of types that can't be compared, such as closures or handles, and
+//! storing a comparison function per signal at construction would cost every signal for a choice
+//! most writes don't need. A separate method keeps `set` unrestricted and makes skipping a visible,
 //! opt-in choice at the call site.
 //!
 //! The comparison inside `set_if_changed` reads the value without subscribing the running
@@ -153,7 +155,7 @@ pub(crate) use sink::{has_sink, link_signal, sink};
 /// How many readers `signal` has, for tests that check the shape of the graph.
 #[cfg(test)]
 pub(crate) fn subscriber_count(signal: SignalId) -> usize {
-  runtime::Runtime::subscriber_count(signal)
+    runtime::Runtime::subscriber_count(signal)
 }
 
 /// Runs every effect whose dependencies changed since it last ran.
@@ -173,7 +175,7 @@ pub(crate) fn subscriber_count(signal: SignalId) -> usize {
 /// Panics if the effects don't settle after 100 passes. A panic inside an effect continues to the
 /// caller; that effect and the reached effects not yet visited run on the next flush.
 pub fn flush_effects() {
-  runtime::Runtime::flush_effects();
+    runtime::Runtime::flush_effects();
 }
 
 /// Runs `action` and then flushes effects once, so all the writes inside it cause a single flush.
@@ -193,16 +195,16 @@ pub fn flush_effects() {
 /// let runs = Rc::new(Cell::new(0));
 /// let runs_in_effect = Rc::clone(&runs);
 /// effect(move || {
-///   runs_in_effect.set(runs_in_effect.get() + 1);
-///   format!("{} {}", first.get(), last.get());
+///     runs_in_effect.set(runs_in_effect.get() + 1);
+///     format!("{} {}", first.get(), last.get());
 /// });
 ///
 /// batch(|| {
-///   first.set(String::from("Augusta Ada"));
-///   last.set(String::from("King"));
+///     first.set(String::from("Augusta Ada"));
+///     last.set(String::from("King"));
 /// });
 /// assert_eq!(runs.get(), 2, "one run on creation, one for the whole batch");
 /// ```
 pub fn batch<TResult>(action: impl FnOnce() -> TResult) -> TResult {
-  runtime::Runtime::batch(action)
+    runtime::Runtime::batch(action)
 }

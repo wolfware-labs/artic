@@ -6,8 +6,8 @@ struct Telemetry;
 
 #[derive(Debug, UiType)]
 struct Gauge {
-  #[ui]
-  reading: Property<Telemetry>,
+    #[ui]
+    reading: Property<Telemetry>,
 }
 
 fn main() {}

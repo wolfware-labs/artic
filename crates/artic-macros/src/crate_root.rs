@@ -9,9 +9,9 @@ pub const REGISTRY: &[(&str, &str)] = &[("artic", "artic"), ("artic-registry", "
 /// The crates `#[derive(UiEnum)]` reaches artic through: (package, library). Its output names
 /// `ParseEnumError`, `ToRust` and `RustExpr`, which live in `artic-core`.
 pub const ENUM: &[(&str, &str)] = &[
-  ("artic", "artic"),
-  ("artic-registry", "artic_registry"),
-  ("artic-core", "artic_core"),
+    ("artic", "artic"),
+    ("artic-registry", "artic_registry"),
+    ("artic-core", "artic_core"),
 ];
 
 /// The crates `#[element]` reaches artic through: (package, library).
@@ -21,29 +21,35 @@ pub const ELEMENT: &[(&str, &str)] = &[("artic", "artic"), ("artic-element", "ar
 /// `candidates` the calling crate depends on. Generated code then names
 /// `<root>::__private::...`. The error points at `target`.
 pub fn crate_root(
-  override_path: Option<&Path>,
-  target: &impl ToTokens,
-  candidates: &[(&str, &str)],
+    override_path: Option<&Path>,
+    target: &impl ToTokens,
+    candidates: &[(&str, &str)],
 ) -> syn::Result<TokenStream> {
-  if let Some(path) = override_path {
-    return Ok(quote!(#path));
-  }
-  for (package, library) in candidates {
-    match crate_name(package) {
-      Ok(FoundCrate::Name(name)) => {
-        let name = Ident::new(&name, Span::call_site());
-        return Ok(quote!(::#name));
-      }
-      Ok(FoundCrate::Itself) => {
-        let name = Ident::new(library, Span::call_site());
-        return Ok(quote!(::#name));
-      }
-      Err(_) => {}
+    if let Some(path) = override_path {
+        return Ok(quote!(#path));
     }
-  }
-  let names: Vec<String> = candidates.iter().map(|(package, _)| format!("`{package}`")).collect();
-  Err(Error::new_spanned(
-    target,
-    format!("this macro needs {} in this crate's dependencies", names.join(" or ")),
-  ))
+    for (package, library) in candidates {
+        match crate_name(package) {
+            Ok(FoundCrate::Name(name)) => {
+                let name = Ident::new(&name, Span::call_site());
+                return Ok(quote!(::#name));
+            }
+            Ok(FoundCrate::Itself) => {
+                let name = Ident::new(library, Span::call_site());
+                return Ok(quote!(::#name));
+            }
+            Err(_) => {}
+        }
+    }
+    let names: Vec<String> = candidates
+        .iter()
+        .map(|(package, _)| format!("`{package}`"))
+        .collect();
+    Err(Error::new_spanned(
+        target,
+        format!(
+            "this macro needs {} in this crate's dependencies",
+            names.join(" or ")
+        ),
+    ))
 }
