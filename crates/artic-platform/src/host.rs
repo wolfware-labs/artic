@@ -46,8 +46,8 @@ pub trait AppHandler {
     /// A surface appeared, or one of its facts changed.
     fn surface_changed(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, info: SurfaceInfo);
 
-    /// A surface went away, until the app resumes or for good, as `loss` says. What a renderer holds
-    /// for it can be released.
+    /// A surface went away, until the app resumes or for good, as `loss` says. What a renderer
+    /// holds for it can be released.
     fn surface_lost(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, loss: SurfaceLoss);
 
     /// Something happened on the host.
@@ -55,9 +55,9 @@ pub trait AppHandler {
 
     /// Time to draw `surface`, whose `target` is lent for this call only.
     ///
-    /// `time` is monotonic, from an epoch the host picks, and is its best estimate of when the frame
-    /// will be presented, or now if the platform doesn't say; animations read it. It's a `Duration`
-    /// rather than an `Instant`, which panics on `wasm32-unknown-unknown`.
+    /// `time` is monotonic, from an epoch the host picks, and is its best estimate of when the
+    /// frame will be presented, or now if the platform doesn't say; animations read it. It's a
+    /// `Duration` rather than an `Instant`, which panics on `wasm32-unknown-unknown`.
     fn frame(
         &mut self,
         cx: &mut dyn HostContext,
@@ -94,14 +94,14 @@ pub trait HostContext {
 /// Handing each surface's accessibility tree to the OS, for screen readers.
 pub trait Accessibility {
     /// Whether a screen reader is reading `surface`, counted from the
-    /// [`AccessibilityRequested`](HostEvent::AccessibilityRequested) the host reported for it, not from
-    /// the moment the reader started: the first update a reader gets must be the whole tree. While it
-    /// isn't, artic builds nothing.
+    /// [`AccessibilityRequested`](HostEvent::AccessibilityRequested) the host reported for it, not
+    /// from the moment the reader started: the first update a reader gets must be the whole tree.
+    /// While it isn't, artic builds nothing.
     fn is_active(&self, surface: SurfaceId) -> bool;
 
     /// Hands `update` to the OS. The first one after an
-    /// [`AccessibilityRequested`](HostEvent::AccessibilityRequested) is the whole tree; the others hold
-    /// only the nodes that changed.
+    /// [`AccessibilityRequested`](HostEvent::AccessibilityRequested) is the whole tree; the others
+    /// hold only the nodes that changed.
     fn update(&mut self, surface: SurfaceId, update: accesskit::TreeUpdate);
 }
 

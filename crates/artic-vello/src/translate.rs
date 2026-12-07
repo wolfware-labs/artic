@@ -398,7 +398,8 @@ fn paint(brush: &Brush, rect: Rect) -> Option<(peniko::Brush, Option<Affine>)> {
 }
 
 /// The peniko brush that draws `paint`, with the brush transform a radial gradient needs: peniko
-/// draws circles, so the ellipse is the unit circle scaled by the two radii and moved to the center.
+/// draws circles, so the ellipse is the unit circle scaled by the two radii and moved to the
+/// center.
 fn peniko_brush(paint: Paint) -> (peniko::Brush, Option<Affine>) {
     let stops = |stops: &[GradientStop], opacity: f32| -> Vec<(f32, peniko::Color)> {
         stops
@@ -936,8 +937,8 @@ mod tests {
         assert!(out.encoding().resources.glyph_runs.is_empty());
     }
 
-    // Each run is painted with the brush for its style: a run whose brush paints nothing is skipped,
-    // and the run in the next style still draws.
+    // Each run is painted with the brush for its style: a run whose brush paints nothing is
+    // skipped, and the run in the next style still draws.
     #[test]
     fn each_run_draws_with_its_styles_brush() {
         let (regular, bold) = (

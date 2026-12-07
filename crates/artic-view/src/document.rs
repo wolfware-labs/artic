@@ -85,11 +85,11 @@ pub enum Content {
     Text {
         /// The text after the language's whitespace rules; empty for blank text.
         text: String,
-        /// The text as written. Blank text written between two elements of a type whose whitespace is
-        /// significant counts as one space.
+        /// The text as written. Blank text written between two elements of a type whose whitespace
+        /// is significant counts as one space.
         raw: String,
-        /// Where it is written, from its first character that isn't whitespace by the language's rules:
-        /// where its visible text starts. An empty span at its end for blank text.
+        /// Where it is written, from its first character that isn't whitespace by the language's
+        /// rules: where its visible text starts. An empty span at its end for blank text.
         span: Span,
     },
     /// A child element.

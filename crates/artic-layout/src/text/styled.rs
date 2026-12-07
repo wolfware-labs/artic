@@ -3,8 +3,8 @@
 use super::TextStyle;
 use std::ops::Range;
 
-/// Text whose byte ranges each have their own [`TextStyle`]: what a [`TextEngine`](super::TextEngine)
-/// shapes.
+/// Text whose byte ranges each have their own [`TextStyle`]: what a
+/// [`TextEngine`](super::TextEngine) shapes.
 ///
 /// It's built by pushing pieces of text, each in its own style. A style's index is its place among
 /// the pushes, and each [`GlyphRun`](super::GlyphRun) the engine shapes reports the index of the
@@ -56,8 +56,8 @@ impl StyledText {
         }
     }
 
-    /// Appends `text` in `style`, and returns the style's index. Empty text still adds its style, so
-    /// the indices match the pushes, but no span.
+    /// Appends `text` in `style`, and returns the style's index. Empty text still adds its style,
+    /// so the indices match the pushes, but no span.
     pub fn push(&mut self, text: &str, style: TextStyle) -> usize {
         let index = self.styles.len();
         self.styles.push(style);
@@ -118,7 +118,8 @@ impl StyledText {
     }
 
     /// Replaces the text in `range` with `text` in the existing style `style`, as
-    /// [`String::replace_range`] does, for an engine that adds text of its own, such as an ellipsis.
+    /// [`String::replace_range`] does, for an engine that adds text of its own, such as an
+    /// ellipsis.
     ///
     /// # Panics
     ///
@@ -204,8 +205,8 @@ mod tests {
         text.spans().collect()
     }
 
-    // Each push appends its text and returns the index of its style, and the spans cover the text in
-    // order.
+    // Each push appends its text and returns the index of its style, and the spans cover the text
+    // in order.
     #[test]
     fn pushes_index_their_styles() {
         let mut text = StyledText::new();

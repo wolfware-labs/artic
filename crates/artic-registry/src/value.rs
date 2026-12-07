@@ -1,6 +1,6 @@
 //! Values written as elements: types whose objects a UI language stages in the tree while it sets
-//! their members, then moves into the property that holds them
-//! ([value objects design](https://github.com/wolfware-labs/artic/blob/main/docs/design/value-objects.md)).
+//! their members, then moves into the property that holds them ([value objects
+//! design](https://github.com/wolfware-labs/artic/blob/main/docs/design/value-objects.md)).
 
 use crate::{UiCollection, UiType, ValueError};
 use artic_core::Object;
@@ -19,8 +19,8 @@ pub trait UiValue: UiType + Object + Clone {}
 /// Every [`UiValue`] takes itself. A family of values takes its members, as `Brush` takes each
 /// kind of brush through its `From` impls, so a markup element and Rust code convert the same way.
 pub trait FromUiObject: Sized {
-    /// Takes the staged `object` out of the tree as `Self`. The object is taken out whether or not it
-    /// converts, so no staged value is left behind.
+    /// Takes the staged `object` out of the tree as `Self`. The object is taken out whether or not
+    /// it converts, so no staged value is left behind.
     ///
     /// # Panics
     ///

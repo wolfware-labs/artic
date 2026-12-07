@@ -49,10 +49,10 @@ impl Brush {
     ///
     /// Relative points and radii resolve against `bounds`. Values out of range are clamped, as WPF
     /// does: offsets and opacity to `0..=1`, radii to `0` or more, NaN counting as `0`. Stops are
-    /// sorted by offset, keeping their written order among equal offsets, so two stops at one offset
-    /// make a hard edge. A gradient with no stops paints nothing; one with a single stop, or with
-    /// nothing to spread over (ends that meet, a zero radius, a coordinate that isn't finite), fills
-    /// with its last color.
+    /// sorted by offset, keeping their written order among equal offsets, so two stops at one
+    /// offset make a hard edge. A gradient with no stops paints nothing; one with a single stop, or
+    /// with nothing to spread over (ends that meet, a zero radius, a coordinate that isn't finite),
+    /// fills with its last color.
     #[must_use]
     pub fn drawable(&self, bounds: Rect) -> Option<Paint> {
         let (stops, opacity, geometry) = match self {
@@ -261,7 +261,8 @@ mod tests {
     }
 
     // A gradient with nothing to spread over fills with its last color: a zero radius, a box with
-    // no width, or a line whose ends meet. One stop fills with its color, and no stops paint nothing.
+    // no width, or a line whose ends meet. One stop fills with its color, and no stops paint
+    // nothing.
     #[test]
     fn degenerate_gradients_fill_with_their_last_color() {
         let rect = Rect::new(0.0, 0.0, 10.0, 10.0);

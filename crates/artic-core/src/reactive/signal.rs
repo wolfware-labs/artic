@@ -10,15 +10,15 @@ const DISPOSED: &str = "signal used after it was disposed";
 /// A reactive value.
 ///
 /// A signal stores a value in the thread-local reactive runtime and tracks who reads it. Reads made
-/// while an observer runs ([`get`](Signal::get), [`with`](Signal::with)) subscribe that observer, and
-/// writes ([`set`](Signal::set), [`update`](Signal::update)) mark every subscriber as dirty.
+/// while an observer runs ([`get`](Signal::get), [`with`](Signal::with)) subscribe that observer,
+/// and writes ([`set`](Signal::set), [`update`](Signal::update)) mark every subscriber as dirty.
 /// [`set_if_changed`](Signal::set_if_changed) skips the write when the new value equals the current
-/// one, and [`update_with`](Signal::update_with) lets an in-place edit say whether readers can see it.
+/// one, and [`update_with`](Signal::update_with) lets an in-place edit say whether readers can see
+/// it.
 ///
-/// `Signal<T>` is a `Copy` handle: copies refer to the same value, and copying never clones `T`. Two
-/// handles compare equal when they refer to the same signal, whatever its value.
-/// Signals are neither `Send` nor `Sync`, because the runtime that holds the value belongs to one
-/// thread.
+/// `Signal<T>` is a `Copy` handle: copies refer to the same value, and copying never clones `T`.
+/// Two handles compare equal when they refer to the same signal, whatever its value. Signals are
+/// neither `Send` nor `Sync`, because the runtime that holds the value belongs to one thread.
 ///
 /// # Examples
 ///
@@ -38,14 +38,14 @@ const DISPOSED: &str = "signal used after it was disposed";
 ///
 /// # Panics
 ///
-/// Reading or writing a signal from inside its own [`update`](Signal::update) closure panics, because
-/// the value is being changed at that moment. Writing a signal from inside its own
+/// Reading or writing a signal from inside its own [`update`](Signal::update) closure panics,
+/// because the value is being changed at that moment. Writing a signal from inside its own
 /// [`with`](Signal::with) closure panics too, because the value is borrowed for reading. Reading a
 /// signal inside its own `with` is fine, and so is reading or writing *other* signals in either
 /// closure.
 ///
-/// Reading or writing a signal after the [`Scope`](crate::reactive::Scope) that owns it was disposed
-/// panics. In debug builds the message includes where the signal was created.
+/// Reading or writing a signal after the [`Scope`](crate::reactive::Scope) that owns it was
+/// disposed panics. In debug builds the message includes where the signal was created.
 #[derive(Debug)]
 pub struct Signal<TValue>(SignalId, Origin, PhantomData<*const TValue>)
 where
@@ -88,8 +88,8 @@ impl<TValue> Signal<TValue> {
         )
     }
 
-    /// Creates a signal no scope owns, for state whose owner disposes it explicitly, as the tree does
-    /// with a node's attached values.
+    /// Creates a signal no scope owns, for state whose owner disposes it explicitly, as the tree
+    /// does with a node's attached values.
     #[track_caller]
     pub(crate) fn new_unowned(initial_value: TValue) -> Signal<TValue> {
         Signal(
@@ -102,7 +102,8 @@ impl<TValue> Signal<TValue> {
     /// Calls `function` with a reference to the value and returns its result.
     ///
     /// Use this instead of [`get`](Signal::get) to read part of a value, or a value that isn't
-    /// `Clone`, without cloning it. Like `get`, it subscribes the running observer, if there is one.
+    /// `Clone`, without cloning it. Like `get`, it subscribes the running observer, if there is
+    /// one.
     ///
     /// # Examples
     ///
@@ -117,8 +118,8 @@ impl<TValue> Signal<TValue> {
     /// # Panics
     ///
     /// Panics if called from inside this signal's own [`update`](Signal::update) closure, or if
-    /// `function` writes this same signal through [`set`](Signal::set), [`update`](Signal::update) or
-    /// [`set_if_changed`](Signal::set_if_changed):
+    /// `function` writes this same signal through [`set`](Signal::set), [`update`](Signal::update)
+    /// or [`set_if_changed`](Signal::set_if_changed):
     ///
     /// ```should_panic
     /// use artic_core::reactive::Signal;
@@ -161,7 +162,8 @@ impl<TValue> Signal<TValue> {
     /// example to push into a `Vec`.
     ///
     /// If `action` panics, the panic continues to the caller after the value is put back and the
-    /// subscribers are marked dirty. The value keeps whatever changes `action` made before panicking.
+    /// subscribers are marked dirty. The value keeps whatever changes `action` made before
+    /// panicking.
     ///
     /// # Examples
     ///
@@ -175,8 +177,8 @@ impl<TValue> Signal<TValue> {
     ///
     /// # Panics
     ///
-    /// Panics if called from inside this signal's own [`with`](Signal::with) closure, or if `action`
-    /// reads or writes this same signal:
+    /// Panics if called from inside this signal's own [`with`](Signal::with) closure, or if
+    /// `action` reads or writes this same signal:
     ///
     /// ```should_panic
     /// use artic_core::reactive::Signal;
@@ -192,8 +194,8 @@ impl<TValue> Signal<TValue> {
     /// `action` returns [`Change::Visible`].
     ///
     /// Use this when only some edits matter to readers, for example a value with parts that readers
-    /// never see. The edit is always kept; a [`Change::Hidden`] edit just doesn't wake anyone, and a
-    /// flush after it runs nothing.
+    /// never see. The edit is always kept; a [`Change::Hidden`] edit just doesn't wake anyone, and
+    /// a flush after it runs nothing.
     ///
     /// If `action` panics, the value is put back with whatever changes `action` made, subscribers
     /// are marked dirty as after a visible change, and the panic continues to the caller.
@@ -280,9 +282,9 @@ where
 {
     /// Replaces the value with `new_value` only if it differs from the current value.
     ///
-    /// When the values are equal, nothing happens: the value is kept and no observer is marked dirty.
-    /// Otherwise this behaves like [`set`](Signal::set). The comparison doesn't subscribe the running
-    /// observer, so calling this inside an observer is a write, not a read.
+    /// When the values are equal, nothing happens: the value is kept and no observer is marked
+    /// dirty. Otherwise this behaves like [`set`](Signal::set). The comparison doesn't subscribe
+    /// the running observer, so calling this inside an observer is a write, not a read.
     ///
     /// # Examples
     ///
@@ -297,10 +299,11 @@ where
     ///
     /// # Panics
     ///
-    /// Panics if called from inside this signal's own [`update`](Signal::update) closure. The message
-    /// reports a read, because the comparison reads the value first. Also panics if called from inside
-    /// this signal's own [`with`](Signal::with) closure with a different value, because the write
-    /// happens while the value is borrowed. An equal value writes nothing there, so it doesn't panic.
+    /// Panics if called from inside this signal's own [`update`](Signal::update) closure. The
+    /// message reports a read, because the comparison reads the value first. Also panics if called
+    /// from inside this signal's own [`with`](Signal::with) closure with a different value, because
+    /// the write happens while the value is borrowed. An equal value writes nothing there, so it
+    /// doesn't panic.
     pub fn set_if_changed(&self, new_value: TValue) {
         if self.cell().with(|value: &TValue| *value != new_value) {
             self.set(new_value);

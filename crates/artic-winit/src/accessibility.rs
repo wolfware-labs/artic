@@ -91,12 +91,12 @@ impl<A: Updates> Access<A> {
     }
 }
 
-/// The update to hand a window's adapter for `update`, which artic built while the window counted as
-/// read. A reader can stop and start again before the adapter takes it: the adapter then waits for a
-/// whole tree, and accesskit panics on one without `tree`. So when the window is no longer `active`
-/// and `update` has no tree, the window hands over a tree of the root alone, the `root` of the last
-/// whole tree it handed over; the whole update artic sends after the new start replaces it. A first
-/// update without `tree`, which accesskit refuses, panics in debug builds.
+/// The update to hand a window's adapter for `update`, which artic built while the window counted
+/// as read. A reader can stop and start again before the adapter takes it: the adapter then waits
+/// for a whole tree, and accesskit panics on one without `tree`. So when the window is no longer
+/// `active` and `update` has no tree, the window hands over a tree of the root alone, the `root` of
+/// the last whole tree it handed over; the whole update artic sends after the new start replaces
+/// it. A first update without `tree`, which accesskit refuses, panics in debug builds.
 fn checked(update: TreeUpdate, active: bool, root: Option<NodeId>) -> TreeUpdate {
     match root {
         Some(root) if !active && update.tree.is_none() => TreeUpdate {
@@ -184,8 +184,8 @@ pub(crate) mod tests {
         }
     }
 
-    // A window keeps the root of the whole trees it hands over, and when its reader restarted before an
-    // incremental update reaches the adapter, it hands over that root alone instead.
+    // A window keeps the root of the whole trees it hands over, and when its reader restarted
+    // before an incremental update reaches the adapter, it hands over that root alone instead.
     #[test]
     fn hand_over_after_a_restart_sends_the_kept_root() {
         let activation = Arc::new(Activation::default());
@@ -277,8 +277,8 @@ pub(crate) mod tests {
         );
     }
 
-    // The handlers mark the window: a start requests it and wakes the loop, returning no tree, and a
-    // stop deactivates it.
+    // The handlers mark the window: a start requests it and wakes the loop, returning no tree, and
+    // a stop deactivates it.
     #[test]
     fn handlers_mark_the_window() {
         let activation = Arc::new(Activation::default());

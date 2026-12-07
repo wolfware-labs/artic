@@ -1,5 +1,5 @@
-// The accessibility pass over headless frames: layout, the pass, then composition, in the order
-// the pipeline runs them. Every update goes through accesskit_consumer, which panics on an update the
+// The accessibility pass over headless frames: layout, the pass, then composition, in the order the
+// pipeline runs them. Every update goes through accesskit_consumer, which panics on an update the
 // OS adapters would reject.
 
 mod common;
@@ -528,8 +528,8 @@ fn scale_change_sends_the_root() {
     assert_eq!(node(&update, root).transform(), Some(&Affine::scale(2.0)));
 }
 
-// A visual node that isn't an element is a generic container of its size, so the nodes below it stay
-// where they are drawn.
+// A visual node that isn't an element is a generic container of its size, so the nodes below it
+// stay where they are drawn.
 #[test]
 fn node_that_isnt_an_element_is_a_container() {
     let mut tree = UiTree::new();
@@ -598,8 +598,8 @@ fn unchanged_frame_describes_nothing() {
     assert_eq!(calls, 1);
 }
 
-// The pass places nodes without their clip: in a frame that describes a child, only composition asks
-// for the child's clip.
+// The pass places nodes without their clip: in a frame that describes a child, only composition
+// asks for the child's clip.
 #[test]
 fn pass_builds_no_clip() {
     let mut tree = UiTree::new();

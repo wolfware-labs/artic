@@ -30,7 +30,8 @@
 //! ```
 //!
 //! Read up from the line rustc names to the nearest such comment, and open the view at that line
-//! and column. Cargo prints `$OUT_DIR` in full, under `target/<profile>/build/<package>-<hash>/out`.
+//! and column. Cargo prints `$OUT_DIR` in full, under
+//! `target/<profile>/build/<package>-<hash>/out`.
 
 mod dir;
 mod emit;

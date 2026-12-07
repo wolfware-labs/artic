@@ -15,9 +15,9 @@ use std::sync::Arc;
 
 /// Shapes text with `parley` in fonts `fontique` finds.
 ///
-/// It keeps its fonts, `parley`'s shaping caches, and one [`FontData`](artic_layout::text::FontData)
-/// per face it has drawn from, so a face keeps one id for the engine's life. An app keeps one
-/// engine and lends it to layout.
+/// It keeps its fonts, `parley`'s shaping caches, and one
+/// [`FontData`](artic_layout::text::FontData) per face it has drawn from, so a face keeps one id
+/// for the engine's life. An app keeps one engine and lends it to layout.
 pub struct Engine {
     shaping: Shaping,
 }
@@ -34,7 +34,8 @@ impl Engine {
         Engine::new(fonts, FamilyName::Generic(GenericFamily::SystemUi))
     }
 
-    /// An engine that knows no font, so every paragraph has no lines: for layout with no text in it.
+    /// An engine that knows no font, so every paragraph has no lines: for layout with no text in
+    /// it.
     #[must_use]
     pub fn without_fonts() -> Engine {
         Engine::with_fonts(Vec::<FontBytes>::new())

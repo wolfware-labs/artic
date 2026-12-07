@@ -1,9 +1,9 @@
 //! The structure of the two trees: who is whose parent and child.
 //!
-//! Every node is in the logical tree and the visual tree at once, with a parent and ordered children
-//! in each. A [`Tree`] holds one tree's links, and the UI tree keeps one per kind: it links and
-//! unlinks nodes, checks for cycles, and walks children, ancestors and descendants. It knows
-//! nothing about the other parts; the UI tree adds what an edit means for them.
+//! Every node is in the logical tree and the visual tree at once, with a parent and ordered
+//! children in each. A [`Tree`] holds one tree's links, and the UI tree keeps one per kind: it
+//! links and unlinks nodes, checks for cycles, and walks children, ancestors and descendants. It
+//! knows nothing about the other parts; the UI tree adds what an edit means for them.
 
 use crate::arena::SlotMap;
 use crate::tree::NodeId;

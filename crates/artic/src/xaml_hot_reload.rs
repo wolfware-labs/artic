@@ -20,14 +20,14 @@ pub(crate) use service::{BuildGuard, create_view, register};
 /// A view file loaded again after it changed, as the app's `on_reload` gets it.
 #[derive(Debug)]
 pub struct Reload {
-    /// The file's path under the watched folder, where the watcher or the start scan found it: a link
-    /// there is the link's path, not the file it names.
+    /// The file's path under the watched folder, where the watcher or the start scan found it: a
+    /// link there is the link's path, not the file it names.
     pub file: PathBuf,
     /// The file's source, which the diagnostics render against.
     pub sources: SourceMap,
     /// The view, built in the tree and in nothing else, or every problem the file has, after which
-    /// the tree holds no node the load made. `on_reload` owns a loaded view's nodes: it attaches the
-    /// root to the tree or frees it with [`UiTree::free`]; a dropped one stays in the tree.
+    /// the tree holds no node the load made. `on_reload` owns a loaded view's nodes: it attaches
+    /// the root to the tree or frees it with [`UiTree::free`]; a dropped one stays in the tree.
     pub result: Result<LoadedView, Diagnostics>,
 }
 
@@ -53,25 +53,26 @@ pub struct Reload {
 pub struct HotReload;
 
 impl HotReload {
-    /// Starts watching `dir` and everything under it, links to folders aside, on the current thread,
-    /// the UI thread, loading views with the URIs of `namespaces` and handing each reload to
-    /// `on_reload`. A later call replaces this one and stops its watcher. The runner of the app whose
-    /// build closure started the service ends it when the runner drops, or ends any service that
-    /// replaced it while that app ran; if the build closure panics, the service ends as the panic
-    /// leaves `run`. One started while an app runs that replaces none of those, as by an event
-    /// handler of an app whose build closure started none, is held by no runner: it lasts until a
-    /// later call replaces it. One started outside any app, as in `main` before `run`, is held by the
-    /// runner of the next app run on the thread. One app runs at a time: an app run while another's
-    /// runner lives is refused before its build closure runs, so it starts no service and takes no
-    /// hold.
+    /// Starts watching `dir` and everything under it, links to folders aside, on the current
+    /// thread, the UI thread, loading views with the URIs of `namespaces` and handing each reload
+    /// to `on_reload`. A later call replaces this one and stops its watcher. The runner of the app
+    /// whose build closure started the service ends it when the runner drops, or ends any service
+    /// that replaced it while that app ran; if the build closure panics, the service ends as the
+    /// panic leaves `run`. One started while an app runs that replaces none of those, as by an
+    /// event handler of an app whose build closure started none, is held by no runner: it lasts
+    /// until a later call replaces it. One started outside any app, as in `main` before `run`, is
+    /// held by the runner of the next app run on the thread. One app runs at a time: an app run
+    /// while another's runner lives is refused before its build closure runs, so it starts no
+    /// service and takes no hold.
     ///
     /// A link in `dir` to a file outside it is a view, but on Linux, Android, macOS and Windows a
-    /// save to that file doesn't hot reload: the OS reports the write against the file's own folder,
-    /// which isn't watched. Creating or replacing the link reloads it; removing it removes the view.
+    /// save to that file doesn't hot reload: the OS reports the write against the file's own
+    /// folder, which isn't watched. Creating or replacing the link reloads it; removing it removes
+    /// the view.
     ///
     /// Hot reload is a development aid that never stops the app: with no `dir`, or when the loader
-    /// or the watcher can't be made, nothing is watched, the reason is logged, and every view builds
-    /// through its compiled `build`.
+    /// or the watcher can't be made, nothing is watched, the reason is logged, and every view
+    /// builds through its compiled `build`.
     ///
     /// It runs in debug builds only: in a release build `start` watches nothing, as with no `dir`.
     /// That's the facade's own build, which Cargo builds with the app's profile; a custom profile
@@ -110,8 +111,8 @@ mod service {
         log::debug!("view hot reload is off: this is a release build");
     }
 
-    /// Builds the view of the code type `T` in `tree` with its compiled `build`: this build holds no
-    /// service to load it from a file.
+    /// Builds the view of the code type `T` in `tree` with its compiled `build`: this build holds
+    /// no service to load it from a file.
     #[inline]
     pub(crate) fn create_view<T: ElementKind + UiType>(
         tree: &mut UiTree,

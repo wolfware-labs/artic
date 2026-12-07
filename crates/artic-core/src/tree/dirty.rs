@@ -2,16 +2,16 @@
 //!
 //! A node's dirty flags are an [`Affects`]: layout, render, or both. A new node starts with both. A
 //! property change adds the stages its key affects, through the sink the tree gives each of the
-//! node's properties; an edit to a node's visual children adds layout. The frame stages clear what they
-//! redo: layout clears [`Affects::LAYOUT`], rendering clears [`Affects::RENDER`]. Every mark also sets
-//! the tree's pending flag, which [`UiTree::take_pending`](super::UiTree::take_pending) reads and
-//! clears. A mark that adds a queued stage to a node also queues the node for that stage, so the stage
-//! finds its nodes through [`UiTree::take_dirty`](super::UiTree::take_dirty) without walking the
-//! tree.
+//! node's properties; an edit to a node's visual children adds layout. The frame stages clear what
+//! they redo: layout clears [`Affects::LAYOUT`], rendering clears [`Affects::RENDER`]. Every mark
+//! also sets the tree's pending flag, which [`UiTree::take_pending`](super::UiTree::take_pending)
+//! reads and clears. A mark that adds a queued stage to a node also queues the node for that stage,
+//! so the stage finds its nodes through [`UiTree::take_dirty`](super::UiTree::take_dirty) without
+//! walking the tree.
 //!
-//! A node drawn by its logical parent, such as an inline run, holds no flags of its own while it has
-//! one: its handle passes every mark to the parent's, so whatever takes the parent's marks sees the
-//! change. Without a parent it keeps its marks, and they move up when it joins one. See
+//! A node drawn by its logical parent, such as an inline run, holds no flags of its own while it
+//! has one: its handle passes every mark to the parent's, so whatever takes the parent's marks sees
+//! the change. Without a parent it keeps its marks, and they move up when it joins one. See
 //! [`UiTree::set_drawn_by_parent`](super::UiTree::set_drawn_by_parent).
 
 use crate::arena::SlotMap;
@@ -61,9 +61,9 @@ struct NodeMarks {
 }
 
 impl DirtyHandle {
-    /// Adds `stages` to the node's dirty flags and sets the tree's pending flag, as a property's sink
-    /// does when its effective value changes, and queues the node for each queued stage it didn't
-    /// have. Marking no stage does nothing.
+    /// Adds `stages` to the node's dirty flags and sets the tree's pending flag, as a property's
+    /// sink does when its effective value changes, and queues the node for each queued stage it
+    /// didn't have. Marking no stage does nothing.
     pub(crate) fn mark(&self, stages: Affects) {
         if stages.is_empty() {
             return;
@@ -201,8 +201,8 @@ impl DirtyFlags {
             .is_none_or(|shared| shared.queue(stage).borrow().is_empty())
     }
 
-    /// Keeps in `stage`'s queue only the nodes `keep` accepts, in the order they were queued. A node
-    /// may be in it twice, or no longer marked, or freed.
+    /// Keeps in `stage`'s queue only the nodes `keep` accepts, in the order they were queued. A
+    /// node may be in it twice, or no longer marked, or freed.
     pub(super) fn retain_queued(&self, stage: Affects, mut keep: impl FnMut(NodeId) -> bool) {
         if let Some(shared) = self.shared.get() {
             shared.queue(stage).borrow_mut().retain(|node| keep(*node));

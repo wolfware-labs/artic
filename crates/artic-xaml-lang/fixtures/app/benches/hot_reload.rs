@@ -4,10 +4,10 @@
 //   thread, and the end of the service it replaces.
 // - `start_scan`: the same on a folder of 100 views, the login view among them, which the service
 //   reads once to map each view's code type to its file, so the difference to `start` is the scan.
-// - `create_watched`: `LoginView::create`, whose file, a copy of the login view, the service mapped at
-//   start: the file read, loaded through the `Loader`, and its root taken as the code type. A reload
-//   loads a saved file through the same steps, so this times it too, less the hook's handing of it to
-//   `on_reload`.
+// - `create_watched`: `LoginView::create`, whose file, a copy of the login view, the service mapped
+//   at start: the file read, loaded through the `Loader`, and its root taken as the code type. A
+//   reload loads a saved file through the same steps, so this times it too, less the hook's handing
+//   of it to `on_reload`.
 // - `create_unwatched`: `FixtureApp::create`, which no file in the folder names: the service's
 //   lookup finds nothing and the view builds through its compiled `build`, so what hot reload adds
 //   to a compiled view.
@@ -20,8 +20,9 @@
 //   cargo bench -p artic-xaml-compiler-fixture-app --bench hot_reload -- --baseline main
 //
 // The bench checks once, before it's timed, that the login view is built from its file after the
-// scanning start and compiled after the empty one, and that the watched view is built from its file,
-// which says something else than the compiled one does, and the unwatched one is built compiled.
+// scanning start and compiled after the empty one, and that the watched view is built from its
+// file, which says something else than the compiled one does, and the unwatched one is built
+// compiled.
 
 #[path = "../tests/common/mod.rs"]
 mod common;

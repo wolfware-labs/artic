@@ -98,7 +98,8 @@ impl CompileError {
     }
 }
 
-/// The extension [`compile_dir`] picks a language's files by, written without its dot, such as `ui`.
+/// The extension [`compile_dir`] picks a language's files by, written without its dot, such as
+/// `ui`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Extension(&'static str);
 
@@ -139,7 +140,8 @@ impl Extension {
     ///
     /// # Panics
     ///
-    /// Panics if `name` is empty or holds a `.`, a `/` or a `\`, which no file name's extension does.
+    /// Panics if `name` is empty or holds a `.`, a `/` or a `\`, which no file name's extension
+    /// does.
     #[must_use]
     pub const fn new(name: &'static str) -> Extension {
         let bytes = name.as_bytes();
@@ -166,8 +168,8 @@ impl Extension {
     }
 }
 
-/// Compiles every file with `extension` under `dir`, read as `language`, into `$OUT_DIR/views/`, for
-/// a build script.
+/// Compiles every file with `extension` under `dir`, read as `language`, into `$OUT_DIR/views/`,
+/// for a build script.
 ///
 /// `dir` is read relative to the crate, where Cargo runs build scripts. Each view is written at
 /// its path in the crate under `$OUT_DIR/views/`, such as `$OUT_DIR/views/src/views/login.rs` for

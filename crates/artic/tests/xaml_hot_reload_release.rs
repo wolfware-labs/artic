@@ -1,8 +1,8 @@
 // In a release build hot reload is off, even when an app calls `HotReload::start` itself on a real
-// folder: no watcher thread starts. Watcher threads are counted process-wide, so this file runs as a
-// process of its own, and its tests take `WATCHERS` first. Run it with `cargo test --release -p artic
-// --test xaml_hot_reload_release`. A code type's `create` building compiled there is the fixture
-// app's `tests/release.rs`.
+// folder: no watcher thread starts. Watcher threads are counted process-wide, so this file runs as
+// a process of its own, and its tests take `WATCHERS` first. Run it with `cargo test --release -p
+// artic --test xaml_hot_reload_release`. A code type's `create` building compiled there is the
+// fixture app's `tests/release.rs`.
 
 #![cfg(all(feature = "xaml-hot-reload", not(debug_assertions)))]
 

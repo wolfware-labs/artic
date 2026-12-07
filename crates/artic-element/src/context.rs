@@ -67,8 +67,8 @@ impl<'a> RenderCx<'a> {
         self.size
     }
 
-    /// What the node's layout kept for it to draw, if it's a `T`: its arranged result if it set one,
-    /// and its measured result otherwise. A control reads back the type it set, such as the
+    /// What the node's layout kept for it to draw, if it's a `T`: its arranged result if it set
+    /// one, and its measured result otherwise. A control reads back the type it set, such as the
     /// paragraph a text control shaped.
     #[must_use]
     pub fn layout_result<T: Any>(&self) -> Option<&'a T> {
@@ -234,7 +234,8 @@ mod tests {
         assert_eq!(cx.bounds_test(Point::new(0.0, 0.0)), HitTestResult::Miss);
     }
 
-    // Each context hands back the tree it was built with, and a hit test or access context its size.
+    // Each context hands back the tree it was built with, and a hit test or access context its
+    // size.
     #[test]
     fn contexts_hand_back_what_they_were_built_with() {
         let (tree, node) = one_node();

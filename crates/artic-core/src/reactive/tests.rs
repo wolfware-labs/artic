@@ -9,7 +9,8 @@ use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
-/// Creates an observer and runs `action` as that observer, so every signal read inside subscribes it.
+/// Creates an observer and runs `action` as that observer, so every signal read inside subscribes
+/// it.
 fn observe(action: impl FnOnce()) -> Node {
     let observer = Runtime::create_observer();
     Runtime::run_tracked(observer, action);
@@ -60,8 +61,9 @@ fn set_marks_dependents_dirty() {
     assert!(Runtime::is_dirty(second));
 }
 
-// `set_if_changed` with a value equal to the current one does not mark dependents dirty (`PartialEq`
-// types). Plain `set` always propagates: see `set_with_equal_value_still_marks_dependents_dirty`.
+// `set_if_changed` with a value equal to the current one does not mark dependents dirty
+// (`PartialEq` types). Plain `set` always propagates: see
+// `set_with_equal_value_still_marks_dependents_dirty`.
 #[test]
 fn equal_set_does_not_propagate() {
     let count = Signal::new(1);
@@ -205,8 +207,8 @@ fn cleared_sources_stop_marking_dirty() {
 
 // Panic safety
 
-// If the action passed to `run_tracked` panics, the observer is unsubscribed from what it read before
-// the panic, because nothing returns that list to the caller.
+// If the action passed to `run_tracked` panics, the observer is unsubscribed from what it read
+// before the panic, because nothing returns that list to the caller.
 #[test]
 fn run_tracked_unsubscribes_reads_when_action_panics() {
     let count = Signal::new(0);
@@ -224,7 +226,8 @@ fn run_tracked_unsubscribes_reads_when_action_panics() {
     assert!(!Runtime::is_dirty(observer));
 }
 
-// If the action passed to `run_tracked` panics, the observer is popped and the panic still reaches the caller.
+// If the action passed to `run_tracked` panics, the observer is popped and the panic still reaches
+// the caller.
 #[test]
 fn run_tracked_pops_observer_when_action_panics() {
     let count = Signal::new(0);
@@ -976,7 +979,8 @@ impl PartialEq for DisposesOnCompare {
     }
 }
 
-// `set_if_changed` on a signal whose comparison disposes it panics instead of writing the freed value.
+// `set_if_changed` on a signal whose comparison disposes it panics instead of writing the freed
+// value.
 #[test]
 fn set_if_changed_panics_when_the_comparison_disposes_the_signal() {
     let (holder, scope) = (Rc::new(Cell::new(None)), Scope::new_root());
@@ -1512,7 +1516,8 @@ fn a_source_disposed_while_checked_hides_no_other_source() {
     assert_eq!(reader.get(), 10);
 }
 
-// An effect whose source disposes it while the effect is checked stops there, and the flush goes on.
+// An effect whose source disposes it while the effect is checked stops there, and the flush goes
+// on.
 #[test]
 fn an_effect_disposed_by_its_source_while_checked_stops() {
     let count = Signal::new(0);

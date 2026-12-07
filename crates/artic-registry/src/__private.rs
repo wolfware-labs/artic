@@ -900,7 +900,8 @@ mod tests {
         );
     }
 
-    // A refusal no literal gives, such as a node that isn't the property's owner, is its own message.
+    // A refusal no literal gives, such as a node that isn't the property's owner, is its own
+    // message.
     #[test]
     fn literal_message_of_another_refusal_is_its_own() {
         assert_eq!(

@@ -789,8 +789,8 @@ fn run_that_draws_returns_ok() {
     assert!(run(OneFrame, one_window(Counter::default())).is_ok());
 }
 
-/// A host that draws once, then lends a frame for each of `outcomes`, which fails with its error, if
-/// it has one.
+/// A host that draws once, then lends a frame for each of `outcomes`, which fails with its error,
+/// if it has one.
 struct Frames {
     fail: Rc<RefCell<Option<RenderError>>>,
     outcomes: Vec<Option<RenderError>>,

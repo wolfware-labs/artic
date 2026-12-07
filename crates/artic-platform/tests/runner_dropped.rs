@@ -19,8 +19,8 @@ fn post_setting(ran: &Arc<AtomicBool>) {
         .unwrap();
 }
 
-// A dropped runner no longer wakes its host or holds its waker, and the tasks posted before the drop
-// that it never ran, and after the drop, wait for the next runner, which runs them.
+// A dropped runner no longer wakes its host or holds its waker, and the tasks posted before the
+// drop that it never ran, and after the drop, wait for the next runner, which runs them.
 #[test]
 fn dropped_runner_stops_waking_and_leaves_posts_for_the_next() {
     let mut cx = Context::default();

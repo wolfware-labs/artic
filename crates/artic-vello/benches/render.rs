@@ -3,8 +3,8 @@
 // is the bench that shows what the band split costs.
 //
 // It needs a GPU: without a usable adapter it skips, as the goldens do, and registers nothing. CI's
-// Benches job draws each size once on lavapipe, which checks the frame but times nothing; compare on
-// a machine with a GPU:
+// Benches job draws each size once on lavapipe, which checks the frame but times nothing; compare
+// on a machine with a GPU:
 //
 //   cargo bench -p artic-vello --bench render -- --save-baseline main
 //   cargo bench -p artic-vello --bench render -- --baseline main

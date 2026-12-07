@@ -77,7 +77,8 @@ mod tests {
         );
     }
 
-    // The request asks for the preference it's given, on any surface and without a fallback adapter.
+    // The request asks for the preference it's given, on any surface and without a fallback
+    // adapter.
     #[test]
     fn options_ask_for_the_preference() {
         for power in [PowerPreference::LowPower, PowerPreference::HighPerformance] {

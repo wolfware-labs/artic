@@ -73,8 +73,8 @@ impl Runtime {
         RUNTIME.with(|runtime| runtime.nodes.value(node))
     }
 
-    /// Changes the value in `cell`, `signal_id`'s, through `action`, then marks its readers, also if
-    /// `action` panics. Panics, before anything changes, if the value is being read or updated.
+    /// Changes the value in `cell`, `signal_id`'s, through `action`, then marks its readers, also
+    /// if `action` panics. Panics, before anything changes, if the value is being read or updated.
     pub(crate) fn write_signal<TValue>(
         signal_id: SignalId,
         cell: &ValueCell<dyn Any>,
@@ -87,8 +87,8 @@ impl Runtime {
         taken.write(action);
     }
 
-    /// [`write_signal`](Runtime::write_signal), marking the readers only when `action` says the change
-    /// is visible.
+    /// [`write_signal`](Runtime::write_signal), marking the readers only when `action` says the
+    /// change is visible.
     pub(crate) fn update_signal_with<TValue>(
         signal_id: SignalId,
         cell: &ValueCell<dyn Any>,

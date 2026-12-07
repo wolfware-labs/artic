@@ -1,6 +1,7 @@
 //! Measure and arrange protocol, geometry and text types, and panels for artic.
 //!
-//! Every value type a UI language sets from text is also at the root, where generated code names it.
+//! Every value type a UI language sets from text is also at the root, where generated code names
+//! it.
 
 pub mod finite;
 pub mod geometry;

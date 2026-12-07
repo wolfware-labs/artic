@@ -1,5 +1,5 @@
-//! The accessibility pass: one surface's accesskit tree, built from the `UiTree` and sent again only
-//! where it changed.
+//! The accessibility pass: one surface's accesskit tree, built from the `UiTree` and sent again
+//! only where it changed.
 
 use accesskit::{Affine, Node, TreeId, TreeInfo, TreeUpdate};
 use artic_core::property::Affects;
@@ -18,14 +18,15 @@ struct Described {
     seen: u64,
 }
 
-/// One surface's accessibility tree: the accesskit nodes it last handed over, so each frame sends only
-/// the nodes that changed.
+/// One surface's accessibility tree: the accesskit nodes it last handed over, so each frame sends
+/// only the nodes that changed.
 ///
 /// [`update`](Self::update) walks the surface's visible subtree. It asks a node's element for a new
 /// description only when the node may have changed: it is new or newly shown, render-dirty, in the
 /// frame's stale set (layout resized it or gave it a new result), moved, or it is the root and the
-/// scale changed. Every other node costs a comparison of its child list. A node that leaves the tree,
-/// freed, detached or hidden, leaves its parent's child list, which is how accesskit learns of it.
+/// scale changed. Every other node costs a comparison of its child list. A node that leaves the
+/// tree, freed, detached or hidden, leaves its parent's child list, which is how accesskit learns
+/// of it.
 ///
 /// A new `AccessTree`, one after [`request_full`](Self::request_full), and one given another root
 /// send the whole tree next.
@@ -64,16 +65,17 @@ impl AccessTree {
         self.full = true;
     }
 
-    /// The update for the surface whose root is `root`, laid out and drawn through `nodes`, at `scale`
-    /// device pixels per logical pixel; `stale` holds the nodes layout resized or gave a new result in
-    /// this frame. `None` when nothing a screen reader sees changed.
+    /// The update for the surface whose root is `root`, laid out and drawn through `nodes`, at
+    /// `scale` device pixels per logical pixel; `stale` holds the nodes layout resized or gave a
+    /// new result in this frame. `None` when nothing a screen reader sees changed.
     ///
-    /// The root is always described, with no children while it isn't visible, since an accesskit tree
-    /// must hold its root; below it only visible nodes are, children in visual order. Each node is
-    /// placed by its layers' transform, its `RenderTransform` and then its layout offset, and the root's
-    /// transform ends with the scale. A full update sets the tree and clears the request; a root other
-    /// than the last one is a new tree, so its update is full. Hand every update to the host: one
-    /// dropped leaves the screen reader's tree behind what the cache says it holds.
+    /// The root is always described, with no children while it isn't visible, since an accesskit
+    /// tree must hold its root; below it only visible nodes are, children in visual order. Each
+    /// node is placed by its layers' transform, its `RenderTransform` and then its layout offset,
+    /// and the root's transform ends with the scale. A full update sets the tree and clears the
+    /// request; a root other than the last one is a new tree, so its update is full. Hand every
+    /// update to the host: one dropped leaves the screen reader's tree behind what the cache says
+    /// it holds.
     pub fn update(
         &mut self,
         tree: &UiTree,
@@ -199,7 +201,8 @@ fn describe(tree: &UiTree, node: NodeId, nodes: &ElementNodes<'_>, rect: Option<
     }
 }
 
-/// Sets `node`'s transform to `own`, then `scale` when it is the root; none when that is the identity.
+/// Sets `node`'s transform to `own`, then `scale` when it is the root; none when that is the
+/// identity.
 fn place(node: &mut Node, own: Option<Transform>, scale: Option<f32>) {
     let own = own.map_or(Affine::IDENTITY, |own| {
         Affine::new(own.coefficients().map(f64::from))

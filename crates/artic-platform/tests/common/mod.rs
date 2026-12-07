@@ -80,7 +80,8 @@ impl Element for Column {
 
 artic_element::element_type!(Column);
 
-/// A block `height` tall that fills its box with `color`, turned by a scale of 2 when `turn` is set.
+/// A block `height` tall that fills its box with `color`, turned by a scale of 2 when `turn` is
+/// set.
 #[derive(Debug)]
 pub struct Leaf {
     height: Property<f32>,

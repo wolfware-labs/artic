@@ -87,8 +87,8 @@ impl Headless {
         self.snap = snap;
     }
 
-    /// Lays out `root`'s subtree in `available`, at `scale` device pixels per logical pixel, shaping
-    /// text with the test engine.
+    /// Lays out `root`'s subtree in `available`, at `scale` device pixels per logical pixel,
+    /// shaping text with the test engine.
     pub fn run(&mut self, root: NodeId, available: Size, scale: f32) -> LayoutStats {
         let grid = PixelGrid {
             scale,

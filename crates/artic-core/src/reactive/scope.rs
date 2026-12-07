@@ -66,8 +66,8 @@ impl Scope {
     /// active, including any that a value dropped meanwhile creates in it.
     ///
     /// Child scopes go first, then effects, memos and signals. A disposed effect never runs again,
-    /// and signals and memos that outlive it stop listing it as a reader. Disposing a scope that was
-    /// already disposed, directly or through its parent, does nothing.
+    /// and signals and memos that outlive it stop listing it as a reader. Disposing a scope that
+    /// was already disposed, directly or through its parent, does nothing.
     pub fn dispose(&self) {
         Runtime::dispose_scope(self.0);
     }

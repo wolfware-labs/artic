@@ -31,9 +31,10 @@ use crate::tree::NodeId;
 /// ```
 ///
 /// `#[derive(UiEnum)]` and `#[derive(UiType)]` implement it for the types they derive. A node type
-/// that implements `UiType` by hand implements it with [`node_type_value!`](crate::node_type_value);
-/// a value type that implements `UiType` by hand, taken from a staged object through
-/// `FromUiObject`, writes the impl out with [`AsObject`] and [`TakesObject`].
+/// that implements `UiType` by hand implements it with
+/// [`node_type_value!`](crate::node_type_value); a value type that implements `UiType` by hand,
+/// taken from a staged object through `FromUiObject`, writes the impl out with [`AsObject`] and
+/// [`TakesObject`].
 #[diagnostic::on_unimplemented(
     message = "`{Self}` can't be written in a UI language",
     label = "neither text, an object nor a child element",
@@ -85,8 +86,8 @@ macro_rules! text_value {
 ///
 /// Each property `#[derive(UiType)]` or `#[derive(UiProperties)]` declares with an object type
 /// checks, at compile time, that the type's `TypeInfo::kind` fits the impl: `TypeKind::Value` with
-/// `TakesObject`, `TypeKind::Node` with `RefusesObject`. The check fires at that property, not here,
-/// so a type no derived property holds isn't checked.
+/// `TakesObject`, `TypeKind::Node` with `RefusesObject`. The check fires at that property, not
+/// here, so a type no derived property holds isn't checked.
 #[macro_export]
 macro_rules! node_type_value {
     ($($ty:ty),+ $(,)?) => {$(

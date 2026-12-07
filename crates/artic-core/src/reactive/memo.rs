@@ -60,9 +60,9 @@ where
 {
     /// Creates a memo whose value is computed by `compute`.
     ///
-    /// `compute` doesn't run here. It runs on the first read, and again on the first read after one of
-    /// its dependencies changes. If it panics, the panic reaches the reader and the next read runs it
-    /// again.
+    /// `compute` doesn't run here. It runs on the first read, and again on the first read after one
+    /// of its dependencies changes. If it panics, the panic reaches the reader and the next read
+    /// runs it again.
     ///
     /// # Examples
     ///
@@ -95,7 +95,8 @@ impl<TValue> Memo<TValue> {
     /// Calls `function` with a reference to the current value and returns its result.
     ///
     /// The value is computed first if a dependency changed since the last read. Use this instead of
-    /// [`get`](Memo::get) to read part of a value, or a value that isn't `Clone`, without cloning it.
+    /// [`get`](Memo::get) to read part of a value, or a value that isn't `Clone`, without cloning
+    /// it.
     ///
     /// # Examples
     ///
@@ -130,8 +131,8 @@ impl<TValue> Memo<TValue>
 where
     TValue: Clone,
 {
-    /// Returns a clone of the current value, computing it first if a dependency changed since the last
-    /// read.
+    /// Returns a clone of the current value, computing it first if a dependency changed since the
+    /// last read.
     ///
     /// To read without cloning, use [`with`](Memo::with).
     ///

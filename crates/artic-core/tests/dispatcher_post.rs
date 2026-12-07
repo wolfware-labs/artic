@@ -304,7 +304,8 @@ fn task_posted_before_the_hook_dropped_waits_for_the_next_hook() {
     .unwrap();
 }
 
-// A dropped hook is released outside the posted queue's lock, so its captures may post as they drop.
+// A dropped hook is released outside the posted queue's lock, so its captures may post as they
+// drop.
 #[test]
 fn dropped_hook_is_released_outside_the_lock() {
     let _turn = wake_turn();

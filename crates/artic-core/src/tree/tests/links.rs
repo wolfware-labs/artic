@@ -335,7 +335,8 @@ fn visual_edits_mark_the_parent_for_layout() {
     assert_eq!(tree.dirty(other), Affects::LAYOUT);
 }
 
-// `check_link` reports, without changing anything, each case `add_child` and `insert_child` panic on.
+// `check_link` reports, without changing anything, each case `add_child` and `insert_child` panic
+// on.
 #[test]
 fn check_link_reports_without_changing_anything() {
     let mut tree = UiTree::new();

@@ -116,8 +116,8 @@ impl Harness {
         self.signal_values[index] = value;
     }
 
-    /// Disposes the `pick`-th live scope other than the root, if there is one, and marks its subtree
-    /// as dead.
+    /// Disposes the `pick`-th live scope other than the root, if there is one, and marks its
+    /// subtree as dead.
     fn dispose(&mut self, pick: usize) {
         let scopes: Vec<usize> = (1..self.spec.scopes.len())
             .filter(|&scope| self.alive_scopes[scope])

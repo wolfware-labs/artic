@@ -14,8 +14,8 @@ type Root<Q> = (Q, TreeKind, NodeId);
 pub(super) struct Outside<Q> {
     /// The structure generation the rest holds for.
     generation: u64,
-    /// Each root asked for since `generation`, with the queued nodes it found outside it, except the one
-    /// taking its queue, which [`Take`] holds until [`Outside::end`].
+    /// Each root asked for since `generation`, with the queued nodes it found outside it, except
+    /// the one taking its queue, which [`Take`] holds until [`Outside::end`].
     roots: Vec<(Root<Q>, NodeMap<()>)>,
     /// For each queue, the nodes every root of it found outside it, off the queue.
     parked: Vec<(Q, NodeMap<()>)>,
@@ -64,9 +64,9 @@ impl<Q> Outside<Q> {
 }
 
 impl<Q: Copy + Eq> Outside<Q> {
-    /// Whether a pass for `root` at `generation` over an empty queue would change nothing: nothing is
-    /// parked off its queue, or `root` was seen since the structure last changed. A root that skips
-    /// its pass stays unseen, so it gets the parked nodes when its queue next holds any.
+    /// Whether a pass for `root` at `generation` over an empty queue would change nothing: nothing
+    /// is parked off its queue, or `root` was seen since the structure last changed. A root that
+    /// skips its pass stays unseen, so it gets the parked nodes when its queue next holds any.
     pub(super) fn idle(&self, generation: u64, root: Root<Q>) -> bool {
         let nothing_parked = self
             .parked
@@ -103,8 +103,8 @@ impl<Q: Copy + Eq> Outside<Q> {
         (requeue, take)
     }
 
-    /// Where `node` stands for `take`'s root; `within` says whether it's under the root, and is asked
-    /// only when the root hasn't found it outside before.
+    /// Where `node` stands for `take`'s root; `within` says whether it's under the root, and is
+    /// asked only when the root hasn't found it outside before.
     pub(super) fn place(
         &self,
         take: &mut Take<Q>,

@@ -470,7 +470,8 @@ mod tests {
         assert_eq!(arena.slots.len(), 5);
     }
 
-    // If a double free pushed the slot onto the free list twice, two allocations would share a slot.
+    // If a double free pushed the slot onto the free list twice, two allocations would share a
+    // slot.
     #[test]
     fn double_free_does_not_hand_out_the_same_slot_twice() {
         let mut arena = Arena::new();

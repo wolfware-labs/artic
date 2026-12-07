@@ -180,7 +180,8 @@ impl PathBuilder {
         self
     }
 
-    /// Sets the rule that decides what's inside where the path crosses itself: `EvenOdd` unless set.
+    /// Sets the rule that decides what's inside where the path crosses itself: `EvenOdd` unless
+    /// set.
     #[must_use]
     pub fn fill_rule(mut self, fill_rule: FillRule) -> PathBuilder {
         self.fill_rule = fill_rule;

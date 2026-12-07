@@ -16,8 +16,9 @@
 //! }
 //! ```
 //!
-//! A renderer's tests decide what a usable GPU is and call [`require::no_gpu`](crate::require::no_gpu)
-//! instead of running a test when there's none. It skips, or fails when `ARTIC_REQUIRE_GPU` is `1`.
+//! A renderer's tests decide what a usable GPU is and call
+//! [`require::no_gpu`](crate::require::no_gpu) instead of running a test when there's none. It
+//! skips, or fails when `ARTIC_REQUIRE_GPU` is `1`.
 
 mod check;
 mod image;

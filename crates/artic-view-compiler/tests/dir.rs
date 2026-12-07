@@ -367,7 +367,8 @@ const EXIT_CHILD: &str = "ARTIC_EXIT_CHILD";
 
 // `exit` ends the process with code 1, the rendered problems on stderr and Cargo's one-line summary
 // on stdout. The test runs itself again as a child, which exits; the harness prints the test's name
-// on the line the child's first output continues, so the summary ends a line rather than starts one.
+// on the line the child's first output continues, so the summary ends a line rather than starts
+// one.
 #[test]
 fn exit_reports_and_fails_the_build_script() {
     if std::env::var_os(EXIT_CHILD).is_some() {

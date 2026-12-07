@@ -21,8 +21,8 @@ use winit::event::WindowEvent;
 pub(crate) trait Loop {
     type Window: Window;
 
-    /// A new window for `desc`, or `None` if the platform refused it. Its accessibility handlers wake
-    /// the loop with `waker` when a screen reader starts reading it.
+    /// A new window for `desc`, or `None` if the platform refused it. Its accessibility handlers
+    /// wake the loop with `waker` when a screen reader starts reading it.
     fn create_window(&self, desc: &WindowDesc, waker: &Waker) -> Option<Self::Window>;
 
     fn exit(&self);
@@ -992,7 +992,8 @@ mod tests {
         );
     }
 
-    // The same holds while the loop exits: windows still waiting for their report drop after the app.
+    // The same holds while the loop exits: windows still waiting for their report drop after the
+    // app.
     #[test]
     fn a_panic_while_exiting_drops_the_windows_after_the_app() {
         let Fixture {
@@ -1164,8 +1165,8 @@ mod tests {
         assert_eq!(take(&log), Vec::<String>::new());
     }
 
-    // A screen reader that starts on a window is reported once the loop wakes, while the window doesn't
-    // count as read yet, and the window counts as read after, by `woken`, which comes last.
+    // A screen reader that starts on a window is reported once the loop wakes, while the window
+    // doesn't count as read yet, and the window counts as read after, by `woken`, which comes last.
     #[test]
     fn a_started_reader_is_reported_then_counted() {
         let seen = Rc::new(RefCell::new(Vec::new()));

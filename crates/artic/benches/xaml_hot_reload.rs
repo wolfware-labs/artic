@@ -25,18 +25,18 @@
 //   app's runner holds a running service, which the drop leaves alone.
 // - `changed_views`: the watcher thread sorting one write event's three paths, a view, an editor's
 //   backup and a Rust file, into the views that changed.
-// - `changed_views_rescan`: the watcher thread's answer to a rescan, which the watcher asks for once
-//   it has lost events: the watched folder counted, then, as once it's due, every view under it, a
-//   folder of 100 cards and a file that isn't a view, listed through `Debounce::due_views` with
-//   nothing else waiting.
+// - `changed_views_rescan`: the watcher thread's answer to a rescan, which the watcher asks for
+//   once it has lost events: the watched folder counted, then, as once it's due, every view under
+//   it, a folder of 100 cards and a file that isn't a view, listed through `Debounce::due_views`
+//   with nothing else waiting.
 // - `changed_views_folder`: the same for a folder renamed in, which the watcher names alone: the
 //   folder counted, then every view under it listed once it's due.
 // - `debounce`: the watcher thread's bookkeeping for a burst of 100 changed files, each recorded,
 //   then all taken once due, through the `testing` feature's `xaml::testing::Debounce`.
 //
-// Starting the service, on an empty folder and on one of 100 views, and a code type's `create` under
-// hot reload, `create_watched` and `create_unwatched`, are in the fixture app's `hot_reload` bench,
-// which has code types.
+// Starting the service, on an empty folder and on one of 100 views, and a code type's `create`
+// under hot reload, `create_watched` and `create_unwatched`, are in the fixture app's `hot_reload`
+// bench, which has code types.
 //
 // The views are the compiler's card fixture, a border holding a text block. The loader is built
 // once, by `testing::start`, as an app's is by `HotReload::start`, which watches nothing in the
@@ -163,8 +163,8 @@ fn time_checked(
     artic::run(host, Blank, app).expect("the run ends");
 }
 
-/// Starts hot reload on `views` as an app does, with an `on_reload` that counts in `heard` the views
-/// it hears of and frees each.
+/// Starts hot reload on `views` as an app does, with an `on_reload` that counts in `heard` the
+/// views it hears of and frees each.
 fn start_counting(views: &Path, heard: Rc<Cell<u32>>) {
     testing::start(namespaces(), Some(views), move |tree, reload| {
         heard.set(heard.get() + 1);
@@ -240,8 +240,8 @@ fn reload_rescanned(c: &mut Criterion) {
 }
 
 /// A rescan's request sent through the service's channel, and the folder of cards watched again by
-/// the settle's hook, as on Linux and Android; elsewhere a rescan sends nothing, and the bench times
-/// that.
+/// the settle's hook, as on Linux and Android; elsewhere a rescan sends nothing, and the bench
+/// times that.
 fn rewatch(c: &mut Criterion) {
     let (root, watched, _) = cards_folder();
     let check = watched_again(watched.join("sub"));

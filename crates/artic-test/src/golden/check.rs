@@ -356,8 +356,8 @@ mod tests {
         );
     }
 
-    // Removing a file that isn't there is fine; any other failure, such as a directory in its place,
-    // is reported.
+    // Removing a file that isn't there is fine; any other failure, such as a directory in its
+    // place, is reported.
     #[test]
     fn remove_reports_errors_other_than_missing() {
         let dir = scratch("remove_reports_errors_other_than_missing");

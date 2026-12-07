@@ -79,8 +79,8 @@ pub enum Command {
         /// Where the paragraph's top-left corner goes, in the node's coordinates.
         origin: Point,
         /// The paint for each text style. Their relative points and radii resolve against the
-        /// paragraph's box, `Rect::new(origin, paragraph.size())`, so a gradient runs across the whole
-        /// text.
+        /// paragraph's box, `Rect::new(origin, paragraph.size())`, so a gradient runs across the
+        /// whole text.
         brushes: TextBrushes,
     },
 }
@@ -158,8 +158,8 @@ pub struct Scene {
 }
 
 impl Scene {
-    /// A scene of one fragment holding what `draw` records, with no layers: for tests and tools that
-    /// draw without a tree.
+    /// A scene of one fragment holding what `draw` records, with no layers: for tests and tools
+    /// that draw without a tree.
     pub fn record(draw: impl FnOnce(&mut SceneBuilder)) -> Scene {
         let mut tree = UiTree::new();
         let root = tree.alloc(Box::new(Canvas));
@@ -227,8 +227,8 @@ pub(crate) mod tests {
         );
     }
 
-    // Two recorded scenes never share a fragment id, though each fragment is the first node of a tree
-    // of its own.
+    // Two recorded scenes never share a fragment id, though each fragment is the first node of a
+    // tree of its own.
     #[test]
     fn recorded_scenes_have_separate_ids() {
         let [first, second] = [(); 2].map(|()| Scene::record(|_| {}));

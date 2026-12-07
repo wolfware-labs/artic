@@ -43,8 +43,8 @@ pub struct AttachedKey<T> {
 
 impl<T> AttachedKey<T> {
     /// Creates the key for an attached property named `name`, whose changes redo `affects`, which
-    /// takes part in inheritance as `inheritance` says, and whose value is `default()` on a node that
-    /// neither holds it nor inherits it.
+    /// takes part in inheritance as `inheritance` says, and whose value is `default()` on a node
+    /// that neither holds it nor inherits it.
     #[must_use]
     pub const fn new(
         name: &'static str,

@@ -186,8 +186,8 @@ mod login_view {
     }
 
     impl View {
-        /// The view whose fields `lookup` finds in `tree` by raw field name, or every field it can't
-        /// fill.
+        /// The view whose fields `lookup` finds in `tree` by raw field name, or every field it
+        /// can't fill.
         pub fn from_nodes(
             tree: &UiTree,
             lookup: &dyn Fn(&str) -> Option<NodeId>,
@@ -805,7 +805,8 @@ fn child_refused_after_a_failed_check_adds_nothing() {
     assert_eq!(reported, [at("`Jam` has no property `Height`", 5)]);
 }
 
-/// A view of `root` with the code type `path`, its `Gap` set to `gap`, and `elements` as its children.
+/// A view of `root` with the code type `path`, its `Gap` set to `gap`, and `elements` as its
+/// children.
 fn coded(
     file: SourceId,
     root: &'static TypeInfo,

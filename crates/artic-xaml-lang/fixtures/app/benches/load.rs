@@ -1,6 +1,6 @@
 // What an app pays to load a view with a code type at run time through `artic::xaml::Loader`:
-// `views/login.xaml` read and checked, its elements built, then its code type, `LoginView`, built in
-// the root's place by the descriptor the registry holds for it: the compiled `View::from_nodes`
+// `views/login.xaml` read and checked, its elements built, then its code type, `LoginView`, built
+// in the root's place by the descriptor the registry holds for it: the compiled `View::from_nodes`
 // finds each named node through `UiTree::handle`, the derive's thunk creates the code type, and the
 // root's margin and child are set on it.
 //

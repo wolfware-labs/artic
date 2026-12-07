@@ -351,8 +351,8 @@ fn reader_gets_the_whole_tree_then_only_changes() {
     );
 }
 
-// A surface no screen reader reads gets no update, and frames drawn meanwhile don't use up the whole
-// tree its reader gets first.
+// A surface no screen reader reads gets no update, and frames drawn meanwhile don't use up the
+// whole tree its reader gets first.
 #[test]
 fn unread_surface_gets_nothing_until_read() {
     let mut tree = UiTree::new();

@@ -4,8 +4,8 @@
 //! A code type is built by its generated `create`, which asks the service for the file that names
 //! the type as its `x:Class`; only this module knows that a view is a file. The service maps each
 //! code type to its file when it starts, by reading each view under the folder once, and again
-//! whenever it loads a file. Like the view compiler, it doesn't follow a link to a folder, so a view
-//! reached only through one isn't watched and builds compiled.
+//! whenever it loads a file. Like the view compiler, it doesn't follow a link to a folder, so a
+//! view reached only through one isn't watched and builds compiled.
 //!
 //! The watcher thread holds only paths. It sends each file whose writes have stopped for
 //! [`INTERVAL`] to its service, through a channel the service owns, and posts a task with
@@ -67,8 +67,8 @@ type OnReload = Box<dyn FnMut(&mut UiTree, Reload)>;
 thread_local! {
     /// The UI thread's service, from the last [`start_service`].
     static SERVICE: RefCell<Option<Service>> = const { RefCell::new(None) };
-    /// Whether [`start_service`] ran on the UI thread since a runner last registered there, or since
-    /// a runner's after-drain hook last ran: the app being built started hot reload.
+    /// Whether [`start_service`] ran on the UI thread since a runner last registered there, or
+    /// since a runner's after-drain hook last ran: the app being built started hot reload.
     static STARTED: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -273,9 +273,9 @@ struct Service {
 
 impl Service {
     /// The service watching `dir` by its resolved path, as the watcher reports it, and following no
-    /// link to a folder under it, with the view file of each code type the files under it name, or the
-    /// reason it can't: the loader, the watcher or its thread can't be made. It watches before it
-    /// reads the files, so a save made while it reads them reloads once the service runs.
+    /// link to a folder under it, with the view file of each code type the files under it name, or
+    /// the reason it can't: the loader, the watcher or its thread can't be made. It watches before
+    /// it reads the files, so a save made while it reads them reloads once the service runs.
     fn new(
         namespaces: NamespaceMap,
         dir: &Path,
@@ -322,9 +322,9 @@ impl Service {
         })
     }
 
-    /// Loads `file`, a view's path under the folder, into `tree`, maps the code type it names to it,
-    /// and logs how it went. With `expected`, the path of the code type the caller is building, a view
-    /// that builds another one, or none, is freed and the mismatch is the problem.
+    /// Loads `file`, a view's path under the folder, into `tree`, maps the code type it names to
+    /// it, and logs how it went. With `expected`, the path of the code type the caller is building,
+    /// a view that builds another one, or none, is freed and the mismatch is the problem.
     fn load(&mut self, tree: &mut UiTree, file: PathBuf, expected: Option<&str>) -> Reload {
         let started = Instant::now();
         let mut sources = SourceMap::new();
@@ -372,8 +372,8 @@ impl Service {
 
 /// Watches `dir` again with `watcher`, as a rescan asks on Linux and Android: their watcher watches
 /// a subfolder once it reports the subfolder made, so one made while it lost events isn't watched
-/// until the folder is watched again, which watches every subfolder under it. A failure is logged as
-/// a warning, since changes may be missed.
+/// until the folder is watched again, which watches every subfolder under it. A failure is logged
+/// as a warning, since changes may be missed.
 fn rewatch(watcher: &mut RecommendedWatcher, dir: &Path) {
     if let Err(error) = watcher.watch(dir, RecursiveMode::Recursive) {
         log::warn!(
@@ -426,11 +426,11 @@ impl CodeTypes {
         }
     }
 
-    /// Records that `file` names `code_type`, or no code type, in place of what it named before: every
-    /// path the file was found at moves with it, or is dropped with it. A path that now reaches another
-    /// file leaves the one it reached. Another file of that type with no path that is still a file, as
-    /// after a rename, is forgotten; when one that has remains, the type has no one file, which is
-    /// logged.
+    /// Records that `file` names `code_type`, or no code type, in place of what it named before:
+    /// every path the file was found at moves with it, or is dropped with it. A path that now
+    /// reaches another file leaves the one it reached. Another file of that type with no path that
+    /// is still a file, as after a rename, is forgotten; when one that has remains, the type has no
+    /// one file, which is logged.
     fn set(&mut self, file: &Path, code_type: Option<&'static TypeInfo>) {
         let resolved = canonical(file);
         let mut paths = Vec::new();
@@ -463,8 +463,8 @@ impl CodeTypes {
         self.reach(file, resolved, |known| known.add(file));
     }
 
-    /// Hands the file at `resolved` to `found`, drops `file` from every other file's paths, since it
-    /// reaches `resolved` now, and forgets each file left with no path.
+    /// Hands the file at `resolved` to `found`, drops `file` from every other file's paths, since
+    /// it reaches `resolved` now, and forgets each file left with no path.
     fn reach(&mut self, file: &Path, resolved: &Path, mut found: impl FnMut(&mut ViewFile)) {
         self.files.retain(|_, files| {
             files.retain_mut(|known| {
@@ -479,9 +479,9 @@ impl CodeTypes {
         });
     }
 
-    /// The path of the one file that names the code type at `rust_path` and still has a path that is
-    /// a file, or none when no such file does, as once its view was removed, or several do, in which
-    /// case the type builds compiled.
+    /// The path of the one file that names the code type at `rust_path` and still has a path that
+    /// is a file, or none when no such file does, as once its view was removed, or several do, in
+    /// which case the type builds compiled.
     fn file_of(&self, rust_path: &str) -> Option<PathBuf> {
         let mut present = self
             .files
@@ -516,8 +516,8 @@ fn is_folder(path: &Path) -> bool {
 }
 
 /// The views under `dir`, in path order: the regular files, as [`reload_due`] loads. A folder that
-/// can't be read has none, and a link to a folder isn't followed, as the watcher doesn't follow one,
-/// so a link back to an ancestor can't loop.
+/// can't be read has none, and a link to a folder isn't followed, as the watcher doesn't follow
+/// one, so a link back to an ancestor can't loop.
 fn find_views(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
@@ -678,8 +678,8 @@ pub fn reload_due(tree: &mut UiTree) {
 /// appeared of `events`, and hands each due view, every view under a due folder included
 /// ([`Debounce::due_views`]), to `post`, which sends it to the service, until the watcher is
 /// dropped. A rescan calls `rewatch` at once, so the folder can be watched again before the views
-/// the rescan counts are due. An error the watcher reports is logged as a warning, since changes may
-/// have been missed.
+/// the rescan counts are due. An error the watcher reports is logged as a warning, since changes
+/// may have been missed.
 pub fn watch(
     dir: &Path,
     events: &Receiver<notify::Result<Event>>,
@@ -753,8 +753,8 @@ pub fn changed_views(dir: &Path, event: Event) -> impl Iterator<Item = PathBuf> 
     })
 }
 
-/// The changed files and appeared folders the watcher thread waits on, each until 100 ms have passed
-/// since its last change.
+/// The changed files and appeared folders the watcher thread waits on, each until 100 ms have
+/// passed since its last change.
 #[derive(Debug, Default)]
 pub struct Debounce {
     due: HashMap<PathBuf, Instant>,
@@ -784,11 +784,11 @@ impl Debounce {
 
     /// The view files that the paths `due`, taken from it, name, in path order: each file as it is,
     /// and every view under each folder, as the start scan lists them, read now, so a view written
-    /// into the folder after the watcher named it, and before the watcher watched it, counts. A view
-    /// under a folder that still waits here under its own path or a folder above it, as a subfolder
-    /// the watcher reported on its own, is left out, since it comes when that entry is due, so each
-    /// burst of writes posts it once; a view named on its own and under a folder in one batch counts
-    /// once.
+    /// into the folder after the watcher named it, and before the watcher watched it, counts. A
+    /// view under a folder that still waits here under its own path or a folder above it, as a
+    /// subfolder the watcher reported on its own, is left out, since it comes when that entry is
+    /// due, so each burst of writes posts it once; a view named on its own and under a folder in
+    /// one batch counts once.
     pub fn due_views(&self, due: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
         let views: BTreeSet<PathBuf> = due
             .into_iter()
@@ -823,8 +823,8 @@ pub mod testing {
 
     pub use super::{Debounce, INTERVAL, changed_views, reload_due, watch};
 
-    /// Starts hot reload as [`HotReload::start`](crate::xaml::HotReload::start) does, in every build: the
-    /// benches run in the `bench` profile, which has no debug assertions.
+    /// Starts hot reload as [`HotReload::start`](crate::xaml::HotReload::start) does, in every
+    /// build: the benches run in the `bench` profile, which has no debug assertions.
     pub fn start(
         namespaces: NamespaceMap,
         dir: Option<impl AsRef<Path>>,
@@ -880,10 +880,10 @@ pub mod testing {
         fs::canonicalize(views).expect("the views folder")
     }
 
-    /// Makes the folder `sub` under a watched folder where the watcher doesn't watch it, as one made
-    /// while the watcher lost events: made unreadable, so the watcher can't watch it when it reports
-    /// it made, then readable once three debounce intervals have passed. Linux and Android only, whose
-    /// watcher watches folder by folder.
+    /// Makes the folder `sub` under a watched folder where the watcher doesn't watch it, as one
+    /// made while the watcher lost events: made unreadable, so the watcher can't watch it when it
+    /// reports it made, then readable once three debounce intervals have passed. Linux and Android
+    /// only, whose watcher watches folder by folder.
     ///
     /// # Panics
     ///
@@ -1097,8 +1097,8 @@ mod tests {
     }
 
     // Creating, writing and renaming to a view file count, as do the writes Windows reports without
-    // a kind and macOS's renames, whose side it doesn't say; other files, removals, renames away and
-    // metadata changes don't.
+    // a kind and macOS's renames, whose side it doesn't say; other files, removals, renames away
+    // and metadata changes don't.
     #[test]
     fn only_written_view_files_count() {
         let write = EventKind::Modify(ModifyKind::Data(DataChange::Content));
@@ -1186,8 +1186,8 @@ mod tests {
         );
     }
 
-    /// A temporary views folder holding the folder `cards`, with a view in its subfolder `sub` and a
-    /// file that isn't a view, and the paths of the folder and of the view.
+    /// A temporary views folder holding the folder `cards`, with a view in its subfolder `sub` and
+    /// a file that isn't a view, and the paths of the folder and of the view.
     fn folder_of_views() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let views = tempfile::tempdir().expect("a views folder");
         let cards = views.path().join("cards");
@@ -1198,9 +1198,9 @@ mod tests {
         (views, cards, view)
     }
 
-    // A folder renamed into the folder, as Linux reports one moved in and the new side of one renamed
-    // there, and as macOS reports a rename, counts; a folder only written to, as Windows reports one
-    // whose entries changed, doesn't, even when it's named as a view.
+    // A folder renamed into the folder, as Linux reports one moved in and the new side of one
+    // renamed there, and as macOS reports a rename, counts; a folder only written to, as Windows
+    // reports one whose entries changed, doesn't, even when it's named as a view.
     #[test]
     fn a_folder_renamed_in_counts() {
         let (views, cards, _) = folder_of_views();
@@ -1268,8 +1268,8 @@ mod tests {
         );
     }
 
-    // A view under a due folder that still waits under its own path is left out: it comes when its own
-    // entry is due, so it's posted once.
+    // A view under a due folder that still waits under its own path is left out: it comes when its
+    // own entry is due, so it's posted once.
     #[test]
     fn a_due_folder_leaves_out_a_view_still_waiting_on_its_own() {
         let (_views, cards, view) = folder_of_views();
@@ -1297,8 +1297,8 @@ mod tests {
         assert_eq!(debounce.due_views([cards]), [other]);
     }
 
-    // A link to a folder made in the folder isn't followed, as the scan doesn't follow one: it counts
-    // no view.
+    // A link to a folder made in the folder isn't followed, as the scan doesn't follow one: it
+    // counts no view.
     #[cfg(unix)]
     #[test]
     fn a_link_to_a_folder_made_in_counts_no_view() {

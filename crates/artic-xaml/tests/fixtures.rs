@@ -38,9 +38,10 @@ fn invalid() {
     });
 }
 
-/// Loads a fixture under the path it has inside `fixtures/`, with `/` separators, so rendered errors
-/// read the same on every machine. The path is cut at its last `fixtures` component rather than
-/// compared with the manifest directory, whose absolute form can differ (Windows `\\?\` paths).
+/// Loads a fixture under the path it has inside `fixtures/`, with `/` separators, so rendered
+/// errors read the same on every machine. The path is cut at its last `fixtures` component rather
+/// than compared with the manifest directory, whose absolute form can differ (Windows `\\?\`
+/// paths).
 fn load(path: &Path) -> (SourceMap, SourceId) {
     let parts: Vec<_> = path.iter().map(|part| part.to_string_lossy()).collect();
     let fixtures = parts

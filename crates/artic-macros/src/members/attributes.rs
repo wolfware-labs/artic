@@ -26,7 +26,8 @@ pub struct FieldAttributes {
 }
 
 impl FieldAttributes {
-    /// Whether the field has a setting only a property takes: `default`, `key`, `affects` or `inherits`.
+    /// Whether the field has a setting only a property takes: `default`, `key`, `affects` or
+    /// `inherits`.
     pub fn sets_property(&self) -> bool {
         self.spec.default.is_some()
             || self.key.is_some()
@@ -273,7 +274,8 @@ mod tests {
         );
     }
 
-    // `default`, `key`, `affects` and `inherits` each make a field a property; `name` alone doesn't.
+    // `default`, `key`, `affects` and `inherits` each make a field a property; `name` alone
+    // doesn't.
     #[test]
     fn each_property_setting_is_property_only() {
         let sets = |input: DeriveInput| field_attributes(&input).sets_property();

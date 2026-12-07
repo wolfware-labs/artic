@@ -28,9 +28,9 @@ pub trait Layoutable {
     fn arrange(&self, cx: &mut ArrangeCx<'_>, rect: Rect);
 
     /// Whether the node takes no part in layout: its parent doesn't see it among its children, and
-    /// it isn't measured or arranged, with its subtree. By default, false. A layoutable whose answer
-    /// changes marks itself with [`LayoutManager::invalidate_measure`], as `#[element]` does through
-    /// `Visibility`, which affects layout.
+    /// it isn't measured or arranged, with its subtree. By default, false. A layoutable whose
+    /// answer changes marks itself with [`LayoutManager::invalidate_measure`], as `#[element]` does
+    /// through `Visibility`, which affects layout.
     fn collapsed(&self) -> bool {
         false
     }
@@ -54,8 +54,8 @@ struct Slot {
     desired: Size,
     /// The rectangle the parent last offered, in its coordinates.
     offered: Option<Rect>,
-    /// The node's bounds in its parent's coordinates: the offered rectangle, unless the node set its
-    /// own with [`ArrangeCx::set_bounds`].
+    /// The node's bounds in its parent's coordinates: the offered rectangle, unless the node set
+    /// its own with [`ArrangeCx::set_bounds`].
     rect: Option<Rect>,
     /// Whether the node must be arranged again even when offered the same rectangle.
     arrange_dirty: bool,
@@ -137,8 +137,8 @@ struct State {
 }
 
 impl State {
-    /// `node`'s record, made if it has none, in place of any a freed node left in its slot; a result
-    /// that record held is noted as dropped.
+    /// `node`'s record, made if it has none, in place of any a freed node left in its slot; a
+    /// result that record held is noted as dropped.
     fn record(&mut self, node: NodeId) -> &mut Record {
         Self::record_in(&mut self.records, &mut self.changed, node)
     }
@@ -256,8 +256,8 @@ impl LayoutManager {
     /// Lays out `root`'s visual subtree in `available`, on `grid`, shaping text with `text`.
     ///
     /// The root's rectangle is `available` where it's finite, and its desired size where it isn't.
-    /// Results of nodes no longer in the subtree are dropped, and a collapsed or stale root lays out
-    /// nothing. Returns what it measured, arranged and resized.
+    /// Results of nodes no longer in the subtree are dropped, and a collapsed or stale root lays
+    /// out nothing. Returns what it measured, arranged and resized.
     pub fn run(
         &mut self,
         tree: &mut UiTree,
@@ -325,9 +325,9 @@ impl LayoutManager {
     }
 
     /// Measures `root`'s visual subtree in `available`, shaping text with `text`, as a
-    /// [`run`](LayoutManager::run) does first, without arranging it, and returns the size it wants. A
-    /// later `run` in the same `available` answers every measure from the cache. A collapsed or stale
-    /// root measures nothing and returns zero.
+    /// [`run`](LayoutManager::run) does first, without arranging it, and returns the size it wants.
+    /// A later `run` in the same `available` answers every measure from the cache. A collapsed or
+    /// stale root measures nothing and returns zero.
     pub fn measure(
         &mut self,
         tree: &mut UiTree,
@@ -436,12 +436,12 @@ impl LayoutManager {
             measuring: None,
         };
 
-        // Upward, deepest first: a dirty node measures again in the size it had. If its desired size
-        // is unchanged, the change stops there and only the node is arranged again; otherwise its
-        // parent is next. The order is what lets a clean child answer from its cache: when a node is
-        // measured here, every dirty node below it has either been measured and marked its way up, or
-        // sits under a dirty ancestor on a path `between` kept dirty, so a child still clean has
-        // nothing new under it.
+        // Upward, deepest first: a dirty node measures again in the size it had. If its desired
+        // size is unchanged, the change stops there and only the node is arranged again; otherwise
+        // its parent is next. The order is what lets a clean child answer from its cache: when a
+        // node is measured here, every dirty node below it has either been measured and marked its
+        // way up, or sits under a dirty ancestor on a path `between` kept dirty, so a child still
+        // clean has nothing new under it.
         while let Some((_, deepest)) = by_depth.pop_last() {
             for node in deepest {
                 if node == root || !is_dirty(cx.pass.state, node) {
@@ -643,8 +643,9 @@ impl<'a> MeasureCx<'a> {
     /// # Panics
     ///
     /// In debug builds, panics if `child` isn't a visual child of the node being measured (its
-    /// results would be forgotten right after), if `available` has a negative or NaN axis, or if the
-    /// child returns an infinite, NaN or negative size; release builds treat such an axis as zero.
+    /// results would be forgotten right after), if `available` has a negative or NaN axis, or if
+    /// the child returns an infinite, NaN or negative size; release builds treat such an axis as
+    /// zero.
     pub fn measure(&mut self, child: NodeId, available: Size) -> Size {
         debug_assert!(
             self
@@ -709,8 +710,8 @@ impl<'a> MeasureCx<'a> {
     }
 
     /// Keeps `result` as what this measure produced, beside the size it returns, until the node's
-    /// next measure runs; the element reads it back when it draws. A measure answered from the cache
-    /// keeps it, and one that runs without calling this drops it.
+    /// next measure runs; the element reads it back when it draws. A measure answered from the
+    /// cache keeps it, and one that runs without calling this drops it.
     ///
     /// # Panics
     ///
@@ -721,8 +722,8 @@ impl<'a> MeasureCx<'a> {
     }
 
     /// Forgets what layout knew about `node`'s visual children that its measure, stamped `stamp`,
-    /// didn't measure, and about their subtrees, so neither the upward nor the waiting pass lays them
-    /// out.
+    /// didn't measure, and about their subtrees, so neither the upward nor the waiting pass lays
+    /// them out.
     fn forget_unmeasured(&mut self, node: NodeId, stamp: u64) {
         let (tree, state) = (self.pass.tree, &mut *self.pass.state);
         for child in tree.children(TreeKind::Visual, node) {
@@ -901,8 +902,8 @@ impl<'a> ArrangeCx<'a> {
     }
 
     /// Keeps `result` as what this arrange produced, in place of the node's measured result, for as
-    /// long as the node only moves: it's dropped when anything but the node's position changes, such
-    /// as a new measure, another offered size, a new [`PixelGrid`] or
+    /// long as the node only moves: it's dropped when anything but the node's position changes,
+    /// such as a new measure, another offered size, a new [`PixelGrid`] or
     /// [`invalidate_arrange`](LayoutManager::invalidate_arrange).
     ///
     /// # Panics
@@ -947,11 +948,11 @@ impl<'a> ArrangeCx<'a> {
             .downcast_ref()
     }
 
-    /// Sets the bounds of the node being arranged, in its parent's coordinates, when they aren't the
-    /// rectangle its parent offered: after a margin and alignment, for instance. Its children are
-    /// placed relative to these bounds. They're snapped and cut to a finite far edge like
-    /// [`arrange`](ArrangeCx::arrange)'s, and returned as recorded, so the node arranges its children
-    /// in the box layout reports.
+    /// Sets the bounds of the node being arranged, in its parent's coordinates, when they aren't
+    /// the rectangle its parent offered: after a margin and alignment, for instance. Its children
+    /// are placed relative to these bounds. They're snapped and cut to a finite far edge like
+    /// [`arrange`](ArrangeCx::arrange)'s, and returned as recorded, so the node arranges its
+    /// children in the box layout reports.
     ///
     /// # Panics
     ///

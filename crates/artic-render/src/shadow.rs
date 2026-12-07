@@ -411,8 +411,8 @@ mod tests {
 
     // The shadow's rectangle is the caster's, grown by the spread on each side and moved by the
     // offset. Rounded corners grow by the spread, square ones stay square, and a corner shrunk past
-    // 0 is square. A negative spread shrinks the rectangle, and nothing is left once it has no width
-    // or height, or once a coordinate isn't finite.
+    // 0 is square. A negative spread shrinks the rectangle, and nothing is left once it has no
+    // width or height, or once a coordinate isn't finite.
     #[test]
     fn box_shadow_shape_grows_and_moves() {
         let card = RoundedRect::new(

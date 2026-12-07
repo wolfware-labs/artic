@@ -2,8 +2,9 @@
 //!
 //! An attached property, such as `Grid.Row`, is declared by one type and set on nodes of others, so
 //! the node has no field for it. Its value lives in the node's entry of [`AttachedValues`], keyed
-//! by its [`AttachedKey`](crate::property::AttachedKey): created at the key's default the first time it's needed, read as that
-//! default without storing anything, and connected to the node's dirty flags like a field.
+//! by its [`AttachedKey`](crate::property::AttachedKey): created at the key's default the first
+//! time it's needed, read as that default without storing anything, and connected to the node's
+//! dirty flags like a field.
 
 use crate::arena::SlotMap;
 use crate::property::{AnyProperty, Erased, KeyId};

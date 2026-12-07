@@ -95,8 +95,8 @@ impl<'a> AnyProperty<'a> {
         self.0.affects()
     }
 
-    /// Gives the property a sink that calls `mark` when its effective value changes, by a write to it
-    /// or to a source it inherits from. The sink lives as long as the property.
+    /// Gives the property a sink that calls `mark` when its effective value changes, by a write to
+    /// it or to a source it inherits from. The sink lives as long as the property.
     pub(crate) fn sink(self, mark: impl Fn() + 'static) {
         self.0.sink(Rc::new(mark));
     }
@@ -108,8 +108,8 @@ impl<'a> AnyProperty<'a> {
         self.0.inherit_from(source);
     }
 
-    /// Frees the property's reactive state. The tree calls it when it frees the property's node, after
-    /// which the property must not be read.
+    /// Frees the property's reactive state. The tree calls it when it frees the property's node,
+    /// after which the property must not be read.
     pub(crate) fn dispose(self) {
         self.0.dispose();
     }

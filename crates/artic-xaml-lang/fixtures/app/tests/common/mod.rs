@@ -1,4 +1,5 @@
-// The login view's compiled status line and how to read it, shared by the hot reload tests and bench.
+// The login view's compiled status line and how to read it, shared by the hot reload tests and
+// bench.
 
 use artic::core::tree::{Handle, UiTree};
 use artic_xaml_compiler_fixture_app::views::login::LoginView;

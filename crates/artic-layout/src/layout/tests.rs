@@ -2038,8 +2038,8 @@ mod moving {
     }
 
     // Nodes waiting to be arranged again are arranged shallowest first: a parent that moves its
-    // child arranges it in its new place once, rather than the child being arranged in its old place
-    // first. Ten pairs, since nodes of one depth come in any order.
+    // child arranges it in its new place once, rather than the child being arranged in its old
+    // place first. Ten pairs, since nodes of one depth come in any order.
     #[test]
     fn waiting_parents_are_arranged_before_their_children() {
         let mut tree = UiTree::new();
@@ -2231,7 +2231,8 @@ fn a_layout_write_during_measure_is_laid_out_next_run() {
     assert_eq!(manager.desired(node), Some(Size::new(10.0, 20.0)));
 }
 
-// A freed node, whose slot a laid-out node took, marked for arrange leaves that node's record alone.
+// A freed node, whose slot a laid-out node took, marked for arrange leaves that node's record
+// alone.
 #[test]
 fn invalidate_arrange_on_a_stale_id_leaves_the_reusing_nodes_record_alone() {
     let mut tree = UiTree::new();

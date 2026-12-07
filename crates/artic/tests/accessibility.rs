@@ -79,8 +79,8 @@ impl TreeChangeHandler for Ignore {
 /// A change to the tree, made before the next frame's layout.
 type Edit = Box<dyn FnOnce(&mut UiTree)>;
 
-/// An app in a 200 by 200 window that a screen reader started reading, with the consumer that checks
-/// what it is handed. It holds the process's wake turn while its runner lives.
+/// An app in a 200 by 200 window that a screen reader started reading, with the consumer that
+/// checks what it is handed. It holds the process's wake turn while its runner lives.
 struct Screen {
     runner: Runner<Blank>,
     cx: Reader,
@@ -156,8 +156,8 @@ impl Screen {
         self.edits.borrow_mut().push(Box::new(edit));
     }
 
-    /// Settles what changed, draws a frame, and returns the update it handed over, if any, after the
-    /// consumer took it.
+    /// Settles what changed, draws a frame, and returns the update it handed over, if any, after
+    /// the consumer took it.
     fn frame(&mut self) -> Option<TreeUpdate> {
         self.runner.woken(&mut self.cx);
         let mut pixels = vec![0; 200 * 200 * 4];

@@ -7,9 +7,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 /// Wakes a host's loop from any thread, so it calls
 /// [`AppHandler::woken`](crate::AppHandler::woken) there.
 ///
-/// A host builds one in its loop and hands it to [`AppHandler::started`](crate::AppHandler::started),
-/// and another thread wakes the loop through it, such as when it posts work for the UI thread.
-/// The hook is the host's: `artic-winit` sends an event through winit's loop proxy.
+/// A host builds one in its loop and hands it to
+/// [`AppHandler::started`](crate::AppHandler::started), and another thread wakes the loop through
+/// it, such as when it posts work for the UI thread. The hook is the host's: `artic-winit` sends an
+/// event through winit's loop proxy.
 #[derive(Clone)]
 pub struct Waker(Arc<dyn Fn() + Send + Sync>);
 
@@ -31,14 +32,14 @@ impl Debug for Waker {
     }
 }
 
-/// The dispatcher's wake hook, claimed before a host starts, so the app that will run on this thread
-/// has it before anything of the app is built.
+/// The dispatcher's wake hook, claimed before a host starts, so the app that will run on this
+/// thread has it before anything of the app is built.
 ///
 /// [`Runner::hold_wake`](crate::Runner::hold_wake) gives the claim to the app's runner, which hands
-/// it the host's [`Waker`] when the loop starts. Until then a post from another thread wakes no one,
-/// and its task waits for the start, whose first drain runs it. Dropping the claim, or the runner
-/// that holds it, removes the hook. Posted tasks run on the thread that took the claim, so it can't
-/// be sent to another thread: the runner that holds it runs there.
+/// it the host's [`Waker`] when the loop starts. Until then a post from another thread wakes no
+/// one, and its task waits for the start, whose first drain runs it. Dropping the claim, or the
+/// runner that holds it, removes the hook. Posted tasks run on the thread that took the claim, so
+/// it can't be sent to another thread: the runner that holds it runs there.
 #[derive(Debug)]
 pub struct WakeClaim {
     _hook: WakeHook,
@@ -50,7 +51,8 @@ impl WakeClaim {
     ///
     /// # Errors
     ///
-    /// [`WakeTaken`] while another hook is installed, from any thread, such as another app's runner.
+    /// [`WakeTaken`] while another hook is installed, from any thread, such as another app's
+    /// runner.
     pub fn take() -> std::result::Result<WakeClaim, WakeTaken> {
         let waker = Arc::new(Mutex::new(None::<Waker>));
         let forward = Arc::clone(&waker);

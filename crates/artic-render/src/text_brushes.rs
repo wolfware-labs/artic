@@ -5,9 +5,9 @@ use crate::Brush;
 /// The brushes a paragraph is painted with: one per style of the
 /// [`StyledText`](artic_layout::text::StyledText) it was shaped from, by the style's index.
 ///
-/// Each glyph run takes the brush at its [`style`](artic_layout::text::GlyphRun::style) index. A run
-/// whose index is past the last brush takes the last one, so one brush paints all the text, and a
-/// short list paints the styles after it with its last brush. With no brush, nothing is drawn.
+/// Each glyph run takes the brush at its [`style`](artic_layout::text::GlyphRun::style) index. A
+/// run whose index is past the last brush takes the last one, so one brush paints all the text, and
+/// a short list paints the styles after it with its last brush. With no brush, nothing is drawn.
 ///
 /// Anything that converts into a [`Brush`], such as a [`Color`](crate::Color), converts into one
 /// brush, and an array or a `Vec` of brushes into a list.
@@ -44,8 +44,8 @@ impl TextBrushes {
         self.slot(style).map(|slot| &self.as_slice()[slot])
     }
 
-    /// The index of the brush style `style` takes, as [`brush`](Self::brush) picks it, so a renderer
-    /// can reuse what it made of a brush for every style that takes it.
+    /// The index of the brush style `style` takes, as [`brush`](Self::brush) picks it, so a
+    /// renderer can reuse what it made of a brush for every style that takes it.
     #[must_use]
     pub fn slot(&self, style: usize) -> Option<usize> {
         self.as_slice()
@@ -129,8 +129,8 @@ mod tests {
         assert_eq!(brushes.as_slice().len(), 2);
     }
 
-    // A style takes the slot of its own brush, or the last one past the end, so a renderer can share
-    // what it made of a brush; with no brush there's no slot.
+    // A style takes the slot of its own brush, or the last one past the end, so a renderer can
+    // share what it made of a brush; with no brush there's no slot.
     #[test]
     fn each_style_takes_its_brush_slot() {
         let two = TextBrushes::from([RED, BLUE]);

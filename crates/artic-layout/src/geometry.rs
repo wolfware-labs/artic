@@ -223,8 +223,8 @@ impl Add<Thickness> for Size {
 impl Sub<Thickness> for Size {
     type Output = Size;
 
-    /// Shrinks the size by the thickness on each side, stopping at zero, as padding does to the space
-    /// left for content.
+    /// Shrinks the size by the thickness on each side, stopping at zero, as padding does to the
+    /// space left for content.
     fn sub(self, thickness: Thickness) -> Size {
         Size::new(
             finite::add(self.width, -thickness.horizontal()).max(0.0),
@@ -596,8 +596,8 @@ mod tests {
         )
     }
 
-    // Each inner corner shrinks by its two sides' widths, per axis: 10 with left 4 and top 2 gives a
-    // top-left corner 6 wide and 8 tall.
+    // Each inner corner shrinks by its two sides' widths, per axis: 10 with left 4 and top 2 gives
+    // a top-left corner 6 wide and 8 tall.
     #[test]
     fn inner_radii_shrink_per_axis() {
         let inner = box_with(10.0).inner(Thickness::new(4.0, 2.0, 0.0, 0.0));
@@ -807,8 +807,8 @@ mod tests {
     }
 
     // The border-fitted outline path is the ring's outer figure, curve for curve, so a background
-    // filled with it meets the ring exactly, even where the border cuts a radius: 10 on a 20 box with
-    // sides of 15 becomes 5.
+    // filled with it meets the ring exactly, even where the border cuts a radius: 10 on a 20 box
+    // with sides of 15 becomes 5.
     #[test]
     fn path_is_the_ring_outline() {
         let shape = RoundedRect::new(Rect::new(0.0, 0.0, 20.0, 20.0), CornerRadius::uniform(10.0));
@@ -826,8 +826,8 @@ mod tests {
         assert_ne!(shape.path().elements(), &ring.elements()[..=close]);
     }
 
-    // A corner's radius also stops at the inner edge of the side below or above it: a 15-wide bottom
-    // border on a 20-high box leaves the top corners 5.
+    // A corner's radius also stops at the inner edge of the side below or above it: a 15-wide
+    // bottom border on a 20-high box leaves the top corners 5.
     #[test]
     fn fitted_for_border_reaches_down_to_the_opposite_border() {
         let shape = RoundedRect::new(Rect::new(0.0, 0.0, 40.0, 20.0), CornerRadius::uniform(10.0));

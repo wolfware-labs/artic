@@ -1,4 +1,5 @@
-//! One surface's frames: layout, the accessibility pass, composition and presenting, without a host.
+//! One surface's frames: layout, the accessibility pass, composition and presenting, without a
+//! host.
 
 use crate::{AccessTree, Accessibility, Axes, SurfaceInfo};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
@@ -54,8 +55,8 @@ impl Frame {
 }
 
 /// What a frame borrows from the runner: the table it finds a node's element in, the text engine
-/// layout shapes with, and the host's accessibility connection. Every surface's pipeline borrows the
-/// same ones, so elements resolve the same way and a font keeps one identity in every window.
+/// layout shapes with, and the host's accessibility connection. Every surface's pipeline borrows
+/// the same ones, so elements resolve the same way and a font keeps one identity in every window.
 #[non_exhaustive]
 pub struct FrameServices<'a> {
     /// The element table.
@@ -94,9 +95,9 @@ impl Debug for FrameServices<'_> {
 /// Draws one surface's frames.
 ///
 /// It keeps the surface's layout results, recorded drawings and accessibility tree between frames,
-/// so each frame redoes only what changed, and the last scene it presented, for a redraw the OS asks
-/// for. Each surface has its own, since the caches drop what isn't under the root they last worked
-/// on.
+/// so each frame redoes only what changed, and the last scene it presented, for a redraw the OS
+/// asks for. Each surface has its own, since the caches drop what isn't under the root they last
+/// worked on.
 #[derive(Debug, Default)]
 pub struct Pipeline {
     layout: LayoutManager,
@@ -120,10 +121,11 @@ impl Pipeline {
     /// layout resized since they were last recorded, including while hidden, and those whose layout
     /// result was set or dropped. On the `content` axes, which the surface's content sizes, layout
     /// offers `∞`, so the root takes its desired size there. Layout shapes text with `services`'
-    /// engine. While `services` lends an accessibility connection on which a screen reader reads the
-    /// surface, the pipeline's [`AccessTree`] builds the update and hands it over when it holds
+    /// engine. While `services` lends an accessibility connection on which a screen reader reads
+    /// the surface, the pipeline's [`AccessTree`] builds the update and hands it over when it holds
     /// anything: the whole tree the first time and after
-    /// [`request_full_accessibility`](Self::request_full_accessibility), otherwise only what changed.
+    /// [`request_full_accessibility`](Self::request_full_accessibility), otherwise only what
+    /// changed.
     pub fn prepare(
         &mut self,
         tree: &mut UiTree,
@@ -191,8 +193,8 @@ impl Pipeline {
         }
     }
 
-    /// Makes the next accessibility update the whole tree, as a screen reader that starts reading the
-    /// surface needs.
+    /// Makes the next accessibility update the whole tree, as a screen reader that starts reading
+    /// the surface needs.
     pub fn request_full_accessibility(&mut self) {
         self.access.request_full();
     }

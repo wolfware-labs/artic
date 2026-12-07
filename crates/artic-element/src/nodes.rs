@@ -88,8 +88,9 @@ mod tests {
     use artic_layout::{ArrangeCx, Layoutable, MeasureCx, PixelGrid};
     use pretty_assertions::assert_eq;
 
-    /// A 10 by 10 leaf that fills its arranged size, with `transform` as its own layer, clipping its
-    /// descendants to its bounds; with `clip_in_layers`, it wrongly returns that clip from `layers`.
+    /// A 10 by 10 leaf that fills its arranged size, with `transform` as its own layer, clipping
+    /// its descendants to its bounds; with `clip_in_layers`, it wrongly returns that clip from
+    /// `layers`.
     #[derive(Debug)]
     struct Spot {
         transform: Option<Transform>,

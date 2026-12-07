@@ -163,8 +163,8 @@ pub fn derive_ui_properties(input: TokenStream) -> TokenStream {
         .into()
 }
 
-/// Parses a fieldless enum from its variant names, ignoring ASCII case, so a UI language can set it from
-/// text: `Orientation="horizontal"` becomes `Orientation::Horizontal`.
+/// Parses a fieldless enum from its variant names, ignoring ASCII case, so a UI language can set it
+/// from text: `Orientation="horizontal"` becomes `Orientation::Horizontal`.
 ///
 /// It implements `FromStr` with `Err = ParseEnumError`, whose message lists every valid name,
 /// `ToRust`, which writes the variant's path at the crate root, and `Written`, which says the enum
@@ -195,13 +195,12 @@ pub fn derive_ui_enum(input: TokenStream) -> TokenStream {
 /// impl ElementImpl for Border { /* measure_override, render, … */ }
 /// ```
 ///
-/// `#[element]` goes first, above the struct's `#[derive(...)]` and `#[ui(...)]` attributes,
-/// and takes no settings. It adds four fields before the struct's own, each flattened into the
-/// struct's properties: `layout: Layout`, `appearance: Appearance`,
-/// `interaction: Interaction` and `identity: Identity`. A field of the
-/// struct with one of those names is an error, as are `UiType` and `Default` in its derives,
-/// since `#[element]` adds a derive that writes both. A unit struct gets the four fields; a tuple struct or a generic
-/// one is an error.
+/// `#[element]` goes first, above the struct's `#[derive(...)]` and `#[ui(...)]` attributes, and
+/// takes no settings. It adds four fields before the struct's own, each flattened into the struct's
+/// properties: `layout: Layout`, `appearance: Appearance`, `interaction: Interaction` and
+/// `identity: Identity`. A field of the struct with one of those names is an error, as are `UiType`
+/// and `Default` in its derives, since `#[element]` adds a derive that writes both. A unit struct
+/// gets the four fields; a tuple struct or a generic one is an error.
 ///
 /// `#[element]` adds `#[derive(UiType)]`, so the struct's `#[ui(...)]` settings are the
 /// derive's: a control changes a group's default with `#[ui(override_defaults)]` and an
@@ -268,10 +267,10 @@ pub fn element(attribute: TokenStream, item: TokenStream) -> TokenStream {
 /// Every other field starts at its `Default`, and the registry can't create the type from markup,
 /// since `ui` exists only once the view is built.
 ///
-/// It reports, at the path, a view outside the crate, a crate without a build script and a view
-/// the build script didn't compile; at the struct, a generic or tuple struct, a field named `ui` or
-/// `child` or marked `#[ui(required)]`, and a view that names another code type or none. The struct's own `#[ui(...)]`
-/// settings and derives follow `#[element]`'s rules.
+/// It reports, at the path, a view outside the crate, a crate without a build script and a view the
+/// build script didn't compile; at the struct, a generic or tuple struct, a field named `ui` or
+/// `child` or marked `#[ui(required)]`, and a view that names another code type or none. The
+/// struct's own `#[ui(...)]` settings and derives follow `#[element]`'s rules.
 #[proc_macro_attribute]
 pub fn ui_class(argument: TokenStream, item: TokenStream) -> TokenStream {
     let source_file =

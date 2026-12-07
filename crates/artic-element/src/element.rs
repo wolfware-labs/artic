@@ -43,8 +43,8 @@ pub trait Element: Object + Layoutable {
     }
 
     /// The clip of the element's descendants, in its own coordinates, for its arranged `size`. Kept
-    /// apart from [`layers`](Self::layers), so what needs only placement and visibility, such as the
-    /// accessibility pass, doesn't build it. By default, none.
+    /// apart from [`layers`](Self::layers), so what needs only placement and visibility, such as
+    /// the accessibility pass, doesn't build it. By default, none.
     fn clip(&self, size: Size) -> Option<Shape> {
         let _ = size;
         None

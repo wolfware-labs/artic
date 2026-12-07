@@ -16,7 +16,8 @@ mod tests {
     use super::*;
     use std::error::Error as _;
 
-    // A host that can't start says so, and the windowing library's error is its source, printed once.
+    // A host that can't start says so, and the windowing library's error is its source, printed
+    // once.
     #[test]
     fn start_error_shows_its_cause_once() {
         let error = Error::Start(Box::new(std::io::Error::other("no display")));

@@ -144,8 +144,9 @@ impl Layout {
 
 impl Appearance {
     /// The element's layers in composition for its arranged `size`: its opacity as set, made
-    /// [drawable](artic_render::drawable_opacity) when drawn, its render transform around its center
-    /// in its own coordinates, whether it's visible, and its z-index. No clip: the control gives that.
+    /// [drawable](artic_render::drawable_opacity) when drawn, its render transform around its
+    /// center in its own coordinates, whether it's visible, and its z-index. No clip: the control
+    /// gives that.
     #[must_use]
     pub fn layers(&self, size: Size) -> Layers {
         let (x, y) = (size.width / 2.0, size.height / 2.0);
@@ -186,9 +187,9 @@ impl Interaction {
     }
 
     /// The element's default accessibility node, which the control's `ElementImpl::accessibility`
-    /// adds to: [`AccessCx::container`], a generic container of the element's size at its own origin,
-    /// disabled when `IsEnabled` is false. The tree walk places the node with its transform and leaves
-    /// out elements that aren't visible.
+    /// adds to: [`AccessCx::container`], a generic container of the element's size at its own
+    /// origin, disabled when `IsEnabled` is false. The tree walk places the node with its transform
+    /// and leaves out elements that aren't visible.
     #[must_use]
     pub fn accessibility(&self, cx: &AccessCx<'_>) -> accesskit::Node {
         let mut node = cx.container();

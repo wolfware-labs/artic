@@ -3,15 +3,15 @@
 //! A line's text is its own: trimming never shows another line's. Every mode drops one run of it
 //! and puts the ellipsis in its place, with the whitespace on either side of it dropped too, and
 //! every mode first tries dropping nothing, with the ellipsis after the text: that fits only for a
-//! line cut because the lines after it were dropped, which keeps its text and gains "…". The ellipsis
-//! takes the style of the text kept just before it, or just after it when none is kept before, and
-//! the kept text keeps its own styles. The modes differ only in which runs they try and
+//! line cut because the lines after it were dropped, which keeps its text and gains "…". The
+//! ellipsis takes the style of the text kept just before it, or just after it when none is kept
+//! before, and the kept text keeps its own styles. The modes differ only in which runs they try and
 //! in what order: [`cut`] tries them, keeping the most text first, and returns the first that fits.
 //! Widths are only nearly monotonic, because of kerning and ligatures, so the binary search steps
 //! on toward keeping less while its pick doesn't fit, and back toward keeping more when nothing
 //! after it fits: the result fits whenever any candidate does, and can keep a cluster or two less
-//! than the best that would. [`trim_line`] shapes
-//! each candidate it tries once, and draws the one it picks.
+//! than the best that would. [`trim_line`] shapes each candidate it tries once, and draws the one
+//! it picks.
 
 use crate::candidates::Candidates;
 use crate::draft::DraftLine;
@@ -35,7 +35,8 @@ pub(crate) struct Trimmed {
 }
 
 /// Trims `text`, one line, to `max_width`. `base` is the style the line is in where its own text
-/// says none, as for a line that keeps only whitespace: the ellipsis and the direction mark take it.
+/// says none, as for a line that keeps only whitespace: the ellipsis and the direction mark take
+/// it.
 pub(crate) fn trim_line(
     candidates: &mut Candidates<'_>,
     text: &StyledText,
@@ -286,8 +287,8 @@ mod tests {
         );
     }
 
-    // Every mode first tries the whole text with "…" after it, so a line that fits, cut only for the
-    // lines dropped after it, keeps all its text.
+    // Every mode first tries the whole text with "…" after it, so a line that fits, cut only for
+    // the lines dropped after it, keeps all its text.
     #[test]
     fn every_mode_first_keeps_the_whole_text() {
         for mode in [
@@ -367,8 +368,8 @@ mod tests {
         );
     }
 
-    // PathSegmentEllipsis drops whole middle segments outward from the middle, keeping the first and
-    // last, and falls back to the leading cut when that isn't enough.
+    // PathSegmentEllipsis drops whole middle segments outward from the middle, keeping the first
+    // and last, and falls back to the leading cut when that isn't enough.
     #[test]
     fn path_cut_drops_middle_segments_outward() {
         let path = r"C:\Users\ada\projects\artic\docs";

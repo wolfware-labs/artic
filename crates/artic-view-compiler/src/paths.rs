@@ -18,8 +18,8 @@ impl CratePaths {
     }
 
     /// Generated code reaches `krate` as `path`, such as `artic_controls` as `::artic::controls`.
-    /// The path is absolute, starting with `::` or `crate::`, since `#[ui_class]` copies some of the
-    /// generated code into the module above the compiled view. A second call for the same crate
+    /// The path is absolute, starting with `::` or `crate::`, since `#[ui_class]` copies some of
+    /// the generated code into the module above the compiled view. A second call for the same crate
     /// replaces the first.
     pub fn path(&mut self, krate: &str, path: &str) {
         self.paths.insert(krate.to_owned(), path.to_owned());
@@ -39,9 +39,10 @@ impl CratePaths {
         self.paths.keys().map(String::as_str)
     }
 
-    /// Where generated code reaches the item at `rust_path`: its crate's path and the item's name, since
-    /// a UI crate re-exports each item at its root. `artic_element::properties::LayoutMethods` gives
-    /// `::artic::element::LayoutMethods` when `artic_element` is reached as `::artic::element`.
+    /// Where generated code reaches the item at `rust_path`: its crate's path and the item's name,
+    /// since a UI crate re-exports each item at its root.
+    /// `artic_element::properties::LayoutMethods` gives `::artic::element::LayoutMethods` when
+    /// `artic_element` is reached as `::artic::element`.
     #[must_use]
     pub fn item(&self, rust_path: &str) -> String {
         let (krate, item) = crate_and_item(rust_path);
@@ -49,7 +50,8 @@ impl CratePaths {
     }
 
     /// Where generated code reaches `module`: its crate's path, then the rest of `module`.
-    /// `artic_core::tree` gives `::artic::core::tree` when `artic_core` is reached as `::artic::core`.
+    /// `artic_core::tree` gives `::artic::core::tree` when `artic_core` is reached as
+    /// `::artic::core`.
     #[must_use]
     pub fn module(&self, module: &str) -> String {
         let krate = crate_of(module);

@@ -338,8 +338,8 @@ impl Check {
     }
 
     /// Sets the attached property `name` of `owner` on an element written in `parent`, reporting an
-    /// owner that wasn't found, a property it doesn't have, one its target rule doesn't allow there,
-    /// and one set twice.
+    /// owner that wasn't found, a property it doesn't have, one its target rule doesn't allow
+    /// there, and one set twice.
     fn attached(
         &mut self,
         owner: &Result<TypeUse, Problem>,
@@ -490,7 +490,8 @@ impl Check {
         }
     }
 
-    /// Takes the code type `code_type` names, reporting it anywhere but the `root` or a second time.
+    /// Takes the code type `code_type` names, reporting it anywhere but the `root` or a second
+    /// time.
     fn code_type(&mut self, code_type: &Result<Text, Problem>, root: bool) {
         let code_type = match code_type {
             Ok(code_type) => code_type,

@@ -80,9 +80,10 @@ impl Checked<'_> {
     ///
     /// # Errors
     ///
-    /// Returns the language's diagnostics for a file it can't read as a document, which names no code
-    /// type, however the file was meant, and, for a view that names a type the registry doesn't hold
-    /// or can't build from a view, the problem [`build`](Checked::build) reports for it.
+    /// Returns the language's diagnostics for a file it can't read as a document, which names no
+    /// code type, however the file was meant, and, for a view that names a type the registry
+    /// doesn't hold or can't build from a view, the problem [`build`](Checked::build) reports for
+    /// it.
     pub fn code_type(&self) -> Result<Option<&'static TypeInfo>, Diagnostics> {
         let Some(view) = &self.view else {
             return Err(self.diagnostics.clone());
@@ -165,8 +166,8 @@ impl Checked<'_> {
     }
 }
 
-/// The code type `path` names in `registry` and the function that creates it from a view's nodes, or
-/// the problem when the registry doesn't hold it or can't build it from a view.
+/// The code type `path` names in `registry` and the function that creates it from a view's nodes,
+/// or the problem when the registry doesn't hold it or can't build it from a view.
 fn view_type(
     registry: &Registry,
     path: &Text,
@@ -218,10 +219,10 @@ impl Build<'_> {
         Some(node)
     }
 
-    /// Sets the values of the view's root on a node of the root's own type, reporting what it refuses,
-    /// then frees that node: the root's values are checked when its code type isn't built. Its
-    /// children aren't added: the checker already checked them against the root's type, and freeing
-    /// the node would free them with it.
+    /// Sets the values of the view's root on a node of the root's own type, reporting what it
+    /// refuses, then frees that node: the root's values are checked when its code type isn't built.
+    /// Its children aren't added: the checker already checked them against the root's type, and
+    /// freeing the node would free them with it.
     fn check_root_values(&mut self, view: &CheckedView) {
         let Some(root) = view.root else {
             return;
@@ -233,8 +234,8 @@ impl Build<'_> {
 
     /// Creates the code type `path` names in the place of the view's root from the named nodes, and
     /// sets the root's members on it; returns its descriptor, or `None` after reporting a code type
-    /// the registry can't build, or a field its view doesn't fill. Nothing is created after an error,
-    /// which may leave a name unbuilt.
+    /// the registry can't build, or a field its view doesn't fill. Nothing is created after an
+    /// error, which may leave a name unbuilt.
     fn code_type(
         &mut self,
         view: &CheckedView,
@@ -274,8 +275,8 @@ impl Build<'_> {
         }
     }
 
-    /// Sets `element`'s properties on `node`, adds the view's elements `children` through the content
-    /// of `owner`, the type of `node`, then sets its attached properties.
+    /// Sets `element`'s properties on `node`, adds the view's elements `children` through the
+    /// content of `owner`, the type of `node`, then sets its attached properties.
     fn members(
         &mut self,
         view: &CheckedView,
@@ -322,8 +323,8 @@ impl Build<'_> {
         }
     }
 
-    /// Adds the node of the view's element `child` to `node`, of the type `owner`, through `owner`'s
-    /// content.
+    /// Adds the node of the view's element `child` to `node`, of the type `owner`, through
+    /// `owner`'s content.
     fn add_child(
         &mut self,
         view: &CheckedView,

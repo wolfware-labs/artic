@@ -28,8 +28,8 @@ pub fn counting_wake_hook(wakes: &Arc<AtomicUsize>) -> WakeHook {
     .expect("no other wake hook is installed")
 }
 
-/// The current test binary, set to run `test` alone as a child, with the variable `child` set so the
-/// test knows it is the child. Callers add their own arguments and variables before running it.
+/// The current test binary, set to run `test` alone as a child, with the variable `child` set so
+/// the test knows it is the child. Callers add their own arguments and variables before running it.
 pub fn rerun(test: &str, child: &str) -> Command {
     let mut command = Command::new(std::env::current_exe().expect("the test binary"));
     command
@@ -65,8 +65,8 @@ mod tests {
     /// Set in the children these tests run.
     const CHILD: &str = "ARTIC_RERUN_CHILD";
 
-    // `rerun` runs the named test again as a child with the marker set, and `run_child` returns what
-    // the child printed.
+    // `rerun` runs the named test again as a child with the marker set, and `run_child` returns
+    // what the child printed.
     #[test]
     fn rerun_runs_the_test_as_a_child() {
         if std::env::var_os(CHILD).is_some() {

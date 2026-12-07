@@ -1,5 +1,5 @@
-//! How a UI language's runtime loader writes a property without naming its value type
-//! ([loader values design](https://github.com/wolfware-labs/artic/blob/main/docs/design/loader-values.md)).
+//! How a UI language's runtime loader writes a property without naming its value type ([loader
+//! values design](https://github.com/wolfware-labs/artic/blob/main/docs/design/loader-values.md)).
 
 use crate::ValueError;
 use artic_core::property::{Precedence, Property, PropertyKey};
@@ -24,8 +24,8 @@ use artic_core::tree::{NodeId, UiTree};
 /// # Panics
 ///
 /// An entry that reaches the property panics when given a level no caller sets directly:
-/// `Precedence::Inherited`, which the tree fills, and for `clear` also `Precedence::Default`, which a
-/// property always has, as [`Property::set_at`] and [`Property::clear`] do. One that refuses its
+/// `Precedence::Inherited`, which the tree fills, and for `clear` also `Precedence::Default`, which
+/// a property always has, as [`Property::set_at`] and [`Property::clear`] do. One that refuses its
 /// value first returns the error instead. A loader passes `Local` or `StyleSetter`.
 #[derive(Debug)]
 pub struct PropertyAccess {
@@ -36,20 +36,20 @@ pub struct PropertyAccess {
     /// `Property<Option<NodeId>>`. A property of another value type refuses it with
     /// [`ValueError::WrongType`].
     pub set_node: fn(&mut UiTree, NodeId, NodeId, Precedence) -> Result<(), ValueError>,
-    /// Converts a staged object with the value type's [`FromUiObject`](crate::FromUiObject) and sets
-    /// it, taking the object out of the tree whether or not it converts. An object that isn't a
-    /// staged value is refused with [`ValueError::NotStaged`] and the tree untouched. A property whose
-    /// value type isn't taken from an object refuses it with [`ValueError::WrongType`].
+    /// Converts a staged object with the value type's [`FromUiObject`](crate::FromUiObject) and
+    /// sets it, taking the object out of the tree whether or not it converts. An object that isn't
+    /// a staged value is refused with [`ValueError::NotStaged`] and the tree untouched. A property
+    /// whose value type isn't taken from an object refuses it with [`ValueError::WrongType`].
     pub set_object: fn(&mut UiTree, NodeId, NodeId, Precedence) -> Result<(), ValueError>,
-    /// Sets `None` at `level`, for a `Property<Option<T>>`. A property of another value type refuses
-    /// it with [`ValueError::NotNullable`].
+    /// Sets `None` at `level`, for a `Property<Option<T>>`. A property of another value type
+    /// refuses it with [`ValueError::NotNullable`].
     pub set_null: fn(&mut UiTree, NodeId, Precedence) -> Result<(), ValueError>,
     /// Empties `level`, when a style stops matching or a reload removes the value.
     pub clear: fn(&mut UiTree, NodeId, Precedence) -> Result<(), ValueError>,
 }
 
-/// `node`'s property of the kind `key`, or [`ValueError::WrongNode`] when the node has none or is no
-/// longer in the tree.
+/// `node`'s property of the kind `key`, or [`ValueError::WrongNode`] when the node has none or is
+/// no longer in the tree.
 pub(crate) fn property_of<T>(
     tree: &UiTree,
     node: NodeId,

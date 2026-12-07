@@ -69,7 +69,8 @@ mod tests {
     use artic::core::tree::TreeKind;
     use artic::element::Surface;
 
-    // The app is one window titled "Hello", holding a border around a panel of the greeting's lines.
+    // The app is one window titled "Hello", holding a border around a panel of the greeting's
+    // lines.
     #[test]
     fn hello_view_tree_shape() {
         let mut tree = UiTree::new();

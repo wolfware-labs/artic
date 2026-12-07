@@ -303,7 +303,8 @@ fn set_if_changed_stores_only_different_values() {
     assert_eq!(name.get(), "Grace");
 }
 
-// `set_if_changed` inside the signal's own `update` closure panics, reporting the read it does first.
+// `set_if_changed` inside the signal's own `update` closure panics, reporting the read it does
+// first.
 #[test]
 #[should_panic(expected = "signal read while it is being updated")]
 fn set_if_changed_inside_own_update_panics() {

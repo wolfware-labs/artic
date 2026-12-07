@@ -57,15 +57,15 @@ impl Renderer {
     /// Opens the GPU and prepares vello's pipelines. It blocks until they're ready.
     ///
     /// It asks for the low-power GPU, which is plenty for a 2D UI. As in other wgpu apps,
-    /// `WGPU_BACKEND` picks the GPU API, `WGPU_POWER_PREF` (`low`, `high` or `none`) the preference,
-    /// and `WGPU_ADAPTER_NAME` the first adapter whose name contains it, ignoring case, whatever the
-    /// preference. A blank `WGPU_ADAPTER_NAME` counts as unset.
+    /// `WGPU_BACKEND` picks the GPU API, `WGPU_POWER_PREF` (`low`, `high` or `none`) the
+    /// preference, and `WGPU_ADAPTER_NAME` the first adapter whose name contains it, ignoring case,
+    /// whatever the preference. A blank `WGPU_ADAPTER_NAME` counts as unset.
     ///
     /// # Errors
     ///
-    /// Returns a [`Error`] when no adapter supports the platform's GPU API, no adapter's name contains
-    /// `WGPU_ADAPTER_NAME`, the one found is WARP, the device can't be opened, or vello's pipelines
-    /// can't be built.
+    /// Returns a [`Error`] when no adapter supports the platform's GPU API, no adapter's name
+    /// contains `WGPU_ADAPTER_NAME`, the one found is WARP, the device can't be opened, or vello's
+    /// pipelines can't be built.
     pub fn new() -> Result<Renderer, Error> {
         let backends = Backends::from_env().unwrap_or_else(|| backends_for(std::env::consts::OS));
         let instance = instance(backends);
@@ -697,8 +697,8 @@ mod tests {
         assert_eq!(device_limits(adapter), expected);
     }
 
-    // The first outdated answer reconfigures the surface and the first lost one recreates it; on the
-    // retry either fails.
+    // The first outdated answer reconfigures the surface and the first lost one recreates it; on
+    // the retry either fails.
     #[test]
     fn an_outdated_or_lost_surface_is_retried_once() {
         assert!(matches!(
@@ -753,8 +753,9 @@ mod tests {
         assert!(too_large(1, 17), "too tall");
     }
 
-    // A pass holds whole rows of tiles up to the budget: a 4K frame is one pass, a 5K frame two, the
-    // widest frames still get a row of tiles, and a width that ends mid-tile counts the whole tile.
+    // A pass holds whole rows of tiles up to the budget: a 4K frame is one pass, a 5K frame two,
+    // the widest frames still get a row of tiles, and a width that ends mid-tile counts the whole
+    // tile.
     #[test]
     fn a_pass_holds_whole_rows_of_tiles_up_to_the_budget() {
         assert_eq!(rows_per_pass(3840), 2176, "4K, 240 tiles wide, 2160 rows");
@@ -829,8 +830,8 @@ mod tests {
         assert!(padded_row(usize::MAX - 3).is_err(), "past usize");
     }
 
-    // Every row is copied back at once when the rows fit in the limit, and as many whole rows as fit
-    // when they don't.
+    // Every row is copied back at once when the rows fit in the limit, and as many whole rows as
+    // fit when they don't.
     #[test]
     fn rows_are_copied_back_as_many_as_fit() {
         assert_eq!(rows_per_copy(256, 256 * 4, 4), 4, "exactly the limit");

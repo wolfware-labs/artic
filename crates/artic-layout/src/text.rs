@@ -1,8 +1,8 @@
 //! The values text is shaped from and into, and the engine that shapes it.
 //!
 //! A control describes its text as [`StyledText`], text with a [`TextStyle`] per span, with a
-//! [`ParagraphStyle`] and [`TextLimits`], asks a [`TextEngine`] for the [`Paragraph`] they make while
-//! it's measured, and draws that paragraph when it renders.
+//! [`ParagraphStyle`] and [`TextLimits`], asks a [`TextEngine`] for the [`Paragraph`] they make
+//! while it's measured, and draws that paragraph when it renders.
 
 mod font;
 mod paragraph;
@@ -190,8 +190,8 @@ mod tests {
         }
     }
 
-    // An engine is reached through `&mut dyn TextEngine`, as layout holds it, and gets the text, its
-    // styles and the limits it was asked for.
+    // An engine is reached through `&mut dyn TextEngine`, as layout holds it, and gets the text,
+    // its styles and the limits it was asked for.
     #[test]
     fn text_engine_serves_as_a_trait_object() {
         let mut squares = Squares::default();

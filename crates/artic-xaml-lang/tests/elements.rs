@@ -264,7 +264,8 @@ fn absolute_path_has_one_separator() {
     );
 }
 
-// The tree types are reached through the path for `artic_core`, so an app that renames artic can set it.
+// The tree types are reached through the path for `artic_core`, so an app that renames artic can
+// set it.
 #[test]
 fn tree_types_follow_the_paths() {
     let rust = compile_with(
@@ -291,7 +292,8 @@ fn view_doc_names_no_language_syntax() {
     );
 }
 
-// Every crate the language and the paths name is referenced, sorted, so its types stay in the app's link.
+// Every crate the language and the paths name is referenced, sorted, so its types stay in the app's
+// link.
 #[test]
 fn every_named_crate_is_linked() {
     let rust = compile(r#"<Border xmlns="https://artic.rs/ui"/>"#).expect("a valid view");

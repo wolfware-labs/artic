@@ -116,8 +116,8 @@ impl Reader<'_> {
 
     /// Reads one member of an element written as `written` and resolved to `ty`, or `None` for a
     /// directive the document doesn't hold yet: `x:DataType` (#94) and `x:Uid` (#168). A dotted
-    /// member is the element's own when its owner is the element's type, compared as resolved, or as
-    /// written when either isn't found.
+    /// member is the element's own when its owner is the element's type, compared as resolved, or
+    /// as written when either isn't found.
     fn member(
         &self,
         member: &XamlMember,

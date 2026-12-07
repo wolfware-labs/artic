@@ -45,7 +45,8 @@ mod tests {
     use std::cell::Cell;
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
-    // The cleanup runs when the guard's scope returns and when it unwinds, and never once cancelled.
+    // The cleanup runs when the guard's scope returns and when it unwinds, and never once
+    // cancelled.
     #[test]
     fn cleanup_runs_on_return_and_unwind_unless_cancelled() {
         let runs = Cell::new(0);

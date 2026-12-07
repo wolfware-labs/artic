@@ -1,5 +1,5 @@
-//! Keeps the crate's list of documents whole, so every Rust block in the repository's documents, the
-//! Markdown files outside `crates/` and `.github/`, is compiled.
+//! Keeps the crate's list of documents whole, so every Rust block in the repository's documents,
+//! the Markdown files outside `crates/` and `.github/`, is compiled.
 
 mod common;
 
@@ -73,7 +73,8 @@ fn every_fence_names_a_language() {
     );
 }
 
-// Tildes, longer runs and quoted fences, nested quotes included, open blocks too, and only a run as long closes one.
+// Tildes, longer runs and quoted fences, nested quotes included, open blocks too, and only a run as
+// long closes one.
 #[test]
 fn untagged_fences_follow_commonmark_runs() {
     let text = "~~~~\n```\n~~~~\n> ```\n> x\n> ```\n````rust\n```\n````\n```text\n```\n> > ```\n> > x\n> > ```\n";

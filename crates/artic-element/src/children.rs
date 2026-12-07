@@ -5,8 +5,8 @@ use artic_core::error::Chain;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_registry::{UiCollection, ValueError};
 
-/// Marks an element's children, as a UI language writes them: they become its logical and visual children, which the tree
-/// holds; the field itself holds nothing.
+/// Marks an element's children, as a UI language writes them: they become its logical and visual
+/// children, which the tree holds; the field itself holds nothing.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Children;
 

@@ -277,10 +277,10 @@ impl<'a> Members<'a> {
 impl Members<'_> {
     /// Rejects two items of one name in the `impl`s the derive writes: the reserved names, the
     /// content method, each property's method and key constant, then each of `extra_names` (a
-    /// type's attached property helpers), as name, what it is and where it comes from. A type writes
-    /// them all in one `impl`; a group writes its methods in its trait and its constants on itself,
-    /// where `PropertyGroup`'s descriptors are taken, so each is checked only against its own kind.
-    /// The error points at the second item's source.
+    /// type's attached property helpers), as name, what it is and where it comes from. A type
+    /// writes them all in one `impl`; a group writes its methods in its trait and its constants on
+    /// itself, where `PropertyGroup`'s descriptors are taken, so each is checked only against its
+    /// own kind. The error points at the second item's source.
     pub fn check_names(
         &self,
         extra_names: impl IntoIterator<Item = (String, String, Span)>,
@@ -724,7 +724,8 @@ mod tests {
         assert!(error(&input, Kind::Type).contains("only apply to `Property` fields"));
     }
 
-    // A content field has no name in a UI language, so `name` on one is rejected rather than dropped.
+    // A content field has no name in a UI language, so `name` on one is rejected rather than
+    // dropped.
     #[test]
     fn a_name_on_content_is_an_error() {
         let input: DeriveInput = parse_quote! {

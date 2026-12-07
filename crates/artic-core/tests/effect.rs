@@ -152,7 +152,8 @@ fn write_during_flush_settles_in_the_same_flush() {
     assert_eq!(seen_total.get(), 20);
 }
 
-// Two effects that keep writing each other's inputs make the flush panic instead of looping forever.
+// Two effects that keep writing each other's inputs make the flush panic instead of looping
+// forever.
 #[test]
 #[should_panic(expected = "effects did not settle after 100 passes")]
 fn effects_that_never_settle_panic() {

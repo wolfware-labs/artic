@@ -95,11 +95,11 @@ impl SceneBuilder {
         });
     }
 
-    /// Draws `paragraph` with its top-left corner at `origin`, each glyph run painted with the brush
-    /// [`TextBrushes`] gives its style: one brush, such as a [`Color`](crate::Color), paints all of
-    /// it, and a list one brush per style, its last brush painting the styles past its end. The
-    /// brushes' relative points resolve against the paragraph's box, so a gradient runs across the
-    /// whole text. A paragraph without glyphs, or no brush, records nothing.
+    /// Draws `paragraph` with its top-left corner at `origin`, each glyph run painted with the
+    /// brush [`TextBrushes`] gives its style: one brush, such as a [`Color`](crate::Color), paints
+    /// all of it, and a list one brush per style, its last brush painting the styles past its end.
+    /// The brushes' relative points resolve against the paragraph's box, so a gradient runs across
+    /// the whole text. A paragraph without glyphs, or no brush, records nothing.
     ///
     /// # Examples
     ///
@@ -161,7 +161,8 @@ impl SceneBuilder {
     }
 
     /// Records `draw` as one group blended at `opacity`. The opacity is recorded as given and made
-    /// [drawable](crate::drawable_opacity) where it's drawn: clamped to `0..=1`, NaN counting as `1`.
+    /// [drawable](crate::drawable_opacity) where it's drawn: clamped to `0..=1`, NaN counting as
+    /// `1`.
     ///
     /// # Examples
     ///
@@ -258,7 +259,8 @@ mod tests {
     }
 
     // A paragraph without glyphs draws nothing, so nothing is recorded: one with no runs, as an
-    // engine gives for text it can't shape, or one whose runs hold no glyph, as shaped empty text is.
+    // engine gives for text it can't shape, or one whose runs hold no glyph, as shaped empty text
+    // is.
     #[test]
     fn paragraph_without_glyphs_records_nothing() {
         let mut builder = SceneBuilder::default();

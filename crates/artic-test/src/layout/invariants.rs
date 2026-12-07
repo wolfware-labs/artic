@@ -31,7 +31,8 @@ impl Invariants {
         Invariants { contained: true }
     }
 
-    /// Lays out `root` in `available` at `scale`, then checks the invariants on every node under it.
+    /// Lays out `root` in `available` at `scale`, then checks the invariants on every node under
+    /// it.
     ///
     /// # Panics
     ///

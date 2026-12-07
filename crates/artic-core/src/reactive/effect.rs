@@ -4,8 +4,8 @@ use crate::reactive::runtime::Runtime;
 ///
 /// `run` runs once right away, recording every signal and memo it reads. After one of them changes,
 /// it doesn't run at the moment of the write: it runs at the next flush point, which is
-/// [`flush_effects`] or the end of the outermost [`batch`]. Like a memo, it records its dependencies
-/// afresh on each run.
+/// [`flush_effects`] or the end of the outermost [`batch`]. Like a memo, it records its
+/// dependencies afresh on each run.
 ///
 /// Effects are where reactive values reach the outside world: they update widgets, write logs or
 /// mark layout as dirty. They return nothing, and their closure may keep its own mutable state

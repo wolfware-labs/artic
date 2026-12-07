@@ -81,7 +81,8 @@ enum Step {
     /// A frame of A after it was resized from the size it holds: blue at the new size, with a red
     /// square in its bottom-right corner that a frame stretched from the old size wouldn't show.
     Resized(PhysicalSize),
-    /// Window B's first frame, after A was drawn: green to B under A's id, once A's surface is lost.
+    /// Window B's first frame, after A was drawn: green to B under A's id, once A's surface is
+    /// lost.
     Reused { lost: SurfaceId },
 }
 
@@ -233,7 +234,8 @@ impl AppHandler for Script {
     }
 }
 
-/// A resizable window with the system's chrome, titled `title`, of `width` by `height` logical pixels.
+/// A resizable window with the system's chrome, titled `title`, of `width` by `height` logical
+/// pixels.
 fn desc(title: &str, width: f32, height: f32) -> WindowDesc {
     WindowDesc {
         title: title.into(),

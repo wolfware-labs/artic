@@ -58,7 +58,8 @@ impl Transform {
         }
     }
 
-    /// Rotates points by `radians` around the origin, clockwise on screen, since `y` grows downward.
+    /// Rotates points by `radians` around the origin, clockwise on screen, since `y` grows
+    /// downward.
     #[must_use]
     pub fn rotate(radians: f32) -> Transform {
         let (sin, cos) = radians.sin_cos();
@@ -94,8 +95,9 @@ impl Transform {
         )
     }
 
-    /// The six entries in the order the fields list them, `[xx, yx, xy, yy, dx, dy]`: the coefficient
-    /// order of CSS's `matrix(...)` and of the affine types renderers and accessibility APIs take.
+    /// The six entries in the order the fields list them, `[xx, yx, xy, yy, dx, dy]`: the
+    /// coefficient order of CSS's `matrix(...)` and of the affine types renderers and accessibility
+    /// APIs take.
     #[must_use]
     pub const fn coefficients(self) -> [f32; 6] {
         let Transform {

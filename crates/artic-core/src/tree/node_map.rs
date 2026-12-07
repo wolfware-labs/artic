@@ -43,8 +43,8 @@ impl<T> NodeMap<T> {
             .map(|position| &mut self.entries[position].1)
     }
 
-    /// Sets `node`'s value, and returns the value its slot held before with the node it was set for:
-    /// `node`'s own, or a freed node's.
+    /// Sets `node`'s value, and returns the value its slot held before with the node it was set
+    /// for: `node`'s own, or a freed node's.
     pub fn insert(&mut self, node: NodeId, value: T) -> Option<(NodeId, T)> {
         let slot = node.0.index();
         if slot >= self.positions.len() {

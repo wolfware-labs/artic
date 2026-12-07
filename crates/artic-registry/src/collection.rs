@@ -44,17 +44,17 @@ pub trait UiCollection: Sized {
     /// values is the exception: a child it is given is a staged object, which it takes out of the
     /// tree on every outcome, so it refuses a wrong owner after that.
     ///
-    /// Beyond the owner, [`takes`](UiCollection::takes) and the tree's own link checks, it refuses a
-    /// child only when the field holds as many as it takes, as `Child` refuses a second one, or, for
-    /// a collection of values, when the child's object isn't one it takes.
+    /// Beyond the owner, [`takes`](UiCollection::takes) and the tree's own link checks, it refuses
+    /// a child only when the field holds as many as it takes, as `Child` refuses a second one, or,
+    /// for a collection of values, when the child's object isn't one it takes.
     /// `WithChildren::build` relies on this: it checks the rest before it allocates the node, so a
     /// refusal after that leaves part of a build in the tree, and it panics on one as a bug in the
     /// collection.
     ///
     /// # Errors
     ///
-    /// When `owner` isn't the field's owner type, the tree refuses the link, the field is full, or a
-    /// collection of values refuses the child's object.
+    /// When `owner` isn't the field's owner type, the tree refuses the link, the field is full, or
+    /// a collection of values refuses the child's object.
     fn push_child(
         tree: &mut UiTree,
         owner: NodeId,
@@ -110,7 +110,8 @@ pub fn check_child(
     }
 }
 
-/// The names of `types` as a list in prose: "`Run`", "`Run` or `Bold`", "`Run`, `Bold` or `Italic`".
+/// The names of `types` as a list in prose: "`Run`", "`Run` or `Bold`", "`Run`, `Bold` or
+/// `Italic`".
 #[must_use]
 pub fn type_names(types: &[&TypeInfo]) -> String {
     let names: Vec<String> = types

@@ -14,8 +14,8 @@
 //!
 //! Features:
 //!
-//! - `view-compiler`: `view::compile_dir`, `view::Extension` and `view::crate_paths()`, which compile
-//!   a directory of views of any UI language to Rust from `build.rs`.
+//! - `view-compiler`: `view::compile_dir`, `view::Extension` and `view::crate_paths()`, which
+//!   compile a directory of views of any UI language to Rust from `build.rs`.
 //! - `view-loader`: the `view` types a runtime loader of any UI language takes, returns, reports
 //!   and fails with: `SourceMap`, `SourceId`, `LoadedView` with its `Names` and the code type's
 //!   descriptor, `TypeInfo`, `Diagnostics` and `RegistryError`.

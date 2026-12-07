@@ -13,8 +13,8 @@ use std::sync::Arc;
 /// never shapes text, measures or lays out, since the scene arrives with positioned glyphs and
 /// final coordinates.
 pub trait Renderer {
-    /// Whether this renderer can draw on targets of `kind`. Checked once, before the host starts, so
-    /// a mismatched host and renderer fail with a clear error.
+    /// Whether this renderer can draw on targets of `kind`. Checked once, before the host starts,
+    /// so a mismatched host and renderer fail with a clear error.
     fn accepts(&self, kind: TargetKind) -> bool;
 
     /// Draws `scene` on `surface`.
@@ -94,11 +94,11 @@ pub enum Target<'a> {
     /// The renderer creates its swapchain from them and presents.
     ///
     /// The host lends the handles' owner as an [`Arc`]. A renderer may clone it into a swapchain it
-    /// keeps across frames, which keeps the window alive until the swapchain drops; it must drop the
-    /// swapchain in [`Renderer::surface_lost`], or a closed window stays on screen.
+    /// keeps across frames, which keeps the window alive until the swapchain drops; it must drop
+    /// the swapchain in [`Renderer::surface_lost`], or a closed window stays on screen.
     Handles(&'a Arc<dyn RawHandles>),
-    /// A CPU pixel buffer of the surface's size, such as a framebuffer or an offscreen test image. The
-    /// renderer fills it; the host presents it.
+    /// A CPU pixel buffer of the surface's size, such as a framebuffer or an offscreen test image.
+    /// The renderer fills it; the host presents it.
     Pixels(PixelBuffer<'a>),
     /// A type that a host and a renderer from the same adapter crate agree on.
     Custom(&'a mut dyn Any),
@@ -303,7 +303,8 @@ mod tests {
         assert!(keeper.accepts(TargetKind::Handles) && !keeper.accepts(TargetKind::Custom));
     }
 
-    // A renderer can keep the lent handles past the call, which keeps the window alive until it drops them.
+    // A renderer can keep the lent handles past the call, which keeps the window alive until it
+    // drops them.
     #[test]
     fn lent_handles_outlive_the_borrow() {
         let mut renderer = Keeper::default();

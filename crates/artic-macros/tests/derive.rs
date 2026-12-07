@@ -435,7 +435,8 @@ struct Spacing {
     gap: Property<i32>,
 }
 
-// A group takes `#[ui(crate = "...")]` like a type, for crates that reach artic through a re-export.
+// A group takes `#[ui(crate = "...")]` like a type, for crates that reach artic through a
+// re-export.
 #[test]
 fn group_takes_a_crate_path() {
     assert_eq!(<Spacing as PropertyGroup>::PROPERTIES.len(), 1);

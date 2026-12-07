@@ -32,7 +32,8 @@ pub fn crate_paths() -> CratePaths {
 mod tests {
     use super::*;
 
-    // Each artic crate generated code names is reached through the facade module it's re-exported as.
+    // Each artic crate generated code names is reached through the facade module it's re-exported
+    // as.
     #[test]
     fn crate_paths_map_crates_to_facade_modules() {
         let paths = crate_paths();

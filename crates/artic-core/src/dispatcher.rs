@@ -124,13 +124,13 @@ impl Dispatcher {
     /// thread's loop runs it.
     ///
     /// The task runs on the thread that installed the hook with [`set_wake`](Dispatcher::set_wake),
-    /// in that thread's next [`run_pending`](Dispatcher::run_pending), after the tasks already in its
-    /// queue. While no hook is installed, before the first or after one drops, posted tasks wait. The
-    /// hook runs after the task is queued and the queue released, on the posting thread, so a hook
-    /// may post again.
+    /// in that thread's next [`run_pending`](Dispatcher::run_pending), after the tasks already in
+    /// its queue. While no hook is installed, before the first or after one drops, posted tasks
+    /// wait. The hook runs after the task is queued and the queue released, on the posting thread,
+    /// so a hook may post again.
     ///
-    /// The task must be `Send`, so it can't carry the tree, signals or anything else that belongs to
-    /// the UI thread:
+    /// The task must be `Send`, so it can't carry the tree, signals or anything else that belongs
+    /// to the UI thread:
     ///
     /// ```compile_fail,E0277
     /// use artic_core::dispatcher::Dispatcher;
@@ -168,16 +168,17 @@ impl Dispatcher {
         }
     }
 
-    /// Makes the current thread the one that runs tasks [`post`](Dispatcher::post)ed from any thread,
-    /// and `wake` the hook each post calls to wake its loop, until the returned [`WakeHook`] drops;
-    /// the hook can't leave this thread.
-    /// The runner calls it, with a hook that wakes its host's loop, before the app is built or when
-    /// the loop starts, and holds the hook while it lives. The process has one hook at a time: while
-    /// one is installed, a call from any thread, the one that installed it included, is refused.
+    /// Makes the current thread the one that runs tasks [`post`](Dispatcher::post)ed from any
+    /// thread, and `wake` the hook each post calls to wake its loop, until the returned
+    /// [`WakeHook`] drops; the hook can't leave this thread. The runner calls it, with a hook that
+    /// wakes its host's loop, before the app is built or when the loop starts, and holds the hook
+    /// while it lives. The process has one hook at a time: while one is installed, a call from any
+    /// thread, the one that installed it included, is refused.
     ///
     /// Once the hook drops, posts wake no one and their tasks wait, with those still in the posted
-    /// queue, for the next thread that installs a hook, whose next `run_pending` runs them. Tasks the
-    /// thread already took into its own queue, such as those after a task that panicked, stay there.
+    /// queue, for the next thread that installs a hook, whose next `run_pending` runs them. Tasks
+    /// the thread already took into its own queue, such as those after a task that panicked, stay
+    /// there.
     ///
     /// # Errors
     ///
@@ -207,17 +208,17 @@ impl Dispatcher {
         Ok(WakeHook(PhantomData))
     }
 
-    /// Runs the current thread's tasks in the order they were posted, flushing effects after each one,
-    /// until the queue is empty.
+    /// Runs the current thread's tasks in the order they were posted, flushing effects after each
+    /// one, until the queue is empty.
     ///
-    /// Each task is a flush point: the writes it makes reach effects once, when it returns, as if it
-    /// ran inside [`batch`](crate::reactive::batch). A task posted while the queue runs joins the end
-    /// of the queue and runs in the same call, so a task that always posts itself again keeps this
-    /// call from returning.
+    /// Each task is a flush point: the writes it makes reach effects once, when it returns, as if
+    /// it ran inside [`batch`](crate::reactive::batch). A task posted while the queue runs joins
+    /// the end of the queue and runs in the same call, so a task that always posts itself again
+    /// keeps this call from returning.
     ///
-    /// On the thread that installed the wake hook, the tasks [`post`](Dispatcher::post)ed from other
-    /// threads join the end of the queue when the call starts, and again each time the queue empties.
-    /// Other threads leave them queued.
+    /// On the thread that installed the wake hook, the tasks [`post`](Dispatcher::post)ed from
+    /// other threads join the end of the queue when the call starts, and again each time the queue
+    /// empties. Other threads leave them queued.
     ///
     /// Calling `run_pending` from inside a task does nothing: the call already running drains the
     /// queue.
@@ -370,8 +371,8 @@ mod tests {
         assert_eq!(*log.borrow(), ["first", "second", "posted"]);
     }
 
-    // Effects flush once after each task: two writes in one task run an effect once, and a second task
-    // runs it again.
+    // Effects flush once after each task: two writes in one task run an effect once, and a second
+    // task runs it again.
     #[test]
     fn effects_flush_after_each_task() {
         let name = Signal::new("");

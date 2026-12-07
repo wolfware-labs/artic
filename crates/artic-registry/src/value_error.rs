@@ -1,12 +1,13 @@
-//! Why a UI language's value or child was refused: the errors of the runtime loader
-//! ([loader design](https://github.com/wolfware-labs/artic/blob/main/docs/design/loader-values.md)),
-//! which the content route already returns.
+//! Why a UI language's value or child was refused: the errors of the runtime loader ([loader
+//! design](https://github.com/wolfware-labs/artic/blob/main/docs/design/loader-values.md)), which
+//! the content route already returns.
 
 use artic_core::tree::{LinkError, NodeId};
 
 use crate::__private::{TAKES_AN_ELEMENT, TEXT};
 
-/// Why a value or a child element from a UI language was refused. Positions are added by the loader.
+/// Why a value or a child element from a UI language was refused. Positions are added by the
+/// loader.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ValueError {

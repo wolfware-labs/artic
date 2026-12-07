@@ -9,16 +9,17 @@ use std::fmt::Debug;
 /// The tree stores nodes as `Box<dyn Object>`, so every node type has to implement this trait. It
 /// bundles the supertraits the tree relies on:
 ///
-/// - [`Any`] lets a `dyn Object` come back as its concrete type, through its own `is`, `downcast_ref`,
-///   `downcast_mut` and `downcast`, which [`UiTree::get_as`](crate::tree::UiTree::get_as) and
-///   [`UiTree::get_as_mut`](crate::tree::UiTree::get_as_mut) use. Because `Any` requires `'static`, node
-///   types can't borrow non-`'static` data.
+/// - [`Any`] lets a `dyn Object` come back as its concrete type, through its own `is`,
+///   `downcast_ref`, `downcast_mut` and `downcast`, which
+///   [`UiTree::get_as`](crate::tree::UiTree::get_as) and
+///   [`UiTree::get_as_mut`](crate::tree::UiTree::get_as_mut) use. Because `Any` requires `'static`,
+///   node types can't borrow non-`'static` data.
 /// - [`Debug`] lets the tree itself implement `Debug`.
 ///
 /// Its one method, [`visit_properties`](Object::visit_properties), lists the node's
-/// [`Property`](crate::property::Property) fields, so the tree can mark the node dirty when one of them
-/// changes and make inheritable ones follow the same property on a logical ancestor. A node type without
-/// properties implements it with an empty body.
+/// [`Property`](crate::property::Property) fields, so the tree can mark the node dirty when one of
+/// them changes and make inheritable ones follow the same property on a logical ancestor. A node
+/// type without properties implements it with an empty body.
 ///
 /// # Examples
 ///
@@ -76,9 +77,9 @@ pub trait Object: Debug + Any {
     /// Calls `visit` with each of the node's [`Property`](crate::property::Property) fields.
     ///
     /// The tree uses it to connect the properties to their node when the node is allocated, so that
-    /// changes mark the node dirty, and to find a property by its key. A node type without properties
-    /// implements it with an empty body. It has no default on purpose: a type that has properties
-    /// but forgot to visit them would compile and silently never update.
+    /// changes mark the node dirty, and to find a property by its key. A node type without
+    /// properties implements it with an empty body. It has no default on purpose: a type that has
+    /// properties but forgot to visit them would compile and silently never update.
     fn visit_properties(&self, visitor: &mut PropertyVisitor<'_>);
 }
 

@@ -77,9 +77,9 @@ pub fn properties_static(owner: &Ident, members: &Members) -> TokenStream {
     quote!(static __PROPERTIES: [__artic::PropertyInfo; #count] = [#(#infos),*];)
 }
 
-/// The `__checks` function, never called, whose body fails to compile when a property's value
-/// type can't be written in a UI language, its object route can't take it from an object or
-/// doesn't fit its kind, or a flattened field isn't a group, followed by the derive's `extra_checks`.
+/// The `__checks` function, never called, whose body fails to compile when a property's value type
+/// can't be written in a UI language, its object route can't take it from an object or doesn't fit
+/// its kind, or a flattened field isn't a group, followed by the derive's `extra_checks`.
 pub fn checks(
     members: &Members,
     extra_checks: impl IntoIterator<Item = TokenStream>,
@@ -494,8 +494,8 @@ pub(crate) mod tests {
     use syn::parse_quote;
 
     /// The derive's output pretty-printed, with each `access!(...)` argument laid out as code too:
-    /// the printer leaves a macro's tokens as they are, which puts a property's thunks on a few long
-    /// lines.
+    /// the printer leaves a macro's tokens as they are, which puts a property's thunks on a few
+    /// long lines.
     pub(crate) fn unparse(expanded: TokenStream) -> String {
         let file: syn::File = syn::parse2(access_as_call(expanded)).expect("the expansion parses");
         prettyplease::unparse(&file).replace("__artic::access(", "__artic::access!(")

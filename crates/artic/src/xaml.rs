@@ -121,11 +121,11 @@ impl Loader {
     /// # Errors
     ///
     /// Returns every problem the view has, in source order, which render against `sources` as
-    /// `file:line:col`, a code type that isn't linked into the app and an `x:Class` naming a type that
-    /// isn't a view's code type among them, and each `x:Name` the code type's compiled view has that
-    /// this file no longer writes, or writes on another type. When the code type isn't built, after
-    /// its own error or an earlier one, the root element's attributes are still checked against its
-    /// own type. `tree` then holds no node this call created.
+    /// `file:line:col`, a code type that isn't linked into the app and an `x:Class` naming a type
+    /// that isn't a view's code type among them, and each `x:Name` the code type's compiled view
+    /// has that this file no longer writes, or writes on another type. When the code type isn't
+    /// built, after its own error or an earlier one, the root element's attributes are still
+    /// checked against its own type. `tree` then holds no node this call created.
     pub fn load(
         &self,
         tree: &mut UiTree,
@@ -135,8 +135,8 @@ impl Loader {
         self.check(sources, file).build(tree)
     }
 
-    /// Reads and checks the XAML file `file` of `sources` once, for its code type and then its build,
-    /// which [`Loader::load`] makes in one call.
+    /// Reads and checks the XAML file `file` of `sources` once, for its code type and then its
+    /// build, which [`Loader::load`] makes in one call.
     pub(crate) fn check(
         &self,
         sources: &SourceMap,

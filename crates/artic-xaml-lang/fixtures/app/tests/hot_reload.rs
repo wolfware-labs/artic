@@ -7,9 +7,8 @@
 // `testing::reload_due`, in place of a runner and a watcher; the watcher and the runner are the
 // facade's own tests, but for the service ending with the runner of the app that started it, which
 // runs apps on a host with no windows. Hot reload runs in debug builds only, so the file builds in
-// them alone.
-// The fixture's default `hot-reload` feature builds it, so `cargo test -p artic-xaml-compiler-fixture-app`
-// runs it, and `--no-default-features` skips it.
+// them alone. The fixture's default `hot-reload` feature builds it, so `cargo test -p
+// artic-xaml-compiler-fixture-app` runs it, and `--no-default-features` skips it.
 
 #![cfg(debug_assertions)]
 
@@ -359,7 +358,8 @@ fn a_rescan_unmaps_a_view_that_no_longer_names_its_code_type() {
     assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), true)]);
 }
 
-// A removed view file removes the view: its code type builds compiled, and `on_reload` hears nothing.
+// A removed view file removes the view: its code type builds compiled, and `on_reload` hears
+// nothing.
 #[test]
 fn a_removed_view_builds_compiled_unreported() {
     let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
@@ -367,8 +367,8 @@ fn a_removed_view_builds_compiled_unreported() {
     assert_removed_view_unmapped(&views, &views.join("signin.xaml"));
 }
 
-// The same when the folder is reached through a link, as macOS's `/var` and Windows' paths without a
-// `\\?\` prefix reach it: the files are found under the canonical folder the service keeps.
+// The same when the folder is reached through a link, as macOS's `/var` and Windows' paths without
+// a `\\?\` prefix reach it: the files are found under the canonical folder the service keeps.
 #[cfg(unix)]
 #[test]
 fn a_removed_view_under_a_linked_folder_builds_compiled_unreported() {
@@ -381,8 +381,8 @@ fn a_removed_view_under_a_linked_folder_builds_compiled_unreported() {
     assert_removed_view_unmapped(&views, &views.join("signin.xaml"));
 }
 
-// The same when the view is a link in the folder to a file outside it: removing the link removes the
-// view, though the file it named is still there.
+// The same when the view is a link in the folder to a file outside it: removing the link removes
+// the view, though the file it named is still there.
 #[cfg(unix)]
 #[test]
 fn a_removed_link_to_a_view_builds_compiled_unreported() {
@@ -411,8 +411,8 @@ fn remove_and_write_again(tree: &mut UiTree, views: &Path, again: &str) -> Handl
     removed
 }
 
-// A removed view file written again at its path, as the watcher reports it, builds its code type from
-// the file again, and only that reload is reported.
+// A removed view file written again at its path, as the watcher reports it, builds its code type
+// from the file again, and only that reload is reported.
 #[test]
 fn a_removed_view_written_again_builds_from_it() {
     let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
@@ -428,8 +428,8 @@ fn a_removed_view_written_again_builds_from_it() {
     assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), true)]);
 }
 
-// The same before the watcher reports the file back: the code type builds from the file at its path,
-// and nothing is reported.
+// The same before the watcher reports the file back: the code type builds from the file at its
+// path, and nothing is reported.
 #[test]
 fn a_removed_view_written_again_builds_from_it_before_its_reload() {
     let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
@@ -528,8 +528,8 @@ fn removing_a_link_found_first_keeps_the_view() {
     assert_view_kept_when_its_link_goes("b.xaml", "a.xaml");
 }
 
-// A link in the folder to a file outside it, replaced by a file of its own at the same path, is still
-// one view: the code type builds from the new file, with no warning that two files name it.
+// A link in the folder to a file outside it, replaced by a file of its own at the same path, is
+// still one view: the code type builds from the new file, with no warning that two files name it.
 #[cfg(unix)]
 #[test]
 fn a_link_replaced_by_a_file_is_one_view() {
@@ -552,8 +552,8 @@ fn a_link_replaced_by_a_file_is_one_view() {
     assert_eq!(warnings(), []);
 }
 
-// The scan at start finds views in subfolders, and doesn't follow a link to a folder, so a link back
-// to an ancestor can't loop.
+// The scan at start finds views in subfolders, and doesn't follow a link to a folder, so a link
+// back to an ancestor can't loop.
 #[cfg(unix)]
 #[test]
 fn the_scan_finds_subfolders_and_does_not_follow_links() {
@@ -591,8 +591,8 @@ fn a_view_only_in_a_linked_folder_builds_compiled() {
     assert_eq!(warnings(), []);
 }
 
-// A file the watcher reports under two paths in one batch, its own and a link's, as when the link is
-// made as the file is saved, loads once: `on_reload` hears of one reload, by the first path.
+// A file the watcher reports under two paths in one batch, its own and a link's, as when the link
+// is made as the file is saved, loads once: `on_reload` hears of one reload, by the first path.
 #[cfg(unix)]
 #[test]
 fn a_file_reported_under_two_paths_in_one_batch_reloads_once() {
@@ -639,9 +639,9 @@ fn a_link_made_again_to_a_view_file_outside_the_folder_reloads() {
     assert_eq!(status(&tree, built), "Moved");
 }
 
-// A view reloaded through a link to a file outside the folder, as when the link is made again, stays
-// the link's path: once the link is removed, the code type builds compiled, with nothing reported,
-// though the file it named is still there.
+// A view reloaded through a link to a file outside the folder, as when the link is made again,
+// stays the link's path: once the link is removed, the code type builds compiled, with nothing
+// reported, though the file it named is still there.
 #[cfg(unix)]
 #[test]
 fn a_link_removed_after_a_reload_through_it_builds_compiled() {
@@ -796,8 +796,8 @@ fn on_reload_may_create_a_watched_view() {
     assert_eq!(created.take().as_deref(), Some("From file"));
 }
 
-// A watched view `on_reload` creates while it runs for a reload, whose load fails, is reported to it
-// after it returns, not dropped.
+// A watched view `on_reload` creates while it runs for a reload, whose load fails, is reported to
+// it after it returns, not dropped.
 #[test]
 fn a_report_made_while_on_reload_runs_is_delivered_after_it_returns() {
     let (_root, views) = folder(&[("signin.xaml", login("From file")), ("plain.xaml", plain())]);
@@ -952,9 +952,9 @@ fn run_another_app(views: &Path) -> Option<String> {
     built.take()
 }
 
-// Hot reload lasts as long as the runner of the app that started it: once that runner drops, a later
-// app on the thread that doesn't start it builds the code type compiled, and a save reported due while
-// it runs reaches no one.
+// Hot reload lasts as long as the runner of the app that started it: once that runner drops, a
+// later app on the thread that doesn't start it builds the code type compiled, and a save reported
+// due while it runs reaches no one.
 #[test]
 fn hot_reload_ends_with_the_runner_of_the_app_that_started_it() {
     let _turn = wake_turn();

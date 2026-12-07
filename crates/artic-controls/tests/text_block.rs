@@ -605,8 +605,8 @@ fn trimmings() -> impl Strategy<Value = TextTrimming> {
 }
 
 proptest! {
-    // Layout's invariants hold for random text, sizes, scales and modes. Containment is off: text may
-    // overflow its box.
+    // Layout's invariants hold for random text, sizes, scales and modes. Containment is off: text
+    // may overflow its box.
     #[test]
     fn textblock_invariants_hold(
         text in "[a-z /]{0,40}",

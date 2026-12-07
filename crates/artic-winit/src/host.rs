@@ -66,7 +66,8 @@ impl artic_platform::Host for Host {
     ///
     /// [`Error::Loop`] if winit's loop ends with an error, such as a lost connection to the display
     /// server. winit 0.30 calls `exiting`, which reports the surfaces lost, before it returns that
-    /// error, but its API doesn't promise it; a surface left unreported is dropped with the handler.
+    /// error, but its API doesn't promise it; a surface left unreported is dropped with the
+    /// handler.
     fn run(self, app: impl AppHandler + 'static) -> Result<(), Error> {
         let proxy = self.event_loop.create_proxy();
         let waker = Waker::new(move || {
@@ -132,8 +133,8 @@ impl<A: AppHandler> ApplicationHandler for Driver<A, HostWindow> {
 impl Loop for ActiveEventLoop {
     type Window = HostWindow;
 
-    /// Creates the window hidden, makes its accessibility adapter, then shows it: accesskit needs the
-    /// adapter before the window is first shown.
+    /// Creates the window hidden, makes its accessibility adapter, then shows it: accesskit needs
+    /// the adapter before the window is first shown.
     fn create_window(&self, desc: &WindowDesc, waker: &Waker) -> Option<HostWindow> {
         let window =
             ActiveEventLoop::create_window(self, attributes(desc).with_visible(false)).ok()?;

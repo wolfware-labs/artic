@@ -8,12 +8,13 @@
 //! - [`Object`]: the trait every node type implements.
 //! - [`event`]: [`Event`](event::Event), the field type that declares a node's events.
 //! - [`input`]: [`InputEvent`](input::InputEvent), the input an element receives.
-//! - [`dispatcher`]: [`Dispatcher`](dispatcher::Dispatcher), the UI thread's task queue, which flushes
-//!   effects after each task.
+//! - [`dispatcher`]: [`Dispatcher`](dispatcher::Dispatcher), the UI thread's task queue, which
+//!   flushes effects after each task.
 //! - [`error`]: [`Chain`](error::Chain), which shows an error to a person with each of its causes.
 //! - [`ToRust`]: a value that writes the Rust expression that builds it, into a [`RustExpr`], for
 //!   code generated at build time.
-//! - [`Written`]: how a UI language writes a value of a type: as text, an object or a child element.
+//! - [`Written`]: how a UI language writes a value of a type: as text, an object or a child
+//!   element.
 //!
 //! The `testing` feature adds `reactive::assert_no_reactive_leaks` for leak checks in other crates'
 //! tests, and `testing`: `rerun` and `run_child`, which run a test again alone in a child process,

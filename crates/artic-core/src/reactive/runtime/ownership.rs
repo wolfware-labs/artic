@@ -32,8 +32,8 @@ impl Runtime {
         RUNTIME.with(|runtime| runtime.scopes.active())
     }
 
-    /// Frees `scope_id` after what it owns. A value dropped meanwhile may dispose the same scope, which
-    /// is then already gone when its own clearing returns.
+    /// Frees `scope_id` after what it owns. A value dropped meanwhile may dispose the same scope,
+    /// which is then already gone when its own clearing returns.
     pub fn dispose_scope(scope_id: ScopeId) {
         if !RUNTIME.with(|runtime| runtime.scopes.contains(scope_id)) {
             return;
@@ -110,9 +110,9 @@ impl Runtime {
 }
 
 impl Runtime {
-    /// Makes the active scope, if there is one, the owner of `node`, at the head of its list. A scope
-    /// disposed during its own run owns nothing more: what is made in it lives until disposed on its
-    /// own.
+    /// Makes the active scope, if there is one, the owner of `node`, at the head of its list. A
+    /// scope disposed during its own run owns nothing more: what is made in it lives until disposed
+    /// on its own.
     pub(super) fn own(&self, node: Node) {
         if let Some(scope) = self
             .scopes

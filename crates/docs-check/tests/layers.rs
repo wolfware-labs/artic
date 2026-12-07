@@ -1,7 +1,7 @@
 //! Checks the crate graph against `docs/architecture.md`: every edge Cargo has is in its tables and
 //! every edge there is in Cargo, each crate's layer is its depth, dev-dependencies break the layers
-//! only where the exceptions table says so, nothing in the layers reaches an adapter, and the facade
-//! adds no seam's crate by default.
+//! only where the exceptions table says so, nothing in the layers reaches an adapter, and the
+//! facade adds no seam's crate by default.
 
 mod common;
 
@@ -30,8 +30,8 @@ struct Edge {
     features: Vec<String>,
 }
 
-/// The rows of the table in `document` (read from `path`) whose header line is `header`, each a list
-/// of trimmed cells.
+/// The rows of the table in `document` (read from `path`) whose header line is `header`, each a
+/// list of trimmed cells.
 fn table(document: &str, path: &str, header: &str) -> Vec<Vec<String>> {
     let mut lines = document
         .lines()
@@ -91,8 +91,8 @@ fn names(text: &str) -> Vec<String> {
 }
 
 /// The edges a dependency cell lists: `none`, or backticked crates separated by commas, each
-/// optionally followed by `(planned)`, `(planned #N)`, one or more `feature `f``, or both, separated
-/// by `, `.
+/// optionally followed by `(planned)`, `(planned #N)`, one or more `feature `f``, or both,
+/// separated by `, `.
 fn cell(text: &str) -> Result<Vec<Edge>, String> {
     if text == "none" {
         return Ok(Vec::new());
@@ -395,8 +395,8 @@ mod rules {
     use super::{Architecture, Edge, Package, README_LAYERS, names, table};
     use std::collections::{BTreeMap, BTreeSet};
 
-    /// Every workspace member has one layer, or is outside the layers as a test-only package with no
-    /// dependency row; every layered crate has one dependency row.
+    /// Every workspace member has one layer, or is outside the layers as a test-only package with
+    /// no dependency row; every layered crate has one dependency row.
     pub fn every_member_has_a_layer(
         architecture: &Architecture,
         packages: &BTreeMap<String, Package>,
@@ -440,7 +440,8 @@ mod rules {
         problems
     }
 
-    /// The dependency table and Cargo list the same edges, of the same kind, with the same features.
+    /// The dependency table and Cargo list the same edges, of the same kind, with the same
+    /// features.
     pub fn the_table_lists_every_edge(
         architecture: &Architecture,
         packages: &BTreeMap<String, Package>,
@@ -989,7 +990,8 @@ impl Fixture {
         })
     }
 
-    /// Every rule's problems, keyed by its name; `readme_layers_match` gives its panic's first line.
+    /// Every rule's problems, keyed by its name; `readme_layers_match` gives its panic's first
+    /// line.
     fn problems(&self) -> BTreeMap<&'static str, Vec<String>> {
         let (architecture, packages) = (&self.architecture, &self.packages);
         let readme = panic_message(|| rules::readme_layers_match(architecture, FIXTURE_README))
@@ -1679,7 +1681,8 @@ fn an_exception_pointing_down_is_reported() {
     );
 }
 
-// An `any crate` exception doesn't allow a dev edge to a crate that depends back on the dev-dependent.
+// An `any crate` exception doesn't allow a dev edge to a crate that depends back on the
+// dev-dependent.
 #[test]
 fn an_any_crate_exception_skips_crates_its_target_depends_on() {
     let problems = Fixture::new()

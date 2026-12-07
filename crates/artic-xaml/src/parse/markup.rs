@@ -247,7 +247,8 @@ impl<'a> Parser<'a> {
     fn plain(&mut self) -> XamlNode {
         let start = self.position;
         let mut text = String::new();
-        // The text's length, and the position, after its last character that isn't trailing whitespace.
+        // The text's length, and the position, after its last character that isn't trailing
+        // whitespace.
         let mut kept = 0;
         let mut end = start;
         while let Some(character) = self.peek() {

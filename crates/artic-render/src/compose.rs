@@ -17,7 +17,8 @@ pub struct Layers {
     /// `overflow: hidden` does; the node's own drawing isn't clipped.
     pub clip: Option<Shape>,
     /// Blends the node and its descendants as one group: 0 is clear, 1 opaque. Any value is kept,
-    /// and made [drawable](crate::drawable_opacity) when drawn. At `1` or more, or NaN, no layer is pushed.
+    /// and made [drawable](crate::drawable_opacity) when drawn. At `1` or more, or NaN, no layer is
+    /// pushed.
     pub opacity: f32,
     /// Whether the node and its descendants are drawn at all.
     pub visible: bool,
@@ -46,8 +47,8 @@ pub trait Nodes {
     /// Records the node's own drawing, in its own coordinates, without its descendants.
     fn record(&mut self, tree: &UiTree, node: NodeId, builder: &mut SceneBuilder);
 
-    /// Whether the node's fragment is out of date although the node isn't render-dirty, such as after
-    /// layout gave it a new size. A stale node is recorded again.
+    /// Whether the node's fragment is out of date although the node isn't render-dirty, such as
+    /// after layout gave it a new size. A stale node is recorded again.
     fn stale(&self, _node: NodeId) -> bool {
         false
     }
@@ -68,10 +69,10 @@ impl Compositor {
     /// its visual descendants. It draws before them, and they draw inside its clip layer, when it
     /// has one and at least one of them is drawn, in `z_index` order, ties in tree order. A node
     /// that isn't visible is skipped with its whole subtree, which keeps its fragments and its
-    /// render flags, so it comes back without recording what didn't change. A node is recorded again
-    /// only if it's render-dirty, [stale](Nodes::stale) or has no fragment yet. Its render flag is
-    /// cleared before it's recorded, so a write made while recording keeps it dirty for the next
-    /// frame. Fragments of nodes no longer in the subtree are dropped.
+    /// render flags, so it comes back without recording what didn't change. A node is recorded
+    /// again only if it's render-dirty, [stale](Nodes::stale) or has no fragment yet. Its render
+    /// flag is cleared before it's recorded, so a write made while recording keeps it dirty for the
+    /// next frame. Fragments of nodes no longer in the subtree are dropped.
     pub fn compose(&mut self, tree: &mut UiTree, root: NodeId, nodes: &mut impl Nodes) -> Scene {
         self.recorded = 0;
         let mut previous = std::mem::take(&mut self.fragments);
@@ -345,8 +346,8 @@ mod tests {
         assert!(scene.items().is_empty());
     }
 
-    // A node's opacity is pushed as given when it's below 1, for the renderer to make drawable; at 1
-    // or more, or NaN, which all draw opaque, no layer is pushed.
+    // A node's opacity is pushed as given when it's below 1, for the renderer to make drawable; at
+    // 1 or more, or NaN, which all draw opaque, no layer is pushed.
     #[test]
     fn opacity_is_pushed_as_given() {
         let pushed = |opacity: f32| {
@@ -459,7 +460,8 @@ mod tests {
         assert_ne!(fragments(&first)[0].id(), fragments(&second)[0].id());
     }
 
-    // A node's clip fences its children, not its own fragment; its transform and opacity cover both.
+    // A node's clip fences its children, not its own fragment; its transform and opacity cover
+    // both.
     #[test]
     fn clip_applies_to_children_not_the_node() {
         let mut tree = UiTree::new();
@@ -593,8 +595,8 @@ mod tests {
         }
     }
 
-    // The compositor counts the nodes the last composition recorded: all of them at first, then only
-    // the render-dirty ones.
+    // The compositor counts the nodes the last composition recorded: all of them at first, then
+    // only the render-dirty ones.
     #[test]
     fn compose_reports_recorded() {
         let mut tree = UiTree::new();
@@ -641,8 +643,8 @@ mod tests {
         assert!(tree.dirty(root).contains(Affects::RENDER));
     }
 
-    // A node that isn't render-dirty keeps its fragment unless its `Nodes` calls it stale: composing
-    // again records nothing and draws the same scene.
+    // A node that isn't render-dirty keeps its fragment unless its `Nodes` calls it stale:
+    // composing again records nothing and draws the same scene.
     #[test]
     fn an_unchanged_node_keeps_its_fragment() {
         let mut tree = UiTree::new();

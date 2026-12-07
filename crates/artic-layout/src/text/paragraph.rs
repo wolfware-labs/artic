@@ -23,8 +23,8 @@ pub struct Paragraph {
 }
 
 impl Paragraph {
-    /// A left-to-right paragraph of `size` that no limit shaped, with `lines` from top to bottom and
-    /// the glyph `runs` that draw it. [`with_right_to_left`](Paragraph::with_right_to_left),
+    /// A left-to-right paragraph of `size` that no limit shaped, with `lines` from top to bottom
+    /// and the glyph `runs` that draw it. [`with_right_to_left`](Paragraph::with_right_to_left),
     /// [`with_limited_width`](Paragraph::with_limited_width) and
     /// [`with_limited_height`](Paragraph::with_limited_height) set the rest.
     #[must_use]
@@ -64,8 +64,8 @@ impl Paragraph {
         self
     }
 
-    /// The widest line's width by the sum of the lines' heights. A paragraph with a justified line is
-    /// as wide as the width it was justified to, which can be more than its widest natural line.
+    /// The widest line's width by the sum of the lines' heights. A paragraph with a justified line
+    /// is as wide as the width it was justified to, which can be more than its widest natural line.
     #[must_use]
     pub fn size(&self) -> Size {
         self.size
@@ -137,9 +137,9 @@ pub struct GlyphRun {
 }
 
 impl GlyphRun {
-    /// `glyphs` drawn from `font` at `size`, at the variable-font axis positions `coords`, with what
-    /// `synthesis` says the renderer fakes, in style 0. [`with_style`](GlyphRun::with_style) sets the
-    /// style.
+    /// `glyphs` drawn from `font` at `size`, at the variable-font axis positions `coords`, with
+    /// what `synthesis` says the renderer fakes, in style 0. [`with_style`](GlyphRun::with_style)
+    /// sets the style.
     #[must_use]
     pub fn new(
         font: FontData,
@@ -158,7 +158,8 @@ impl GlyphRun {
         }
     }
 
-    /// This run, in the style at `style` of the [`StyledText`](super::StyledText) it was shaped from.
+    /// This run, in the style at `style` of the [`StyledText`](super::StyledText) it was shaped
+    /// from.
     #[must_use]
     pub fn with_style(mut self, style: usize) -> GlyphRun {
         self.style = style;
@@ -177,8 +178,8 @@ impl GlyphRun {
         self.size
     }
 
-    /// The variable-font axis positions, normalized to -1 to 1 in `F2Dot14` form, in the face's axis
-    /// order. Empty for a face without axes or at its defaults.
+    /// The variable-font axis positions, normalized to -1 to 1 in `F2Dot14` form, in the face's
+    /// axis order. Empty for a face without axes or at its defaults.
     #[must_use]
     pub fn coords(&self) -> &[i16] {
         &self.coords
@@ -207,7 +208,8 @@ impl GlyphRun {
 /// What a face lacks and the renderer fakes: a bolder or a slanted look.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Synthesis {
-    /// Whether to thicken the strokes, when a bold weight was asked of a family without a bold face.
+    /// Whether to thicken the strokes, when a bold weight was asked of a family without a bold
+    /// face.
     pub embolden: bool,
     /// The slant, in degrees, when italic was asked of a family without an italic face; 0 for none.
     pub skew: f32,
@@ -229,8 +231,8 @@ static NEXT_FONT_ID: AtomicU64 = AtomicU64::new(1);
 
 /// A font file's bytes, shared: the shaper and every renderer read the same copy, and a clone
 /// shares them too. It converts from a `&'static [u8]` or the array `include_bytes!` gives, a
-/// `Vec<u8>`, a `Box<[u8]>` or an `Arc<[u8]>`; [`new`](FontBytes::new) takes any other type that reads as bytes, such as a
-/// memory map.
+/// `Vec<u8>`, a `Box<[u8]>` or an `Arc<[u8]>`; [`new`](FontBytes::new) takes any other type that
+/// reads as bytes, such as a memory map.
 #[derive(Clone)]
 pub struct FontBytes(Arc<dyn AsRef<[u8]> + Send + Sync>);
 
@@ -241,7 +243,8 @@ impl FontBytes {
         FontBytes(Arc::new(bytes))
     }
 
-    /// The shared allocation, for a font type that keeps its own handle to it, such as a renderer's.
+    /// The shared allocation, for a font type that keeps its own handle to it, such as a
+    /// renderer's.
     #[must_use]
     pub fn shared(&self) -> &Arc<dyn AsRef<[u8]> + Send + Sync> {
         &self.0
@@ -424,7 +427,8 @@ mod tests {
         assert!(!height_only.limited_width() && height_only.limited_height());
     }
 
-    // Two different fonts hash differently, as they compare unequal; a clone hashes as its original.
+    // Two different fonts hash differently, as they compare unequal; a clone hashes as its
+    // original.
     #[test]
     fn fonts_hash_by_identity() {
         fn hash(font: &FontData) -> u64 {
@@ -531,7 +535,8 @@ mod tests {
         assert!(std::ptr::eq(original.runs(), copy.runs()));
     }
 
-    // The default paragraph has no lines and no glyphs, of size 0; a paragraph with a run has glyphs.
+    // The default paragraph has no lines and no glyphs, of size 0; a paragraph with a run has
+    // glyphs.
     #[test]
     fn default_paragraph_has_no_lines_and_no_glyphs() {
         let unshaped = Paragraph::default();

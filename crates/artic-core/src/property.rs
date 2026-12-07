@@ -94,8 +94,8 @@ use state::PropertyState;
 pub enum Precedence {
     /// The value a property has when no other level is set.
     Default,
-    /// The value of the same kind of property on the nearest logical ancestor that has one. The tree
-    /// sets this level; [`Property::set_at`] and [`Property::clear`] refuse it.
+    /// The value of the same kind of property on the nearest logical ancestor that has one. The
+    /// tree sets this level; [`Property::set_at`] and [`Property::clear`] refuse it.
     Inherited,
     /// A value a type gives its own instances over what they inherit, such as the weight `Bold`
     /// gives the text inside it. A style, a binding or a local value still wins over it.
@@ -191,8 +191,8 @@ where
 
     /// Calls `function` with a reference to the effective value and returns its result.
     ///
-    /// Use this instead of [`get`](Property::get) to read a value that isn't `Clone`, or part of one,
-    /// without cloning it.
+    /// Use this instead of [`get`](Property::get) to read a value that isn't `Clone`, or part of
+    /// one, without cloning it.
     pub fn with<TResult>(&self, function: impl FnOnce(&T) -> TResult) -> TResult {
         self.0.with(|state| state.levels.with_effective(function))
     }
@@ -206,10 +206,11 @@ where
 
     /// Returns the level that supplies the effective value.
     ///
-    /// Like [`get`](Property::get), this subscribes the running observer. Clearing the winning level
-    /// changes the source even when the next level holds an equal value, and readers are marked dirty
-    /// then too. Under [`Inheritance::Combine`] it names the property's own level: the ancestor's
-    /// part isn't a level, so a `Local` source can still read `false` under a disabled ancestor.
+    /// Like [`get`](Property::get), this subscribes the running observer. Clearing the winning
+    /// level changes the source even when the next level holds an equal value, and readers are
+    /// marked dirty then too. Under [`Inheritance::Combine`] it names the property's own level: the
+    /// ancestor's part isn't a level, so a `Local` source can still read `false` under a disabled
+    /// ancestor.
     ///
     /// # Examples
     ///
@@ -234,16 +235,17 @@ where
     }
 
     /// Sets the `Default` level: the value the property has while no other level holds one. A
-    /// control uses it in `OverrideDefaults::override_defaults` to change a default it doesn't declare.
+    /// control uses it in `OverrideDefaults::override_defaults` to change a default it doesn't
+    /// declare.
     pub fn set_default(&self, value: T) {
         self.set_at(Precedence::Default, value);
     }
 
     /// Sets `level` to `value`.
     ///
-    /// If a higher level holds a value, the effective value doesn't change and readers aren't marked
-    /// dirty; `value` shows once the levels above it are cleared. Setting a level to the value it
-    /// already holds does nothing.
+    /// If a higher level holds a value, the effective value doesn't change and readers aren't
+    /// marked dirty; `value` shows once the levels above it are cleared. Setting a level to the
+    /// value it already holds does nothing.
     ///
     /// # Panics
     ///
@@ -299,9 +301,9 @@ where
     }
 
     /// Applies `edit` to the levels, which says whether readers can see the change, then links the
-    /// property's signal again if the source its effective value comes from changed. The write's sinks
-    /// are called before the link changes: they are this property's and those linked below it, which
-    /// the new link doesn't change.
+    /// property's signal again if the source its effective value comes from changed. The write's
+    /// sinks are called before the link changes: they are this property's and those linked below
+    /// it, which the new link doesn't change.
     fn edit(&self, edit: impl FnOnce(&mut Levels<T>) -> Change) {
         let mut relink = None;
         self.0.update_with(|state| {
@@ -580,8 +582,8 @@ mod tests {
         }
     }
 
-    // Clearing the winning level wakes a reader of `effective_source` even when the level below holds
-    // an equal value, because the source changed.
+    // Clearing the winning level wakes a reader of `effective_source` even when the level below
+    // holds an equal value, because the source changed.
     #[test]
     fn falling_back_to_an_equal_value_still_updates_the_source() {
         let width = Property::new(&TEST, 0);
@@ -779,8 +781,8 @@ mod tests {
         assert_eq!((followed, marks.get()), (1, 1));
     }
 
-    // A follower with its own value isn't marked by its source's changes, and is again once the value
-    // is cleared.
+    // A follower with its own value isn't marked by its source's changes, and is again once the
+    // value is cleared.
     #[test]
     fn an_own_value_cuts_the_source_until_cleared() {
         let [source, child] = [(); 2].map(|_| Property::new(&TEST, 0));

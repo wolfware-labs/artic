@@ -18,7 +18,8 @@ pub struct Span {
     pub source: SourceId,
     /// The first byte.
     pub start: usize,
-    /// The byte after the last one. Equal to `start` for an empty span, such as "expected `>` here".
+    /// The byte after the last one. Equal to `start` for an empty span, such as "expected `>`
+    /// here".
     pub end: usize,
 }
 
@@ -138,7 +139,8 @@ impl SourceFile {
             .map_or(end, |(offset, _)| start + offset)
     }
 
-    /// Returns the text of line `line` (from 1), without its line ending, or `""` past the last line.
+    /// Returns the text of line `line` (from 1), without its line ending, or `""` past the last
+    /// line.
     #[must_use]
     pub fn line_text(&self, line: usize) -> &str {
         let Some(start) = line
@@ -301,8 +303,8 @@ mod tests {
         assert_eq!(sources.get(second).path(), Path::new("b.ui"));
     }
 
-    // `byte_offset` undoes `line_col`, across multi-byte characters and CRLF line endings, and clamps
-    // positions past the text.
+    // `byte_offset` undoes `line_col`, across multi-byte characters and CRLF line endings, and
+    // clamps positions past the text.
     #[test]
     fn byte_offset_inverts_line_col() {
         let file = SourceFile::new("test.ui", "<A é=\"1\">\r\n  <B/>\r\n</A>");

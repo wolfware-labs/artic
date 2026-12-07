@@ -9,7 +9,8 @@ use artic_core::{Object, RustExpr};
 /// the `UiType` derive emits one per type, and a type can also be described by hand.
 #[derive(Debug)]
 pub struct TypeInfo {
-    /// The name UI languages use for the type, such as `Border`. Lookups are exact and case-sensitive.
+    /// The name UI languages use for the type, such as `Border`. Lookups are exact and
+    /// case-sensitive.
     pub name: &'static str,
     /// The full Rust path where the type is defined, such as `artic_controls::border::Border`; a
     /// re-export doesn't change it.
@@ -59,13 +60,13 @@ pub enum Whitespace {
 ///
 /// `#[derive(UiType)]` implements it. A type that implements it can also be the value of a
 /// property, written as an object rather than as text, once it implements
-/// [`Written`](crate::Written): the derive writes that impl. A node type that implements `UiType` by
-/// hand adds it with `artic::core::node_type_value!(T)` (`artic_core::node_type_value!` without the
-/// `artic` crate); a value type that implements it by hand, taken from a staged object through
-/// [`FromUiObject`](crate::FromUiObject), writes it out with `type As = AsObject` and
-/// `type FromObject = TakesObject`. A property the derive declares with such a type fails to
-/// compile when the impl doesn't fit the type's [`kind`](TypeInfo::kind): a
-/// [`TypeKind::Value`] takes its staged object, a [`TypeKind::Node`] refuses it.
+/// [`Written`](crate::Written): the derive writes that impl. A node type that implements `UiType`
+/// by hand adds it with `artic::core::node_type_value!(T)` (`artic_core::node_type_value!` without
+/// the `artic` crate); a value type that implements it by hand, taken from a staged object through
+/// [`FromUiObject`](crate::FromUiObject), writes it out with `type As = AsObject` and `type
+/// FromObject = TakesObject`. A property the derive declares with such a type fails to compile when
+/// the impl doesn't fit the type's [`kind`](TypeInfo::kind): a [`TypeKind::Value`] takes its staged
+/// object, a [`TypeKind::Node`] refuses it.
 pub trait UiType {
     /// The type's registry descriptor.
     const TYPE_INFO: &'static TypeInfo;
@@ -79,8 +80,8 @@ pub fn crate_of(path: &str) -> &str {
 }
 
 /// The crate and the item of a Rust path, its first and last segments: `artic_controls` and
-/// `Border` in `artic_controls::border::Border`. A UI crate re-exports each item at its root, so the
-/// two reach it.
+/// `Border` in `artic_controls::border::Border`. A UI crate re-exports each item at its root, so
+/// the two reach it.
 #[must_use]
 pub fn crate_and_item(path: &str) -> (&str, &str) {
     (

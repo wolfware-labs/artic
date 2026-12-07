@@ -160,8 +160,8 @@ pub enum FamilyProblem {
 impl FromStr for FontFamily {
     type Err = ParseFontFamilyError;
 
-    /// Parses a comma-separated list of names, each quoted with `'` or `"` or not. Whitespace around
-    /// a name is ignored, and whitespace inside an unquoted name becomes one space.
+    /// Parses a comma-separated list of names, each quoted with `'` or `"` or not. Whitespace
+    /// around a name is ignored, and whitespace inside an unquoted name becomes one space.
     fn from_str(text: &str) -> Result<FontFamily, ParseFontFamilyError> {
         parse_family(text)
             .map(|names| FontFamily(names.into()))
@@ -377,7 +377,8 @@ impl FromStr for FontWeight {
     type Err = ParseFontWeightError;
 
     /// Parses a whole number from 1 to 1000, written in decimal with an optional sign and a
-    /// fraction of zeros, or a name [`FontWeight`] lists, ignoring case and the whitespace around it.
+    /// fraction of zeros, or a name [`FontWeight`] lists, ignoring case and the whitespace around
+    /// it.
     fn from_str(text: &str) -> Result<FontWeight, ParseFontWeightError> {
         parse_weight(text.trim()).map_err(|problem| ParseFontWeightError {
             text: text.to_owned(),
@@ -525,7 +526,8 @@ mod tests {
         assert_eq!(FontWeight::new(1001), None);
     }
 
-    // Text that is neither a number nor a weight's name is `UnknownName`, and the message quotes it.
+    // Text that is neither a number nor a weight's name is `UnknownName`, and the message quotes
+    // it.
     #[test]
     fn unknown_weight_name() {
         for text in ["Bolder", "", "semi bold", "NaN", "inf", "7e2", ".5"] {
@@ -537,7 +539,8 @@ mod tests {
         );
     }
 
-    // A number outside 1 to 1000, or one that isn't whole, is `OutOfRange`, and the message quotes it.
+    // A number outside 1 to 1000, or one that isn't whole, is `OutOfRange`, and the message quotes
+    // it.
     #[test]
     fn weight_out_of_range() {
         for text in [
@@ -644,7 +647,8 @@ mod tests {
         );
     }
 
-    // A quote without its closing quote, even with the other kind of quote later, is `UnclosedQuote`.
+    // A quote without its closing quote, even with the other kind of quote later, is
+    // `UnclosedQuote`.
     #[test]
     fn open_quote_is_unclosed_quote() {
         assert_eq!(problem("'Segoe UI"), FamilyProblem::UnclosedQuote);

@@ -331,8 +331,8 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     // Each marker at the body's indent becomes its comment, in the order emitted. A line that reads
-    // like a marker inside a multi-line string literal stays as it is: one at another indent, or one
-    // that names an element other than the next expected.
+    // like a marker inside a multi-line string literal stays as it is: one at another indent, or
+    // one that names an element other than the next expected.
     #[test]
     fn markers_become_comments_in_order() {
         let code = concat!(

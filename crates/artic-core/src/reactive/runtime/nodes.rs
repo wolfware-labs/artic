@@ -70,8 +70,8 @@ impl Observer {
 pub type Sink = Rc<dyn Fn()>;
 
 enum Kind {
-    /// A signal, and its sink if it has one: a `mark` called when a visible write reaches the signal or
-    /// the source it is linked to. Its value is in [`Nodes::values`].
+    /// A signal, and its sink if it has one: a `mark` called when a visible write reaches the
+    /// signal or the source it is linked to. Its value is in [`Nodes::values`].
     Signal {
         sink: Option<Sink>,
     },
@@ -120,8 +120,8 @@ pub struct Freed {
     _slot: Slot,
 }
 
-/// The sinks a change reached, to call once nothing in the runtime is borrowed: the changed signal's
-/// own, then those of the signals linked below it, each listed with the signal.
+/// The sinks a change reached, to call once nothing in the runtime is borrowed: the changed
+/// signal's own, then those of the signals linked below it, each listed with the signal.
 #[must_use]
 pub struct Marks {
     own: Option<Sink>,
@@ -143,8 +143,8 @@ const FEW_SOURCES: usize = 8;
 
 pub struct Nodes {
     slots: RefCell<Arena<Slot>>,
-    /// Each signal's and memo's value, apart from the slots so that a read reaches it through a small
-    /// entry.
+    /// Each signal's and memo's value, apart from the slots so that a read reaches it through a
+    /// small entry.
     values: RefCell<SlotMap<Rc<ValueCell<dyn Any>>>>,
     next_seq: Cell<u64>,
 }
@@ -183,8 +183,8 @@ impl Nodes {
     }
 
     /// Makes `of` read `source`, in place of the source it read before, or nothing when `source` is
-    /// `None`, so that a change reaching `source` passes on to `of` and the signals linked below it.
-    /// Panics if `source` is `of` or linked below it.
+    /// `None`, so that a change reaching `source` passes on to `of` and the signals linked below
+    /// it. Panics if `source` is `of` or linked below it.
     pub fn link_signal(&self, of: SignalId, source: Option<SignalId>) {
         let (of, source) = (of.0, source.map(|source| source.0));
         let mut slots = self.slots.borrow_mut();
@@ -249,9 +249,9 @@ impl Nodes {
         )
     }
 
-    /// Frees `node` and cuts its edges in both directions, returning its value and what its slot held:
-    /// the caller drops them once nothing in the runtime is borrowed, since a value or a closure may use
-    /// the runtime when dropped. A stale id frees nothing.
+    /// Frees `node` and cuts its edges in both directions, returning its value and what its slot
+    /// held: the caller drops them once nothing in the runtime is borrowed, since a value or a
+    /// closure may use the runtime when dropped. A stale id frees nothing.
     #[must_use]
     pub fn remove(&self, node: Node) -> Option<Freed> {
         self.clear_sources(node);
@@ -363,9 +363,9 @@ impl Nodes {
         }
     }
 
-    /// Marks the observers that read `node` dirty, and returns the sinks a change to it reaches, for
-    /// the runtime to call once nothing is borrowed: its own if it is a signal with one, and those of
-    /// the signals linked below it.
+    /// Marks the observers that read `node` dirty, and returns the sinks a change to it reaches,
+    /// for the runtime to call once nothing is borrowed: its own if it is a signal with one, and
+    /// those of the signals linked below it.
     pub fn mark_subscribers_dirty(&self, node: Node) -> Marks {
         let mut slots = self.slots.borrow_mut();
         let own = slots.get(node.0).and_then(Slot::sink).cloned();
@@ -554,7 +554,8 @@ mod tests {
         assert_eq!(sources(&nodes, second), [signal]);
     }
 
-    // Removing a node cuts its edges on both sides: its sources forget it, and so do its subscribers.
+    // Removing a node cuts its edges on both sides: its sources forget it, and so do its
+    // subscribers.
     #[test]
     fn remove_cuts_every_edge_of_the_node() {
         let (nodes, signal, middle, reader) = nodes();

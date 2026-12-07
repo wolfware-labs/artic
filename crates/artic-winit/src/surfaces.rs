@@ -71,8 +71,8 @@ impl<K: PartialEq + Copy, W> Surfaces<K, W> {
         }
     }
 
-    /// The surfaces gone since the last call, oldest first, emptying the list. Each stays owned, with
-    /// its window, until [`reported`](Self::reported) says its loss was delivered.
+    /// The surfaces gone since the last call, oldest first, emptying the list. Each stays owned,
+    /// with its window, until [`reported`](Self::reported) says its loss was delivered.
     pub(crate) fn take_lost(&mut self) -> Vec<SurfaceId> {
         let lost = std::mem::take(&mut self.lost);
         let ids = lost.iter().map(|(id, _)| *id).collect();
@@ -132,8 +132,8 @@ impl<K: PartialEq + Copy, W> Surfaces<K, W> {
         }
     }
 
-    /// Removes every surface and returns its id, in the order they opened. Each stays owned, with its
-    /// window, until [`reported`](Self::reported) says its loss was delivered.
+    /// Removes every surface and returns its id, in the order they opened. Each stays owned, with
+    /// its window, until [`reported`](Self::reported) says its loss was delivered.
     pub(crate) fn drain(&mut self) -> Vec<SurfaceId> {
         let entries = std::mem::take(&mut self.entries);
         let ids = entries.iter().map(|entry| entry.id).collect();
@@ -182,7 +182,8 @@ mod tests {
         );
     }
 
-    // A surface's window is found by its id, and every open window is listed in the order it opened.
+    // A surface's window is found by its id, and every open window is listed in the order it
+    // opened.
     #[test]
     fn windows_are_found_by_surface() {
         let mut surfaces = Surfaces::<u32, &str>::default();
@@ -199,8 +200,8 @@ mod tests {
         );
     }
 
-    // New facts are reported once: the same facts again are no change, and a move to another display
-    // with nothing else different is one.
+    // New facts are reported once: the same facts again are no change, and a move to another
+    // display with nothing else different is one.
     #[test]
     fn display_change_is_reported_once() {
         let mut surfaces = Surfaces::<u32, ()>::default();

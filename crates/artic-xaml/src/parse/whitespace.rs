@@ -104,8 +104,8 @@ mod tests {
             .collect()
     }
 
-    // The first visible character is the first that isn't a space, tab, carriage return or line feed;
-    // a non-breaking space is visible, and blank text has none.
+    // The first visible character is the first that isn't a space, tab, carriage return or line
+    // feed; a non-breaking space is visible, and blank text has none.
     #[test]
     fn first_visible_skips_only_xml_whitespace() {
         assert_eq!(first_visible(" \t\r\nHi"), Some(4));

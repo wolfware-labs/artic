@@ -451,9 +451,9 @@ artic_test::layout_element!(Shove);
 artic_test::layout_element!(FirstOnly);
 
 proptest! {
-    // A stack of any fixed-size children, laid out once at another size first, gives the same answer
-    // as a fresh manager, for any available size and scale. Containment stays off: the children can
-    // be taller than the stack.
+    // A stack of any fixed-size children, laid out once at another size first, gives the same
+    // answer as a fresh manager, for any available size and scale. Containment stays off: the
+    // children can be taller than the stack.
     #[test]
     fn layout_invariants_hold(
         sizes in proptest::collection::vec((0.0..500.0f32, 0.0..500.0f32), 0..6),

@@ -14,7 +14,8 @@ pub struct App {
 }
 
 impl App {
-    /// The app whose tree `build` creates, with an `Application`, or a code type of one, at its root.
+    /// The app whose tree `build` creates, with an `Application`, or a code type of one, at its
+    /// root.
     ///
     /// A root of another type doesn't compile:
     ///
@@ -43,9 +44,9 @@ impl Debug for App {
 /// # Errors
 ///
 /// [`Error::WakeTaken`] before building the app if another app's runner, on any thread, is running:
-/// the app's build closure doesn't run and the host doesn't start. [`Error::Unsupported`] before the
-/// host starts if `renderer` can't draw on its targets; then the first frame's [`Error::Render`], or
-/// else the host's own [`Error::Host`].
+/// the app's build closure doesn't run and the host doesn't start. [`Error::Unsupported`] before
+/// the host starts if `renderer` can't draw on its targets; then the first frame's
+/// [`Error::Render`], or else the host's own [`Error::Host`].
 pub fn run<H: Host, R: Renderer + 'static>(host: H, renderer: R, app: App) -> Result<(), Error> {
     let claim = WakeClaim::take().map_err(Error::WakeTaken)?;
     let build = hooks::guard_build();

@@ -11,9 +11,9 @@ thread_local! {
 
 impl Runtime {
     /// Brings `node`, a memo or an effect, up to date: checks its sources, and runs it again if one
-    /// of them changed. A memo read while it computes panics; an effect that a write reaches while it
-    /// runs is left for the next flush. A refresh that panics, checking the sources or running, leaves
-    /// the node dirty, and an effect pending.
+    /// of them changed. A memo read while it computes panics; an effect that a write reaches while
+    /// it runs is left for the next flush. A refresh that panics, checking the sources or running,
+    /// leaves the node dirty, and an effect pending.
     pub fn refresh(node: Node) {
         let epoch = RUNTIME.with(|runtime| runtime.epoch.get());
         let (running, is_memo, verified) = RUNTIME.with(|runtime| {
@@ -71,9 +71,9 @@ impl Runtime {
         Self::run_tracked(node, || Self::run_in_scope(scope, || run(node)));
     }
 
-    /// Ends a run of `node` that started in `epoch`: it stops running and is verified in that epoch,
-    /// and after a panic it's left as [`left_by_panic`](Runtime::left_by_panic) says. A node disposed
-    /// during its own run is already gone, edges and all.
+    /// Ends a run of `node` that started in `epoch`: it stops running and is verified in that
+    /// epoch, and after a panic it's left as [`left_by_panic`](Runtime::left_by_panic) says. A node
+    /// disposed during its own run is already gone, edges and all.
     fn end_run(&self, node: Node, epoch: u64, panicked: bool) {
         if !self.nodes.contains(node) {
             return;
@@ -87,8 +87,8 @@ impl Runtime {
         }
     }
 
-    /// Leaves `node`, whose refresh panicked, dirty, and an effect pending, so the next read or flush
-    /// tries again.
+    /// Leaves `node`, whose refresh panicked, dirty, and an effect pending, so the next read or
+    /// flush tries again.
     fn left_by_panic(&self, node: Node) {
         if !self.nodes.contains(node) {
             return;
@@ -110,9 +110,9 @@ impl Runtime {
         SOURCE_CHECKS.get()
     }
 
-    /// Checks `node`'s sources in order, refreshing each memo among them, until one of them marks it
-    /// dirty, and says whether it is. A source disposed while it's checked leaves the list, so the
-    /// next one takes its place and is checked next.
+    /// Checks `node`'s sources in order, refreshing each memo among them, until one of them marks
+    /// it dirty, and says whether it is. A source disposed while it's checked leaves the list, so
+    /// the next one takes its place and is checked next.
     fn sources_changed(node: Node) -> bool {
         let mut index = 0;
         while !Self::is_dirty(node) {

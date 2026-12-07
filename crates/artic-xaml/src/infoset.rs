@@ -36,28 +36,29 @@ pub enum XamlNode {
     /// Text: an attribute value, or text and CDATA inside an element, with entities decoded.
     Value {
         /// The text. For text inside an element, after whitespace normalization: the default rules,
-        /// unless `xml:space="preserve"` is in effect; whitespace-only text is then empty, which adds
-        /// nothing. For an attribute value, the same as `raw`.
+        /// unless `xml:space="preserve"` is in effect; whitespace-only text is then empty, which
+        /// adds nothing. For an attribute value, the same as `raw`.
         text: String,
-        /// The text with its whitespace as written, which tells blank text that was written from none.
+        /// The text with its whitespace as written, which tells blank text that was written from
+        /// none.
         raw: String,
         /// Where it was written; its length can differ from `text`'s when entities were decoded.
         span: Span,
         /// Where its first character that isn't XML whitespace was written, to its end: where its
-        /// visible text starts. An empty span at its end for blank text, and the same as `span` for an
-        /// attribute value.
+        /// visible text starts. An empty span at its end for blank text, and the same as `span` for
+        /// an attribute value.
         trimmed: Span,
     },
-    /// A markup extension, such as `{Binding Name}`: an attribute value, or an argument, that starts
-    /// with `{`. A value that starts with the `{}` escape is a [`XamlNode::Value`] instead.
+    /// A markup extension, such as `{Binding Name}`: an attribute value, or an argument, that
+    /// starts with `{`. A value that starts with the `{}` escape is a [`XamlNode::Value`] instead.
     MarkupExtension {
         /// The extension's type, unresolved.
         ty: TypeRef,
         /// Arguments given by position.
         positional: Vec<XamlNode>,
-        /// Arguments given by name, such as `Mode=TwoWay`. Each sets a property of the extension, so
-        /// it's a [`Member`] like an attribute: a [`MemberKey::Property`] key spanning the name, and
-        /// one value.
+        /// Arguments given by name, such as `Mode=TwoWay`. Each sets a property of the extension,
+        /// so it's a [`Member`] like an attribute: a [`MemberKey::Property`] key spanning the name,
+        /// and one value.
         named: Vec<Member>,
         /// The whole extension, braces included.
         span: Span,

@@ -15,8 +15,8 @@ pub struct TypeAttributes {
     pub value_provider: Option<Vec<Ident>>,
     pub override_defaults: bool,
     pub code_type_root: bool,
-    /// `view = <module>`: the type is the code type of the compiled view in `module`, built from the
-    /// view's named nodes.
+    /// `view = <module>`: the type is the code type of the compiled view in `module`, built from
+    /// the view's named nodes.
     pub view: Option<Path>,
     /// `value`: the type is a value, staged then moved into the property that holds it.
     pub value: Option<proc_macro2::Span>,
@@ -127,7 +127,8 @@ fn parse_value_provider(value_provider: &ParseNestedMeta) -> syn::Result<Vec<Ide
     Ok(positional)
 }
 
-/// Reads `attached(name = "Row", ty = usize, default = 0, affects = layout, inherits, target = children)`.
+/// Reads `attached(name = "Row", ty = usize, default = 0, affects = layout, inherits, target =
+/// children)`.
 fn parse_attached(attached: &ParseNestedMeta) -> syn::Result<Attached> {
     let mut name = None;
     let mut ty = None;
@@ -245,8 +246,8 @@ mod tests {
         assert!(parse_type_attributes(&input).is_err());
     }
 
-    // `view` names the module of the compiled view whose code type the struct is, and is unset unless
-    // written.
+    // `view` names the module of the compiled view whose code type the struct is, and is unset
+    // unless written.
     #[test]
     fn view_is_a_module_path() {
         let marked: DeriveInput = parse_quote! {
@@ -342,7 +343,8 @@ mod tests {
             "expected `children` or `any`"
         );
     }
-    // `inherits` on an attached property is read like a field's: bare, or with a combining function.
+    // `inherits` on an attached property is read like a field's: bare, or with a combining
+    // function.
     #[test]
     fn attached_inherits_is_parsed() {
         let attached = |tokens: proc_macro2::TokenStream| {

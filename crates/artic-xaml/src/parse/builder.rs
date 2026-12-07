@@ -11,7 +11,8 @@ use artic_diagnostics::{Diagnostic, Diagnostics, LineCol, SourceFile, SourceId, 
 use std::collections::HashSet;
 use xmlparser::{ElementEnd, StrSpan, Token, Tokenizer};
 
-/// A prefix bound by an `xmlns` attribute, `None` for the default namespace, and what it stands for.
+/// A prefix bound by an `xmlns` attribute, `None` for the default namespace, and what it stands
+/// for.
 type Binding = (Option<String>, XamlNamespace);
 
 /// Text read inside an element and not yet added to it: CDATA and text chunks run together.
@@ -78,8 +79,8 @@ pub(super) struct Builder<'a> {
     stack: Vec<Open>,
     root: Option<XamlNode>,
     start_tag: Option<StartTag<'a>>,
-    /// The prefixes already reported as undeclared, `None` for the default namespace, so that each is
-    /// reported once.
+    /// The prefixes already reported as undeclared, `None` for the default namespace, so that each
+    /// is reported once.
     undeclared: HashSet<Option<String>>,
 }
 
@@ -131,8 +132,8 @@ impl<'a> Builder<'a> {
         self.fatal(diagnostic)
     }
 
-    /// Handles one token. A fatal error stops parsing: the document's structure can't be trusted after
-    /// it.
+    /// Handles one token. A fatal error stops parsing: the document's structure can't be trusted
+    /// after it.
     fn token(&mut self, token: Token<'a>) -> Result<(), Fatal> {
         match token {
             Token::ElementStart {
@@ -229,8 +230,8 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
-    /// Opens the element whose start tag just ended: binds its `xmlns` declarations, then resolves its
-    /// type and attributes against them.
+    /// Opens the element whose start tag just ended: binds its `xmlns` declarations, then resolves
+    /// its type and attributes against them.
     fn end_start_tag(&mut self) {
         let StartTag {
             prefix,
@@ -314,8 +315,8 @@ impl<'a> Builder<'a> {
         });
     }
 
-    /// The mode an `xml:space` value sets, or `None` after recording that it's neither `default` nor
-    /// `preserve`.
+    /// The mode an `xml:space` value sets, or `None` after recording that it's neither `default`
+    /// nor `preserve`.
     fn xml_space(&mut self, value: StrSpan) -> Option<Space> {
         match self.decode_value(value)?.text.as_str() {
             "default" => Some(Space::Default),
@@ -484,8 +485,8 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// Sets the namespace of `ty` to what its prefix stands for, looking in `scope` first, then in the
-    /// open elements from the innermost out, and reports it if artic doesn't support that type.
+    /// Sets the namespace of `ty` to what its prefix stands for, looking in `scope` first, then in
+    /// the open elements from the innermost out, and reports it if artic doesn't support that type.
     fn resolve_type(&mut self, scope: &[Binding], ty: &mut TypeRef) {
         let span = match &ty.prefix {
             Some(prefix) => self.span(ty.span.start, ty.span.start + prefix.len()),
@@ -627,7 +628,8 @@ impl<'a> Builder<'a> {
     }
 
     /// Adds decoded text, written at bytes `start..end`, to the innermost element's pending text,
-    /// with `visible` where its first character that isn't XML whitespace was written, if it has one.
+    /// with `visible` where its first character that isn't XML whitespace was written, if it has
+    /// one.
     fn add_text(&mut self, text: String, start: usize, end: usize, visible: Option<usize>) {
         let open = self
             .stack

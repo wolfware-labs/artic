@@ -629,8 +629,8 @@ fn undeclared_prefixes_are_reported_once() {
     );
 }
 
-/// Parses `text`, expecting errors, and returns each error's message, the text it points at, and its
-/// help.
+/// Parses `text`, expecting errors, and returns each error's message, the text it points at, and
+/// its help.
 fn errors_with_help(text: &str) -> Vec<(String, &str, Option<String>)> {
     let mut sources = SourceMap::new();
     let file = sources.add("test.xaml", text);

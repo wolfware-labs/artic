@@ -33,8 +33,8 @@ pub struct TextBlock {
     /// Whether and how lines break to fit the width.
     #[ui(affects = layout)]
     pub text_wrapping: Property<TextWrapping>,
-    /// How a line that doesn't fit, or that comes before lines dropped for `MaxLines` or the height,
-    /// is cut.
+    /// How a line that doesn't fit, or that comes before lines dropped for `MaxLines` or the
+    /// height, is cut.
     #[ui(affects = layout)]
     pub text_trimming: Property<TextTrimming>,
     /// Where each line sits in the paragraph, and the paragraph in the box.

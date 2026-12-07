@@ -2,8 +2,8 @@
 // loads it again on the UI thread, once per burst of writes. A code type's `create` builds from the
 // file that names it, which needs a code type, so the fixture app's `tests/hot_reload.rs` tests it.
 //
-// The dispatcher takes one wake hook at a time, process-wide, and a started runner holds it, so this
-// file runs as a process of its own, and its tests that run one or install a hook take their
+// The dispatcher takes one wake hook at a time, process-wide, and a started runner holds it, so
+// this file runs as a process of its own, and its tests that run one or install a hook take their
 // `wake_turn` first. Hot reload runs in debug builds only, so the file builds in them alone;
 // `xaml_hot_reload_release.rs` checks release builds.
 
@@ -134,9 +134,9 @@ enum Posted {
 }
 
 // The watcher thread hands on a changed view once it's due, however many changes to it it reads at
-// once, and posts no task that watches the folder again, warns of an error the watcher reports, since
-// changes may have been missed, and returns, within the deadline, once the watcher's side of the
-// channel is gone.
+// once, and posts no task that watches the folder again, warns of an error the watcher reports,
+// since changes may have been missed, and returns, within the deadline, once the watcher's side of
+// the channel is gone.
 #[test]
 fn the_watcher_thread_posts_due_views_warns_of_errors_and_ends_with_its_watcher() {
     capture_logs();
@@ -418,9 +418,9 @@ fn run_watching(
     artic::run(host, Blank, app).expect("the run ends");
 }
 
-/// Saves `file` as `text` the way editors do: writes a file beside it that isn't a view, then renames
-/// it over `file`. A plain write truncates the file first, which the watcher can report apart from
-/// the write, and the view then loads empty.
+/// Saves `file` as `text` the way editors do: writes a file beside it that isn't a view, then
+/// renames it over `file`. A plain write truncates the file first, which the watcher can report
+/// apart from the write, and the view then loads empty.
 fn save(file: &Path, text: &str) {
     let mut saving = file.as_os_str().to_owned();
     saving.push(".saving");
@@ -441,8 +441,8 @@ fn write_rapidly(file: &Path, text: &str, times: usize, write: fn(&Path, &str)) 
     }
 }
 
-/// Writes a view five times in a burst with `write` while the UI thread's loop runs, and checks that
-/// each reload is of that view and the last one has what was written last.
+/// Writes a view five times in a burst with `write` while the UI thread's loop runs, and checks
+/// that each reload is of that view and the last one has what was written last.
 fn reloads_what_was_written_last(write: fn(&Path, &str)) {
     let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
     let card_file = views.join("card.xaml");
@@ -697,9 +697,9 @@ fn removing_a_link_to_a_subfolder_keeps_it_watched() {
     );
 }
 
-// A subfolder made where the watcher didn't watch it, here one it couldn't read when it was made, is
-// watched once the folder is watched again, as after a rescan on Linux and Android, whose watcher
-// watches folder by folder: a save in it then reloads.
+// A subfolder made where the watcher didn't watch it, here one it couldn't read when it was made,
+// is watched once the folder is watched again, as after a rescan on Linux and Android, whose
+// watcher watches folder by folder: a save in it then reloads.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[test]
 fn watching_the_folder_again_watches_a_subfolder_made_unseen() {
@@ -838,8 +838,8 @@ fn on_reload_may_restart_with_a_new_callback() {
 }
 
 /// Starts hot reload on a folder holding the views `a.xaml` and `b.xaml`, with an `on_reload` that
-/// records each file it hears of and then calls `then` with the folder; reports both files due, runs
-/// the runner's hook twice, and returns the files recorded.
+/// records each file it hears of and then calls `then` with the folder; reports both files due,
+/// runs the runner's hook twice, and returns the files recorded.
 fn reload_a_and_b_then(then: impl Fn(&Path) + 'static) -> Vec<String> {
     let (_root, views) = folder(&[("views/a.xaml", &card(1)), ("views/b.xaml", &card(2))]);
     let watched = views.clone();
@@ -881,8 +881,8 @@ fn on_reload_restarting_hot_reload_ends_the_batch() {
 }
 
 // The registration `artic::run` makes, here through `testing::register`, makes the runner of an app
-// that started hot reload its owner: the service runs until the runner drops, then a file reported due
-// isn't loaded.
+// that started hot reload its owner: the service runs until the runner drops, then a file reported
+// due isn't loaded.
 #[test]
 fn a_registered_runner_ends_the_service_it_holds_when_dropped() {
     let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
