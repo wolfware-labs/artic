@@ -250,9 +250,9 @@ jobs:
           use_oidc: true
           fail_ci_if_error: false
 
-  # Every criterion bench (artic-core, artic-layout, artic-controls, artic-platform, artic-vello,
-  # artic, the XAML fixture app) runs once, in criterion's test mode. It times nothing: the job
-  # fails on a bench's own check or a panic, and speed is compared locally, base against branch.
+  # Every bench target in the workspace (`--bench '*'`, so a new bench needs no edit here) runs
+  # once, in criterion's test mode. It times nothing: the job fails on a bench's own check or a
+  # panic, and speed is compared locally, base against branch.
   # Lavapipe gives artic-vello's render bench an adapter; without one it skips and registers
   # nothing, so the job requires one.
   benches:
