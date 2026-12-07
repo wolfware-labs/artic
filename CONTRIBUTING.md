@@ -6,6 +6,7 @@ Everyone taking part in the project is expected to follow the [Code of Conduct](
 
 1. Install [rustup](https://rustup.rs).
 2. Clone the repository. The toolchain version is pinned in `rust-toolchain.toml`, and `rustup` installs it with `rustfmt` and `clippy` the first time you run `cargo` in the repo.
+   To make `git blame` skip the formatting-only commits listed in `.git-blame-ignore-revs`, run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once in your clone. The setting applies to every worktree of the clone, and in a branch started before the file existed `git blame` fails with `could not open object name list` until that branch is rebased onto `main`. To remove the setting, run `git config --unset blame.ignoreRevsFile`. GitHub's blame view reads the file by itself.
 3. Install the extra tools used below:
 
    ```sh
