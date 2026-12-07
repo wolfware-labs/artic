@@ -1,0 +1,57 @@
+name: Docs sync
+
+# When an issue closes in a way that changes what users read, this asks
+# artic-docs to file a docs issue for it. The receiver is artic-docs
+# .github/workflows/docs-sync.yml; scripts/lib/docs-issue.mjs there holds the
+# rule for which issues get one (by type label, close reason, who closed it).
+# The payload is the issue number alone, so no text an issue author wrote
+# travels in the dispatch. The receiver reads the issue itself and quotes its
+# title and label names, each as a code span; the title is the only text from
+# the issue's author it copies.
+on:
+  issues:
+    types: [closed, labeled]
+
+permissions: {}
+
+jobs:
+  dispatch:
+    # Sends a close as completed or with docs-workaround, and a docs-workaround
+    # label added after the close. A self-close by an author who is not on the
+    # team stops here, before the bot key loads, unless the issue has
+    # docs-workaround. This is a pre-filter for docsDecision in artic-docs'
+    # scripts/lib/docs-issue.mjs, whose doc comment holds the rule, the places
+    # it is written and the order a change to it merges in.
+    if: >-
+      (github.event.action == 'closed' &&
+      (github.event.issue.state_reason == 'completed' ||
+      contains(github.event.issue.labels.*.name, 'docs-workaround')) &&
+      (github.event.sender.login != github.event.issue.user.login ||
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association) ||
+      contains(github.event.issue.labels.*.name, 'docs-workaround'))) ||
+      (github.event.action == 'labeled' &&
+      github.event.label.name == 'docs-workaround' &&
+      github.event.issue.state == 'closed')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Same step as in roadmap-refresh.yml and docs-release.yml, copied on
+      # purpose: none of the three jobs checks out, so a local action does not
+      # fit, and a reusable workflow would change the two live senders, which
+      # run only from main. The artic-docs bot app is installed on artic-docs
+      # only. The token is scoped to it and expires with the job.
+      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        id: token
+        with:
+          client-id: ${{ vars.DOCS_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.DOCS_BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: artic-docs
+          permission-contents: write
+      - name: Ask artic-docs for a docs issue
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          OWNER: ${{ github.repository_owner }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: |
+          gh api "repos/$OWNER/artic-docs/dispatches" -f event_type=docs-needed -F "client_payload[number]=$NUMBER"
