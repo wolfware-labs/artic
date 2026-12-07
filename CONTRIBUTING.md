@@ -85,6 +85,8 @@ Reports from the issue forms also get `needs-triage` until a maintainer reviews 
 
 Issues are grouped into milestones. The "Depends on" line in an issue lists what has to land first.
 
+Closing an issue as completed asks artic-docs to file a docs issue for it, except for `type:infra`, `type:test` and `type:bug`. Add `docs-workaround` to an issue whose workaround or changed behavior users have to read about, before or after it closes. It then files a docs issue whether the issue closes as completed or as not planned (a bug included), though never when it closes as a duplicate. An issue closed by its own author files nothing unless the author is on the team, and `docs-workaround` files it anyway.
+
 ## Pull requests
 
 - Write the pull request title as a conventional commit (see below). Pull requests are squash merged, and the title becomes the commit on `main`.
