@@ -18,8 +18,9 @@ jobs:
     # docs-workaround (any close reason; the receiver refuses duplicates). A
     # docs-workaround label added after the issue closed counts too. A label
     # added before the close needs no second path: the closed event comes later.
-    # A self-close by an author who is not on the team is skipped here too, so
-    # an outsider's close never loads the bot key. The receiver's docsDecision
+    # A self-close by an author who is not on the team is skipped here too,
+    # unless the issue has docs-workaround, which only someone with triage
+    # access can add. The receiver's docsDecision
     # stays the full rule; change it, this condition and CONTRIBUTING.md
     # together.
     if: >-
