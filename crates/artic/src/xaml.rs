@@ -37,9 +37,14 @@ pub use artic_xaml_lang::Xaml;
 /// use artic::xaml::{Xaml, namespaces};
 ///
 /// let mut paths = crate_paths();
-/// for (krate, module) in [("artic_controls", "controls"), ("artic_core", "core"), ("artic_element", "element"),
-///   ("artic_layout", "layout"), ("artic_render", "render")] {
-///   paths.path(krate, &format!("::ui::{module}"));
+/// for (krate, module) in [
+///     ("artic_controls", "controls"),
+///     ("artic_core", "core"),
+///     ("artic_element", "element"),
+///     ("artic_layout", "layout"),
+///     ("artic_render", "render"),
+/// ] {
+///     paths.path(krate, &format!("::ui::{module}"));
 /// }
 /// const XAML: Extension = Extension::new(Xaml::EXTENSION);
 /// let xaml = Xaml::new(namespaces()).with_app_crate(env!("CARGO_PKG_NAME"));
@@ -80,14 +85,19 @@ pub fn compile_dir(
 /// let loader = Loader::new(namespaces())?;
 /// let mut sources = SourceMap::new();
 /// let text = r#"<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup" Padding="8">
-///   <TextBlock x:Name="title" Text="Welcome"/>
+///     <TextBlock x:Name="title" Text="Welcome"/>
 /// </Border>"#;
 /// let file = sources.add("card.xaml", text);
 /// let mut tree = UiTree::new();
-/// let view = loader.load(&mut tree, &sources, file).map_err(|diagnostics| diagnostics.render(&sources))?;
+/// let view = loader
+///     .load(&mut tree, &sources, file)
+///     .map_err(|diagnostics| diagnostics.render(&sources))?;
 /// assert!(tree.get_as::<Border>(view.root).is_some());
 /// let title = view.names.get("title").ok_or("the title")?;
-/// assert_eq!(tree.get_as::<TextBlock>(title).map(|block| block.text.get()), Some("Welcome".to_owned()));
+/// assert_eq!(
+///     tree.get_as::<TextBlock>(title).map(|block| block.text.get()),
+///     Some("Welcome".to_owned())
+/// );
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[cfg(feature = "xaml-runtime")]
@@ -213,12 +223,12 @@ macro_rules! __hot_reload {
 /// use artic::xaml::{hot_reload, namespaces};
 ///
 /// let app = artic::App::new(|tree| {
-///   hot_reload!(namespaces(), |tree, reload| {
-///     if let Ok(view) = reload.result {
-///       tree.free(view.root);
-///     }
-///   });
-///   artic::element::Application::new().build(tree)
+///     hot_reload!(namespaces(), |tree, reload| {
+///         if let Ok(view) = reload.result {
+///             tree.free(view.root);
+///         }
+///     });
+///     artic::element::Application::new().build(tree)
 /// });
 /// # drop(app);
 /// ```

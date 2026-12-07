@@ -21,7 +21,8 @@ use std::sync::atomic::AtomicBool;
 /// ```
 /// use artic_core::property::{Affects, Inheritance, PropertyKey};
 ///
-/// static FONT_SIZE: PropertyKey<f32> = PropertyKey::new("FontSize", Affects::LAYOUT, Inheritance::Replace);
+/// static FONT_SIZE: PropertyKey<f32> =
+///     PropertyKey::new("FontSize", Affects::LAYOUT, Inheritance::Replace);
 ///
 /// assert_eq!(FONT_SIZE.name(), "FontSize");
 /// assert!(FONT_SIZE.inherits());
@@ -32,7 +33,8 @@ use std::sync::atomic::AtomicBool;
 /// ```compile_fail,E0716
 /// use artic_core::property::{Affects, Inheritance, PropertyKey};
 ///
-/// const FONT_SIZE: PropertyKey<f32> = PropertyKey::new("FontSize", Affects::LAYOUT, Inheritance::Replace);
+/// const FONT_SIZE: PropertyKey<f32> =
+///     PropertyKey::new("FontSize", Affects::LAYOUT, Inheritance::Replace);
 ///
 /// let key: &'static PropertyKey<f32> = &FONT_SIZE;
 /// ```

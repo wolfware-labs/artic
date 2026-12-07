@@ -18,8 +18,8 @@ use std::ops::Range;
 ///
 /// let regular = TextStyle::new(FontFamily::default(), 14.0);
 /// let bold = TextStyle {
-///   weight: FontWeight::BOLD,
-///   ..regular.clone()
+///     weight: FontWeight::BOLD,
+///     ..regular.clone()
 /// };
 /// let mut text = StyledText::new();
 /// text.push("Hello, ", regular);

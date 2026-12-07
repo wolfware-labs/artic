@@ -12,9 +12,9 @@
 /// pub struct Button {}
 ///
 /// impl OverrideDefaults for Button {
-///   fn override_defaults(&self) {
-///     self.interaction.focusable.set_default(true);
-///   }
+///     fn override_defaults(&self) {
+///         self.interaction.focusable.set_default(true);
+///     }
 /// }
 /// ```
 pub trait OverrideDefaults {

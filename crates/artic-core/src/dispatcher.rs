@@ -15,13 +15,13 @@
 //! let runs = Rc::new(Cell::new(0));
 //! let runs_in_effect = Rc::clone(&runs);
 //! effect(move || {
-//!   count.get();
-//!   runs_in_effect.set(runs_in_effect.get() + 1);
+//!     count.get();
+//!     runs_in_effect.set(runs_in_effect.get() + 1);
 //! });
 //!
 //! Dispatcher::post_local(move || {
-//!   count.set(1);
-//!   count.set(2);
+//!     count.set(1);
+//!     count.set(2);
 //! });
 //! Dispatcher::run_pending();
 //! assert_eq!(runs.get(), 2, "one run on creation, one for the whole task");
@@ -150,9 +150,11 @@ impl Dispatcher {
     /// let _hook = Dispatcher::set_wake(|| {}).unwrap();
     /// let done = Arc::new(AtomicBool::new(false));
     /// let done_in_task = Arc::clone(&done);
-    /// std::thread::spawn(move || Dispatcher::post(move || done_in_task.store(true, Ordering::Relaxed)))
-    ///   .join()
-    ///   .unwrap();
+    /// std::thread::spawn(move || {
+    ///     Dispatcher::post(move || done_in_task.store(true, Ordering::Relaxed))
+    /// })
+    /// .join()
+    /// .unwrap();
     ///
     /// Dispatcher::run_pending();
     /// assert!(done.load(Ordering::Relaxed));

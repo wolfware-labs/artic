@@ -14,17 +14,17 @@ use crate::tree::NodeId;
 /// struct Percent(f32);
 ///
 /// impl FromStr for Percent {
-///   type Err = std::num::ParseFloatError;
+///     type Err = std::num::ParseFloatError;
 ///
-///   fn from_str(text: &str) -> Result<Percent, Self::Err> {
-///     text.trim_end_matches('%').parse().map(Percent)
-///   }
+///     fn from_str(text: &str) -> Result<Percent, Self::Err> {
+///         text.trim_end_matches('%').parse().map(Percent)
+///     }
 /// }
 ///
 /// impl ToRust for Percent {
-///   fn to_rust(&self, out: &mut RustExpr) {
-///     out.call(env!("CARGO_CRATE_NAME"), "Percent", &[&self.0]);
-///   }
+///     fn to_rust(&self, out: &mut RustExpr) {
+///         out.call(env!("CARGO_CRATE_NAME"), "Percent", &[&self.0]);
+///     }
 /// }
 ///
 /// artic_core::text_value!(Percent);

@@ -28,7 +28,10 @@ use builder::Builder;
 /// use artic_xaml::parse;
 ///
 /// let mut sources = SourceMap::new();
-/// let file = sources.add("view.xaml", r#"<Button xmlns="https://artic.rs/ui" Width="100">OK</Button>"#);
+/// let file = sources.add(
+///     "view.xaml",
+///     r#"<Button xmlns="https://artic.rs/ui" Width="100">OK</Button>"#,
+/// );
 /// let document = parse(&sources, file).expect("valid XAML");
 /// let XamlNode::Object { ty, members, .. } = &document.root else { unreachable!() };
 /// assert_eq!(ty.name, "Button");

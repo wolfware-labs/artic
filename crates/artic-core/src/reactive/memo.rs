@@ -105,9 +105,9 @@ impl<TValue> Memo<TValue> {
     ///
     /// let items = Signal::new(vec![3, 1, 2]);
     /// let sorted = Memo::new(move || {
-    ///   let mut items = items.get();
-    ///   items.sort();
-    ///   items
+    ///     let mut items = items.get();
+    ///     items.sort();
+    ///     items
     /// });
     /// assert_eq!(sorted.with(|sorted| sorted[0]), 1);
     /// ```

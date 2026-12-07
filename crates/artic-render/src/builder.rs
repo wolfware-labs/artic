@@ -17,7 +17,9 @@ use artic_layout::text::Paragraph;
 /// let card = RoundedRect::new(Rect::new(0.0, 0.0, 200.0, 100.0), CornerRadius::uniform(8.0));
 /// builder.fill(card, Color::rgb(255, 255, 255));
 /// builder.with_clip(card, |builder| {
-///   builder.with_opacity(0.5, |builder| builder.fill(Rect::new(0.0, 0.0, 200.0, 20.0), Color::rgb(0, 0, 0)));
+///     builder.with_opacity(0.5, |builder| {
+///         builder.fill(Rect::new(0.0, 0.0, 200.0, 20.0), Color::rgb(0, 0, 0))
+///     });
 /// });
 /// ```
 #[derive(Debug, Default)]
@@ -39,10 +41,10 @@ impl SceneBuilder {
     /// let mut builder = SceneBuilder::default();
     /// builder.fill(Rect::new(0.0, 0.0, 100.0, 40.0), Color::rgb(59, 130, 246));
     /// let triangle = Path::builder(Point::new(50.0, 0.0))
-    ///   .line_to(Point::new(100.0, 100.0))
-    ///   .line_to(Point::new(0.0, 100.0))
-    ///   .close()
-    ///   .build();
+    ///     .line_to(Point::new(100.0, 100.0))
+    ///     .line_to(Point::new(0.0, 100.0))
+    ///     .close()
+    ///     .build();
     /// builder.fill(triangle, Color::rgb(236, 72, 153));
     /// ```
     pub fn fill(&mut self, shape: impl Into<Shape>, brush: impl Into<Brush>) {
@@ -63,7 +65,11 @@ impl SceneBuilder {
     ///
     /// let mut builder = SceneBuilder::default();
     /// let card = RoundedRect::new(Rect::new(0.5, 0.5, 199.0, 99.0), CornerRadius::uniform(8.0));
-    /// builder.stroke(card, Color::rgb(203, 213, 225), Stroke::new(1.0).with_join(LineJoin::Round));
+    /// builder.stroke(
+    ///     card,
+    ///     Color::rgb(203, 213, 225),
+    ///     Stroke::new(1.0).with_join(LineJoin::Round),
+    /// );
     /// ```
     pub fn stroke(&mut self, shape: impl Into<Shape>, brush: impl Into<Brush>, stroke: Stroke) {
         self.commands.push(Command::Stroke {
@@ -85,7 +91,10 @@ impl SceneBuilder {
     ///
     /// let mut builder = SceneBuilder::default();
     /// let card = RoundedRect::new(Rect::new(0.0, 0.0, 200.0, 100.0), CornerRadius::uniform(8.0));
-    /// builder.box_shadow(card, BoxShadow::new(Point::new(0.0, 2.0), 8.0, Color::rgba(0, 0, 0, 64)));
+    /// builder.box_shadow(
+    ///     card,
+    ///     BoxShadow::new(Point::new(0.0, 2.0), 8.0, Color::rgba(0, 0, 0, 64)),
+    /// );
     /// builder.fill(card, Color::rgb(255, 255, 255));
     /// ```
     pub fn box_shadow(&mut self, rect: impl Into<RoundedRect>, shadow: BoxShadow) {
@@ -111,7 +120,11 @@ impl SceneBuilder {
     /// let paragraph = Paragraph::default();
     /// let mut builder = SceneBuilder::default();
     /// builder.text(&paragraph, Point::new(8.0, 8.0), Color::rgb(15, 23, 42));
-    /// builder.text(&paragraph, Point::new(8.0, 8.0), [Color::rgb(15, 23, 42), Color::rgb(220, 38, 38)]);
+    /// builder.text(
+    ///     &paragraph,
+    ///     Point::new(8.0, 8.0),
+    ///     [Color::rgb(15, 23, 42), Color::rgb(220, 38, 38)],
+    /// );
     /// ```
     pub fn text(&mut self, paragraph: &Paragraph, origin: Point, brushes: impl Into<TextBrushes>) {
         let brushes = brushes.into();
@@ -135,7 +148,7 @@ impl SceneBuilder {
     ///
     /// let mut builder = SceneBuilder::default();
     /// builder.with_transform(Transform::rotate(0.5), |builder| {
-    ///   builder.fill(Rect::new(0.0, 0.0, 10.0, 10.0), Color::rgb(0, 0, 0));
+    ///     builder.fill(Rect::new(0.0, 0.0, 10.0, 10.0), Color::rgb(0, 0, 0));
     /// });
     /// ```
     pub fn with_transform(&mut self, transform: Transform, draw: impl FnOnce(&mut SceneBuilder)) {
@@ -153,7 +166,7 @@ impl SceneBuilder {
     /// let mut builder = SceneBuilder::default();
     /// let card = RoundedRect::new(Rect::new(0.0, 0.0, 200.0, 100.0), CornerRadius::uniform(8.0));
     /// builder.with_clip(card, |builder| {
-    ///   builder.fill(Rect::new(0.0, 0.0, 200.0, 20.0), Color::rgb(59, 130, 246));
+    ///     builder.fill(Rect::new(0.0, 0.0, 200.0, 20.0), Color::rgb(59, 130, 246));
     /// });
     /// ```
     pub fn with_clip(&mut self, shape: impl Into<Shape>, draw: impl FnOnce(&mut SceneBuilder)) {
@@ -172,7 +185,7 @@ impl SceneBuilder {
     ///
     /// let mut builder = SceneBuilder::default();
     /// builder.with_opacity(0.5, |builder| {
-    ///   builder.fill(Rect::new(0.0, 0.0, 10.0, 10.0), Color::rgb(0, 0, 0));
+    ///     builder.fill(Rect::new(0.0, 0.0, 10.0, 10.0), Color::rgb(0, 0, 0));
     /// });
     /// ```
     pub fn with_opacity(&mut self, opacity: f32, draw: impl FnOnce(&mut SceneBuilder)) {

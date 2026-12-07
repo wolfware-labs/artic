@@ -20,7 +20,8 @@ use std::str::FromStr;
 /// use artic_layout::geometry::Point;
 /// use artic_render::{BoxShadow, Color};
 ///
-/// let shadow = BoxShadow::new(Point::new(0.0, 2.0), 8.0, Color::rgba(0, 0, 0, 64)).with_spread(2.0);
+/// let shadow =
+///     BoxShadow::new(Point::new(0.0, 2.0), 8.0, Color::rgba(0, 0, 0, 64)).with_spread(2.0);
 /// assert_eq!(shadow.spread, 2.0);
 /// ```
 #[derive(Debug, Clone, PartialEq)]

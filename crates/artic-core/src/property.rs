@@ -11,7 +11,8 @@
 //! use std::cell::Cell;
 //! use std::rc::Rc;
 //!
-//! static BACKGROUND: PropertyKey<&str> = PropertyKey::new("Background", Affects::RENDER, Inheritance::None);
+//! static BACKGROUND: PropertyKey<&str> =
+//!     PropertyKey::new("Background", Affects::RENDER, Inheritance::None);
 //!
 //! let background = Property::new(&BACKGROUND, "white");
 //! let painted = Rc::new(Cell::new(""));
@@ -133,7 +134,8 @@ pub enum Precedence {
 /// ```
 /// use artic_core::property::{Affects, Inheritance, Precedence, Property, PropertyKey};
 ///
-/// static WIDTH: PropertyKey<f64> = PropertyKey::new("Width", Affects::LAYOUT, Inheritance::None);
+/// static WIDTH: PropertyKey<f64> =
+///     PropertyKey::new("Width", Affects::LAYOUT, Inheritance::None);
 ///
 /// let width = Property::new(&WIDTH, 0.0);
 /// width.set_at(Precedence::StyleSetter, 50.0);
@@ -217,7 +219,8 @@ where
     /// ```
     /// use artic_core::property::{Affects, Inheritance, Precedence, Property, PropertyKey};
     ///
-    /// static WIDTH: PropertyKey<f64> = PropertyKey::new("Width", Affects::LAYOUT, Inheritance::None);
+    /// static WIDTH: PropertyKey<f64> =
+    ///     PropertyKey::new("Width", Affects::LAYOUT, Inheritance::None);
     ///
     /// let width = Property::new(&WIDTH, 0.0);
     /// assert_eq!(width.effective_source(), Precedence::Default);

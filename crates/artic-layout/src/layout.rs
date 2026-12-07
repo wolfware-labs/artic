@@ -566,11 +566,11 @@ impl<'a> Pass<'a> {
 /// struct Scaled;
 ///
 /// impl Layoutable for Scaled {
-///   fn measure(&self, cx: &mut MeasureCx<'_>, _available: Size) -> Size {
-///     Size::new(cx.scale(), cx.scale())
-///   }
+///     fn measure(&self, cx: &mut MeasureCx<'_>, _available: Size) -> Size {
+///         Size::new(cx.scale(), cx.scale())
+///     }
 ///
-///   fn arrange(&self, _cx: &mut ArrangeCx<'_>, _rect: Rect) {}
+///     fn arrange(&self, _cx: &mut ArrangeCx<'_>, _rect: Rect) {}
 /// }
 /// ```
 ///
@@ -580,12 +580,12 @@ impl<'a> Pass<'a> {
 /// struct Early;
 ///
 /// impl Layoutable for Early {
-///   fn measure(&self, cx: &mut MeasureCx<'_>, _available: Size) -> Size {
-///     cx.set_bounds(Rect::new(0.0, 0.0, 1.0, 1.0));
-///     Size::ZERO
-///   }
+///     fn measure(&self, cx: &mut MeasureCx<'_>, _available: Size) -> Size {
+///         cx.set_bounds(Rect::new(0.0, 0.0, 1.0, 1.0));
+///         Size::ZERO
+///     }
 ///
-///   fn arrange(&self, _cx: &mut ArrangeCx<'_>, _rect: Rect) {}
+///     fn arrange(&self, _cx: &mut ArrangeCx<'_>, _rect: Rect) {}
 /// }
 /// ```
 ///
@@ -595,12 +595,12 @@ impl<'a> Pass<'a> {
 /// struct Mixed;
 ///
 /// impl Layoutable for Mixed {
-///   fn measure(&self, cx: &mut MeasureCx<'_>, _available: Size) -> Size {
-///     cx.set_arranged(1_u32);
-///     Size::ZERO
-///   }
+///     fn measure(&self, cx: &mut MeasureCx<'_>, _available: Size) -> Size {
+///         cx.set_arranged(1_u32);
+///         Size::ZERO
+///     }
 ///
-///   fn arrange(&self, _cx: &mut ArrangeCx<'_>, _rect: Rect) {}
+///     fn arrange(&self, _cx: &mut ArrangeCx<'_>, _rect: Rect) {}
 /// }
 /// ```
 pub struct MeasureCx<'a> {
@@ -781,13 +781,13 @@ impl std::fmt::Debug for MeasureCx<'_> {
 /// struct Hairline;
 ///
 /// impl Layoutable for Hairline {
-///   fn measure(&self, _cx: &mut MeasureCx<'_>, _available: Size) -> Size {
-///     Size::ZERO
-///   }
+///     fn measure(&self, _cx: &mut MeasureCx<'_>, _available: Size) -> Size {
+///         Size::ZERO
+///     }
 ///
-///   fn arrange(&self, cx: &mut ArrangeCx<'_>, rect: Rect) {
-///     let _ = cx.snap(Rect::new(rect.x, rect.y, rect.width, 1.0 / cx.scale()));
-///   }
+///     fn arrange(&self, cx: &mut ArrangeCx<'_>, rect: Rect) {
+///         let _ = cx.snap(Rect::new(rect.x, rect.y, rect.width, 1.0 / cx.scale()));
+///     }
 /// }
 /// ```
 pub struct ArrangeCx<'a> {

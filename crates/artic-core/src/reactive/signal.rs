@@ -208,8 +208,8 @@ impl<TValue> Signal<TValue> {
     /// // A list whose readers only care about its length.
     /// let items = Signal::new(vec![1, 2]);
     /// items.update_with(|items| {
-    ///   items[0] = 10; // same length: nothing readers see changed
-    ///   Change::Hidden
+    ///     items[0] = 10; // same length: nothing readers see changed
+    ///     Change::Hidden
     /// });
     /// assert_eq!(items.get(), vec![10, 2]);
     /// ```

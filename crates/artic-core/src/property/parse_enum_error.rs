@@ -9,13 +9,13 @@
 /// use artic_core::property::ParseEnumError;
 ///
 /// let error = ParseEnumError {
-///   value: String::from("diagonal"),
-///   type_name: "Orientation",
-///   expected: &["Horizontal", "Vertical"],
+///     value: String::from("diagonal"),
+///     type_name: "Orientation",
+///     expected: &["Horizontal", "Vertical"],
 /// };
 /// assert_eq!(
-///   error.to_string(),
-///   "'diagonal' is not a valid Orientation; expected one of: Horizontal, Vertical"
+///     error.to_string(),
+///     "'diagonal' is not a valid Orientation; expected one of: Horizontal, Vertical"
 /// );
 /// ```
 #[derive(Debug, Clone, Eq, PartialEq, thiserror::Error)]

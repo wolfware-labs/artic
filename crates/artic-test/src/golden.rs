@@ -11,8 +11,9 @@
 //! use artic_test::{golden, scenes};
 //!
 //! fn box_shadow(renderer: &mut impl Renderer) {
-//!   let image = golden::render(renderer, &scenes::box_shadow(), scenes::SIZE, 1.0).expect("renders");
-//!   golden!("box_shadow").assert(&image);
+//!     let image =
+//!         golden::render(renderer, &scenes::box_shadow(), scenes::SIZE, 1.0).expect("renders");
+//!     golden!("box_shadow").assert(&image);
 //! }
 //! ```
 //!

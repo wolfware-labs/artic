@@ -91,8 +91,8 @@ fn not_text<V>(_text: &str, expected: &'static str) -> std::result::Result<V, Va
 ///
 /// #[derive(Debug, UiType)]
 /// struct Gauge {
-///   #[ui]
-///   reading: Property<Telemetry>,
+///     #[ui]
+///     reading: Property<Telemetry>,
 /// }
 /// ```
 #[diagnostic::on_unimplemented(
@@ -199,28 +199,28 @@ impl<V> PlainRoute<V> for AsObject where AsObject: Route<V> {}
 /// struct Telemetry;
 ///
 /// impl FromStr for Telemetry {
-///   type Err = Infallible;
+///     type Err = Infallible;
 ///
-///   fn from_str(_text: &str) -> Result<Self, Self::Err> {
-///     Ok(Telemetry)
-///   }
+///     fn from_str(_text: &str) -> Result<Self, Self::Err> {
+///         Ok(Telemetry)
+///     }
 /// }
 ///
 /// impl ToRust for Telemetry {
-///   fn to_rust(&self, out: &mut RustExpr) {
-///     out.raw("Telemetry");
-///   }
+///     fn to_rust(&self, out: &mut RustExpr) {
+///         out.raw("Telemetry");
+///     }
 /// }
 ///
 /// impl Written for Telemetry {
-///   type As = AsText;
-///   type FromObject = TakesObject;
+///     type As = AsText;
+///     type FromObject = TakesObject;
 /// }
 ///
 /// #[derive(Debug, UiType)]
 /// struct Gauge {
-///   #[ui]
-///   reading: Property<Telemetry>,
+///     #[ui]
+///     reading: Property<Telemetry>,
 /// }
 /// ```
 ///
@@ -236,22 +236,22 @@ impl<V> PlainRoute<V> for AsObject where AsObject: Route<V> {}
 /// struct Telemetry;
 ///
 /// impl FromStr for Telemetry {
-///   type Err = Infallible;
+///     type Err = Infallible;
 ///
-///   fn from_str(_text: &str) -> Result<Self, Self::Err> {
-///     Ok(Telemetry)
-///   }
+///     fn from_str(_text: &str) -> Result<Self, Self::Err> {
+///         Ok(Telemetry)
+///     }
 /// }
 ///
 /// impl ToRust for Telemetry {
-///   fn to_rust(&self, out: &mut RustExpr) {
-///     out.raw("Telemetry");
-///   }
+///     fn to_rust(&self, out: &mut RustExpr) {
+///         out.raw("Telemetry");
+///     }
 /// }
 ///
 /// impl Written for Telemetry {
-///   type As = AsText;
-///   type FromObject = TakesObject;
+///     type As = AsText;
+///     type FromObject = TakesObject;
 /// }
 ///
 /// #[derive(Debug, UiType)]
@@ -435,9 +435,9 @@ where
 /// struct Mine;
 ///
 /// trait Lookalike {
-///   fn literal_ops() -> Mine {
-///     Mine
-///   }
+///     fn literal_ops() -> Mine {
+///         Mine
+///     }
 /// }
 ///
 /// impl<T> Lookalike for T {}

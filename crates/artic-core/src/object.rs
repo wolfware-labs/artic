@@ -32,11 +32,11 @@ use std::fmt::Debug;
 ///
 /// #[derive(Debug)]
 /// struct Label {
-///   text: String,
+///     text: String,
 /// }
 ///
 /// impl Object for Label {
-///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
 /// }
 ///
 /// let mut tree = UiTree::new();
@@ -52,17 +52,18 @@ use std::fmt::Debug;
 /// use artic_core::property::{Affects, PropertyVisitor, Inheritance, Property, PropertyKey};
 /// use artic_core::tree::UiTree;
 ///
-/// static FONT_SIZE: PropertyKey<f32> = PropertyKey::new("FontSize", Affects::LAYOUT, Inheritance::Replace);
+/// static FONT_SIZE: PropertyKey<f32> =
+///     PropertyKey::new("FontSize", Affects::LAYOUT, Inheritance::Replace);
 ///
 /// #[derive(Debug)]
 /// struct TextBlock {
-///   font_size: Property<f32>,
+///     font_size: Property<f32>,
 /// }
 ///
 /// impl Object for TextBlock {
-///   fn visit_properties(&self, visitor: &mut PropertyVisitor<'_>) {
-///     visitor.visit(&self.font_size);
-///   }
+///     fn visit_properties(&self, visitor: &mut PropertyVisitor<'_>) {
+///         visitor.visit(&self.font_size);
+///     }
 /// }
 ///
 /// let font_size = Property::new(&FONT_SIZE, 12.0);

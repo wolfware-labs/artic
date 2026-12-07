@@ -63,7 +63,8 @@ impl CompileError {
     /// ```no_run
     /// # use artic_view_compiler::{CratePaths, Extension, compile_dir};
     /// # fn language() -> &'static dyn artic_view::Language { unimplemented!() }
-    /// compile_dir("src/views", Extension::new("ui"), language(), &CratePaths::new()).unwrap_or_else(|error| error.exit());
+    /// compile_dir("src/views", Extension::new("ui"), language(), &CratePaths::new())
+    ///     .unwrap_or_else(|error| error.exit());
     /// ```
     pub fn exit(self) -> ! {
         eprintln!("{self:?}");

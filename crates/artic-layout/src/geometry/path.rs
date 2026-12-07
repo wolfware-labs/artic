@@ -60,11 +60,11 @@ impl Path {
     /// use artic_layout::geometry::{FillRule, Path, Point};
     ///
     /// let triangle = Path::builder(Point::new(50.0, 0.0))
-    ///   .line_to(Point::new(100.0, 100.0))
-    ///   .line_to(Point::new(0.0, 100.0))
-    ///   .close()
-    ///   .fill_rule(FillRule::NonZero)
-    ///   .build();
+    ///     .line_to(Point::new(100.0, 100.0))
+    ///     .line_to(Point::new(0.0, 100.0))
+    ///     .close()
+    ///     .fill_rule(FillRule::NonZero)
+    ///     .build();
     /// assert_eq!(triangle.elements().len(), 4);
     /// ```
     #[must_use]

@@ -17,11 +17,12 @@ impl Diagnostic {
     ///
     /// let mut sources = SourceMap::new();
     /// let file = sources.add("view.ui", "<Button Foo=\"1\"/>");
-    /// let diagnostic = Diagnostic::error(Span::new(file, 8, 11), "unknown property 'Foo' on Button");
+    /// let diagnostic =
+    ///     Diagnostic::error(Span::new(file, 8, 11), "unknown property 'Foo' on Button");
     /// assert_eq!(
-    ///   diagnostic.render(&sources),
-    ///   "view.ui:1:9: error: unknown property 'Foo' on Button\n\
-    ///    1 | <Button Foo=\"1\"/>\n  |         ^^^"
+    ///     diagnostic.render(&sources),
+    ///     "view.ui:1:9: error: unknown property 'Foo' on Button\n\
+    ///       1 | <Button Foo=\"1\"/>\n  |         ^^^"
     /// );
     /// ```
     #[must_use]

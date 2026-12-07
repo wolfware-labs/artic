@@ -110,8 +110,8 @@ use syn::{DeriveInput, parse_macro_input};
 /// # use artic_macros::UiType;
 /// #[derive(Debug, UiType)]
 /// struct Card {
-///   #[ui(default = 1.0)]
-///   width: Property<f32>,
+///     #[ui(default = 1.0)]
+///     width: Property<f32>,
 /// }
 ///
 /// let mut tree = UiTree::new();
@@ -189,7 +189,7 @@ pub fn derive_ui_enum(input: TokenStream) -> TokenStream {
 /// #[element]
 /// #[derive(Debug)]
 /// pub struct Border {
-///   #[ui(content)] pub child: Child,
+///     #[ui(content)] pub child: Child,
 /// }
 ///
 /// impl ElementImpl for Border { /* measure_override, render, … */ }
@@ -245,7 +245,7 @@ pub fn element(attribute: TokenStream, item: TokenStream) -> TokenStream {
 /// #[ui_class("login.ui")]
 /// #[derive(Debug)]
 /// pub struct LoginView {
-///   attempts: u32,
+///     attempts: u32,
 /// }
 ///
 /// let login: Handle<LoginView> = LoginView::create(&mut tree);

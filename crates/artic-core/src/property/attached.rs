@@ -21,7 +21,8 @@ use std::fmt::{Debug, Formatter, Result};
 /// ```
 /// use artic_core::property::{Affects, AttachedKey, Inheritance};
 ///
-/// static ROW: AttachedKey<usize> = AttachedKey::new("Row", Affects::LAYOUT, Inheritance::None, || 0);
+/// static ROW: AttachedKey<usize> =
+///     AttachedKey::new("Row", Affects::LAYOUT, Inheritance::None, || 0);
 ///
 /// assert_eq!(ROW.key().name(), "Row");
 /// assert_eq!(ROW.default_value(), 0);
@@ -32,7 +33,8 @@ use std::fmt::{Debug, Formatter, Result};
 /// ```compile_fail,E0716
 /// use artic_core::property::{Affects, AttachedKey, Inheritance};
 ///
-/// const ROW: AttachedKey<usize> = AttachedKey::new("Row", Affects::LAYOUT, Inheritance::None, || 0);
+/// const ROW: AttachedKey<usize> =
+///     AttachedKey::new("Row", Affects::LAYOUT, Inheritance::None, || 0);
 ///
 /// let key: &'static AttachedKey<usize> = &ROW;
 /// ```

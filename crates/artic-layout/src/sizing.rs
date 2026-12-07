@@ -109,10 +109,14 @@ fn limits(explicit: Option<f32>, min: f32, max: f32) -> (f32, f32) {
 /// use artic_layout::geometry::{Size, Thickness};
 /// use artic_layout::{Sizing, measure_with};
 ///
-/// let sizing = Sizing { margin: Thickness::uniform(10.0), width: Some(100.0), ..Sizing::default() };
+/// let sizing = Sizing {
+///     margin: Thickness::uniform(10.0),
+///     width: Some(100.0),
+///     ..Sizing::default()
+/// };
 /// let desired = measure_with(&sizing, Size::new(400.0, 300.0), |available| {
-///   assert_eq!(available, Size::new(100.0, 280.0));
-///   Size::new(60.0, 20.0)
+///     assert_eq!(available, Size::new(100.0, 280.0));
+///     Size::new(60.0, 20.0)
 /// });
 /// assert_eq!(desired, Size::new(120.0, 40.0));
 /// ```
@@ -156,10 +160,10 @@ pub fn measure_with(sizing: &Sizing, available: Size, inner: impl FnOnce(Size) -
 /// use artic_layout::{HorizontalAlignment, Sizing, VerticalAlignment, arrange_with};
 ///
 /// let sizing = Sizing {
-///   margin: Thickness::uniform(10.0),
-///   horizontal: HorizontalAlignment::Center,
-///   vertical: VerticalAlignment::Top,
-///   ..Sizing::default()
+///     margin: Thickness::uniform(10.0),
+///     horizontal: HorizontalAlignment::Center,
+///     vertical: VerticalAlignment::Top,
+///     ..Sizing::default()
 /// };
 /// let inner = arrange_with(&sizing, Rect::new(0.0, 0.0, 400.0, 300.0), Size::new(120.0, 40.0));
 /// assert_eq!(inner, Rect::new(150.0, 10.0, 100.0, 20.0));

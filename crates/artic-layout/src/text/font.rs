@@ -18,8 +18,8 @@ use std::sync::Arc;
 ///
 /// let family: FontFamily = "'Segoe UI', sans-serif".parse().unwrap();
 /// assert_eq!(
-///   family.names(),
-///   [FamilyName::named("Segoe UI"), FamilyName::Generic(GenericFamily::SansSerif)]
+///     family.names(),
+///     [FamilyName::named("Segoe UI"), FamilyName::Generic(GenericFamily::SansSerif)]
 /// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

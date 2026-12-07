@@ -87,10 +87,10 @@
 //!
 //! let view = Scope::new_root();
 //! view.run(|| {
-//!   effect(move || {
-//!     theme.get();
-//!     border_updates_in_effect.set(border_updates_in_effect.get() + 1);
-//!   });
+//!     effect(move || {
+//!         theme.get();
+//!         border_updates_in_effect.set(border_updates_in_effect.get() + 1);
+//!     });
 //! });
 //!
 //! view.dispose();
@@ -195,13 +195,13 @@ pub fn flush_effects() {
 /// let runs = Rc::new(Cell::new(0));
 /// let runs_in_effect = Rc::clone(&runs);
 /// effect(move || {
-///   runs_in_effect.set(runs_in_effect.get() + 1);
-///   format!("{} {}", first.get(), last.get());
+///     runs_in_effect.set(runs_in_effect.get() + 1);
+///     format!("{} {}", first.get(), last.get());
 /// });
 ///
 /// batch(|| {
-///   first.set(String::from("Augusta Ada"));
-///   last.set(String::from("King"));
+///     first.set(String::from("Augusta Ada"));
+///     last.set(String::from("King"));
 /// });
 /// assert_eq!(runs.get(), 2, "one run on creation, one for the whole batch");
 /// ```

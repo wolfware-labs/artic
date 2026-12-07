@@ -57,11 +57,11 @@ use linkme::distributed_slice;
 /// #[derive(Debug)]
 /// struct Gauge;
 /// impl Object for Gauge {
-///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
 /// }
 ///
 /// static GAUGE: TypeInfo = TypeInfo::node("Gauge", "my_app::views::Gauge", is_a::<Gauge>)
-///   .with_new(|tree: &mut UiTree| -> NodeId { tree.alloc(Box::new(Gauge)) });
+///     .with_new(|tree: &mut UiTree| -> NodeId { tree.alloc(Box::new(Gauge)) });
 ///
 /// artic_registry::register_type!(GAUGE);
 ///
@@ -103,11 +103,11 @@ pub static UI_TYPES: [&'static TypeInfo];
 /// #[derive(Debug)]
 /// struct Dial;
 /// impl Object for Dial {
-///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
 /// }
 ///
 /// static DIAL: TypeInfo = TypeInfo::node("Dial", "my_app::views::Dial", is_a::<Dial>)
-///   .with_new(|tree: &mut UiTree| -> NodeId { tree.alloc(Box::new(Dial)) });
+///     .with_new(|tree: &mut UiTree| -> NodeId { tree.alloc(Box::new(Dial)) });
 ///
 /// artic_registry::register_type!(DIAL);
 ///

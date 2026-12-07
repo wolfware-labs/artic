@@ -42,8 +42,8 @@ pub struct Label {
 /// let mut sources = SourceMap::new();
 /// let file = sources.add("view.ui", "<Button Foo=\"1\"/>");
 /// let diagnostic = Diagnostic::error(Span::new(file, 8, 11), "unknown property 'Foo' on Button")
-///   .with_label("not a property of Button")
-///   .with_help("remove the attribute, or check its spelling");
+///     .with_label("not a property of Button")
+///     .with_help("remove the attribute, or check its spelling");
 /// assert_eq!(diagnostic.message, "unknown property 'Foo' on Button");
 /// ```
 #[derive(Debug, Clone, Eq, PartialEq)]

@@ -90,7 +90,7 @@ use std::hash::{BuildHasherDefault, DefaultHasher};
 /// #[derive(Debug)]
 /// struct Label(&'static str);
 /// impl Object for Label {
-///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
 /// }
 ///
 /// let mut tree = UiTree::new();
@@ -260,7 +260,7 @@ impl UiTree {
     /// #[derive(Debug)]
     /// struct Label;
     /// impl Object for Label {
-    ///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
     /// }
     ///
     /// let mut tree = UiTree::new();
@@ -353,13 +353,13 @@ impl UiTree {
     /// #[derive(Debug)]
     /// struct Label(&'static str);
     /// impl Object for Label {
-    ///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
     /// }
     ///
     /// #[derive(Debug)]
     /// struct Button;
     /// impl Object for Button {
-    ///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
     /// }
     ///
     /// let mut tree = UiTree::new();
@@ -425,14 +425,14 @@ impl UiTree {
     /// #[derive(Debug)]
     /// struct Counter(u32);
     /// impl Object for Counter {
-    ///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
     /// }
     ///
     /// let mut tree = UiTree::new();
     /// let id = tree.alloc(Box::new(Counter(0)));
     ///
     /// if let Some(counter) = tree.get_as_mut::<Counter>(id) {
-    ///   counter.0 += 1;
+    ///     counter.0 += 1;
     /// }
     /// assert_eq!(tree.get_as::<Counter>(id).map(|counter| counter.0), Some(1));
     /// ```
@@ -518,7 +518,7 @@ impl UiTree {
     /// #[derive(Debug)]
     /// struct Label;
     /// impl Object for Label {
-    ///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
     /// }
     ///
     /// let mut tree = UiTree::new();
@@ -561,7 +561,7 @@ impl UiTree {
     /// #[derive(Debug)]
     /// struct Stack;
     /// impl Object for Stack {
-    ///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
     /// }
     ///
     /// let mut tree = UiTree::new();
@@ -724,7 +724,7 @@ impl UiTree {
     /// #[derive(Debug)]
     /// struct Stack;
     /// impl Object for Stack {
-    ///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
     /// }
     ///
     /// let mut tree = UiTree::new();
@@ -772,7 +772,7 @@ impl UiTree {
     /// #[derive(Debug)]
     /// struct Panel;
     /// impl Object for Panel {
-    ///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
     /// }
     ///
     /// let mut tree = UiTree::new();
@@ -808,10 +808,10 @@ impl UiTree {
     ///
     /// #[derive(Debug)]
     /// struct Stop {
-    ///   offset: f32,
+    ///     offset: f32,
     /// }
     /// impl Object for Stop {
-    ///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
     /// }
     ///
     /// let mut tree = UiTree::new();
@@ -1036,12 +1036,13 @@ impl UiTree {
     /// use artic_core::property::{Affects, PropertyVisitor, AttachedKey, Inheritance, Precedence};
     /// use artic_core::tree::UiTree;
     ///
-    /// static ROW: AttachedKey<usize> = AttachedKey::new("Row", Affects::LAYOUT, Inheritance::None, || 0);
+    /// static ROW: AttachedKey<usize> =
+    ///     AttachedKey::new("Row", Affects::LAYOUT, Inheritance::None, || 0);
     ///
     /// #[derive(Debug)]
     /// struct Button;
     /// impl Object for Button {
-    ///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
     /// }
     ///
     /// let mut tree = UiTree::new();
@@ -1087,26 +1088,32 @@ impl UiTree {
     ///
     /// ```
     /// use artic_core::Object;
-    /// use artic_core::property::{Affects, Inheritance, Precedence, Property, PropertyKey, PropertyVisitor};
+    /// use artic_core::property::{
+    ///     Affects, Inheritance, Precedence, Property, PropertyKey, PropertyVisitor,
+    /// };
     /// use artic_core::tree::UiTree;
     ///
-    /// static WIDTH: PropertyKey<f32> = PropertyKey::new("Width", Affects::LAYOUT, Inheritance::None);
-    /// static HEIGHT: PropertyKey<f32> = PropertyKey::new("Height", Affects::LAYOUT, Inheritance::None);
+    /// static WIDTH: PropertyKey<f32> =
+    ///     PropertyKey::new("Width", Affects::LAYOUT, Inheritance::None);
+    /// static HEIGHT: PropertyKey<f32> =
+    ///     PropertyKey::new("Height", Affects::LAYOUT, Inheritance::None);
     ///
     /// #[derive(Debug)]
     /// struct Panel {
-    ///   width: Property<f32>,
+    ///     width: Property<f32>,
     /// }
     /// impl Object for Panel {
-    ///   fn visit_properties(&self, visitor: &mut PropertyVisitor<'_>) {
-    ///     visitor.visit(&self.width);
-    ///   }
+    ///     fn visit_properties(&self, visitor: &mut PropertyVisitor<'_>) {
+    ///         visitor.visit(&self.width);
+    ///     }
     /// }
     ///
     /// let mut tree = UiTree::new();
     /// let panel = tree.alloc(Box::new(Panel { width: Property::new(&WIDTH, 0.0) }));
     ///
-    /// tree.property(panel, &WIDTH).expect("a field of that kind").set_at(Precedence::Local, 120.0);
+    /// tree.property(panel, &WIDTH)
+    ///     .expect("a field of that kind")
+    ///     .set_at(Precedence::Local, 120.0);
     /// assert_eq!(tree.get_as::<Panel>(panel).map(|panel| panel.width.get()), Some(120.0));
     /// assert!(tree.property(panel, &HEIGHT).is_none());
     /// ```
