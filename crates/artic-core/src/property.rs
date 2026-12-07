@@ -134,8 +134,7 @@ pub enum Precedence {
 /// ```
 /// use artic_core::property::{Affects, Inheritance, Precedence, Property, PropertyKey};
 ///
-/// static WIDTH: PropertyKey<f64> =
-///     PropertyKey::new("Width", Affects::LAYOUT, Inheritance::None);
+/// static WIDTH: PropertyKey<f64> = PropertyKey::new("Width", Affects::LAYOUT, Inheritance::None);
 ///
 /// let width = Property::new(&WIDTH, 0.0);
 /// width.set_at(Precedence::StyleSetter, 50.0);
