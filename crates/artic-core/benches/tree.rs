@@ -7,8 +7,8 @@
 //   cargo bench -p artic-core --bench tree -- --save-baseline main
 //   cargo bench -p artic-core --bench tree -- --baseline main
 //
-// The write bench checks, inside its closure, that its writes reached every node: under CodSpeed
-// each bench runs in a process of its own.
+// The write bench checks, inside its closure, that its writes reached every node: a run filtered
+// to other benches never runs the writes, so a check after `bench_function` would fail it.
 
 use artic_core::Object;
 use artic_core::property::{Affects, Inheritance, Property, PropertyKey, PropertyVisitor, inherit};
