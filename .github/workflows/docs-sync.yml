@@ -14,21 +14,12 @@ permissions: {}
 
 jobs:
   dispatch:
-    # A close counts when the issue was completed, or when it carries
-    # docs-workaround (any close reason; the receiver refuses duplicates). A
-    # self-close by an author who is not on the team stops here, before the
-    # bot key loads, unless the issue has docs-workaround (only someone with
-    # triage access can add it). A docs-workaround label added after the issue
-    # closed counts too, whoever closed it. A label added before the close
-    # needs no second path: the closed event comes later.
-    #
-    # This condition must pass every issue that artic-docs' docsDecision
-    # (scripts/lib/docs-issue.mjs) files, since a close it stops is never
-    # filed. The rule is also written out in the artic-docs README ("Docs
-    # issues for closed framework issues") and in CONTRIBUTING.md ("Issues and
-    # labels"): change all four together. A change that loosens the rule
-    # merges here first, then in artic-docs; one that tightens it merges in
-    # artic-docs first.
+    # Sends a close as completed or with docs-workaround, and a docs-workaround
+    # label added after the close. A self-close by an author who is not on the
+    # team stops here, before the bot key loads, unless the issue has
+    # docs-workaround. This is a pre-filter for docsDecision in artic-docs'
+    # scripts/lib/docs-issue.mjs, whose doc comment holds the rule, the places
+    # it is written and the order a change to it merges in.
     if: >-
       (github.event.action == 'closed' &&
       (github.event.issue.state_reason == 'completed' ||
