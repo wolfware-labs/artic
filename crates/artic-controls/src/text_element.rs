@@ -12,12 +12,12 @@ use artic_render::{Brush, Color};
 #[ui(attached(name = "FontWeight", ty = FontWeight, affects = layout, target = any, inherits))]
 #[ui(attached(name = "FontStyle", ty = FontStyle, affects = layout, target = any, inherits))]
 #[ui(attached(
-  name = "Foreground",
-  ty = Brush,
-  default = Brush::from(Color::rgb(0, 0, 0)),
-  affects = render,
-  target = any,
-  inherits
+    name = "Foreground",
+    ty = Brush,
+    default = Brush::from(Color::rgb(0, 0, 0)),
+    affects = render,
+    target = any,
+    inherits
 ))]
 pub struct TextElement;
 

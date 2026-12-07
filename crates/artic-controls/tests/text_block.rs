@@ -605,22 +605,22 @@ fn trimmings() -> impl Strategy<Value = TextTrimming> {
 }
 
 proptest! {
-  // Layout's invariants hold for random text, sizes, scales and modes. Containment is off: text may
-  // overflow its box.
-  #[test]
-  fn textblock_invariants_hold(
-    text in "[a-z /]{0,40}",
-    wrapping in wrappings(),
-    trimming in trimmings(),
-    available in strategy::available(),
-    scale in strategy::scale(),
-  ) {
-    let mut layout = Headless::new();
-    let block = text_block(&text);
-    block.text_wrapping.set(wrapping);
-    block.text_trimming.set(trimming);
-    let root = layout.add("text", block);
+    // Layout's invariants hold for random text, sizes, scales and modes. Containment is off: text may
+    // overflow its box.
+    #[test]
+    fn textblock_invariants_hold(
+        text in "[a-z /]{0,40}",
+        wrapping in wrappings(),
+        trimming in trimmings(),
+        available in strategy::available(),
+        scale in strategy::scale(),
+    ) {
+        let mut layout = Headless::new();
+        let block = text_block(&text);
+        block.text_wrapping.set(wrapping);
+        block.text_trimming.set(trimming);
+        let root = layout.add("text", block);
 
-    Invariants::default().assert(&mut layout, root, available, scale);
-  }
+        Invariants::default().assert(&mut layout, root, available, scale);
+    }
 }

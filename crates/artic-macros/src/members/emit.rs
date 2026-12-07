@@ -516,8 +516,8 @@ pub(crate) mod tests {
                 TokenTree::Ident(ident) if ident == "access" => {
                     out.push(TokenTree::Ident(ident));
                     trees.next_if(
-            |next| matches!(next, TokenTree::Punct(punct) if punct.as_char() == '!' && punct.spacing() == Spacing::Alone),
-          );
+                        |next| matches!(next, TokenTree::Punct(punct) if punct.as_char() == '!' && punct.spacing() == Spacing::Alone),
+                    );
                 }
                 other => out.push(other),
             }

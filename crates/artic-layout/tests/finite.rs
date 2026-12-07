@@ -43,23 +43,23 @@ fn vertical() -> impl Strategy<Value = VerticalAlignment> {
 }
 
 proptest! {
-  // Snapping, deflating by margins and arranging with any alignment never produce an infinity
-  // from finite values.
-  #[test]
-  fn geometry_stays_finite(
-    rect in huge_rect(),
-    side in 0.0f32..f32::MAX,
-    scale in prop::sample::select(vec![1.0f32, 1.25, 2.0, 3.0]),
-    horizontal in horizontal(),
-    vertical in vertical(),
-  ) {
-    let margin = Thickness::uniform(side);
-    prop_assert!(finite(rect.snap(scale)), "snap");
-    prop_assert!(finite(rect.deflate(margin)), "deflate");
-    let sizing = Sizing { margin, horizontal, vertical, ..Sizing::default() };
-    let desired = Size::new(rect.width, rect.height);
-    prop_assert!(finite(arrange_with(&sizing, rect, desired)), "arrange_with");
-  }
+    // Snapping, deflating by margins and arranging with any alignment never produce an infinity
+    // from finite values.
+    #[test]
+    fn geometry_stays_finite(
+        rect in huge_rect(),
+        side in 0.0f32..f32::MAX,
+        scale in prop::sample::select(vec![1.0f32, 1.25, 2.0, 3.0]),
+        horizontal in horizontal(),
+        vertical in vertical(),
+    ) {
+        let margin = Thickness::uniform(side);
+        prop_assert!(finite(rect.snap(scale)), "snap");
+        prop_assert!(finite(rect.deflate(margin)), "deflate");
+        let sizing = Sizing { margin, horizontal, vertical, ..Sizing::default() };
+        let desired = Size::new(rect.width, rect.height);
+        prop_assert!(finite(arrange_with(&sizing, rect, desired)), "arrange_with");
+    }
 }
 
 // An infinite available axis stays infinite through the margin, so the content may take what it

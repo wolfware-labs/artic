@@ -23,15 +23,15 @@ fn parse<T: FromStr<Err: Debug>>(text: &str) -> T {
 // Checks that `$value` writes `$expected`, compared as parsed Rust, and that `$expected`
 // compiled here equals `$value`.
 macro_rules! assert_writes {
-  ($value:expr => $($expected:tt)+) => {{
-    let value = $value;
-    let mut out = RustExpr::new();
-    value.to_rust(&mut out);
-    let written: syn::Expr = syn::parse_str(out.as_str()).expect("to_rust writes an expression");
-    let expected: syn::Expr = syn::parse_quote!($($expected)+);
-    assert_eq!(written, expected);
-    assert_eq!($($expected)+, value);
-  }};
+    ($value:expr => $($expected:tt)+) => {{
+        let value = $value;
+        let mut out = RustExpr::new();
+        value.to_rust(&mut out);
+        let written: syn::Expr = syn::parse_str(out.as_str()).expect("to_rust writes an expression");
+        let expected: syn::Expr = syn::parse_quote!($($expected)+);
+        assert_eq!(written, expected);
+        assert_eq!($($expected)+, value);
+    }};
 }
 
 // Numbers and NonZero integers compile to the values they were written from.
@@ -147,10 +147,10 @@ fn radial_gradient() {
 #[test]
 fn box_shadow() {
     assert_writes!(parse::<BoxShadow>("2 4 8 1 #80000000") => ::artic_render::BoxShadow::new(
-    ::artic_layout::Point::new(2.0_f32, 4.0_f32),
-    8.0_f32,
-    ::artic_render::Color::rgba(0_u8, 0_u8, 0_u8, 128_u8)
-  ).with_spread(1.0_f32));
+        ::artic_layout::Point::new(2.0_f32, 4.0_f32),
+        8.0_f32,
+        ::artic_render::Color::rgba(0_u8, 0_u8, 0_u8, 128_u8)
+    ).with_spread(1.0_f32));
 }
 
 // Classes write the list `From` takes; none write `default`.

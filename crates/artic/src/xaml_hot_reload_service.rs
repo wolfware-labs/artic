@@ -65,11 +65,11 @@ static NEXT_SERVICE: AtomicU64 = AtomicU64::new(0);
 type OnReload = Box<dyn FnMut(&mut UiTree, Reload)>;
 
 thread_local! {
-  /// The UI thread's service, from the last [`start_service`].
-  static SERVICE: RefCell<Option<Service>> = const { RefCell::new(None) };
-  /// Whether [`start_service`] ran on the UI thread since a runner last registered there, or since
-  /// a runner's after-drain hook last ran: the app being built started hot reload.
-  static STARTED: Cell<bool> = const { Cell::new(false) };
+    /// The UI thread's service, from the last [`start_service`].
+    static SERVICE: RefCell<Option<Service>> = const { RefCell::new(None) };
+    /// Whether [`start_service`] ran on the UI thread since a runner last registered there, or since
+    /// a runner's after-drain hook last ran: the app being built started hot reload.
+    static STARTED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Puts the service watching `dir` on the current thread, in place of the last one, or none when

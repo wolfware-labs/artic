@@ -37,9 +37,9 @@ pub enum GoldenError {
     },
     /// The image and the golden differ in size.
     #[error(
-    "the image is {}×{} but the golden is {}×{}; the image is at {}",
-    found.0, found.1, expected.0, expected.1, actual.display()
-  )]
+        "the image is {}×{} but the golden is {}×{}; the image is at {}",
+        found.0, found.1, expected.0, expected.1, actual.display()
+    )]
     Size {
         /// The golden's width and height.
         expected: (u32, u32),
@@ -50,9 +50,9 @@ pub enum GoldenError {
     },
     /// More pixels differ than the tolerance allows.
     #[error(
-    "{differing} pixels differ and {allowed} may; the image is at {} and its differences at {}",
-    actual.display(), diff.display()
-  )]
+        "{differing} pixels differ and {allowed} may; the image is at {} and its differences at {}",
+        actual.display(), diff.display()
+    )]
     Pixels {
         /// How many pixels differ.
         differing: usize,

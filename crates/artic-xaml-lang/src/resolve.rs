@@ -119,11 +119,11 @@ fn unknown<'a>(
     };
     if crates.into_iter().any(|krate| krate == app) {
         diagnostic
-      .with_help(format!(
-        "a type defined in `{app}` doesn't exist yet when its build script runs: move `{}` to a library crate and add that crate to `[build-dependencies]`",
-        ty.name
-      ))
-      .into()
+            .with_help(format!(
+                "a type defined in `{app}` doesn't exist yet when its build script runs: move `{}` to a library crate and add that crate to `[build-dependencies]`",
+                ty.name
+            ))
+            .into()
     } else {
         diagnostic.into()
     }

@@ -9,30 +9,30 @@ use std::collections::BTreeSet;
 
 /// Imports each `crate::{names}` in a module named after the crate, and lists the paths.
 macro_rules! reachable {
-  ($($krate:ident::{$($name:ident),* $(,)?}),* $(,)?) => {
-    $(
-      #[allow(unused_imports, non_snake_case, reason = "the imports only check that each path resolves")]
-      mod $krate {
-        use ::$krate::{$($name),*};
-      }
-    )*
+    ($($krate:ident::{$($name:ident),* $(,)?}),* $(,)?) => {
+        $(
+            #[allow(unused_imports, non_snake_case, reason = "the imports only check that each path resolves")]
+            mod $krate {
+                use ::$krate::{$($name),*};
+            }
+        )*
 
-    /// Every `(crate, name)` listed above.
-    const REACHABLE: &[(&str, &str)] = &[$($((stringify!($krate), stringify!($name)),)*)*];
-  };
+        /// Every `(crate, name)` listed above.
+        const REACHABLE: &[(&str, &str)] = &[$($((stringify!($krate), stringify!($name)),)*)*];
+    };
 }
 
 reachable!(
-  artic_controls::{Bold, Border, Italic, PanelMethods, Run, StackPanel, TextBlock, TextElement, TextFormatMethods, UserControl},
-  artic_element::{
-    AppearanceMethods, Application, Chrome, Classes, Cursor, Desktop, IdentityMethods, InteractionMethods,
-    LayoutMethods, SizeToContent, Surface, Visibility,
-  },
-  artic_layout::{
-    CornerRadius, FontFamily, FontStyle, FontWeight, HorizontalAlignment, Orientation, RelativePoint, RelativeScalar,
-    TextAlignment, TextTrimming, TextWrapping, Thickness, Transform, VerticalAlignment,
-  },
-  artic_render::{BoxShadow, Brush, Color, GradientStop, LinearGradientBrush, RadialGradientBrush, SolidColorBrush},
+    artic_controls::{Bold, Border, Italic, PanelMethods, Run, StackPanel, TextBlock, TextElement, TextFormatMethods, UserControl},
+    artic_element::{
+        AppearanceMethods, Application, Chrome, Classes, Cursor, Desktop, IdentityMethods, InteractionMethods,
+        LayoutMethods, SizeToContent, Surface, Visibility,
+    },
+    artic_layout::{
+        CornerRadius, FontFamily, FontStyle, FontWeight, HorizontalAlignment, Orientation, RelativePoint, RelativeScalar,
+        TextAlignment, TextTrimming, TextWrapping, Thickness, Transform, VerticalAlignment,
+    },
+    artic_render::{BoxShadow, Brush, Color, GradientStop, LinearGradientBrush, RadialGradientBrush, SolidColorBrush},
 );
 
 /// Value types every crate reaches without a path: the standard library's.

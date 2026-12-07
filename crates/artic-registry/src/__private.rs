@@ -515,18 +515,18 @@ pub use crate::__access as access;
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __from_view {
-  ($view:ty, $code_type:ty) => {
-    ::core::option::Option::Some({
-      fn from_view(
-        tree: &mut $crate::__private::UiTree,
-        lookup: &dyn ::core::ops::Fn(&str) -> ::core::option::Option<$crate::__private::NodeId>,
-      ) -> ::core::result::Result<$crate::__private::NodeId, ::std::vec::Vec<$crate::ViewError>> {
-        let ui = <$view>::from_nodes(tree, lookup)?;
-        ::core::result::Result::Ok(tree.alloc(::std::boxed::Box::new(<$code_type>::new(ui))))
-      }
-      from_view as $crate::FromView
-    })
-  };
+    ($view:ty, $code_type:ty) => {
+        ::core::option::Option::Some({
+            fn from_view(
+                tree: &mut $crate::__private::UiTree,
+                lookup: &dyn ::core::ops::Fn(&str) -> ::core::option::Option<$crate::__private::NodeId>,
+            ) -> ::core::result::Result<$crate::__private::NodeId, ::std::vec::Vec<$crate::ViewError>> {
+                let ui = <$view>::from_nodes(tree, lookup)?;
+                ::core::result::Result::Ok(tree.alloc(::std::boxed::Box::new(<$code_type>::new(ui))))
+            }
+            from_view as $crate::FromView
+        })
+    };
 }
 
 /// What `TypeInfo::from_view` holds for the code type `$code_type`, whose view's named nodes are

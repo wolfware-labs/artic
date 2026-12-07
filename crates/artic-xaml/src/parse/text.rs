@@ -60,10 +60,10 @@ pub fn decode(raw: &str, offset: usize, kind: Kind) -> Result<Decoded, DecodeErr
                 let end = raw[index..].find(';').map(|position| index + position + 1);
                 let Some(end) = end else {
                     return Err(DecodeError {
-            start: offset + index,
-            end: offset + index + 1,
-            message: "`&` starts an entity that has no closing `;`; write `&amp;` for a literal `&`".to_owned(),
-          });
+                        start: offset + index,
+                        end: offset + index + 1,
+                        message: "`&` starts an entity that has no closing `;`; write `&amp;` for a literal `&`".to_owned(),
+                    });
                 };
                 let character = resolve(&raw[index..end], offset + index)?;
                 decoded.push(character);

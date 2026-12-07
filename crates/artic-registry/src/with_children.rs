@@ -66,11 +66,11 @@ impl<T: UiType + Object, I: IntoIterator<Item: Into<NodeId>>> WithChildren<T, I>
         let node = tree.alloc_typed(self.node);
         for child in children {
             add_child(tree, node.id(), child).unwrap_or_else(|error| {
-        panic!(
-          "`{name}`'s content refused a child that passed the checks, which `UiCollection::push_child` doesn't allow: {}",
-          Chain(&error)
-        )
-      });
+                panic!(
+                    "`{name}`'s content refused a child that passed the checks, which `UiCollection::push_child` doesn't allow: {}",
+                    Chain(&error)
+                )
+            });
         }
         node
     }

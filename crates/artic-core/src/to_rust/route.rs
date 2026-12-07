@@ -70,12 +70,12 @@ pub enum RefusesObject {}
 /// a type that implements `FromStr` and [`ToRust`](crate::ToRust).
 #[macro_export]
 macro_rules! text_value {
-  ($($ty:ty),+ $(,)?) => {$(
-    impl $crate::Written for $ty {
-      type As = $crate::AsText;
-      type FromObject = $crate::RefusesObject;
-    }
-  )+};
+    ($($ty:ty),+ $(,)?) => {$(
+        impl $crate::Written for $ty {
+            type As = $crate::AsText;
+            type FromObject = $crate::RefusesObject;
+        }
+    )+};
 }
 
 /// Implements [`Written`] for each type given as a node type that implements `UiType` by hand:
@@ -89,12 +89,12 @@ macro_rules! text_value {
 /// so a type no derived property holds isn't checked.
 #[macro_export]
 macro_rules! node_type_value {
-  ($($ty:ty),+ $(,)?) => {$(
-    impl $crate::Written for $ty {
-      type As = $crate::AsObject;
-      type FromObject = $crate::RefusesObject;
-    }
-  )+};
+    ($($ty:ty),+ $(,)?) => {$(
+        impl $crate::Written for $ty {
+            type As = $crate::AsObject;
+            type FromObject = $crate::RefusesObject;
+        }
+    )+};
 }
 
 impl Written for NodeId {

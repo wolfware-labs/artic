@@ -61,9 +61,9 @@ fn child_comes_after_properties() {
 #[test]
 fn children_are_built_first_in_order() {
     let rust = compile(
-    r#"<StackPanel xmlns="https://artic.rs/ui"><TextBlock Text="a"/><Border><TextBlock Text="b"/></Border></StackPanel>"#,
-  )
-  .expect("a valid view");
+        r#"<StackPanel xmlns="https://artic.rs/ui"><TextBlock Text="a"/><Border><TextBlock Text="b"/></Border></StackPanel>"#,
+    )
+    .expect("a valid view");
     let joined = joined(&rust);
     assert!(
         joined.contains(".children([__e0.id(),__e2.id()]).build(tree);"),
@@ -116,8 +116,8 @@ fn significant_content_collapses_unless_preserved() {
 #[test]
 fn text_in_a_text_block_becomes_runs() {
     let rust =
-    compile("<TextBlock xmlns=\"https://artic.rs/ui\">\n  Hello\n  <Bold>world</Bold>\n  <Italic>again</Italic>\n</TextBlock>")
-      .expect("a valid view");
+        compile("<TextBlock xmlns=\"https://artic.rs/ui\">\n  Hello\n  <Bold>world</Bold>\n  <Italic>again</Italic>\n</TextBlock>")
+            .expect("a valid view");
     assert_eq!(texts(&rust), ["Hello ", "world", " ", "again"], "{rust}");
 }
 
@@ -125,8 +125,8 @@ fn text_in_a_text_block_becomes_runs() {
 #[test]
 fn preserved_text_in_a_text_block_keeps_its_whitespace() {
     let rust =
-    compile("<TextBlock xmlns=\"https://artic.rs/ui\" xml:space=\"preserve\">\n  Hello <Bold>world</Bold></TextBlock>")
-      .expect("a valid view");
+        compile("<TextBlock xmlns=\"https://artic.rs/ui\" xml:space=\"preserve\">\n  Hello <Bold>world</Bold></TextBlock>")
+            .expect("a valid view");
     assert!(rust.contains(r#"String::from("\n  Hello ")"#), "{rust}");
 }
 

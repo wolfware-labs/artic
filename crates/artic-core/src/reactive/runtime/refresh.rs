@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 #[cfg(test)]
 thread_local! {
-  /// How many sources `sources_changed` has checked on this thread.
-  static SOURCE_CHECKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// How many sources `sources_changed` has checked on this thread.
+    static SOURCE_CHECKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 impl Runtime {

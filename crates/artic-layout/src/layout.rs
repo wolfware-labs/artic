@@ -647,13 +647,13 @@ impl<'a> MeasureCx<'a> {
     /// child returns an infinite, NaN or negative size; release builds treat such an axis as zero.
     pub fn measure(&mut self, child: NodeId, available: Size) -> Size {
         debug_assert!(
-      self
-        .pass
-        .current
-        .is_none_or(|parent| self.pass.tree.parent(TreeKind::Visual, child) == Some(parent)),
-      "{} measured node {child:?}, which isn't a visual child of it; measure only visual children",
-      self.pass.describe_parent(),
-    );
+            self
+                .pass
+                .current
+                .is_none_or(|parent| self.pass.tree.parent(TreeKind::Visual, child) == Some(parent)),
+            "{} measured node {child:?}, which isn't a visual child of it; measure only visual children",
+            self.pass.describe_parent(),
+        );
         let layoutable = self.pass.nodes.layoutable(self.pass.tree, child);
         if layoutable.is_some_and(Layoutable::collapsed) {
             return Size::ZERO;

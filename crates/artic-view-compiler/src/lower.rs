@@ -212,9 +212,9 @@ fn code_type_path(written: &Text, diagnostics: &mut Diagnostics) -> Option<Path>
         });
     let Some(mut path) = parsed else {
         diagnostics.push(
-      Diagnostic::error(written.span, format!("`{}` isn't the path of a type", written.text))
-        .with_help("write the type's full path, starting with its crate, such as `app::views::login::LoginView`"),
-    );
+            Diagnostic::error(written.span, format!("`{}` isn't the path of a type", written.text))
+                .with_help("write the type's full path, starting with its crate, such as `app::views::login::LoginView`"),
+        );
         return None;
     };
     path.segments[0] = PathSegment::from(Ident::new("crate", proc_macro2::Span::call_site()));

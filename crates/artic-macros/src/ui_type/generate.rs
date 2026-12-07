@@ -118,9 +118,9 @@ fn hides_no_group_field<'a>(
         field.unraw()
     );
     groups.iter().map(move |group| {
-    let ty = group.ty;
-    quote!(::core::assert!(!__artic::group_has_field(<#ty as __artic::PropertyGroup>::PROPERTIES, #field_name), #message);)
-  })
+        let ty = group.ty;
+        quote!(::core::assert!(!__artic::group_has_field(<#ty as __artic::PropertyGroup>::PROPERTIES, #field_name), #message);)
+    })
 }
 
 /// For each flattened group: its `HasGroup` impl, and the const checks that no property of the
@@ -150,15 +150,15 @@ fn group_items(ident: &Ident, members: &Members) -> TokenStream {
         _ => Vec::new(),
     };
     let pair_checks = groups.iter().enumerate().flat_map(|(index, first)| {
-    groups[index + 1..].iter().map(move |second| {
-      let (a, b) = (first.ty, second.ty);
-      let message = format!(
-        "the groups in `{}` and `{}` have a field of one name; their methods would clash",
-        first.ident, second.ident
-      );
-      quote!(::core::assert!(!__artic::groups_share_field(<#a as __artic::PropertyGroup>::PROPERTIES, <#b as __artic::PropertyGroup>::PROPERTIES), #message);)
-    })
-  });
+        groups[index + 1..].iter().map(move |second| {
+            let (a, b) = (first.ty, second.ty);
+            let message = format!(
+                "the groups in `{}` and `{}` have a field of one name; their methods would clash",
+                first.ident, second.ident
+            );
+            quote!(::core::assert!(!__artic::groups_share_field(<#a as __artic::PropertyGroup>::PROPERTIES, <#b as __artic::PropertyGroup>::PROPERTIES), #message);)
+        })
+    });
     quote! {
       #(#impls)*
 

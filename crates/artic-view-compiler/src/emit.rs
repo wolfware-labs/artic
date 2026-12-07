@@ -192,15 +192,15 @@ fn from_nodes(view: &View, view_error: &syn::Path) -> TokenStream {
         .map(|index| format_ident!("__n{index}"))
         .collect();
     let lookups = view.names.iter().zip(&locals).map(|(Name { field, element, .. }, local)| {
-    let key = field.to_string();
-    let ty = &view.elements[*element].ty;
-    let expected = ty.segments.last().expect("a type's path has a segment").ident.to_string();
-    quote! {
-      let #local = lookup(#key)
-        .ok_or(#view_error::Missing { field: #key })
-        .and_then(|node| tree.handle::<#ty>(node).ok_or(#view_error::WrongType { field: #key, expected: #expected }));
-    }
-  });
+        let key = field.to_string();
+        let ty = &view.elements[*element].ty;
+        let expected = ty.segments.last().expect("a type's path has a segment").ident.to_string();
+        quote! {
+            let #local = lookup(#key)
+                .ok_or(#view_error::Missing { field: #key })
+                .and_then(|node| tree.handle::<#ty>(node).ok_or(#view_error::WrongType { field: #key, expected: #expected }));
+        }
+    });
     let fields = view.names.iter().map(|name| &name.field);
     let (tree, lookup, filled) = if locals.is_empty() {
         (

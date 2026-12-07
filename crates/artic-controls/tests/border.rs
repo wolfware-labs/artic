@@ -348,22 +348,22 @@ fn no_clip_without_a_drawn_child() {
 }
 
 proptest! {
-  // Any thickness and padding, available size and scale: the answer is the same from a fresh
-  // manager, and the child stays inside the border.
-  #[test]
-  fn border_invariants_hold(
-    sides in proptest::array::uniform8(0.0..80.0f32),
-    child in (0.0..300.0f32, 0.0..300.0f32),
-    available in strategy::available(),
-    scale in strategy::scale(),
-  ) {
-    let mut layout = Headless::new();
-    let leaf = layout.add("child", Fixed::new(child.0, child.1));
-    let [l, t, r, b, pl, pt, pr, pb] = sides;
-    let root = layout.parent("border", border(Thickness::new(l, t, r, b), Thickness::new(pl, pt, pr, pb)), &[leaf]);
+    // Any thickness and padding, available size and scale: the answer is the same from a fresh
+    // manager, and the child stays inside the border.
+    #[test]
+    fn border_invariants_hold(
+        sides in proptest::array::uniform8(0.0..80.0f32),
+        child in (0.0..300.0f32, 0.0..300.0f32),
+        available in strategy::available(),
+        scale in strategy::scale(),
+    ) {
+        let mut layout = Headless::new();
+        let leaf = layout.add("child", Fixed::new(child.0, child.1));
+        let [l, t, r, b, pl, pt, pr, pb] = sides;
+        let root = layout.parent("border", border(Thickness::new(l, t, r, b), Thickness::new(pl, pt, pr, pb)), &[leaf]);
 
-    Invariants::default().contained().assert(&mut layout, root, available, scale);
-  }
+        Invariants::default().contained().assert(&mut layout, root, available, scale);
+    }
 }
 
 // The builder gives a border its one child.

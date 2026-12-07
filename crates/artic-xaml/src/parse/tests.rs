@@ -653,14 +653,14 @@ fn microsoft_x_uri_rejected_with_hint() {
     );
 
     assert_eq!(
-    found,
-    [(
-      "`http://schemas.microsoft.com/winfx/2006/xaml` isn't supported: artic's XAML language namespace has its own URI"
-        .to_owned(),
-      r#"xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml""#,
-      Some(r#"use `xmlns:x="https://artic.rs/markup"`"#.to_owned()),
-    )]
-  );
+        found,
+        [(
+            "`http://schemas.microsoft.com/winfx/2006/xaml` isn't supported: artic's XAML language namespace has its own URI"
+                .to_owned(),
+            r#"xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml""#,
+            Some(r#"use `xmlns:x="https://artic.rs/markup"`"#.to_owned()),
+        )]
+    );
 }
 
 // The WPF presentation URI is rejected with the artic UI URI.
@@ -688,13 +688,13 @@ fn clr_namespace_rejected_with_hint() {
         errors_with_help(r#"<v:Card xmlns:v="clr-namespace:MyApp.ViewModels;assembly=MyApp"/>"#);
 
     assert_eq!(
-    found,
-    [(
-      "`clr-namespace:` isn't supported: prefixes map to Rust modules, not .NET namespaces".to_owned(),
-      r#"xmlns:v="clr-namespace:MyApp.ViewModels;assembly=MyApp""#,
-      Some(r#"artic maps prefixes to Rust modules; for example `xmlns:v="using:my_app::view_models"`"#.to_owned()),
-    )]
-  );
+        found,
+        [(
+            "`clr-namespace:` isn't supported: prefixes map to Rust modules, not .NET namespaces".to_owned(),
+            r#"xmlns:v="clr-namespace:MyApp.ViewModels;assembly=MyApp""#,
+            Some(r#"artic maps prefixes to Rust modules; for example `xmlns:v="using:my_app::view_models"`"#.to_owned()),
+        )]
+    );
 }
 
 // A `using:` path must be a module path from a crate name, each segment an identifier by Unicode's

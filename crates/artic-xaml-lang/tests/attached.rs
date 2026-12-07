@@ -40,9 +40,9 @@ fn both_forms_call_the_owner_setter() {
 #[test]
 fn attached_property_wrong_target_is_error() {
     let errors = compile(&format!(
-    r#"<Rack xmlns="{TEST_UI}" xmlns:ui="https://artic.rs/ui"><ui:Border><Rack Rack.Slot="1"/></ui:Border></Rack>"#
-  ))
-  .expect_err("a slot outside a rack");
+        r#"<Rack xmlns="{TEST_UI}" xmlns:ui="https://artic.rs/ui"><ui:Border><Rack Rack.Slot="1"/></ui:Border></Rack>"#
+    ))
+    .expect_err("a slot outside a rack");
     assert!(
         errors.contains("`Rack.Slot` can only be set on a child of a `Rack`"),
         "{errors}"
@@ -80,9 +80,9 @@ fn unknown_owner_is_error() {
 #[test]
 fn attached_property_set_twice_is_error() {
     let errors = compile(
-    r#"<Border xmlns="https://artic.rs/ui" TextElement.FontSize="12"><TextElement.FontSize>14</TextElement.FontSize></Border>"#,
-  )
-  .expect_err("set twice");
+        r#"<Border xmlns="https://artic.rs/ui" TextElement.FontSize="12"><TextElement.FontSize>14</TextElement.FontSize></Border>"#,
+    )
+    .expect_err("set twice");
     assert!(
         errors.contains("this member is set twice on the same element"),
         "{errors}"
@@ -94,9 +94,9 @@ fn attached_property_set_twice_is_error() {
 #[test]
 fn attached_property_set_twice_through_two_spellings_is_error() {
     let errors = compile(&format!(
-    r#"<Rack xmlns="{TEST_UI}" xmlns:p="{TEST_USING}"><Rack Rack.Slot="1" p:Rack.Slot="2"/></Rack>"#
-  ))
-  .expect_err("set twice");
+        r#"<Rack xmlns="{TEST_UI}" xmlns:p="{TEST_USING}"><Rack Rack.Slot="1" p:Rack.Slot="2"/></Rack>"#
+    ))
+    .expect_err("set twice");
     assert!(errors.contains("`Rack.Slot` is set twice"), "{errors}");
     assert!(errors.contains(":1:97:"), "{errors}");
 }
@@ -178,9 +178,9 @@ fn a_property_for_any_element_is_set_on_the_root() {
 #[test]
 fn own_type_dotted_member_is_the_property() {
     let rust = compile(
-    r#"<a:Border xmlns:a="https://artic.rs/ui" xmlns:b="https://artic.rs/ui"><b:Border.Padding>2</b:Border.Padding></a:Border>"#,
-  )
-  .expect("a valid view");
+        r#"<a:Border xmlns:a="https://artic.rs/ui" xmlns:b="https://artic.rs/ui"><b:Border.Padding>2</b:Border.Padding></a:Border>"#,
+    )
+    .expect("a valid view");
     assert!(joined(&rust).contains(".padding("), "{rust}");
 }
 
@@ -209,10 +209,10 @@ fn own_type_unknown_member_is_an_unknown_property() {
 #[test]
 fn a_code_type_root_takes_its_attached_properties() {
     let rust = compile(concat!(
-    r#"<UserControl xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup""#,
-    r#" x:Class="app::views::login::LoginView" TextElement.FontSize="20"><Border/></UserControl>"#,
-  ))
-  .expect("a valid view");
+        r#"<UserControl xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup""#,
+        r#" x:Class="app::views::login::LoginView" TextElement.FontSize="20"><Border/></UserControl>"#,
+    ))
+    .expect("a valid view");
     assert!(
         joined(&rust).contains(
             "let__e1=crate::views::login::LoginView::new(View{}).child(__e0).build(tree);\

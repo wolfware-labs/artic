@@ -513,12 +513,12 @@ impl<'a> Builder<'a> {
             .map(|(_, namespace)| namespace.clone());
         if bound.is_none() && self.undeclared.insert(prefix.map(str::to_owned)) {
             let diagnostic = match prefix {
-        Some(prefix) => Diagnostic::error(span, format!("prefix `{prefix}` is not declared")).with_help(format!(
-          "declare it here or on an ancestor, like `xmlns:{prefix}=\"using:my_app::views\"`"
-        )),
-        None => Diagnostic::error(span, "no default namespace is declared")
-          .with_help(format!("add `xmlns=\"{ARTIC_UI}\"` to the root element")),
-      };
+                Some(prefix) => Diagnostic::error(span, format!("prefix `{prefix}` is not declared")).with_help(format!(
+                    "declare it here or on an ancestor, like `xmlns:{prefix}=\"using:my_app::views\"`"
+                )),
+                None => Diagnostic::error(span, "no default namespace is declared")
+                    .with_help(format!("add `xmlns=\"{ARTIC_UI}\"` to the root element")),
+            };
             self.diagnostics.push(diagnostic);
         }
         bound

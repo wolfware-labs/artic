@@ -242,26 +242,26 @@ fn stack_panel_accesskit_node() {
 }
 
 proptest! {
-  // Any children, any available size and scale, both orientations: the answer is the same from a
-  // fresh manager.
-  #[test]
-  fn stack_invariants_hold(
-    sizes in proptest::collection::vec((0.0..300.0f32, 0.0..300.0f32), 0..6),
-    available in strategy::available(),
-    scale in strategy::scale(),
-    horizontal in any::<bool>(),
-  ) {
-    let mut layout = Headless::new();
-    let children: Vec<_> = sizes
-      .iter()
-      .enumerate()
-      .map(|(index, (width, height))| layout.add(&format!("child {index}"), Fixed::new(*width, *height)))
-      .collect();
-    let orientation = if horizontal { Orientation::Horizontal } else { Orientation::Vertical };
-    let root = layout.parent("stack", stack(orientation, 4.0), &children);
+    // Any children, any available size and scale, both orientations: the answer is the same from a
+    // fresh manager.
+    #[test]
+    fn stack_invariants_hold(
+        sizes in proptest::collection::vec((0.0..300.0f32, 0.0..300.0f32), 0..6),
+        available in strategy::available(),
+        scale in strategy::scale(),
+        horizontal in any::<bool>(),
+    ) {
+        let mut layout = Headless::new();
+        let children: Vec<_> = sizes
+            .iter()
+            .enumerate()
+            .map(|(index, (width, height))| layout.add(&format!("child {index}"), Fixed::new(*width, *height)))
+            .collect();
+        let orientation = if horizontal { Orientation::Horizontal } else { Orientation::Vertical };
+        let root = layout.parent("stack", stack(orientation, 4.0), &children);
 
-    Invariants::default().assert(&mut layout, root, available, scale);
-  }
+        Invariants::default().assert(&mut layout, root, available, scale);
+    }
 }
 
 // The builder links a panel's children in order, in both trees.

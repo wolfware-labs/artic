@@ -107,17 +107,17 @@ fn methods_trait(
     let doc =
         format!("The builder methods of the `{ident}` group, on every type that flattens it.");
     let methods = properties.iter().filter(|field| exposed(field.vis, vis)).map(|field| {
-    let Setter { parameter, stored, doc } = setter(field);
-    let field_ident = field.ident;
-    quote! {
-      #[doc = #doc]
-      #[must_use]
-      fn #field_ident(self, value: #parameter) -> Self {
-        <Self as #root::__private::HasGroup<#ident>>::group(&self).#field_ident.set(#stored);
-        self
-      }
-    }
-  });
+        let Setter { parameter, stored, doc } = setter(field);
+        let field_ident = field.ident;
+        quote! {
+            #[doc = #doc]
+            #[must_use]
+            fn #field_ident(self, value: #parameter) -> Self {
+                <Self as #root::__private::HasGroup<#ident>>::group(&self).#field_ident.set(#stored);
+                self
+            }
+        }
+    });
     quote! {
       #[doc = #doc]
       #vis trait #name: #root::__private::HasGroup<#ident> + ::core::marker::Sized {

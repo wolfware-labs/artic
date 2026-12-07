@@ -89,12 +89,12 @@ struct Queue {
 }
 
 thread_local! {
-  static QUEUE: Queue = const {
-    Queue {
-      tasks: RefCell::new(VecDeque::new()),
-      is_running: Cell::new(false),
-    }
-  };
+    static QUEUE: Queue = const {
+        Queue {
+            tasks: RefCell::new(VecDeque::new()),
+            is_running: Cell::new(false),
+        }
+    };
 }
 
 /// The queue of work waiting to run on the UI thread.

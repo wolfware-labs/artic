@@ -187,8 +187,8 @@ fn a_bad_value_is_reported_at_the_value() {
 #[test]
 fn object_value_reports_error() {
     let errors =
-    compile(r#"<Border xmlns="https://artic.rs/ui"><Border.Background><SolidColorBrush/></Border.Background></Border>"#)
-      .expect_err("a value object");
+        compile(r#"<Border xmlns="https://artic.rs/ui"><Border.Background><SolidColorBrush/></Border.Background></Border>"#)
+            .expect_err("a value object");
     assert!(errors.contains("value objects come with #438"), "{errors}");
 }
 

@@ -20,9 +20,9 @@ use tracking::Tracker;
 pub(crate) use value_cell::ValueCell;
 
 thread_local! {
-  static RUNTIME: Runtime  = const {
-    Runtime::new()
-  };
+    static RUNTIME: Runtime  = const {
+        Runtime::new()
+    };
 }
 
 pub struct Runtime {

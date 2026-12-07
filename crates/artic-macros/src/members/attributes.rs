@@ -94,27 +94,27 @@ pub fn parse_field_attributes(field: &Field) -> syn::Result<Option<FieldAttribut
             continue;
         }
         attribute.parse_nested_meta(|meta| {
-      if parse_spec_setting(&meta, &mut attributes.spec)? {
-        return Ok(());
-      }
-      if meta.path.is_ident("key") {
-        attributes.key = Some(meta.value()?.parse::<Path>()?);
-      } else if meta.path.is_ident("name") {
-        attributes.name = Some(meta.value()?.parse::<LitStr>()?);
-      } else if meta.path.is_ident("flatten") {
-        attributes.flatten = Some(key_span(&meta));
-      } else if meta.path.is_ident("content") {
-        attributes.content = Some(key_span(&meta));
-      } else if meta.path.is_ident("required") {
-        attributes.required = Some(key_span(&meta));
-      } else {
-        return Err(unknown_key(
-          &meta,
-          "`default`, `key`, `affects`, `inherits`, `name`, `flatten`, `content` or `required`",
-        ));
-      }
-      Ok(())
-    })?;
+            if parse_spec_setting(&meta, &mut attributes.spec)? {
+                return Ok(());
+            }
+            if meta.path.is_ident("key") {
+                attributes.key = Some(meta.value()?.parse::<Path>()?);
+            } else if meta.path.is_ident("name") {
+                attributes.name = Some(meta.value()?.parse::<LitStr>()?);
+            } else if meta.path.is_ident("flatten") {
+                attributes.flatten = Some(key_span(&meta));
+            } else if meta.path.is_ident("content") {
+                attributes.content = Some(key_span(&meta));
+            } else if meta.path.is_ident("required") {
+                attributes.required = Some(key_span(&meta));
+            } else {
+                return Err(unknown_key(
+                    &meta,
+                    "`default`, `key`, `affects`, `inherits`, `name`, `flatten`, `content` or `required`",
+                ));
+            }
+            Ok(())
+        })?;
     }
     if let Some(attributes) = &found
         && attributes.flatten.is_some()

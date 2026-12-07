@@ -13,10 +13,10 @@ fn every_view_error_reaches_cargo_build() {
     let app = App::new("build-errors", "", "src/views");
     fs::write(app.dir.join("src/main.rs"), "fn main() {}\n").expect("the app's main");
     fs::write(
-    app.dir.join("src/views/login.xaml"),
-    "<StackPanel xmlns=\"https://artic.rs/ui\">\n  <Border Foo=\"1\"/>\n  <TextBlock Bar=\"2\"/>\n</StackPanel>\n",
-  )
-  .expect("a view");
+        app.dir.join("src/views/login.xaml"),
+        "<StackPanel xmlns=\"https://artic.rs/ui\">\n  <Border Foo=\"1\"/>\n  <TextBlock Bar=\"2\"/>\n</StackPanel>\n",
+    )
+    .expect("a view");
     fs::write(
         app.dir.join("src/views/settings.xaml"),
         "<Border xmlns=\"https://artic.rs/ui\" Padding=\"wide\"/>\n",

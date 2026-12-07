@@ -66,36 +66,36 @@ pub fn parse_type_attributes(input: &DeriveInput) -> syn::Result<TypeAttributes>
         .filter(|attribute| attribute.path().is_ident("ui"))
     {
         attribute.parse_nested_meta(|meta| {
-      if meta.path.is_ident("whitespace") {
-        let value: LitStr = meta.value()?.parse()?;
-        whitespace = match value.value().as_str() {
-          "collapse" => Whitespace::Collapse,
-          "significant" => Whitespace::Significant,
-          _ => return Err(Error::new_spanned(value, "expected \"collapse\" or \"significant\"")),
-        };
-      } else if meta.path.is_ident("crate") {
-        let value: LitStr = meta.value()?.parse()?;
-        crate_path = Some(value.parse::<Path>()?);
-      } else if meta.path.is_ident("attached") {
-        attached.push(parse_attached(&meta)?);
-      } else if meta.path.is_ident("value_provider") {
-        value_provider = Some(parse_value_provider(&meta)?);
-      } else if meta.path.is_ident("override_defaults") {
-        override_defaults = true;
-      } else if meta.path.is_ident("code_type_root") {
-        code_type_root = true;
-      } else if meta.path.is_ident("view") {
-        view = Some(meta.value()?.parse::<Path>()?);
-      } else if meta.path.is_ident("value") {
-        value = Some(meta.path.span());
-      } else {
-        return Err(unknown_key(
-          &meta,
-          "`whitespace`, `crate`, `attached`, `value_provider`, `override_defaults`, `code_type_root`, `view` or `value`",
-        ));
-      }
-      Ok(())
-    })?;
+            if meta.path.is_ident("whitespace") {
+                let value: LitStr = meta.value()?.parse()?;
+                whitespace = match value.value().as_str() {
+                    "collapse" => Whitespace::Collapse,
+                    "significant" => Whitespace::Significant,
+                    _ => return Err(Error::new_spanned(value, "expected \"collapse\" or \"significant\"")),
+                };
+            } else if meta.path.is_ident("crate") {
+                let value: LitStr = meta.value()?.parse()?;
+                crate_path = Some(value.parse::<Path>()?);
+            } else if meta.path.is_ident("attached") {
+                attached.push(parse_attached(&meta)?);
+            } else if meta.path.is_ident("value_provider") {
+                value_provider = Some(parse_value_provider(&meta)?);
+            } else if meta.path.is_ident("override_defaults") {
+                override_defaults = true;
+            } else if meta.path.is_ident("code_type_root") {
+                code_type_root = true;
+            } else if meta.path.is_ident("view") {
+                view = Some(meta.value()?.parse::<Path>()?);
+            } else if meta.path.is_ident("value") {
+                value = Some(meta.path.span());
+            } else {
+                return Err(unknown_key(
+                    &meta,
+                    "`whitespace`, `crate`, `attached`, `value_provider`, `override_defaults`, `code_type_root`, `view` or `value`",
+                ));
+            }
+            Ok(())
+        })?;
     }
     Ok(TypeAttributes {
         whitespace,

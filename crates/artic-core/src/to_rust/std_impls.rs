@@ -5,34 +5,34 @@ use std::num::{
 };
 
 macro_rules! integers {
-  ($($ty:ident)*) => {$(
-    impl ToRust for $ty {
-      fn to_rust(&self, out: &mut RustExpr) {
-        out.raw(&format!("{self}_{}", stringify!($ty)));
-      }
-    }
+    ($($ty:ident)*) => {$(
+        impl ToRust for $ty {
+            fn to_rust(&self, out: &mut RustExpr) {
+                out.raw(&format!("{self}_{}", stringify!($ty)));
+            }
+        }
 
-    crate::text_value!($ty);
-  )*};
+        crate::text_value!($ty);
+    )*};
 }
 
 integers!(i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize);
 
 macro_rules! non_zero {
-  ($($ty:ident($int:ident))*) => {$(
-    impl ToRust for $ty {
-      fn to_rust(&self, out: &mut RustExpr) {
-        out.raw(&format!("::core::num::{}::new({self}_{}).unwrap()", stringify!($ty), stringify!($int)));
-      }
-    }
+    ($($ty:ident($int:ident))*) => {$(
+        impl ToRust for $ty {
+            fn to_rust(&self, out: &mut RustExpr) {
+                out.raw(&format!("::core::num::{}::new({self}_{}).unwrap()", stringify!($ty), stringify!($int)));
+            }
+        }
 
-    crate::text_value!($ty);
-  )*};
+        crate::text_value!($ty);
+    )*};
 }
 
 non_zero!(
-  NonZeroI8(i8) NonZeroI16(i16) NonZeroI32(i32) NonZeroI64(i64) NonZeroI128(i128) NonZeroIsize(isize)
-  NonZeroU8(u8) NonZeroU16(u16) NonZeroU32(u32) NonZeroU64(u64) NonZeroU128(u128) NonZeroUsize(usize)
+    NonZeroI8(i8) NonZeroI16(i16) NonZeroI32(i32) NonZeroI64(i64) NonZeroI128(i128) NonZeroIsize(isize)
+    NonZeroU8(u8) NonZeroU16(u16) NonZeroU32(u32) NonZeroU64(u64) NonZeroU128(u128) NonZeroUsize(usize)
 );
 
 impl ToRust for f32 {

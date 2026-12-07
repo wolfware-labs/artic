@@ -26,31 +26,31 @@ struct Lookup;
 fn bare_element_builds_its_root() {
     let rust = compile(r#"<Border xmlns="https://artic.rs/ui"/>"#).expect("a valid view");
     insta::assert_snapshot!(rust, @r#"
-  // Generated from view.xaml.
+    // Generated from view.xaml.
 
-  use ::artic::core::tree::{Handle, UiTree};
-  use ::artic::controls as _;
-  use ::artic::core as _;
-  use ::artic::element as _;
-  use ::artic::layout as _;
-  use ::artic::render as _;
-  use ::elements as _;
-  /// The type the view's code is, which takes the root's place, as the view names it.
-  #[allow(dead_code, reason = "only a code type's macro reads it")]
-  pub const CODE_TYPE: Option<&str> = None;
-  /// The nodes of `view.xaml`: its root and one handle per named element.
-  #[derive(Clone, Copy, Debug)]
-  pub struct View {
-      /// The view's root.
-      pub root: Handle<::artic::controls::Border>,
-  }
-  /// Builds `view.xaml` in `tree` and returns its nodes.
-  pub fn build(tree: &mut UiTree) -> View {
-      // view.xaml:1:2
-      let __e0 = ::artic::controls::Border::new().build(tree);
-      View { root: __e0 }
-  }
-  "#);
+    use ::artic::core::tree::{Handle, UiTree};
+    use ::artic::controls as _;
+    use ::artic::core as _;
+    use ::artic::element as _;
+    use ::artic::layout as _;
+    use ::artic::render as _;
+    use ::elements as _;
+    /// The type the view's code is, which takes the root's place, as the view names it.
+    #[allow(dead_code, reason = "only a code type's macro reads it")]
+    pub const CODE_TYPE: Option<&str> = None;
+    /// The nodes of `view.xaml`: its root and one handle per named element.
+    #[derive(Clone, Copy, Debug)]
+    pub struct View {
+        /// The view's root.
+        pub root: Handle<::artic::controls::Border>,
+    }
+    /// Builds `view.xaml` in `tree` and returns its nodes.
+    pub fn build(tree: &mut UiTree) -> View {
+        // view.xaml:1:2
+        let __e0 = ::artic::controls::Border::new().build(tree);
+        View { root: __e0 }
+    }
+    "#);
 }
 
 // A type no crate of the namespace has is reported at its name, naming the namespace.
@@ -226,9 +226,9 @@ fn generic_crate_path_reports_error() {
 #[test]
 fn diagnostics_are_in_source_order() {
     let errors = compile(
-    "<StackPanel xmlns=\"https://artic.rs/ui\">\n  <Gauge/>\n  <StackPanel.Colour>1</StackPanel.Colour>\n</StackPanel>",
-  )
-  .expect_err("two errors");
+        "<StackPanel xmlns=\"https://artic.rs/ui\">\n  <Gauge/>\n  <StackPanel.Colour>1</StackPanel.Colour>\n</StackPanel>",
+    )
+    .expect_err("two errors");
     let gauge = errors.find("no type `Gauge`").expect("the type error");
     let colour = errors
         .find("no property `Colour`")

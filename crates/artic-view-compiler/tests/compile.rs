@@ -372,9 +372,9 @@ fn code_type_view_without_names_fills_an_empty_view() {
 
     let rust = squashed(&rust);
     assert!(
-    rust.contains("pubfnfrom_nodes(_tree:&UiTree,_lookup:&dynFn(&str)->Option<NodeId>,)->Result<View,Vec<::artic_element::__private::ViewError>>{Ok(View{})}"),
-    "an empty View in {rust}"
-  );
+        rust.contains("pubfnfrom_nodes(_tree:&UiTree,_lookup:&dynFn(&str)->Option<NodeId>,)->Result<View,Vec<::artic_element::__private::ViewError>>{Ok(View{})}"),
+        "an empty View in {rust}"
+    );
 }
 
 // A view without a code type has no `Root`, `Members` or `from_nodes`, since no code type reads

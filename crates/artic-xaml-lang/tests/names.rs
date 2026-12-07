@@ -42,9 +42,9 @@ fn pascal_case_name_gives_a_snake_case_field() {
 #[test]
 fn two_spellings_of_one_field_report_error() {
     let errors = compile(
-    r#"<StackPanel xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup"><Border x:Name="email"/><Border x:Name="Email"/></StackPanel>"#,
-  )
-  .expect_err("one field twice");
+        r#"<StackPanel xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup"><Border x:Name="email"/><Border x:Name="Email"/></StackPanel>"#,
+    )
+    .expect_err("one field twice");
     assert!(errors.contains("`Email` names two elements"), "{errors}");
     assert!(
         errors.contains("`email` and `Email` both give the field `email`"),
@@ -80,9 +80,9 @@ fn invalid_names_report_errors() {
 #[test]
 fn duplicate_name_reports_error() {
     let errors = compile(
-    r#"<StackPanel xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup"><Border x:Name="a"/><Border x:Name="a"/></StackPanel>"#,
-  )
-  .expect_err("two a's");
+        r#"<StackPanel xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup"><Border x:Name="a"/><Border x:Name="a"/></StackPanel>"#,
+    )
+    .expect_err("two a's");
     assert!(errors.contains("`a` names two elements"), "{errors}");
 }
 
@@ -90,9 +90,9 @@ fn duplicate_name_reports_error() {
 #[test]
 fn recorded_directives_are_accepted() {
     let rust = compile(
-    r#"<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup" x:DataType="app::vm::Card" x:Uid="card"/>"#,
-  )
-  .expect("a valid view");
+        r#"<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup" x:DataType="app::vm::Card" x:Uid="card"/>"#,
+    )
+    .expect("a valid view");
     assert!(!rust.contains("app::"), "{rust}");
 }
 
@@ -130,11 +130,11 @@ fn class_names_the_code_type() {
         "{rust}"
     );
     assert!(
-    joined.contains(
-      "pubstructMembers{///Theroot'scontent,whichthecodetypetakesintheroot'splace.pubchild:::artic::element::Child,}"
-    ),
-    "{rust}"
-  );
+        joined.contains(
+            "pubstructMembers{///Theroot'scontent,whichthecodetypetakesintheroot'splace.pubchild:::artic::element::Child,}"
+        ),
+        "{rust}"
+    );
 }
 
 // `x:Class` below the root is reported at its value.

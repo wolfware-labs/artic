@@ -463,30 +463,30 @@ mod rules {
                         ));
                     }
                     match listed.iter().find(|edge| &edge.name == target) {
-            None => problems.push(format!(
-              "{name} -> {target} ({kind}): in Cargo.toml, not in docs/architecture.md"
-            )),
-            Some(edge) if edge.planned => problems.push(format!(
-              "{name} -> {target} ({kind}): marked planned in docs/architecture.md, already in Cargo.toml"
-            )),
-            Some(edge) => match (edge.features.as_slice(), optional) {
-              ([], true) => problems.push(format!(
-                "{name} -> {target} ({kind}): optional in Cargo.toml, so the table names its feature"
-              )),
-              ([feature, ..], false) => problems.push(format!(
-                "{name} -> {target} ({kind}): not optional in Cargo.toml, yet the table puts it behind `{feature}`"
-              )),
-              (features, true) => {
-                for feature in features {
-                  let enables = package.features.get(feature).cloned().unwrap_or_default();
-                  if !enables.contains(&format!("dep:{target}")) {
-                    problems.push(format!("{name} -> {target} ({kind}): feature `{feature}` doesn't add it"));
-                  }
-                }
-              }
-              ([], false) => {}
-            },
-          }
+                        None => problems.push(format!(
+                            "{name} -> {target} ({kind}): in Cargo.toml, not in docs/architecture.md"
+                        )),
+                        Some(edge) if edge.planned => problems.push(format!(
+                            "{name} -> {target} ({kind}): marked planned in docs/architecture.md, already in Cargo.toml"
+                        )),
+                        Some(edge) => match (edge.features.as_slice(), optional) {
+                            ([], true) => problems.push(format!(
+                                "{name} -> {target} ({kind}): optional in Cargo.toml, so the table names its feature"
+                            )),
+                            ([feature, ..], false) => problems.push(format!(
+                                "{name} -> {target} ({kind}): not optional in Cargo.toml, yet the table puts it behind `{feature}`"
+                            )),
+                            (features, true) => {
+                                for feature in features {
+                                    let enables = package.features.get(feature).cloned().unwrap_or_default();
+                                    if !enables.contains(&format!("dep:{target}")) {
+                                        problems.push(format!("{name} -> {target} ({kind}): feature `{feature}` doesn't add it"));
+                                    }
+                                }
+                            }
+                            ([], false) => {}
+                        },
+                    }
                 }
                 for edge in listed {
                     if !edge.planned && !cargo.contains_key(&edge.name) {
@@ -570,8 +570,8 @@ mod rules {
                     && architecture.layer(target) < architecture.layer(crate_name)
                 {
                     problems.push(format!(
-            "exception {crate_name} -> {target}: points to a lower layer, which needs no exception"
-          ));
+                        "exception {crate_name} -> {target}: points to a lower layer, which needs no exception"
+                    ));
                 }
             }
         }
@@ -602,8 +602,8 @@ mod rules {
                 for target in targets.keys() {
                     if adapters.contains(target) {
                         problems.push(format!(
-              "{name} -> {target} ({kind}): only packages outside the layers depend on an adapter"
-            ));
+                            "{name} -> {target} ({kind}): only packages outside the layers depend on an adapter"
+                        ));
                     }
                 }
             }
