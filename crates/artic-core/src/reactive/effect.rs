@@ -38,5 +38,5 @@ use crate::reactive::runtime::Runtime;
 /// assert_eq!(seen.get(), 2);
 /// ```
 pub fn effect(run: impl FnMut() + 'static) {
-  Runtime::create_effect(run);
+    Runtime::create_effect(run);
 }

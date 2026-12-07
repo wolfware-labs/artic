@@ -6,14 +6,16 @@ use std::marker::PhantomData;
 use std::str::FromStr;
 
 pub use crate::{
-  ArgInfo, AttachedPropertyInfo, AttachedTarget, ContentInfo, ContentMethod, EventInfo, FromUiObject, HasGroup,
-  OverrideDefaults, PropertyAccess, PropertyGroup, PropertyGroupInfo, PropertyInfo, PropertyRef, RustExpr, ToRust, TypeInfo,
-  TypeKind, UiCollection, UiType, UiValue, ValueError, ValueProviderInfo, ViewError, Whitespace, WithChildren, check_child,
-  is_a, register_type,
+    ArgInfo, AttachedPropertyInfo, AttachedTarget, ContentInfo, ContentMethod, EventInfo,
+    FromUiObject, HasGroup, OverrideDefaults, PropertyAccess, PropertyGroup, PropertyGroupInfo,
+    PropertyInfo, PropertyRef, RustExpr, ToRust, TypeInfo, TypeKind, UiCollection, UiType, UiValue,
+    ValueError, ValueProviderInfo, ViewError, Whitespace, WithChildren, check_child, is_a,
+    register_type,
 };
 pub use artic_core::event::Event;
 pub use artic_core::property::{
-  Affects, AttachedKey, Inheritance, ParseEnumError, Precedence, Property, PropertyKey, PropertyVisitor, SharedKey, inherit,
+    Affects, AttachedKey, Inheritance, ParseEnumError, Precedence, Property, PropertyKey,
+    PropertyVisitor, SharedKey, inherit,
 };
 pub use artic_core::tree::{Handle, NodeId, UiTree};
 pub use artic_core::{AsChild, AsObject, AsText, Object, RefusesObject, TakesObject, Written};
@@ -33,41 +35,44 @@ const AN_OBJECT: &str = "an object";
 /// one route, and its thunks report the same error at the same place.
 #[derive(Debug)]
 pub struct ValueOps<V> {
-  /// Parses text, or says it didn't parse as `expected`.
-  pub parse: fn(&str, &'static str) -> std::result::Result<V, ValueError>,
-  /// Takes a node as the value, or refuses it.
-  pub node: fn(NodeId, &'static str) -> std::result::Result<V, ValueError>,
+    /// Parses text, or says it didn't parse as `expected`.
+    pub parse: fn(&str, &'static str) -> std::result::Result<V, ValueError>,
+    /// Takes a node as the value, or refuses it.
+    pub node: fn(NodeId, &'static str) -> std::result::Result<V, ValueError>,
 }
 
 /// How a property's `literal` writes text written in a UI language as Rust, for a value of type
 /// `V`. The value's [`Route::literal_ops`] gives it.
 #[derive(Debug)]
 pub struct LiteralOps<V> {
-  /// Parses text and writes the value it gives, or says why it can't.
-  pub write: fn(&str, &mut RustExpr) -> std::result::Result<(), String>,
-  /// The value type the text parses as.
-  pub value: PhantomData<V>,
+    /// Parses text and writes the value it gives, or says why it can't.
+    pub write: fn(&str, &mut RustExpr) -> std::result::Result<(), String>,
+    /// The value type the text parses as.
+    pub value: PhantomData<V>,
 }
 
 /// The `LiteralOps` of a value that is an element: they refuse text.
 fn element_literal_ops<V>() -> LiteralOps<V> {
-  LiteralOps {
-    write: |_, _| Err(TAKES_AN_ELEMENT.to_owned()),
-    value: PhantomData,
-  }
+    LiteralOps {
+        write: |_, _| Err(TAKES_AN_ELEMENT.to_owned()),
+        value: PhantomData,
+    }
 }
 
 /// Refuses a node: the value is text or an object.
 fn not_a_node<V>(_node: NodeId, expected: &'static str) -> std::result::Result<V, ValueError> {
-  Err(ValueError::WrongType {
-    expected,
-    found: AN_ELEMENT,
-  })
+    Err(ValueError::WrongType {
+        expected,
+        found: AN_ELEMENT,
+    })
 }
 
 /// Refuses text: the value is an element.
 fn not_text<V>(_text: &str, expected: &'static str) -> std::result::Result<V, ValueError> {
-  Err(ValueError::WrongType { expected, found: TEXT })
+    Err(ValueError::WrongType {
+        expected,
+        found: TEXT,
+    })
 }
 
 /// The conversions of a value written as the marker `Self` says, for the value type `V`: generated
@@ -91,85 +96,85 @@ fn not_text<V>(_text: &str, expected: &'static str) -> std::result::Result<V, Va
 /// }
 /// ```
 #[diagnostic::on_unimplemented(
-  message = "`{V}` can't be written the way its `Written` impl says",
-  note = "a value written as text (`AsText`) implements `FromStr` and `ToRust`, one written as an object (`AsObject`) implements `UiType`, and only `NodeId` is written as a child (`AsChild`)"
+    message = "`{V}` can't be written the way its `Written` impl says",
+    note = "a value written as text (`AsText`) implements `FromStr` and `ToRust`, one written as an object (`AsObject`) implements `UiType`, and only `NodeId` is written as a child (`AsChild`)"
 )]
 pub trait Route<V> {
-  /// Gives the thunks' conversions from text and from a node.
-  fn value_ops() -> ValueOps<V>;
+    /// Gives the thunks' conversions from text and from a node.
+    fn value_ops() -> ValueOps<V>;
 
-  /// Gives the literal's conversion: parse text and write the value it gives, or refuse it.
-  fn literal_ops() -> LiteralOps<V>;
+    /// Gives the literal's conversion: parse text and write the value it gives, or refuse it.
+    fn literal_ops() -> LiteralOps<V>;
 }
 
 impl<V> Route<V> for AsText
 where
-  V: FromStr + ToRust,
-  V::Err: Display,
+    V: FromStr + ToRust,
+    V::Err: Display,
 {
-  fn value_ops() -> ValueOps<V> {
-    ValueOps {
-      parse: |text, expected| {
-        text.parse().map_err(|error: V::Err| ValueError::Parse {
-          expected,
-          message: error.to_string(),
-        })
-      },
-      node: not_a_node,
+    fn value_ops() -> ValueOps<V> {
+        ValueOps {
+            parse: |text, expected| {
+                text.parse().map_err(|error: V::Err| ValueError::Parse {
+                    expected,
+                    message: error.to_string(),
+                })
+            },
+            node: not_a_node,
+        }
     }
-  }
 
-  fn literal_ops() -> LiteralOps<V> {
-    LiteralOps {
-      write: |text, out| {
-        let value: V = text.parse().map_err(|error: V::Err| error.to_string())?;
-        value.to_rust(out);
-        Ok(())
-      },
-      value: PhantomData,
+    fn literal_ops() -> LiteralOps<V> {
+        LiteralOps {
+            write: |text, out| {
+                let value: V = text.parse().map_err(|error: V::Err| error.to_string())?;
+                value.to_rust(out);
+                Ok(())
+            },
+            value: PhantomData,
+        }
     }
-  }
 }
 
 /// Text and a node are both refused: the value is an object, which the loader moves in as one.
 impl<V: UiType> Route<V> for AsObject {
-  fn value_ops() -> ValueOps<V> {
-    ValueOps {
-      parse: not_text,
-      node: not_a_node,
+    fn value_ops() -> ValueOps<V> {
+        ValueOps {
+            parse: not_text,
+            node: not_a_node,
+        }
     }
-  }
 
-  fn literal_ops() -> LiteralOps<V> {
-    element_literal_ops()
-  }
+    fn literal_ops() -> LiteralOps<V> {
+        element_literal_ops()
+    }
 }
 
 /// Text is refused; a node is the value.
 impl Route<NodeId> for AsChild {
-  fn value_ops() -> ValueOps<NodeId> {
-    ValueOps {
-      parse: not_text,
-      node: |node, _| Ok(node),
+    fn value_ops() -> ValueOps<NodeId> {
+        ValueOps {
+            parse: not_text,
+            node: |node, _| Ok(node),
+        }
     }
-  }
 
-  fn literal_ops() -> LiteralOps<NodeId> {
-    element_literal_ops()
-  }
+    fn literal_ops() -> LiteralOps<NodeId> {
+        element_literal_ops()
+    }
 }
 
 /// The routes a value type's plain field may take: text or an object, never a node, since a value
 /// taken out of the tree would leave the node with no owner.
 #[diagnostic::on_unimplemented(
-  message = "a value's `#[ui]` fields are plain data, not a `NodeId`",
-  label = "its node would stay in the tree with no owner once the value is taken out"
+    message = "a value's `#[ui]` fields are plain data, not a `NodeId`",
+    label = "its node would stay in the tree with no owner once the value is taken out"
 )]
 pub trait PlainRoute<V>: Route<V> {
-  /// Gives the thunks' conversions, as [`Route::value_ops`] does, for a plain field.
-  fn plain_value_ops() -> ValueOps<V> {
-    Self::value_ops()
-  }
+    /// Gives the thunks' conversions, as [`Route::value_ops`] does, for a plain field.
+    fn plain_value_ops() -> ValueOps<V> {
+        Self::value_ops()
+    }
 }
 
 impl<V> PlainRoute<V> for AsText where AsText: Route<V> {}
@@ -254,169 +259,170 @@ impl<V> PlainRoute<V> for AsObject where AsObject: Route<V> {}
 /// struct Gauge;
 /// ```
 pub trait ObjectRoute<V> {
-  /// Gives the conversion that takes the staged object out of the tree as the value of the
-  /// owner's property, or refuses it.
-  fn object_ops() -> ObjectOps<V>;
+    /// Gives the conversion that takes the staged object out of the tree as the value of the
+    /// owner's property, or refuses it.
+    fn object_ops() -> ObjectOps<V>;
 }
 
 impl<V: FromUiObject> ObjectRoute<V> for TakesObject {
-  fn object_ops() -> ObjectOps<V> {
-    ObjectOps {
-      take: |tree, owner, object, _| {
-        check_staged(tree, owner, object)?;
-        V::from_object(tree, object)
-      },
+    fn object_ops() -> ObjectOps<V> {
+        ObjectOps {
+            take: |tree, owner, object, _| {
+                check_staged(tree, owner, object)?;
+                V::from_object(tree, object)
+            },
+        }
     }
-  }
 }
 
 /// The staged object is taken out, so none is left behind, and refused.
 impl<V> ObjectRoute<V> for RefusesObject {
-  fn object_ops() -> ObjectOps<V> {
-    ObjectOps {
-      take: |tree, owner, object, expected| {
-        check_staged(tree, owner, object)?;
-        drop(tree.take(object));
-        Err(ValueError::WrongType {
-          expected,
-          found: AN_OBJECT,
-        })
-      },
+    fn object_ops() -> ObjectOps<V> {
+        ObjectOps {
+            take: |tree, owner, object, expected| {
+                check_staged(tree, owner, object)?;
+                drop(tree.take(object));
+                Err(ValueError::WrongType {
+                    expected,
+                    found: AN_OBJECT,
+                })
+            },
+        }
     }
-  }
 }
 
 /// The kind of type an object route fits: a staged value type's object becomes the value, and a
 /// node type's object stays in the tree, so nothing takes it.
 pub trait RouteKind {
-  /// The kind a type with this object route must have.
-  const KIND: TypeKind;
+    /// The kind a type with this object route must have.
+    const KIND: TypeKind;
 }
 
 impl RouteKind for TakesObject {
-  const KIND: TypeKind = TypeKind::Value;
+    const KIND: TypeKind = TypeKind::Value;
 }
 
 impl RouteKind for RefusesObject {
-  const KIND: TypeKind = TypeKind::Node;
+    const KIND: TypeKind = TypeKind::Node;
 }
 
 /// Whether a type written as the marker `Self` says has the kind its object route fits: generated
 /// code reads `<<V as Written>::As as KindCheck<V>>::MISMATCH` in a const and fails to compile on
 /// `Some`. Only an object has a kind to check.
 pub trait KindCheck<V> {
-  /// The type's own kind when its object route fits the other kind, else `None`.
-  const MISMATCH: Option<TypeKind>;
+    /// The type's own kind when its object route fits the other kind, else `None`.
+    const MISMATCH: Option<TypeKind>;
 }
 
 impl<V> KindCheck<V> for AsText {
-  const MISMATCH: Option<TypeKind> = None;
+    const MISMATCH: Option<TypeKind> = None;
 }
 
 impl<V> KindCheck<V> for AsChild {
-  const MISMATCH: Option<TypeKind> = None;
+    const MISMATCH: Option<TypeKind> = None;
 }
 
 impl<V> KindCheck<V> for AsObject
 where
-  V: UiType + Written<FromObject: RouteKind>,
+    V: UiType + Written<FromObject: RouteKind>,
 {
-  const MISMATCH: Option<TypeKind> = kind_mismatch(V::TYPE_INFO.kind, <V::FromObject as RouteKind>::KIND);
+    const MISMATCH: Option<TypeKind> =
+        kind_mismatch(V::TYPE_INFO.kind, <V::FromObject as RouteKind>::KIND);
 }
 
 /// `kind` when it isn't `fits`, else `None`.
 const fn kind_mismatch(kind: TypeKind, fits: TypeKind) -> Option<TypeKind> {
-  match (kind, fits) {
-    (TypeKind::Node, TypeKind::Node) | (TypeKind::Value, TypeKind::Value) => None,
-    _ => Some(kind),
-  }
+    match (kind, fits) {
+        (TypeKind::Node, TypeKind::Node) | (TypeKind::Value, TypeKind::Value) => None,
+        _ => Some(kind),
+    }
 }
 
 /// How a property's `set_object` takes a staged object as a value of type `V`. The value's
 /// [`ObjectRoute`] gives it.
 #[derive(Debug)]
 pub struct ObjectOps<V> {
-  /// Takes the staged `object` out of the tree as the value of `owner`'s property, or refuses it
-  /// as `expected`.
-  pub take: fn(&mut UiTree, NodeId, NodeId, &'static str) -> std::result::Result<V, ValueError>,
+    /// Takes the staged `object` out of the tree as the value of `owner`'s property, or refuses it
+    /// as `expected`.
+    pub take: fn(&mut UiTree, NodeId, NodeId, &'static str) -> std::result::Result<V, ValueError>,
 }
 
 /// Sets a value type's plain field, which `field` reaches in a `node` of the type `O`: the end of
 /// a value type's [`PropertyAccess`] setters. A value has no precedence levels.
 pub fn set_field<O: Object, T>(
-  tree: &mut UiTree,
-  node: NodeId,
-  field: fn(&mut O) -> &mut T,
-  value: T,
+    tree: &mut UiTree,
+    node: NodeId,
+    field: fn(&mut O) -> &mut T,
+    value: T,
 ) -> std::result::Result<(), ValueError> {
-  let owner = tree.get_as_mut::<O>(node).ok_or(ValueError::WrongNode)?;
-  *field(owner) = value;
-  Ok(())
+    let owner = tree.get_as_mut::<O>(node).ok_or(ValueError::WrongNode)?;
+    *field(owner) = value;
+    Ok(())
 }
 
 /// Sets `value` at `level` on `node`'s property of the kind `key`: the end of every
 /// [`PropertyAccess`] setter.
 pub fn set_property<T>(
-  tree: &UiTree,
-  node: NodeId,
-  key: &'static PropertyKey<T>,
-  level: Precedence,
-  value: T,
+    tree: &UiTree,
+    node: NodeId,
+    key: &'static PropertyKey<T>,
+    level: Precedence,
+    value: T,
 ) -> std::result::Result<(), ValueError>
 where
-  T: PartialEq + 'static,
+    T: PartialEq + 'static,
 {
-  crate::access::property_of(tree, node, key)?.set_at(level, value);
-  Ok(())
+    crate::access::property_of(tree, node, key)?.set_at(level, value);
+    Ok(())
 }
 
 /// Empties `level` of `node`'s property of the kind `key`: [`PropertyAccess::clear`].
 pub fn clear_property<T>(
-  tree: &UiTree,
-  node: NodeId,
-  key: &'static PropertyKey<T>,
-  level: Precedence,
+    tree: &UiTree,
+    node: NodeId,
+    key: &'static PropertyKey<T>,
+    level: Precedence,
 ) -> std::result::Result<(), ValueError>
 where
-  T: PartialEq + 'static,
+    T: PartialEq + 'static,
 {
-  crate::access::property_of(tree, node, key)?.clear(level);
-  Ok(())
+    crate::access::property_of(tree, node, key)?.clear(level);
+    Ok(())
 }
 
 /// Sets `value` at `level` on `node`'s attached property of the kind `key`, created the first
 /// time: the end of every attached property's [`PropertyAccess`] setter.
 pub fn set_attached<T>(
-  tree: &mut UiTree,
-  node: NodeId,
-  key: &'static AttachedKey<T>,
-  level: Precedence,
-  value: T,
+    tree: &mut UiTree,
+    node: NodeId,
+    key: &'static AttachedKey<T>,
+    level: Precedence,
+    value: T,
 ) -> std::result::Result<(), ValueError>
 where
-  T: PartialEq + 'static,
+    T: PartialEq + 'static,
 {
-  crate::access::live(tree, node)?;
-  tree.attached_property(node, key).set_at(level, value);
-  Ok(())
+    crate::access::live(tree, node)?;
+    tree.attached_property(node, key).set_at(level, value);
+    Ok(())
 }
 
 /// Empties `level` of `node`'s attached property of the kind `key`, storing nothing on a node that
 /// holds none: an attached property's [`PropertyAccess::clear`].
 pub fn clear_attached<T>(
-  tree: &UiTree,
-  node: NodeId,
-  key: &'static AttachedKey<T>,
-  level: Precedence,
+    tree: &UiTree,
+    node: NodeId,
+    key: &'static AttachedKey<T>,
+    level: Precedence,
 ) -> std::result::Result<(), ValueError>
 where
-  T: PartialEq + 'static,
+    T: PartialEq + 'static,
 {
-  crate::access::live(tree, node)?;
-  if let Some(property) = tree.property(node, key.key()) {
-    property.clear(level);
-  }
-  Ok(())
+    crate::access::live(tree, node)?;
+    if let Some(property) = tree.property(node, key.key()) {
+        property.clear(level);
+    }
+    Ok(())
 }
 
 /// The function `PropertyInfo::literal` holds for a property of value type `$value`: `Some` with
@@ -445,15 +451,21 @@ where
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __literal {
-  ($value:ty) => {
-    ::core::option::Option::Some({
-      fn literal(text: &str, out: &mut $crate::RustExpr) -> ::core::result::Result<(), ::std::string::String> {
-        let ops = <<$value as $crate::__private::Written>::As as $crate::__private::Route<$value>>::literal_ops();
-        (ops.write)(text, out)
-      }
-      literal as $crate::WriteLiteral
-    })
-  };
+    ($value:ty) => {
+        ::core::option::Option::Some({
+            fn literal(
+                text: &str,
+                out: &mut $crate::RustExpr,
+            ) -> ::core::result::Result<(), ::std::string::String> {
+                let ops =
+                    <<$value as $crate::__private::Written>::As as $crate::__private::Route<
+                        $value,
+                    >>::literal_ops();
+                (ops.write)(text, out)
+            }
+            literal as $crate::WriteLiteral
+        })
+    };
 }
 
 /// The function `PropertyInfo::literal` holds for a property of value type `$value`: `Some` with
@@ -462,9 +474,9 @@ macro_rules! __literal {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __literal {
-  ($value:ty) => {
-    ::core::option::Option::None
-  };
+    ($value:ty) => {
+        ::core::option::Option::None
+    };
 }
 
 pub use crate::__literal as literal;
@@ -476,9 +488,9 @@ pub use crate::__literal as literal;
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __access {
-  ($access:expr) => {
-    ::core::option::Option::Some($access)
-  };
+    ($access:expr) => {
+        ::core::option::Option::Some($access)
+    };
 }
 
 /// What `PropertyInfo::access` and `AttachedPropertyInfo::access` hold for a property whose thunks
@@ -488,9 +500,9 @@ macro_rules! __access {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __access {
-  ($access:expr) => {
-    ::core::option::Option::None
-  };
+    ($access:expr) => {
+        ::core::option::Option::None
+    };
 }
 
 pub use crate::__access as access;
@@ -523,9 +535,9 @@ macro_rules! __from_view {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __from_view {
-  ($view:ty, $code_type:ty) => {
-    ::core::option::Option::None
-  };
+    ($view:ty, $code_type:ty) => {
+        ::core::option::Option::None
+    };
 }
 
 pub use crate::__from_view as from_view;
@@ -537,18 +549,22 @@ pub use crate::__from_view as from_view;
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __optional_literal {
-  ($value:ty) => {
-    ::core::option::Option::Some({
-      fn literal(text: &str, out: &mut $crate::RustExpr) -> ::core::result::Result<(), ::std::string::String> {
-        let inner = $crate::__literal!($value).expect("the literals feature gives every value a literal");
-        out.raw("::core::option::Option::Some(");
-        inner(text, out)?;
-        out.raw(")");
-        ::core::result::Result::Ok(())
-      }
-      literal as $crate::WriteLiteral
-    })
-  };
+    ($value:ty) => {
+        ::core::option::Option::Some({
+            fn literal(
+                text: &str,
+                out: &mut $crate::RustExpr,
+            ) -> ::core::result::Result<(), ::std::string::String> {
+                let inner = $crate::__literal!($value)
+                    .expect("the literals feature gives every value a literal");
+                out.raw("::core::option::Option::Some(");
+                inner(text, out)?;
+                out.raw(")");
+                ::core::result::Result::Ok(())
+            }
+            literal as $crate::WriteLiteral
+        })
+    };
 }
 
 /// The function `AttachedPropertyInfo::literal` holds for an attached property of type
@@ -557,83 +573,86 @@ macro_rules! __optional_literal {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __optional_literal {
-  ($value:ty) => {
-    ::core::option::Option::None
-  };
+    ($value:ty) => {
+        ::core::option::Option::None
+    };
 }
 
 pub use crate::__optional_literal as optional_literal;
 
 /// Whether `a` and `b` are the same text, in const code.
 const fn same_text(a: &str, b: &str) -> bool {
-  let (a, b) = (a.as_bytes(), b.as_bytes());
-  if a.len() != b.len() {
-    return false;
-  }
-  let mut index = 0;
-  while index < a.len() {
-    if a[index] != b[index] {
-      return false;
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
     }
-    index += 1;
-  }
-  true
+    let mut index = 0;
+    while index < a.len() {
+        if a[index] != b[index] {
+            return false;
+        }
+        index += 1;
+    }
+    true
 }
 
 /// Whether a compiled view's code type is `path`, in const code.
 pub const fn same_code_type(code_type: Option<&str>, path: &str) -> bool {
-  match code_type {
-    Some(code_type) => same_text(code_type, path),
-    None => false,
-  }
+    match code_type {
+        Some(code_type) => same_text(code_type, path),
+        None => false,
+    }
 }
 
 /// `name` without a raw identifier's `r#`, which a field's method name doesn't have, in const
 /// code.
 const fn unraw(name: &str) -> &str {
-  match name.as_bytes() {
-    [b'r', b'#', ..] => name.split_at(2).1,
-    _ => name,
-  }
+    match name.as_bytes() {
+        [b'r', b'#', ..] => name.split_at(2).1,
+        _ => name,
+    }
 }
 
 /// Whether a group's `properties` hold a field named `name`, with or without `r#` on either side,
 /// since `r#width` and `width` both get a method named `width`.
 pub const fn group_has_field(properties: &[PropertyInfo], name: &str) -> bool {
-  let mut index = 0;
-  while index < properties.len() {
-    if same_text(unraw(properties[index].field), unraw(name)) {
-      return true;
+    let mut index = 0;
+    while index < properties.len() {
+        if same_text(unraw(properties[index].field), unraw(name)) {
+            return true;
+        }
+        index += 1;
     }
-    index += 1;
-  }
-  false
+    false
 }
 
 /// Whether two groups' `properties` hold a field of one name.
 pub const fn groups_share_field(a: &[PropertyInfo], b: &[PropertyInfo]) -> bool {
-  let mut index = 0;
-  while index < a.len() {
-    if group_has_field(b, a[index].field) {
-      return true;
+    let mut index = 0;
+    while index < a.len() {
+        if group_has_field(b, a[index].field) {
+            return true;
+        }
+        index += 1;
     }
-    index += 1;
-  }
-  false
+    false
 }
 
 /// Compiles only if `T` is a property group.
 pub const fn assert_property_group<T: PropertyGroup>() {}
 
 /// The content a flattened group gives the type that holds it in `field`.
-pub const fn group_content(field: &'static str, info: Option<&'static PropertyInfo>) -> Option<ContentInfo> {
-  match info {
-    Some(info) => Some(ContentInfo::Property(PropertyRef {
-      group: Some(field),
-      info,
-    })),
-    None => None,
-  }
+pub const fn group_content(
+    field: &'static str,
+    info: Option<&'static PropertyInfo>,
+) -> Option<ContentInfo> {
+    match info {
+        Some(info) => Some(ContentInfo::Property(PropertyRef {
+            group: Some(field),
+            info,
+        })),
+        None => None,
+    }
 }
 
 /// The one content candidate that is set, if any.
@@ -643,27 +662,27 @@ pub const fn group_content(field: &'static str, info: Option<&'static PropertyIn
 /// At compile time, when more than one is set: a type has at most one content member, counting the
 /// groups it flattens.
 pub const fn one_content(candidates: &[Option<ContentInfo>]) -> Option<ContentInfo> {
-  let mut found = None;
-  let mut index = 0;
-  while index < candidates.len() {
-    if let Some(candidate) = candidates[index] {
-      assert!(
-        found.is_none(),
-        "a type has at most one `#[ui(content)]` member, counting the groups it flattens"
-      );
-      found = Some(candidate);
+    let mut found = None;
+    let mut index = 0;
+    while index < candidates.len() {
+        if let Some(candidate) = candidates[index] {
+            assert!(
+                found.is_none(),
+                "a type has at most one `#[ui(content)]` member, counting the groups it flattens"
+            );
+            found = Some(candidate);
+        }
+        index += 1;
     }
-    index += 1;
-  }
-  found
+    found
 }
 
 /// A collection a value's content may be: values taken from staged objects, never child nodes,
 /// which taking the value out of the tree would free.
 #[diagnostic::on_unimplemented(
-  message = "a value's content is a collection of values, not `{Self}`",
-  label = "a value can't hold child nodes",
-  note = "use `Vec<T>` or `Arc<[T]>` of a value type, such as `Vec<GradientStop>`"
+    message = "a value's content is a collection of values, not `{Self}`",
+    label = "a value can't hold child nodes",
+    note = "use `Vec<T>` or `Arc<[T]>` of a value type, such as `Vec<GradientStop>`"
 )]
 pub trait ValueCollection {}
 
@@ -678,9 +697,9 @@ pub const fn value_collection<C: ValueCollection>() {}
 /// A key a field may name its own default beside: a property key, through any number of
 /// references. An attached key brings its own default, and two could disagree.
 #[diagnostic::on_unimplemented(
-  message = "`default` can't go beside an attached key",
-  label = "this attached key already gives the field its default",
-  note = "remove `default = ...`; the field starts at the attached property's default"
+    message = "`default` can't go beside an attached key",
+    label = "this attached key already gives the field its default",
+    note = "remove `default = ...`; the field starts at the attached property's default"
 )]
 pub trait TakesDefault {}
 
@@ -691,244 +710,283 @@ impl<K: TakesDefault + ?Sized> TakesDefault for &K {}
 /// Returns `value`, the default a field names beside `key`, once the compiler has checked that
 /// `key` may take one.
 pub fn default_beside<K: TakesDefault + ?Sized, T>(key: &K, value: T) -> T {
-  let _ = key;
-  value
+    let _ = key;
+    value
 }
 
 #[cfg(test)]
 mod tests {
-  use super::*;
+    use super::*;
 
-  /// A group property whose field is written `field`.
-  fn property(field: &'static str) -> PropertyInfo {
-    PropertyInfo::new("Width", field, "f32").with_affects(Affects::LAYOUT)
-  }
-
-  // A raw field and a plain one of the same name clash, either way round, since both get the
-  // same method; another name doesn't.
-  #[test]
-  fn group_field_check_ignores_raw_spelling() {
-    for (group, own) in [("width", "r#width"), ("r#width", "width"), ("r#width", "r#width")] {
-      assert!(group_has_field(&[property(group)], own), "{group} and {own}");
+    /// A group property whose field is written `field`.
+    fn property(field: &'static str) -> PropertyInfo {
+        PropertyInfo::new("Width", field, "f32").with_affects(Affects::LAYOUT)
     }
-    assert!(!group_has_field(&[property("width")], "r#height"));
-    assert!(!group_has_field(&[property("r")], "r#"));
-  }
 
-  #[derive(Debug)]
-  struct Gauge;
-
-  impl UiType for Gauge {
-    const TYPE_INFO: &'static TypeInfo = &GAUGE;
-  }
-
-  static GAUGE: TypeInfo = TypeInfo::node("Gauge", "tests::Gauge", |_| false);
-
-  impl Object for Gauge {
-    fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
-  }
-
-  artic_core::node_type_value!(Gauge);
-
-  /// A tree holding two gauges: an owner, and a detached one to stage or set as a node.
-  fn two_gauges() -> (UiTree, NodeId, NodeId) {
-    let mut tree = UiTree::new();
-    let owner = tree.alloc(Box::new(Gauge));
-    let other = tree.alloc(Box::new(Gauge));
-    (tree, owner, other)
-  }
-
-  // Text parses through a text value's route, which refuses a node.
-  #[test]
-  fn text_route_parses_and_refuses_a_node() {
-    let (_, _, node) = two_gauges();
-    let ops = <<f32 as Written>::As as Route<f32>>::value_ops();
-
-    assert_eq!((ops.parse)("1.5", "f32"), Ok(1.5));
-    assert_eq!(
-      (ops.node)(node, "f32"),
-      Err(ValueError::WrongType {
-        expected: "f32",
-        found: "an element",
-      })
-    );
-  }
-
-  // A node type that refuses objects fits its kind, text and a child have none to check, and a
-  // kind its object route doesn't fit is the mismatch.
-  #[test]
-  fn kind_check_finds_a_route_that_misfits_the_kind() {
-    assert_eq!(<<Gauge as Written>::As as KindCheck<Gauge>>::MISMATCH, None);
-    assert_eq!(<<f32 as Written>::As as KindCheck<f32>>::MISMATCH, None);
-    assert_eq!(<<NodeId as Written>::As as KindCheck<NodeId>>::MISMATCH, None);
-    assert_eq!(kind_mismatch(TypeKind::Value, TypeKind::Node), Some(TypeKind::Value));
-    assert_eq!(kind_mismatch(TypeKind::Node, TypeKind::Value), Some(TypeKind::Node));
-    assert_eq!(kind_mismatch(TypeKind::Value, TypeKind::Value), None);
-  }
-
-  // An object's route refuses both text and a node: the loader moves the object in as one.
-  #[test]
-  fn object_route_refuses_text_and_a_node() {
-    let (_, _, node) = two_gauges();
-    let ops = <<Gauge as Written>::As as Route<Gauge>>::value_ops();
-
-    assert_eq!(
-      (ops.parse)("1.5", "Gauge").err(),
-      Some(ValueError::WrongType {
-        expected: "Gauge",
-        found: "text",
-      })
-    );
-    assert_eq!(
-      (ops.node)(node, "Gauge").err(),
-      Some(ValueError::WrongType {
-        expected: "Gauge",
-        found: "an element",
-      })
-    );
-  }
-
-  // A plain field's route converts as the value's own route does: text parses, a node is refused.
-  #[test]
-  fn plain_route_converts_as_the_value_route() {
-    let (_, _, node) = two_gauges();
-    let ops = <<f32 as Written>::As as PlainRoute<f32>>::plain_value_ops();
-
-    assert_eq!((ops.parse)("1.5", "f32"), Ok(1.5));
-    assert_eq!(
-      (ops.node)(node, "f32"),
-      Err(ValueError::WrongType {
-        expected: "f32",
-        found: "an element",
-      })
-    );
-  }
-
-  // A child's route takes the node as the value and refuses text.
-  #[test]
-  fn child_route_takes_a_node_and_refuses_text() {
-    let (_, _, node) = two_gauges();
-    let ops = <<NodeId as Written>::As as Route<NodeId>>::value_ops();
-
-    assert_eq!((ops.node)(node, "NodeId"), Ok(node));
-    assert_eq!(
-      (ops.parse)("1.5", "NodeId"),
-      Err(ValueError::WrongType {
-        expected: "NodeId",
-        found: "text",
-      })
-    );
-  }
-
-  // A text value's literal writes the Rust the text parses to; an object's and a child's refuse
-  // text.
-  #[test]
-  fn literal_routes_write_text_and_refuse_elements() {
-    let mut out = RustExpr::new();
-    (<<f32 as Written>::As as Route<f32>>::literal_ops().write)("1.5", &mut out).expect("a number");
-    assert_eq!(out.take(), "1.5_f32");
-
-    let object = <<Gauge as Written>::As as Route<Gauge>>::literal_ops().write;
-    let child = <<NodeId as Written>::As as Route<NodeId>>::literal_ops().write;
-    for write in [object, child] {
-      assert_eq!(write("1.5", &mut RustExpr::new()), Err(TAKES_AN_ELEMENT.to_owned()));
+    // A raw field and a plain one of the same name clash, either way round, since both get the
+    // same method; another name doesn't.
+    #[test]
+    fn group_field_check_ignores_raw_spelling() {
+        for (group, own) in [
+            ("width", "r#width"),
+            ("r#width", "width"),
+            ("r#width", "r#width"),
+        ] {
+            assert!(
+                group_has_field(&[property(group)], own),
+                "{group} and {own}"
+            );
+        }
+        assert!(!group_has_field(&[property("width")], "r#height"));
+        assert!(!group_has_field(&[property("r")], "r#"));
     }
-  }
 
-  // Text a property's thunks refuse gives the message its literal gives for the same text: the
-  // parser's for a text value, and the one for an element's value for an object or a child.
-  #[test]
-  fn literal_message_matches_the_literal() {
-    let text = (<<f32 as Written>::As as Route<f32>>::value_ops().parse)("wide", "f32");
-    let object = (<<Gauge as Written>::As as Route<Gauge>>::value_ops().parse)("wide", "Gauge");
-    let child = (<<NodeId as Written>::As as Route<NodeId>>::value_ops().parse)("wide", "NodeId");
-    let written = |write: fn(&str, &mut RustExpr) -> Result<(), String>| write("wide", &mut RustExpr::new());
+    #[derive(Debug)]
+    struct Gauge;
 
-    assert_eq!(
-      text.map(drop).map_err(|error| error.literal_message()),
-      written(<<f32 as Written>::As as Route<f32>>::literal_ops().write)
-    );
-    assert_eq!(
-      object.map(drop).map_err(|error| error.literal_message()),
-      written(<<Gauge as Written>::As as Route<Gauge>>::literal_ops().write)
-    );
-    assert_eq!(
-      child.map(drop).map_err(|error| error.literal_message()),
-      written(<<NodeId as Written>::As as Route<NodeId>>::literal_ops().write)
-    );
-  }
+    impl UiType for Gauge {
+        const TYPE_INFO: &'static TypeInfo = &GAUGE;
+    }
 
-  // A refusal no literal gives, such as a node that isn't the property's owner, is its own message.
-  #[test]
-  fn literal_message_of_another_refusal_is_its_own() {
-    assert_eq!(ValueError::WrongNode.literal_message(), ValueError::WrongNode.to_string());
-  }
+    static GAUGE: TypeInfo = TypeInfo::node("Gauge", "tests::Gauge", |_| false);
 
-  // A value type not taken from objects takes the staged object out of the tree, so none is left
-  // behind, and refuses it.
-  #[test]
-  fn refused_object_is_taken_out_and_refused() {
-    let (mut tree, owner, object) = two_gauges();
-    let ops = <<f32 as Written>::FromObject as ObjectRoute<f32>>::object_ops();
+    impl Object for Gauge {
+        fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    }
 
-    assert_eq!(
-      (ops.take)(&mut tree, owner, object, "f32"),
-      Err(ValueError::WrongType {
-        expected: "f32",
-        found: "an object",
-      })
-    );
-    assert!(!tree.contains(object));
-    assert!(tree.contains(owner));
-  }
+    artic_core::node_type_value!(Gauge);
 
-  static SLOT: AttachedKey<usize> = AttachedKey::new("Slot", Affects::LAYOUT, Inheritance::None, || 0);
+    /// A tree holding two gauges: an owner, and a detached one to stage or set as a node.
+    fn two_gauges() -> (UiTree, NodeId, NodeId) {
+        let mut tree = UiTree::new();
+        let owner = tree.alloc(Box::new(Gauge));
+        let other = tree.alloc(Box::new(Gauge));
+        (tree, owner, other)
+    }
 
-  // An attached value is set at its level on a node with no field for it, created the first time,
-  // and the local level overrides a style level.
-  #[test]
-  fn set_attached_creates_the_value_at_its_level() {
-    let (mut tree, node, _) = two_gauges();
+    // Text parses through a text value's route, which refuses a node.
+    #[test]
+    fn text_route_parses_and_refuses_a_node() {
+        let (_, _, node) = two_gauges();
+        let ops = <<f32 as Written>::As as Route<f32>>::value_ops();
 
-    set_attached(&mut tree, node, &SLOT, Precedence::StyleSetter, 2).expect("a live node");
-    set_attached(&mut tree, node, &SLOT, Precedence::Local, 3).expect("a live node");
-    assert_eq!(tree.attached(node, &SLOT), 3);
+        assert_eq!((ops.parse)("1.5", "f32"), Ok(1.5));
+        assert_eq!(
+            (ops.node)(node, "f32"),
+            Err(ValueError::WrongType {
+                expected: "f32",
+                found: "an element",
+            })
+        );
+    }
 
-    clear_attached(&tree, node, &SLOT, Precedence::Local).expect("a live node");
-    assert_eq!(tree.attached(node, &SLOT), 2);
-  }
+    // A node type that refuses objects fits its kind, text and a child have none to check, and a
+    // kind its object route doesn't fit is the mismatch.
+    #[test]
+    fn kind_check_finds_a_route_that_misfits_the_kind() {
+        assert_eq!(<<Gauge as Written>::As as KindCheck<Gauge>>::MISMATCH, None);
+        assert_eq!(<<f32 as Written>::As as KindCheck<f32>>::MISMATCH, None);
+        assert_eq!(
+            <<NodeId as Written>::As as KindCheck<NodeId>>::MISMATCH,
+            None
+        );
+        assert_eq!(
+            kind_mismatch(TypeKind::Value, TypeKind::Node),
+            Some(TypeKind::Value)
+        );
+        assert_eq!(
+            kind_mismatch(TypeKind::Node, TypeKind::Value),
+            Some(TypeKind::Node)
+        );
+        assert_eq!(kind_mismatch(TypeKind::Value, TypeKind::Value), None);
+    }
 
-  // A node no longer in the tree is refused by both, before the tree is asked for its value.
-  #[test]
-  fn attached_writes_refuse_a_freed_node() {
-    let (mut tree, node, _) = two_gauges();
-    tree.free(node);
+    // An object's route refuses both text and a node: the loader moves the object in as one.
+    #[test]
+    fn object_route_refuses_text_and_a_node() {
+        let (_, _, node) = two_gauges();
+        let ops = <<Gauge as Written>::As as Route<Gauge>>::value_ops();
 
-    assert_eq!(
-      set_attached(&mut tree, node, &SLOT, Precedence::Local, 1),
-      Err(ValueError::WrongNode)
-    );
-    assert_eq!(
-      clear_attached(&tree, node, &SLOT, Precedence::Local),
-      Err(ValueError::WrongNode)
-    );
-  }
+        assert_eq!(
+            (ops.parse)("1.5", "Gauge").err(),
+            Some(ValueError::WrongType {
+                expected: "Gauge",
+                found: "text",
+            })
+        );
+        assert_eq!(
+            (ops.node)(node, "Gauge").err(),
+            Some(ValueError::WrongType {
+                expected: "Gauge",
+                found: "an element",
+            })
+        );
+    }
 
-  // Clearing a value the node never held succeeds and stores nothing on it.
-  #[test]
-  fn clear_attached_on_a_node_without_it_stores_nothing() {
-    let (tree, node, _) = two_gauges();
+    // A plain field's route converts as the value's own route does: text parses, a node is refused.
+    #[test]
+    fn plain_route_converts_as_the_value_route() {
+        let (_, _, node) = two_gauges();
+        let ops = <<f32 as Written>::As as PlainRoute<f32>>::plain_value_ops();
 
-    assert_eq!(clear_attached(&tree, node, &SLOT, Precedence::Local), Ok(()));
-    assert!(tree.property(node, SLOT.key()).is_none());
-  }
+        assert_eq!((ops.parse)("1.5", "f32"), Ok(1.5));
+        assert_eq!(
+            (ops.node)(node, "f32"),
+            Err(ValueError::WrongType {
+                expected: "f32",
+                found: "an element",
+            })
+        );
+    }
 
-  // A code type matches only the same whole path, and a view without one matches nothing.
-  #[test]
-  fn same_code_type_compares_whole_paths() {
-    assert!(same_code_type(Some("app::views::LoginView"), "app::views::LoginView"));
-    assert!(!same_code_type(Some("app::views::LoginView"), "app::views::LoginViews"));
-    assert!(!same_code_type(Some("other::views::LoginView"), "app::views::LoginView"));
-    assert!(!same_code_type(None, "app::views::LoginView"));
-  }
+    // A child's route takes the node as the value and refuses text.
+    #[test]
+    fn child_route_takes_a_node_and_refuses_text() {
+        let (_, _, node) = two_gauges();
+        let ops = <<NodeId as Written>::As as Route<NodeId>>::value_ops();
+
+        assert_eq!((ops.node)(node, "NodeId"), Ok(node));
+        assert_eq!(
+            (ops.parse)("1.5", "NodeId"),
+            Err(ValueError::WrongType {
+                expected: "NodeId",
+                found: "text",
+            })
+        );
+    }
+
+    // A text value's literal writes the Rust the text parses to; an object's and a child's refuse
+    // text.
+    #[test]
+    fn literal_routes_write_text_and_refuse_elements() {
+        let mut out = RustExpr::new();
+        (<<f32 as Written>::As as Route<f32>>::literal_ops().write)("1.5", &mut out)
+            .expect("a number");
+        assert_eq!(out.take(), "1.5_f32");
+
+        let object = <<Gauge as Written>::As as Route<Gauge>>::literal_ops().write;
+        let child = <<NodeId as Written>::As as Route<NodeId>>::literal_ops().write;
+        for write in [object, child] {
+            assert_eq!(
+                write("1.5", &mut RustExpr::new()),
+                Err(TAKES_AN_ELEMENT.to_owned())
+            );
+        }
+    }
+
+    // Text a property's thunks refuse gives the message its literal gives for the same text: the
+    // parser's for a text value, and the one for an element's value for an object or a child.
+    #[test]
+    fn literal_message_matches_the_literal() {
+        let text = (<<f32 as Written>::As as Route<f32>>::value_ops().parse)("wide", "f32");
+        let object = (<<Gauge as Written>::As as Route<Gauge>>::value_ops().parse)("wide", "Gauge");
+        let child =
+            (<<NodeId as Written>::As as Route<NodeId>>::value_ops().parse)("wide", "NodeId");
+        let written = |write: fn(&str, &mut RustExpr) -> Result<(), String>| {
+            write("wide", &mut RustExpr::new())
+        };
+
+        assert_eq!(
+            text.map(drop).map_err(|error| error.literal_message()),
+            written(<<f32 as Written>::As as Route<f32>>::literal_ops().write)
+        );
+        assert_eq!(
+            object.map(drop).map_err(|error| error.literal_message()),
+            written(<<Gauge as Written>::As as Route<Gauge>>::literal_ops().write)
+        );
+        assert_eq!(
+            child.map(drop).map_err(|error| error.literal_message()),
+            written(<<NodeId as Written>::As as Route<NodeId>>::literal_ops().write)
+        );
+    }
+
+    // A refusal no literal gives, such as a node that isn't the property's owner, is its own message.
+    #[test]
+    fn literal_message_of_another_refusal_is_its_own() {
+        assert_eq!(
+            ValueError::WrongNode.literal_message(),
+            ValueError::WrongNode.to_string()
+        );
+    }
+
+    // A value type not taken from objects takes the staged object out of the tree, so none is left
+    // behind, and refuses it.
+    #[test]
+    fn refused_object_is_taken_out_and_refused() {
+        let (mut tree, owner, object) = two_gauges();
+        let ops = <<f32 as Written>::FromObject as ObjectRoute<f32>>::object_ops();
+
+        assert_eq!(
+            (ops.take)(&mut tree, owner, object, "f32"),
+            Err(ValueError::WrongType {
+                expected: "f32",
+                found: "an object",
+            })
+        );
+        assert!(!tree.contains(object));
+        assert!(tree.contains(owner));
+    }
+
+    static SLOT: AttachedKey<usize> =
+        AttachedKey::new("Slot", Affects::LAYOUT, Inheritance::None, || 0);
+
+    // An attached value is set at its level on a node with no field for it, created the first time,
+    // and the local level overrides a style level.
+    #[test]
+    fn set_attached_creates_the_value_at_its_level() {
+        let (mut tree, node, _) = two_gauges();
+
+        set_attached(&mut tree, node, &SLOT, Precedence::StyleSetter, 2).expect("a live node");
+        set_attached(&mut tree, node, &SLOT, Precedence::Local, 3).expect("a live node");
+        assert_eq!(tree.attached(node, &SLOT), 3);
+
+        clear_attached(&tree, node, &SLOT, Precedence::Local).expect("a live node");
+        assert_eq!(tree.attached(node, &SLOT), 2);
+    }
+
+    // A node no longer in the tree is refused by both, before the tree is asked for its value.
+    #[test]
+    fn attached_writes_refuse_a_freed_node() {
+        let (mut tree, node, _) = two_gauges();
+        tree.free(node);
+
+        assert_eq!(
+            set_attached(&mut tree, node, &SLOT, Precedence::Local, 1),
+            Err(ValueError::WrongNode)
+        );
+        assert_eq!(
+            clear_attached(&tree, node, &SLOT, Precedence::Local),
+            Err(ValueError::WrongNode)
+        );
+    }
+
+    // Clearing a value the node never held succeeds and stores nothing on it.
+    #[test]
+    fn clear_attached_on_a_node_without_it_stores_nothing() {
+        let (tree, node, _) = two_gauges();
+
+        assert_eq!(
+            clear_attached(&tree, node, &SLOT, Precedence::Local),
+            Ok(())
+        );
+        assert!(tree.property(node, SLOT.key()).is_none());
+    }
+
+    // A code type matches only the same whole path, and a view without one matches nothing.
+    #[test]
+    fn same_code_type_compares_whole_paths() {
+        assert!(same_code_type(
+            Some("app::views::LoginView"),
+            "app::views::LoginView"
+        ));
+        assert!(!same_code_type(
+            Some("app::views::LoginView"),
+            "app::views::LoginViews"
+        ));
+        assert!(!same_code_type(
+            Some("other::views::LoginView"),
+            "app::views::LoginView"
+        ));
+        assert!(!same_code_type(None, "app::views::LoginView"));
+    }
 }

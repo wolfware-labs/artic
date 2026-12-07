@@ -153,7 +153,7 @@ pub(crate) use sink::{has_sink, link_signal, sink};
 /// How many readers `signal` has, for tests that check the shape of the graph.
 #[cfg(test)]
 pub(crate) fn subscriber_count(signal: SignalId) -> usize {
-  runtime::Runtime::subscriber_count(signal)
+    runtime::Runtime::subscriber_count(signal)
 }
 
 /// Runs every effect whose dependencies changed since it last ran.
@@ -173,7 +173,7 @@ pub(crate) fn subscriber_count(signal: SignalId) -> usize {
 /// Panics if the effects don't settle after 100 passes. A panic inside an effect continues to the
 /// caller; that effect and the reached effects not yet visited run on the next flush.
 pub fn flush_effects() {
-  runtime::Runtime::flush_effects();
+    runtime::Runtime::flush_effects();
 }
 
 /// Runs `action` and then flushes effects once, so all the writes inside it cause a single flush.
@@ -204,5 +204,5 @@ pub fn flush_effects() {
 /// assert_eq!(runs.get(), 2, "one run on creation, one for the whole batch");
 /// ```
 pub fn batch<TResult>(action: impl FnOnce() -> TResult) -> TResult {
-  runtime::Runtime::batch(action)
+    runtime::Runtime::batch(action)
 }

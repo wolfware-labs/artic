@@ -9,15 +9,15 @@ use artic_render::{RenderError, Renderer, Scene, SurfaceId, SurfaceView, TargetK
 pub struct Blank;
 
 impl Renderer for Blank {
-  fn accepts(&self, kind: TargetKind) -> bool {
-    kind == TargetKind::Pixels
-  }
+    fn accepts(&self, kind: TargetKind) -> bool {
+        kind == TargetKind::Pixels
+    }
 
-  fn render(&mut self, _scene: &Scene, _surface: SurfaceView<'_>) -> Result<(), RenderError> {
-    Ok(())
-  }
+    fn render(&mut self, _scene: &Scene, _surface: SurfaceView<'_>) -> Result<(), RenderError> {
+        Ok(())
+    }
 
-  fn surface_lost(&mut self, _surface: SurfaceId) {}
+    fn surface_lost(&mut self, _surface: SurfaceId) {}
 }
 
 /// A host context with no capabilities, which nothing is asked of.
@@ -25,19 +25,19 @@ impl Renderer for Blank {
 pub struct Idle;
 
 impl HostContext for Idle {
-  fn request_frame(&mut self, _surface: SurfaceId) {}
+    fn request_frame(&mut self, _surface: SurfaceId) {}
 
-  fn exit(&mut self) {}
+    fn exit(&mut self) {}
 }
 
 #[cfg(test)]
 mod tests {
-  use super::*;
+    use super::*;
 
-  // The blank renderer draws on pixel buffers only.
-  #[test]
-  fn blank_accepts_only_pixels() {
-    assert!(Blank.accepts(TargetKind::Pixels));
-    assert!(!Blank.accepts(TargetKind::Handles) && !Blank.accepts(TargetKind::Custom));
-  }
+    // The blank renderer draws on pixel buffers only.
+    #[test]
+    fn blank_accepts_only_pixels() {
+        assert!(Blank.accepts(TargetKind::Pixels));
+        assert!(!Blank.accepts(TargetKind::Handles) && !Blank.accepts(TargetKind::Custom));
+    }
 }

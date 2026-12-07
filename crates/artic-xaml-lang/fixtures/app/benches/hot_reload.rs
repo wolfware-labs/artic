@@ -46,69 +46,80 @@ const VIEWS: usize = 100;
 
 /// Starts the service on `views` as an app does, with an `on_reload` that is never called.
 fn start(views: &Path) {
-  testing::start(namespaces(), Some(views), |_, _| panic!("nothing is saved"));
+    testing::start(namespaces(), Some(views), |_, _| panic!("nothing is saved"));
 }
 
 /// Starting the service on an empty folder, and on one that holds `VIEWS` views, the login view and
 /// cards that name no code type.
 fn starting(c: &mut Criterion) {
-  let empty = tempfile::tempdir().expect("a temporary folder");
-  let full = tempfile::tempdir().expect("a temporary folder");
-  std::fs::write(full.path().join("login.xaml"), LOGIN.replace(COMPILED, FROM_FILE)).expect("a view file");
-  for index in 1..VIEWS {
-    std::fs::write(full.path().join(format!("view{index}.xaml")), CARD).expect("a view file");
-  }
-  assert_eq!(std::fs::read_dir(full.path()).expect("the folder").count(), VIEWS);
-  start(full.path());
-  assert_eq!(login_status(), FROM_FILE);
-  start(empty.path());
-  assert_eq!(login_status(), COMPILED);
+    let empty = tempfile::tempdir().expect("a temporary folder");
+    let full = tempfile::tempdir().expect("a temporary folder");
+    std::fs::write(
+        full.path().join("login.xaml"),
+        LOGIN.replace(COMPILED, FROM_FILE),
+    )
+    .expect("a view file");
+    for index in 1..VIEWS {
+        std::fs::write(full.path().join(format!("view{index}.xaml")), CARD).expect("a view file");
+    }
+    assert_eq!(
+        std::fs::read_dir(full.path()).expect("the folder").count(),
+        VIEWS
+    );
+    start(full.path());
+    assert_eq!(login_status(), FROM_FILE);
+    start(empty.path());
+    assert_eq!(login_status(), COMPILED);
 
-  let mut group = c.benchmark_group("hot_reload");
-  for (name, views) in [("start", empty.path()), ("start_scan", full.path())] {
-    group.bench_function(name, |b| b.iter(|| start(black_box(views))));
-  }
-  group.finish();
+    let mut group = c.benchmark_group("hot_reload");
+    for (name, views) in [("start", empty.path()), ("start_scan", full.path())] {
+        group.bench_function(name, |b| b.iter(|| start(black_box(views))));
+    }
+    group.finish();
 }
 
 /// `LoginView::create` for a view whose file the service maps, and `FixtureApp::create` for one it
 /// doesn't, into fresh trees.
 fn create(c: &mut Criterion) {
-  let root = tempfile::tempdir().expect("a temporary folder");
-  std::fs::write(root.path().join("login.xaml"), LOGIN.replace(COMPILED, FROM_FILE)).expect("a view file");
-  start(root.path());
+    let root = tempfile::tempdir().expect("a temporary folder");
+    std::fs::write(
+        root.path().join("login.xaml"),
+        LOGIN.replace(COMPILED, FROM_FILE),
+    )
+    .expect("a view file");
+    start(root.path());
 
-  let mut tree = UiTree::new();
-  let login = LoginView::create(&mut tree);
-  assert_eq!(status(&tree, login), FROM_FILE);
-  assert_eq!(tree.len(), 5);
-  let mut tree = UiTree::new();
-  let app = FixtureApp::create(&mut tree);
-  assert_eq!(tree.len(), 3);
-  assert!(tree.get_as::<FixtureApp>(app.id()).is_some());
+    let mut tree = UiTree::new();
+    let login = LoginView::create(&mut tree);
+    assert_eq!(status(&tree, login), FROM_FILE);
+    assert_eq!(tree.len(), 5);
+    let mut tree = UiTree::new();
+    let app = FixtureApp::create(&mut tree);
+    assert_eq!(tree.len(), 3);
+    assert!(tree.get_as::<FixtureApp>(app.id()).is_some());
 
-  let mut group = c.benchmark_group("hot_reload");
-  group.bench_function("create_watched", |b| {
-    b.iter_batched(
-      UiTree::new,
-      |mut tree| {
-        black_box(LoginView::create(&mut tree));
-        tree
-      },
-      BatchSize::SmallInput,
-    );
-  });
-  group.bench_function("create_unwatched", |b| {
-    b.iter_batched(
-      UiTree::new,
-      |mut tree| {
-        black_box(FixtureApp::create(&mut tree));
-        tree
-      },
-      BatchSize::SmallInput,
-    );
-  });
-  group.finish();
+    let mut group = c.benchmark_group("hot_reload");
+    group.bench_function("create_watched", |b| {
+        b.iter_batched(
+            UiTree::new,
+            |mut tree| {
+                black_box(LoginView::create(&mut tree));
+                tree
+            },
+            BatchSize::SmallInput,
+        );
+    });
+    group.bench_function("create_unwatched", |b| {
+        b.iter_batched(
+            UiTree::new,
+            |mut tree| {
+                black_box(FixtureApp::create(&mut tree));
+                tree
+            },
+            BatchSize::SmallInput,
+        );
+    });
+    group.finish();
 }
 
 criterion_group!(benches, starting, create);

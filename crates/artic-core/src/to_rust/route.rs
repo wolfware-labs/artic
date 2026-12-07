@@ -35,15 +35,15 @@ use crate::tree::NodeId;
 /// a value type that implements `UiType` by hand, taken from a staged object through
 /// `FromUiObject`, writes the impl out with [`AsObject`] and [`TakesObject`].
 #[diagnostic::on_unimplemented(
-  message = "`{Self}` can't be written in a UI language",
-  label = "neither text, an object nor a child element",
-  note = "derive `UiType` or `UiEnum`; a node type implementing `UiType` by hand adds `artic::core::node_type_value!({Self})`, a hand-written value type writes the impl with `TakesObject`, and a type set from text implements `FromStr` and `ToRust` and adds `artic::core::text_value!({Self})` (`artic_core::` without the `artic` crate)"
+    message = "`{Self}` can't be written in a UI language",
+    label = "neither text, an object nor a child element",
+    note = "derive `UiType` or `UiEnum`; a node type implementing `UiType` by hand adds `artic::core::node_type_value!({Self})`, a hand-written value type writes the impl with `TakesObject`, and a type set from text implements `FromStr` and `ToRust` and adds `artic::core::text_value!({Self})` (`artic_core::` without the `artic` crate)"
 )]
 pub trait Written {
-  /// How the value is written: [`AsText`], [`AsObject`] or [`AsChild`].
-  type As;
-  /// [`TakesObject`] when a staged object becomes this value, else [`RefusesObject`].
-  type FromObject;
+    /// How the value is written: [`AsText`], [`AsObject`] or [`AsChild`].
+    type As;
+    /// [`TakesObject`] when a staged object becomes this value, else [`RefusesObject`].
+    type FromObject;
 }
 
 /// The value is written as text, which parses into it and is written back as Rust.
@@ -98,6 +98,6 @@ macro_rules! node_type_value {
 }
 
 impl Written for NodeId {
-  type As = AsChild;
-  type FromObject = RefusesObject;
+    type As = AsChild;
+    type FromObject = RefusesObject;
 }

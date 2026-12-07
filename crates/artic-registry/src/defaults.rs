@@ -18,6 +18,6 @@
 /// }
 /// ```
 pub trait OverrideDefaults {
-  /// Sets the type's own defaults over the ones its fields were built with.
-  fn override_defaults(&self);
+    /// Sets the type's own defaults over the ones its fields were built with.
+    fn override_defaults(&self);
 }

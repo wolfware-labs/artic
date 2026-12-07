@@ -9,9 +9,9 @@ use artic_macros::element;
 #[ui(code_type_root)]
 #[derive(Debug)]
 pub struct UserControl {
-  /// The content, which fills the view.
-  #[ui(content)]
-  pub child: Child,
+    /// The content, which fills the view.
+    #[ui(content)]
+    pub child: Child,
 }
 
 impl ElementImpl for UserControl {}

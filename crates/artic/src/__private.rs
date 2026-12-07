@@ -9,8 +9,8 @@ pub use artic_element::__private::*;
 #[cfg(feature = "xaml-hot-reload")]
 #[inline]
 pub fn create_view<T: ElementKind + artic_registry::UiType>(
-  tree: &mut UiTree,
-  build: fn(&mut UiTree) -> Handle<T>,
+    tree: &mut UiTree,
+    build: fn(&mut UiTree) -> Handle<T>,
 ) -> Handle<T> {
-  crate::xaml::reload::create_view(tree, build)
+    crate::xaml::reload::create_view(tree, build)
 }

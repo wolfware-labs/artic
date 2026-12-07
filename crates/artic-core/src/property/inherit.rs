@@ -5,5 +5,5 @@
 /// descendant, whatever the descendant sets itself.
 #[must_use]
 pub fn and(own: &bool, inherited: &bool) -> bool {
-  *own && *inherited
+    *own && *inherited
 }

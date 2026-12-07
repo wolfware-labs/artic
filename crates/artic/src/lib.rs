@@ -43,8 +43,8 @@
 // The integration tests' and benches' dev-dependencies, which the crate's own unit tests don't use.
 #[cfg(test)]
 use {
-  accesskit as _, accesskit_consumer as _, artic as _, artic_test as _, criterion as _, insta as _, pretty_assertions as _,
-  tempfile as _,
+    accesskit as _, accesskit_consumer as _, artic as _, artic_test as _, criterion as _,
+    insta as _, pretty_assertions as _, tempfile as _,
 };
 
 #[doc(hidden)]
@@ -76,9 +76,11 @@ pub use artic_registry::UiType;
 /// What a view needs in scope: the tree, typed handles and the builder methods of the property
 /// groups every element has, such as `.margin(…)` and `.width(…)`.
 pub mod prelude {
-  pub use artic_controls::{PanelMethods, TextFormatMethods};
-  pub use artic_core::tree::{Handle, UiTree};
-  pub use artic_element::{AppearanceMethods, IdentityMethods, InteractionMethods, LayoutMethods};
+    pub use artic_controls::{PanelMethods, TextFormatMethods};
+    pub use artic_core::tree::{Handle, UiTree};
+    pub use artic_element::{
+        AppearanceMethods, IdentityMethods, InteractionMethods, LayoutMethods,
+    };
 }
 
 mod app;

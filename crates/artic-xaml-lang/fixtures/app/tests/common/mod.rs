@@ -8,12 +8,12 @@ pub const COMPILED: &str = "Signed out";
 
 /// What a login view built in `tree` says in its status line.
 pub fn status(tree: &UiTree, login: Handle<LoginView>) -> String {
-  login.get(tree).status().get(tree).text.get()
+    login.get(tree).status().get(tree).text.get()
 }
 
 /// What the status line of a login view built on the current thread says.
 pub fn login_status() -> String {
-  let mut tree = UiTree::new();
-  let login = LoginView::create(&mut tree);
-  status(&tree, login)
+    let mut tree = UiTree::new();
+    let login = LoginView::create(&mut tree);
+    status(&tree, login)
 }

@@ -29,9 +29,9 @@ pub use artic_core::{RustExpr, ToRust};
 pub use collection::{UiCollection, check_child, is_a, type_names};
 pub use defaults::OverrideDefaults;
 pub use descriptors::{
-  ArgInfo, AttachedPropertyInfo, AttachedTarget, ContentInfo, ContentMethod, EventInfo, FromView, HasGroup, PropertyGroup,
-  PropertyGroupInfo, PropertyInfo, PropertyRef, TypeInfo, TypeKind, UiType, ValueProviderInfo, Whitespace, WriteLiteral,
-  crate_and_item, crate_of,
+    ArgInfo, AttachedPropertyInfo, AttachedTarget, ContentInfo, ContentMethod, EventInfo, FromView,
+    HasGroup, PropertyGroup, PropertyGroupInfo, PropertyInfo, PropertyRef, TypeInfo, TypeKind,
+    UiType, ValueProviderInfo, Whitespace, WriteLiteral, crate_and_item, crate_of,
 };
 pub use registry::{Duplicate, Lookup, Registry, RegistryError};
 pub use value::{ANOTHER_OBJECT, FromUiObject, UiValue};
@@ -115,11 +115,11 @@ pub static UI_TYPES: [&'static TypeInfo];
 /// ```
 #[macro_export]
 macro_rules! register_type {
-  ($info:path) => {
-    const _: () = {
-      #[$crate::linkme::distributed_slice($crate::UI_TYPES)]
-      #[linkme(crate = $crate::linkme)]
-      static ENTRY: &$crate::TypeInfo = &$info;
+    ($info:path) => {
+        const _: () = {
+            #[$crate::linkme::distributed_slice($crate::UI_TYPES)]
+            #[linkme(crate = $crate::linkme)]
+            static ENTRY: &$crate::TypeInfo = &$info;
+        };
     };
-  };
 }

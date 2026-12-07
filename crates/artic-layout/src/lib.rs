@@ -8,7 +8,16 @@ mod layout;
 mod sizing;
 pub mod text;
 
-pub use geometry::{CornerRadius, Point, Rect, RelativePoint, RelativeScalar, Size, Thickness, Transform};
-pub use layout::{ArrangeCx, LayoutManager, LayoutNodes, LayoutStats, Layoutable, MeasureCx, PixelGrid};
-pub use sizing::{HorizontalAlignment, Orientation, Sizing, VerticalAlignment, arrange_with, measure_with};
-pub use text::{FamilyName, FontFamily, FontStyle, FontWeight, GenericFamily, TextAlignment, TextTrimming, TextWrapping};
+pub use geometry::{
+    CornerRadius, Point, Rect, RelativePoint, RelativeScalar, Size, Thickness, Transform,
+};
+pub use layout::{
+    ArrangeCx, LayoutManager, LayoutNodes, LayoutStats, Layoutable, MeasureCx, PixelGrid,
+};
+pub use sizing::{
+    HorizontalAlignment, Orientation, Sizing, VerticalAlignment, arrange_with, measure_with,
+};
+pub use text::{
+    FamilyName, FontFamily, FontStyle, FontWeight, GenericFamily, TextAlignment, TextTrimming,
+    TextWrapping,
+};

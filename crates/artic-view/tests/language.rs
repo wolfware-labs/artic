@@ -9,14 +9,14 @@ use artic_view::testing::Unreadable;
 // document and at least one diagnostic.
 #[test]
 fn language_works_as_a_trait_object() {
-  let mut sources = SourceMap::new();
-  let file = sources.add("view.view", "");
-  let registry = Registry::from_types(&[]).expect("no types, no duplicates");
-  let language: &dyn Language = &Unreadable;
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.view", "");
+    let registry = Registry::from_types(&[]).expect("no types, no duplicates");
+    let language: &dyn Language = &Unreadable;
 
-  let (document, diagnostics) = language.read(&sources, file, &registry);
+    let (document, diagnostics) = language.read(&sources, file, &registry);
 
-  assert!(document.is_none());
-  assert!(!diagnostics.is_empty());
-  assert_eq!(language.crates(), ["test_ui"]);
+    assert!(document.is_none());
+    assert!(!diagnostics.is_empty());
+    assert_eq!(language.crates(), ["test_ui"]);
 }

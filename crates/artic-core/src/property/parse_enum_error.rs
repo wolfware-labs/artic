@@ -21,10 +21,10 @@
 #[derive(Debug, Clone, Eq, PartialEq, thiserror::Error)]
 #[error("'{value}' is not a valid {type_name}; expected one of: {}", expected.join(", "))]
 pub struct ParseEnumError {
-  /// The text that matched no value.
-  pub value: String,
-  /// The enum's name, such as `Orientation`.
-  pub type_name: &'static str,
-  /// Every valid name, in declaration order.
-  pub expected: &'static [&'static str],
+    /// The text that matched no value.
+    pub value: String,
+    /// The enum's name, such as `Orientation`.
+    pub type_name: &'static str,
+    /// Every valid name, in declaration order.
+    pub expected: &'static [&'static str],
 }

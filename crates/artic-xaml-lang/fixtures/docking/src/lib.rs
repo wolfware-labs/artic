@@ -8,7 +8,7 @@ use artic_macros::UiType;
 #[derive(Debug, UiType)]
 #[ui(attached(name = "Slot", ty = usize, target = children))]
 pub struct Dock {
-  /// The children.
-  #[ui(content)]
-  pub children: Children,
+    /// The children.
+    #[ui(content)]
+    pub children: Children,
 }

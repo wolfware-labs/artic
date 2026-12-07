@@ -24,57 +24,69 @@ use std::path::Path;
 // The view builds a border around a panel of two texts, with the markup's values.
 #[test]
 fn card_builds_its_tree() {
-  let mut tree = UiTree::new();
-  let view = card::build(&mut tree);
-  assert_eq!(view.root.get(&tree).padding.get(), Thickness::uniform(8.0));
-  assert_eq!(view.list.get(&tree).spacing.get(), 6.0);
-  assert_eq!(view.title.get(&tree).text.get(), "Welcome");
-  assert_eq!(view.title.get(&tree).format.font_size.get(), 18.0);
-  assert_eq!(view.body.get(&tree).text.get(), "Signed in");
+    let mut tree = UiTree::new();
+    let view = card::build(&mut tree);
+    assert_eq!(view.root.get(&tree).padding.get(), Thickness::uniform(8.0));
+    assert_eq!(view.list.get(&tree).spacing.get(), 6.0);
+    assert_eq!(view.title.get(&tree).text.get(), "Welcome");
+    assert_eq!(view.title.get(&tree).format.font_size.get(), 18.0);
+    assert_eq!(view.body.get(&tree).text.get(), "Signed in");
 }
 
 // The handles are the root's child and that child's children, in document order.
 #[test]
 fn handles_are_the_named_nodes() {
-  let mut tree = UiTree::new();
-  let view = card::build(&mut tree);
-  let children = |node| tree.children(TreeKind::Logical, node).collect::<Vec<_>>();
-  assert_eq!(children(view.root.id()), [view.list.id()]);
-  assert_eq!(children(view.list.id()), [view.title.id(), view.body.id()]);
+    let mut tree = UiTree::new();
+    let view = card::build(&mut tree);
+    let children = |node| tree.children(TreeKind::Logical, node).collect::<Vec<_>>();
+    assert_eq!(children(view.root.id()), [view.list.id()]);
+    assert_eq!(children(view.list.id()), [view.title.id(), view.body.id()]);
 }
 
 // The control crate the map names is linked through the generated `use` line alone.
 #[test]
 fn named_crate_is_linked() {
-  let registry = Registry::from_link_time().expect("no duplicate types");
-  assert!(
-    registry
-      .type_by_rust_path("artic_xaml_compiler_fixture_controls::Gauge")
-      .is_some()
-  );
+    let registry = Registry::from_link_time().expect("no duplicate types");
+    assert!(
+        registry
+            .type_by_rust_path("artic_xaml_compiler_fixture_controls::Gauge")
+            .is_some()
+    );
 }
 
 // The build script's `compile_dir` sets `ARTIC_VIEWS_DIR` to the folder it compiled, so the app
 // can find its views' sources at run time.
 #[test]
 fn views_dir_names_the_compiled_folder() {
-  let dir = option_env!("ARTIC_VIEWS_DIR").map(Path::new);
-  assert_eq!(dir, Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/views").as_path()));
+    let dir = option_env!("ARTIC_VIEWS_DIR").map(Path::new);
+    assert_eq!(
+        dir,
+        Some(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("src/views")
+                .as_path()
+        )
+    );
 }
 
 // `create` puts the code type at the root of the tree, with the view's root content as its only
 // child, the root's attributes set on it, and its own fields at their defaults.
 #[test]
 fn build_returns_code_type_root() {
-  let mut tree = UiTree::new();
+    let mut tree = UiTree::new();
 
-  let login = LoginView::create(&mut tree);
+    let login = LoginView::create(&mut tree);
 
-  let children = tree.children(TreeKind::Logical, login.id()).collect::<Vec<_>>();
-  assert_eq!(tree.parent(TreeKind::Logical, login.id()), None);
-  assert_eq!(children.len(), 1);
-  assert_eq!(login.get(&tree).layout.margin.get(), Thickness::uniform(16.0));
-  assert_eq!(login.get(&tree).attempts, 0);
+    let children = tree
+        .children(TreeKind::Logical, login.id())
+        .collect::<Vec<_>>();
+    assert_eq!(tree.parent(TreeKind::Logical, login.id()), None);
+    assert_eq!(children.len(), 1);
+    assert_eq!(
+        login.get(&tree).layout.margin.get(),
+        Thickness::uniform(16.0)
+    );
+    assert_eq!(login.get(&tree).attempts, 0);
 }
 
 // An app that calls `hot_reload!` before `create` gets the same view with the facade's hot reload
@@ -84,20 +96,27 @@ fn build_returns_code_type_root() {
 // captured variable would warn as unused.
 #[test]
 fn create_after_hot_reload_builds_the_same_view() {
-  thread_local! {
-    static RELOADS: Cell<u32> = const { Cell::new(0) };
-  }
-  let mut tree = UiTree::new();
-  artic::xaml::hot_reload!(namespaces(), |_tree, _reload| RELOADS
-    .with(|count| count.set(count.get() + 1)));
+    thread_local! {
+      static RELOADS: Cell<u32> = const { Cell::new(0) };
+    }
+    let mut tree = UiTree::new();
+    artic::xaml::hot_reload!(namespaces(), |_tree, _reload| RELOADS
+        .with(|count| count.set(count.get() + 1)));
 
-  let login = LoginView::create(&mut tree);
+    let login = LoginView::create(&mut tree);
 
-  assert_eq!(tree.len(), 5);
-  assert_eq!(tree.children(TreeKind::Logical, login.id()).count(), 1);
-  assert_eq!(login.get(&tree).layout.margin.get(), Thickness::uniform(16.0));
-  assert_eq!(email(login.get(&tree)).get(&tree).text.get(), "Email");
-  assert_eq!(RELOADS.with(Cell::get), 0, "the view loads, so nothing is reported");
+    assert_eq!(tree.len(), 5);
+    assert_eq!(tree.children(TreeKind::Logical, login.id()).count(), 1);
+    assert_eq!(
+        login.get(&tree).layout.margin.get(),
+        Thickness::uniform(16.0)
+    );
+    assert_eq!(email(login.get(&tree)).get(&tree).text.get(), "Email");
+    assert_eq!(
+        RELOADS.with(Cell::get),
+        0,
+        "the view loads, so nothing is reported"
+    );
 }
 
 // The code type's handles are the panel's children, in document order, with the markup's text:
@@ -105,148 +124,152 @@ fn create_after_hot_reload_builds_the_same_view() {
 // own module, and one `pub` field named by a keyword.
 #[test]
 fn code_type_handles_are_the_named_nodes() {
-  let mut tree = UiTree::new();
-  let login = LoginView::create(&mut tree);
-  let view = login.get(&tree);
-  let (email, status, kind) = (email(view), view.status(), view.ui.r#type);
+    let mut tree = UiTree::new();
+    let login = LoginView::create(&mut tree);
+    let view = login.get(&tree);
+    let (email, status, kind) = (email(view), view.status(), view.ui.r#type);
 
-  let panel = tree
-    .children(TreeKind::Logical, login.id())
-    .next()
-    .expect("the root's content");
-  let named = tree.children(TreeKind::Logical, panel).collect::<Vec<_>>();
-  assert_eq!(named, [email.id(), status.id(), kind.id()]);
-  assert_eq!(email.get(&tree).text.get(), "Email");
-  assert_eq!(status.get(&tree).text.get(), "Signed out");
-  assert_eq!(kind.get(&tree).text.get(), "Sign in");
+    let panel = tree
+        .children(TreeKind::Logical, login.id())
+        .next()
+        .expect("the root's content");
+    let named = tree.children(TreeKind::Logical, panel).collect::<Vec<_>>();
+    assert_eq!(named, [email.id(), status.id(), kind.id()]);
+    assert_eq!(email.get(&tree).text.get(), "Email");
+    assert_eq!(status.get(&tree).text.get(), "Signed out");
+    assert_eq!(kind.get(&tree).text.get(), "Sign in");
 }
 
 /// The login view's built panel and its named nodes, by raw field name as `from_nodes` looks
 /// them up, from a fresh `create`.
 fn login_nodes(tree: &mut UiTree) -> (NodeId, [(&'static str, NodeId); 3]) {
-  let login = LoginView::create(tree);
-  let view = login.get(tree);
-  let names = [
-    ("email", email(view).id()),
-    ("status", view.status().id()),
-    ("r#type", view.ui.r#type.id()),
-  ];
-  let panel = tree
-    .children(TreeKind::Logical, login.id())
-    .next()
-    .expect("the root's content");
-  (panel, names)
+    let login = LoginView::create(tree);
+    let view = login.get(tree);
+    let names = [
+        ("email", email(view).id()),
+        ("status", view.status().id()),
+        ("r#type", view.ui.r#type.id()),
+    ];
+    let panel = tree
+        .children(TreeKind::Logical, login.id())
+        .next()
+        .expect("the root's content");
+    (panel, names)
 }
 
 /// The node `names` gives `field`, as a loader's lookup finds it.
 fn named(names: &[(&str, NodeId)], field: &str) -> Option<NodeId> {
-  names.iter().find(|(name, _)| *name == field).map(|(_, node)| *node)
+    names
+        .iter()
+        .find(|(name, _)| *name == field)
+        .map(|(_, node)| *node)
 }
 
 // `from_nodes` fills the view with the node each field's raw name finds.
 #[test]
 fn from_nodes_fills_every_field() {
-  let mut tree = UiTree::new();
-  let (_, names) = login_nodes(&mut tree);
-  let lookup = |field: &str| named(&names, field);
+    let mut tree = UiTree::new();
+    let (_, names) = login_nodes(&mut tree);
+    let lookup = |field: &str| named(&names, field);
 
-  let view = login_view::View::from_nodes(&tree, &lookup).expect("every name is found");
+    let view = login_view::View::from_nodes(&tree, &lookup).expect("every name is found");
 
-  assert_eq!(view.r#type.id(), names[2].1);
-  assert_eq!(view.r#type.get(&tree).text.get(), "Sign in");
+    assert_eq!(view.r#type.id(), names[2].1);
+    assert_eq!(view.r#type.get(&tree).text.get(), "Sign in");
 }
 
 // `from_nodes` reports a field no node is named for, and only that one.
 #[test]
 fn from_nodes_reports_a_missing_name() {
-  let mut tree = UiTree::new();
-  let (_, names) = login_nodes(&mut tree);
-  let lookup = |field: &str| named(&names[..1], field).or(named(&names[2..], field));
+    let mut tree = UiTree::new();
+    let (_, names) = login_nodes(&mut tree);
+    let lookup = |field: &str| named(&names[..1], field).or(named(&names[2..], field));
 
-  let errors = login_view::View::from_nodes(&tree, &lookup).expect_err("status is missing");
+    let errors = login_view::View::from_nodes(&tree, &lookup).expect_err("status is missing");
 
-  assert_eq!(errors, [ViewError::Missing { field: "status" }]);
+    assert_eq!(errors, [ViewError::Missing { field: "status" }]);
 }
 
 // `from_nodes` reports a named node that isn't of its field's type, naming the type it takes.
 #[test]
 fn from_nodes_reports_a_node_of_another_type() {
-  let mut tree = UiTree::new();
-  let (panel, names) = login_nodes(&mut tree);
-  assert!(tree.get_as::<StackPanel>(panel).is_some());
-  let lookup = |field: &str| match field {
-    "email" => Some(panel),
-    _ => named(&names, field),
-  };
+    let mut tree = UiTree::new();
+    let (panel, names) = login_nodes(&mut tree);
+    assert!(tree.get_as::<StackPanel>(panel).is_some());
+    let lookup = |field: &str| match field {
+        "email" => Some(panel),
+        _ => named(&names, field),
+    };
 
-  let errors = login_view::View::from_nodes(&tree, &lookup).expect_err("email isn't a text");
+    let errors = login_view::View::from_nodes(&tree, &lookup).expect_err("email isn't a text");
 
-  assert_eq!(
-    errors,
-    [ViewError::WrongType {
-      field: "email",
-      expected: "TextBlock",
-    }]
-  );
+    assert_eq!(
+        errors,
+        [ViewError::WrongType {
+            field: "email",
+            expected: "TextBlock",
+        }]
+    );
 }
 
 // A field named by a keyword is looked up by its raw name, never by the name as written.
 #[test]
 fn from_nodes_looks_up_the_raw_name() {
-  let mut tree = UiTree::new();
-  let (_, names) = login_nodes(&mut tree);
-  let lookup = |field: &str| match field {
-    "type" => Some(names[2].1),
-    _ => named(&names[..2], field),
-  };
+    let mut tree = UiTree::new();
+    let (_, names) = login_nodes(&mut tree);
+    let lookup = |field: &str| match field {
+        "type" => Some(names[2].1),
+        _ => named(&names[..2], field),
+    };
 
-  let errors = login_view::View::from_nodes(&tree, &lookup).expect_err("the raw name finds nothing");
+    let errors =
+        login_view::View::from_nodes(&tree, &lookup).expect_err("the raw name finds nothing");
 
-  assert_eq!(errors, [ViewError::Missing { field: "r#type" }]);
+    assert_eq!(errors, [ViewError::Missing { field: "r#type" }]);
 }
 
 // The registry knows the code type by the path that defines it, and can't create it from markup.
 #[test]
 fn code_type_has_no_new() {
-  let registry = Registry::from_link_time().expect("no duplicate types");
+    let registry = Registry::from_link_time().expect("no duplicate types");
 
-  let info = registry
-    .type_by_rust_path("artic_xaml_compiler_fixture_app::views::login::LoginView")
-    .expect("registered");
+    let info = registry
+        .type_by_rust_path("artic_xaml_compiler_fixture_app::views::login::LoginView")
+        .expect("registered");
 
-  assert!(info.new.is_none());
+    assert!(info.new.is_none());
 }
 
 // The registry builds the code type from its view's named nodes, found by raw field name, with its
 // own fields at their defaults, as a runtime loader does.
 #[test]
 fn code_type_builds_from_its_view() {
-  let registry = Registry::from_link_time().expect("no duplicate types");
-  let info = registry
-    .type_by_rust_path("artic_xaml_compiler_fixture_app::views::login::LoginView")
-    .expect("registered");
-  let from_view = info.from_view.expect("the access feature is on");
-  let mut tree = UiTree::new();
-  let (_, names) = login_nodes(&mut tree);
+    let registry = Registry::from_link_time().expect("no duplicate types");
+    let info = registry
+        .type_by_rust_path("artic_xaml_compiler_fixture_app::views::login::LoginView")
+        .expect("registered");
+    let from_view = info.from_view.expect("the access feature is on");
+    let mut tree = UiTree::new();
+    let (_, names) = login_nodes(&mut tree);
 
-  let built = from_view(&mut tree, &|field| named(&names, field)).expect("every name is found");
+    let built = from_view(&mut tree, &|field| named(&names, field)).expect("every name is found");
 
-  let login = tree.get_as::<LoginView>(built).expect("a login view");
-  assert_eq!(login.ui.r#type.id(), names[2].1);
-  assert_eq!(login.attempts, 0);
+    let login = tree.get_as::<LoginView>(built).expect("a login view");
+    assert_eq!(login.ui.r#type.id(), names[2].1);
+    assert_eq!(login.attempts, 0);
 }
 
 /// The type of each node from `root` down, depth first, children in order.
 fn shape(tree: &UiTree, root: NodeId) -> Vec<TypeId> {
-  let mut types = Vec::new();
-  let mut pending = vec![root];
-  while let Some(node) = pending.pop() {
-    let object = tree.get(node).expect("a live node");
-    types.push((object as &dyn Any).type_id());
-    let children: Vec<NodeId> = tree.children(TreeKind::Logical, node).collect();
-    pending.extend(children.into_iter().rev());
-  }
-  types
+    let mut types = Vec::new();
+    let mut pending = vec![root];
+    while let Some(node) = pending.pop() {
+        let object = tree.get(node).expect("a live node");
+        types.push((object as &dyn Any).type_id());
+        let children: Vec<NodeId> = tree.children(TreeKind::Logical, node).collect();
+        pending.extend(children.into_iter().rev());
+    }
+    types
 }
 
 // The runtime loader builds `login.xaml` as the compiled `create` does: the code type at the root
@@ -255,52 +278,56 @@ fn shape(tree: &UiTree, root: NodeId) -> Vec<TypeId> {
 // the facade.
 #[test]
 fn loaded_login_matches_the_compiled_one() {
-  let loader = Loader::new(namespaces()).expect("no duplicate types");
-  let mut sources = SourceMap::new();
-  let file = sources.add("login.xaml", include_str!("../src/views/login.xaml"));
-  let mut tree = UiTree::new();
+    let loader = Loader::new(namespaces()).expect("no duplicate types");
+    let mut sources = SourceMap::new();
+    let file = sources.add("login.xaml", include_str!("../src/views/login.xaml"));
+    let mut tree = UiTree::new();
 
-  let loaded = loader
-    .load(&mut tree, &sources, file)
-    .unwrap_or_else(|diagnostics| panic!("login.xaml loads:\n{}", diagnostics.render(&sources)));
+    let loaded = loader
+        .load(&mut tree, &sources, file)
+        .unwrap_or_else(|diagnostics| {
+            panic!("login.xaml loads:\n{}", diagnostics.render(&sources))
+        });
 
-  let compiled = LoginView::create(&mut tree);
-  assert_eq!(shape(&tree, loaded.root), shape(&tree, compiled.id()));
-  let code_type: Option<&'static TypeInfo> = loaded.code_type;
-  assert!(code_type.is_some_and(|info| std::ptr::eq(info, LoginView::TYPE_INFO)));
-  let login = tree.get_as::<LoginView>(loaded.root).expect("the code type at the root");
-  assert_eq!(login.layout.margin.get(), Thickness::uniform(16.0));
-  assert_eq!(login.attempts, 0);
-  assert_eq!(loaded.names.get("email"), Some(email(login).id()));
-  assert_eq!(loaded.names.get("status"), Some(login.status().id()));
-  assert_eq!(loaded.names.get("type"), Some(login.ui.r#type.id()));
+    let compiled = LoginView::create(&mut tree);
+    assert_eq!(shape(&tree, loaded.root), shape(&tree, compiled.id()));
+    let code_type: Option<&'static TypeInfo> = loaded.code_type;
+    assert!(code_type.is_some_and(|info| std::ptr::eq(info, LoginView::TYPE_INFO)));
+    let login = tree
+        .get_as::<LoginView>(loaded.root)
+        .expect("the code type at the root");
+    assert_eq!(login.layout.margin.get(), Thickness::uniform(16.0));
+    assert_eq!(login.attempts, 0);
+    assert_eq!(loaded.names.get("email"), Some(email(login).id()));
+    assert_eq!(loaded.names.get("status"), Some(login.status().id()));
+    assert_eq!(loaded.names.get("type"), Some(login.ui.r#type.id()));
 }
 
 // A code type on an Application is one by kind, so App::new takes its `create`, and it builds with
 // the surface as its child in both trees.
 #[test]
 fn app_accepts_a_code_type() {
-  let _ = artic::App::new(FixtureApp::create);
-  let mut tree = UiTree::new();
+    let _ = artic::App::new(FixtureApp::create);
+    let mut tree = UiTree::new();
 
-  let app = FixtureApp::create(&mut tree);
+    let app = FixtureApp::create(&mut tree);
 
-  for kind in TreeKind::ALL {
-    let children: Vec<_> = tree.children(kind, app.id()).collect();
-    assert_eq!(children.len(), 1);
-    assert!(tree.get_as::<Surface>(children[0]).is_some());
-  }
+    for kind in TreeKind::ALL {
+        let children: Vec<_> = tree.children(kind, app.id()).collect();
+        assert_eq!(children.len(), 1);
+        assert!(tree.get_as::<Surface>(children[0]).is_some());
+    }
 }
 
 // Attached properties written as attributes and as property elements are set on their nodes once
 // built: each child's slot, and the font size the dock passes down to its texts.
 #[test]
 fn attached_properties_are_set_on_their_nodes() {
-  let mut tree = UiTree::new();
-  let view = docking::build(&mut tree);
+    let mut tree = UiTree::new();
+    let view = docking::build(&mut tree);
 
-  assert_eq!(Dock::slot(&tree, view.top), 1);
-  assert_eq!(Dock::slot(&tree, view.rest), 2);
-  assert_eq!(TextElement::font_size(&tree, view.root), 16.0);
-  assert_eq!(view.top.get(&tree).format.font_size.get(), 16.0);
+    assert_eq!(Dock::slot(&tree, view.top), 1);
+    assert_eq!(Dock::slot(&tree, view.rest), 2);
+    assert_eq!(TextElement::font_size(&tree, view.root), 16.0);
+    assert_eq!(view.top.get(&tree).format.font_size.get(), 16.0);
 }

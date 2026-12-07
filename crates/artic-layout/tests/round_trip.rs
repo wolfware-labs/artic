@@ -6,12 +6,12 @@ use proptest::prelude::*;
 
 /// Finite `f32` values of any sign, including `-0.0`.
 fn finite() -> impl Strategy<Value = f32> {
-  any::<f32>().prop_filter("finite", |value| value.is_finite())
+    any::<f32>().prop_filter("finite", |value| value.is_finite())
 }
 
 /// Finite `f32` values that aren't negative.
 fn not_negative() -> impl Strategy<Value = f32> {
-  finite().prop_map(f32::abs)
+    finite().prop_map(f32::abs)
 }
 
 proptest! {

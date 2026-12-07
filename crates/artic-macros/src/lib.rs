@@ -134,8 +134,10 @@ use syn::{DeriveInput, parse_macro_input};
 /// rename the field, or the attached property with `name = ...`.
 #[proc_macro_derive(UiType, attributes(ui))]
 pub fn derive_ui_type(input: TokenStream) -> TokenStream {
-  let input = parse_macro_input!(input as DeriveInput);
-  ui_type::expand(&input).unwrap_or_else(syn::Error::into_compile_error).into()
+    let input = parse_macro_input!(input as DeriveInput);
+    ui_type::expand(&input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
 }
 
 /// Makes a struct a property group: a set of properties several UI types share by embedding it
@@ -155,10 +157,10 @@ pub fn derive_ui_type(input: TokenStream) -> TokenStream {
 /// shares them, and an inheriting property inherits across those types.
 #[proc_macro_derive(UiProperties, attributes(ui))]
 pub fn derive_ui_properties(input: TokenStream) -> TokenStream {
-  let input = parse_macro_input!(input as DeriveInput);
-  ui_properties::expand(&input)
-    .unwrap_or_else(syn::Error::into_compile_error)
-    .into()
+    let input = parse_macro_input!(input as DeriveInput);
+    ui_properties::expand(&input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
 }
 
 /// Parses a fieldless enum from its variant names, ignoring ASCII case, so a UI language can set it from
@@ -172,8 +174,10 @@ pub fn derive_ui_properties(input: TokenStream) -> TokenStream {
 /// has only `artic-core` can derive it.
 #[proc_macro_derive(UiEnum)]
 pub fn derive_ui_enum(input: TokenStream) -> TokenStream {
-  let input = parse_macro_input!(input as DeriveInput);
-  ui_enum::expand(&input).unwrap_or_else(syn::Error::into_compile_error).into()
+    let input = parse_macro_input!(input as DeriveInput);
+    ui_enum::expand(&input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
 }
 
 /// Makes a struct an element: it adds the property groups every control has, writes what
@@ -229,9 +233,9 @@ pub fn derive_ui_enum(input: TokenStream) -> TokenStream {
 /// on `artic`; `#[ui(crate = path)]` names another path.
 #[proc_macro_attribute]
 pub fn element(attribute: TokenStream, item: TokenStream) -> TokenStream {
-  element::expand(attribute.into(), item.into())
-    .unwrap_or_else(syn::Error::into_compile_error)
-    .into()
+    element::expand(attribute.into(), item.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
 }
 
 /// Makes a struct the code type of a compiled view: the element at the root of the view, holding
@@ -270,18 +274,21 @@ pub fn element(attribute: TokenStream, item: TokenStream) -> TokenStream {
 /// settings and derives follow `#[element]`'s rules.
 #[proc_macro_attribute]
 pub fn ui_class(argument: TokenStream, item: TokenStream) -> TokenStream {
-  let source_file = proc_macro::Span::call_site()
-    .local_file()
-    .map(|file| match std::env::current_dir() {
-      Ok(current) => current.join(file),
-      Err(_) => file,
-    });
-  let site = ui_class::Site {
-    source_file,
-    manifest_dir: std::env::var_os("CARGO_MANIFEST_DIR").map(Into::into).unwrap_or_default(),
-    out_dir: std::env::var_os("OUT_DIR").map(Into::into),
-  };
-  ui_class::expand(argument.into(), item.into(), &site)
-    .unwrap_or_else(syn::Error::into_compile_error)
-    .into()
+    let source_file =
+        proc_macro::Span::call_site()
+            .local_file()
+            .map(|file| match std::env::current_dir() {
+                Ok(current) => current.join(file),
+                Err(_) => file,
+            });
+    let site = ui_class::Site {
+        source_file,
+        manifest_dir: std::env::var_os("CARGO_MANIFEST_DIR")
+            .map(Into::into)
+            .unwrap_or_default(),
+        out_dir: std::env::var_os("OUT_DIR").map(Into::into),
+    };
+    ui_class::expand(argument.into(), item.into(), &site)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
 }

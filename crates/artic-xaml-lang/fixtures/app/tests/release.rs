@@ -18,17 +18,20 @@ use std::hint::black_box;
 // compiled.
 #[test]
 fn a_release_build_holds_no_views_path() {
-  let mut tree = UiTree::new();
-  artic::xaml::hot_reload!(artic::xaml::namespaces(), |_tree, _reload| {});
+    let mut tree = UiTree::new();
+    artic::xaml::hot_reload!(artic::xaml::namespaces(), |_tree, _reload| {});
 
-  black_box(LoginView::create(&mut tree));
+    black_box(LoginView::create(&mut tree));
 
-  assert_eq!(tree.len(), 5);
-  let manifest = std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets the crate's folder");
-  let views = format!("{manifest}/src/views");
-  let binary = std::fs::read(std::env::current_exe().expect("the test binary")).expect("its bytes");
-  assert!(
-    !binary.windows(views.len()).any(|window| window == views.as_bytes()),
-    "the release binary holds {views}"
-  );
+    assert_eq!(tree.len(), 5);
+    let manifest = std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets the crate's folder");
+    let views = format!("{manifest}/src/views");
+    let binary =
+        std::fs::read(std::env::current_exe().expect("the test binary")).expect("its bytes");
+    assert!(
+        !binary
+            .windows(views.len())
+            .any(|window| window == views.as_bytes()),
+        "the release binary holds {views}"
+    );
 }
