@@ -4,8 +4,8 @@ name: Docs sync
 # artic-docs to file a docs issue for it. The receiver is artic-docs
 # .github/workflows/docs-sync.yml; scripts/lib/docs-issue.mjs there holds the
 # rule for which issues get one (by type label, close reason, who closed it).
-# Only the payload is sent: the issue number. The receiver reads the issue
-# itself, so nothing an issue author wrote crosses to the other repository.
+# The payload is the issue number alone: the receiver reads the issue itself,
+# so nothing an issue author wrote crosses to the other repository.
 on:
   issues:
     types: [closed, labeled]
@@ -28,9 +28,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # Same step as in roadmap-refresh.yml and docs-release.yml, copied rather
-      # than shared on purpose. The artic-docs bot app is installed on
-      # artic-docs only. The token is scoped to it and expires with the job.
+      # Same step as in roadmap-refresh.yml and docs-release.yml, copied on
+      # purpose: none of the three jobs checks out, so a local action does not
+      # fit, and a reusable workflow would change the two live senders, which
+      # run only from main. The artic-docs bot app is installed on artic-docs
+      # only. The token is scoped to it and expires with the job.
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         id: token
         with:
