@@ -85,7 +85,7 @@ Reports from the issue forms also get `needs-triage` until a maintainer reviews 
 
 Issues are grouped into milestones. The "Depends on" line in an issue lists what has to land first.
 
-Closing an issue as completed asks artic-docs to file a docs issue for it, except for `type:infra`, `type:test` and `type:bug`. Add `docs-workaround` to an issue whose workaround or changed behavior users have to read about, before or after it closes. It then files a docs issue whether the issue closes as completed or as not planned (a bug included), though never when it closes as a duplicate. An issue closed by its own author files nothing unless the author is on the team, and `docs-workaround` files it anyway.
+Closing an issue as completed asks [artic-docs](https://github.com/wolfware-labs/artic-docs) to file a docs issue for it, unless it is `type:bug`, `type:infra` or `type:test`. Add `docs-workaround` to an issue whose workaround or changed behavior users have to read about, before or after it closes. It then files a docs issue for a bug too, and for an issue closed as not planned, but never for `type:infra` or `type:test`, or for an issue closed as a duplicate. An issue closed by its own author files nothing unless the author is on the team or the issue has `docs-workaround`. GitHub reports the author as on the team only when their `wolfware-labs` membership is public.
 
 ## Pull requests
 
