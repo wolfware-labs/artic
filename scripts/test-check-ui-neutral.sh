@@ -37,11 +37,11 @@ crates/artic/Cargo.toml:7:artic = { workspace = true, features = [\"xaml-runtime
 crates/artic/Cargo.toml:8:name = \"xaml_hot_reload\" # and more
 crates/artic/Cargo.toml:9:artic = { workspace = true, features = [\"xaml-runtime\", \"xaml-hot-reload\"] }
 crates/artic/src/__private.rs:1:#[cfg(feature = \"xaml-hot-reload\")] // and more
-crates/artic/src/__private.rs:2:  crate::xaml::reload::create_view(tree, other)
-crates/artic/src/__private.rs:3:  crate::xaml::reload::create_view(tree, file, build)
+crates/artic/src/__private.rs:2:    crate::xaml::reload::create_view(tree, other)
+crates/artic/src/__private.rs:3:    crate::xaml::reload::create_view(tree, file, build)
 crates/artic/src/hooks.rs:1:#[cfg(not(feature = \"xaml-hot-reload\"))] fn register() {}
-crates/artic/src/hooks.rs:2:  runner.hooks().after_drain(crate::xaml::reload::other);
-crates/artic/src/hooks.rs:3:  crate::xaml::reload::register(runner);
+crates/artic/src/hooks.rs:2:    runner.hooks().after_drain(crate::xaml::reload::other);
+crates/artic/src/hooks.rs:3:    crate::xaml::reload::register(runner);
 crates/artic/src/hooks.rs:4:pub(crate) use crate::xaml::reload::Other;
 crates/artic/src/lib.rs:1:pub mod xaml_preview;
 crates/artic/src/lib.rs:2:#[cfg(feature = \"xaml\")] // and more
