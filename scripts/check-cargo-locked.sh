@@ -4,7 +4,7 @@
 # `permissions:` is missing or grants more than read (`{}`, `read-all`, `read` and `none` pass), so
 # every job's token starts read-only whatever the repository setting and a job widens it. It
 # fails closed: every subcommand needs the flag except those that never resolve dependencies (fmt,
-# `codspeed run`, version, help, cargo with no subcommand and only a toolchain of letters, digits
+# version, help, cargo with no subcommand and only a toolchain of letters, digits
 # and `_ . -`, `--version`, `-V`, `--help` or `-h`, and machete with nothing before a lone `--` but
 # plain paths and its switches that read no metadata: `--skip-target-dir`, `--fix`, `--no-ignore`,
 # `--version`, `--help`, where a path holds only letters, digits and `_ . / : -`, and a backtick,
@@ -168,7 +168,6 @@ unlocked() {
   i=$((i + 1))
   case "$sub" in
     fmt | version | help) return 1 ;;
-    codspeed) [ "${words[i]:-}" != run ] || return 1 ;;
     machete)
       for word in "${words[@]:i}"; do
         [ "$word" != -- ] || break
