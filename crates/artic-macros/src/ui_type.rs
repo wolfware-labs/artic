@@ -22,23 +22,23 @@ mod tests {
     #[test]
     fn whole_type_expansion() {
         let input: DeriveInput = parse_quote! {
-          #[ui(
-            whitespace = "significant",
-            value_provider(positional(width)),
-            override_defaults,
-            attached(name = "Row", ty = usize, default = 0, affects = layout, target = children),
-            attached(name = "ColumnSpan", ty = usize, affects = layout | render, inherits, target = any)
-          )]
-          pub struct Panel {
-            #[ui(content)] pub children: Children,
-            #[ui(default = 1.0, affects = layout | render)] pub width: Property<f32>,
-            #[ui(affects = render, inherits = and)] pub enabled: Property<bool>,
-            #[ui(key = SHARED, default = 2)] pub shared: Property<i32>,
-            #[ui(name = "Label")] pub text: Property<Option<String>>,
-            #[ui] pub clicked: Event<()>,
-            #[ui(flatten)] pub layout: Layout,
-            cache: Vec<u8>,
-          }
+            #[ui(
+                whitespace = "significant",
+                value_provider(positional(width)),
+                override_defaults,
+                attached(name = "Row", ty = usize, default = 0, affects = layout, target = children),
+                attached(name = "ColumnSpan", ty = usize, affects = layout | render, inherits, target = any)
+            )]
+            pub struct Panel {
+                #[ui(content)] pub children: Children,
+                #[ui(default = 1.0, affects = layout | render)] pub width: Property<f32>,
+                #[ui(affects = render, inherits = and)] pub enabled: Property<bool>,
+                #[ui(key = SHARED, default = 2)] pub shared: Property<i32>,
+                #[ui(name = "Label")] pub text: Property<Option<String>>,
+                #[ui] pub clicked: Event<()>,
+                #[ui(flatten)] pub layout: Layout,
+                cache: Vec<u8>,
+            }
         };
 
         insta::assert_snapshot!(unparse(expand(&input).expect("valid")));
@@ -49,11 +49,11 @@ mod tests {
     #[test]
     fn view_fills_from_view() {
         let code_type: DeriveInput = parse_quote! {
-          #[ui(view = login_view)]
-          pub struct Login {
-            #[ui(required)]
-            ui: login_view::View,
-          }
+            #[ui(view = login_view)]
+            pub struct Login {
+                #[ui(required)]
+                ui: login_view::View,
+            }
         };
         let plain: DeriveInput = parse_quote! { pub struct Border; };
 
@@ -73,13 +73,13 @@ mod tests {
     #[test]
     fn required_type_expansion() {
         let input: DeriveInput = parse_quote! {
-          #[ui(override_defaults)]
-          pub struct Login {
-            #[ui(required)] pub ui: View,
-            #[ui(default = 1.0)] pub width: Property<f32>,
-            #[ui(required)] session: u32,
-            attempts: u8,
-          }
+            #[ui(override_defaults)]
+            pub struct Login {
+                #[ui(required)] pub ui: View,
+                #[ui(default = 1.0)] pub width: Property<f32>,
+                #[ui(required)] session: u32,
+                attempts: u8,
+            }
         };
 
         insta::assert_snapshot!(unparse(expand(&input).expect("valid")));

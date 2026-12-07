@@ -97,7 +97,7 @@ fn build_returns_code_type_root() {
 #[test]
 fn create_after_hot_reload_builds_the_same_view() {
     thread_local! {
-      static RELOADS: Cell<u32> = const { Cell::new(0) };
+        static RELOADS: Cell<u32> = const { Cell::new(0) };
     }
     let mut tree = UiTree::new();
     artic::xaml::hot_reload!(namespaces(), |_tree, _reload| RELOADS

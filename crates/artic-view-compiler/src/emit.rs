@@ -66,9 +66,9 @@ pub(crate) fn emit(view: &View, source: &SourceFile) -> String {
         );
         let marker = marker(index);
         quote! {
-          #marker
-          let #local = #built;
-          #(#attached)*
+            #marker
+            let #local = #built;
+            #(#attached)*
         }
     });
     let read_by_macro = read_by_macro();
@@ -76,20 +76,20 @@ pub(crate) fn emit(view: &View, source: &SourceFile) -> String {
         let root_ty = &root_element.ty;
         let content = code_type.content.iter().map(|(field, ty)| {
             quote! {
-              /// The root's content, which the code type takes in the root's place.
-              pub #field: #ty,
+                /// The root's content, which the code type takes in the root's place.
+                pub #field: #ty,
             }
         });
         quote! {
-          /// The element type the code type takes the place of.
-          pub type Root = #root_ty;
+            /// The element type the code type takes the place of.
+            pub type Root = #root_ty;
 
-          /// The members of `Root` the code type has: its content.
-          #read_by_macro
-          #[derive(Debug)]
-          pub struct Members {
-            #(#content)*
-          }
+            /// The members of `Root` the code type has: its content.
+            #read_by_macro
+            #[derive(Debug)]
+            pub struct Members {
+                #(#content)*
+            }
         }
     });
     let from_nodes = view
@@ -126,8 +126,8 @@ pub(crate) fn emit(view: &View, source: &SourceFile) -> String {
             (
                 quote!(None),
                 quote!(
-                  /// The view's root.
-                  pub root: Handle<#root_ty>,
+                    /// The view's root.
+                    pub root: Handle<#root_ty>,
                 ),
                 quote!(View),
                 quote!(View { root: #root_local, #(#names,)* }),
@@ -137,30 +137,30 @@ pub(crate) fn emit(view: &View, source: &SourceFile) -> String {
         }
     };
     let tokens = quote! {
-      use #tree_module::{#tree_items};
-      #(use #traits as _;)*
-      #(use #links as _;)*
+        use #tree_module::{#tree_items};
+        #(use #traits as _;)*
+        #(use #links as _;)*
 
-      /// The type the view's code is, which takes the root's place, as the view names it.
-      #read_by_macro
-      pub const CODE_TYPE: Option<&str> = #code_type;
+        /// The type the view's code is, which takes the root's place, as the view names it.
+        #read_by_macro
+        pub const CODE_TYPE: Option<&str> = #code_type;
 
-      #members
+        #members
 
-      #[doc = #view_doc]
-      #[derive(Clone, Copy, Debug)]
-      pub struct View {
-        #root_field
-        #(#fields,)*
-      }
+        #[doc = #view_doc]
+        #[derive(Clone, Copy, Debug)]
+        pub struct View {
+            #root_field
+            #(#fields,)*
+        }
 
-      #from_nodes
+        #from_nodes
 
-      #[doc = #build_doc]
-      pub fn build(tree: &mut UiTree) -> #returns {
-        #(#lets)*
-        #tail
-      }
+        #[doc = #build_doc]
+        pub fn build(tree: &mut UiTree) -> #returns {
+            #(#lets)*
+            #tail
+        }
     };
     let module: syn::File = syn::parse2(tokens).expect("the generated module parses");
     let order: Vec<usize> = let_order
@@ -213,24 +213,24 @@ fn from_nodes(view: &View, view_error: &syn::Path) -> TokenStream {
             format_ident!("tree"),
             format_ident!("lookup"),
             quote! {
-              match (#(#locals,)*) {
-                (#(Ok(#locals),)*) => Ok(View { #(#fields: #locals),* }),
-                (#(#locals,)*) => Err([#(#locals.err()),*].into_iter().flatten().collect()),
-              }
+                match (#(#locals,)*) {
+                    (#(Ok(#locals),)*) => Ok(View { #(#fields: #locals),* }),
+                    (#(#locals,)*) => Err([#(#locals.err()),*].into_iter().flatten().collect()),
+                }
             },
         )
     };
     let read_by_macro = read_by_macro();
     quote! {
-      impl View {
-        /// Fills a `View` with the nodes `lookup` finds in `tree` by field name, or returns an error
-        /// for each field with no node, or with a node of another type.
-        #read_by_macro
-        pub fn from_nodes(#tree: &UiTree, #lookup: &dyn Fn(&str) -> Option<NodeId>) -> Result<View, Vec<#view_error>> {
-          #(#lookups)*
-          #filled
+        impl View {
+            /// Fills a `View` with the nodes `lookup` finds in `tree` by field name, or returns an error
+            /// for each field with no node, or with a node of another type.
+            #read_by_macro
+            pub fn from_nodes(#tree: &UiTree, #lookup: &dyn Fn(&str) -> Option<NodeId>) -> Result<View, Vec<#view_error>> {
+                #(#lookups)*
+                #filled
+            }
         }
-      }
     }
 }
 

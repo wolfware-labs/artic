@@ -160,20 +160,20 @@ mod tests {
     #[test]
     fn view_needs_ui_as_the_only_required_field() {
         let fits: DeriveInput = parse_quote! {
-          #[ui(view = login_view)]
-          struct Login { #[ui(required)] ui: login_view::View, attempts: u32 }
+            #[ui(view = login_view)]
+            struct Login { #[ui(required)] ui: login_view::View, attempts: u32 }
         };
         let extra: DeriveInput = parse_quote! {
-          #[ui(view = login_view)]
-          struct Login { #[ui(required)] ui: login_view::View, #[ui(required)] session: u32 }
+            #[ui(view = login_view)]
+            struct Login { #[ui(required)] ui: login_view::View, #[ui(required)] session: u32 }
         };
         let other: DeriveInput = parse_quote! {
-          #[ui(view = login_view)]
-          struct Login { #[ui(required)] session: login_view::View }
+            #[ui(view = login_view)]
+            struct Login { #[ui(required)] session: login_view::View }
         };
         let none: DeriveInput = parse_quote! {
-          #[ui(view = login_view)]
-          struct Login { attempts: u32 }
+            #[ui(view = login_view)]
+            struct Login { attempts: u32 }
         };
 
         assert!(analyze(&fits).is_ok());
@@ -248,8 +248,8 @@ mod tests {
     #[test]
     fn attached_getter_named_like_a_builder_method_is_an_error() {
         let input: DeriveInput = parse_quote! {
-          #[ui(attached(name = "Build", ty = usize, target = children))]
-          struct Grid;
+            #[ui(attached(name = "Build", ty = usize, target = children))]
+            struct Grid;
         };
 
         assert_eq!(
@@ -262,9 +262,9 @@ mod tests {
     #[test]
     fn attached_names_with_the_same_helpers_are_an_error() {
         let input: DeriveInput = parse_quote! {
-          #[ui(attached(name = "FooBar", ty = usize, target = any))]
-          #[ui(attached(name = "fooBar", ty = usize, target = any))]
-          struct Grid;
+            #[ui(attached(name = "FooBar", ty = usize, target = any))]
+            #[ui(attached(name = "fooBar", ty = usize, target = any))]
+            struct Grid;
         };
 
         assert_eq!(
@@ -277,8 +277,8 @@ mod tests {
     #[test]
     fn key_constant_clashing_with_an_attached_constant_is_an_error() {
         let input: DeriveInput = parse_quote! {
-          #[ui(attached(name = "Row", ty = usize, target = children))]
-          struct Grid { #[ui] Row: Property<usize> }
+            #[ui(attached(name = "Row", ty = usize, target = children))]
+            struct Grid { #[ui] Row: Property<usize> }
         };
 
         assert_eq!(
@@ -292,8 +292,8 @@ mod tests {
     #[test]
     fn attached_acronym_gives_one_word_helpers() {
         let input: DeriveInput = parse_quote! {
-          #[ui(attached(name = "URLField", ty = usize, target = children))]
-          struct Form { #[ui] url_field: Property<usize> }
+            #[ui(attached(name = "URLField", ty = usize, target = children))]
+            struct Form { #[ui] url_field: Property<usize> }
         };
 
         assert_eq!(
@@ -306,8 +306,8 @@ mod tests {
     #[test]
     fn attached_name_that_is_not_an_identifier_is_an_error() {
         let input: DeriveInput = parse_quote! {
-          #[ui(attached(name = "Row Span", ty = usize, target = children))]
-          struct Grid;
+            #[ui(attached(name = "Row Span", ty = usize, target = children))]
+            struct Grid;
         };
 
         assert_eq!(
@@ -320,8 +320,8 @@ mod tests {
     #[test]
     fn attached_name_that_is_a_path_keyword_is_an_error() {
         let input: DeriveInput = parse_quote! {
-          #[ui(attached(name = "SELF", ty = usize, target = children))]
-          struct Grid;
+            #[ui(attached(name = "SELF", ty = usize, target = children))]
+            struct Grid;
         };
 
         assert_eq!(
@@ -334,7 +334,7 @@ mod tests {
     #[test]
     fn fields_with_one_key_constant_are_an_error() {
         let input: DeriveInput = parse_quote! {
-          struct Grid { #[ui] row_span: Property<usize>, #[ui] rowSpan: Property<usize> }
+            struct Grid { #[ui] row_span: Property<usize>, #[ui] rowSpan: Property<usize> }
         };
 
         assert_eq!(
@@ -348,9 +348,9 @@ mod tests {
     #[test]
     fn content_method_clashing_with_a_reserved_name_is_an_error() {
         let input: DeriveInput = parse_quote! {
-          struct Panel {
-            #[ui(content)] build: Children,
-          }
+            struct Panel {
+                #[ui(content)] build: Children,
+            }
         };
 
         assert_eq!(
@@ -364,16 +364,16 @@ mod tests {
     #[test]
     fn code_type_root_with_another_collection_is_an_error() {
         let input: DeriveInput = parse_quote! {
-          #[ui(code_type_root)]
-          struct Host {
-            #[ui(content)] items: Items,
-          }
+            #[ui(code_type_root)]
+            struct Host {
+                #[ui(content)] items: Items,
+            }
         };
         let children: DeriveInput = parse_quote! {
-          #[ui(code_type_root)]
-          struct Host {
-            #[ui(content)] items: Children,
-          }
+            #[ui(code_type_root)]
+            struct Host {
+                #[ui(content)] items: Children,
+            }
         };
 
         assert_eq!(
@@ -387,9 +387,9 @@ mod tests {
     #[test]
     fn raw_content_method_clashing_with_a_reserved_name_is_an_error() {
         let input: DeriveInput = parse_quote! {
-          struct Panel {
-            #[ui(content)] r#build: Children,
-          }
+            struct Panel {
+                #[ui(content)] r#build: Children,
+            }
         };
 
         assert_eq!(

@@ -210,15 +210,15 @@ mod tests {
     }
 
     proptest! {
-      // Every finite f32 is written as a literal that reads back to the same bits.
-      #[test]
-      fn f32_reads_back_exactly(bits in any::<u32>()) {
-        let value = f32::from_bits(bits);
-        prop_assume!(value.is_finite());
-        let text = f32_text(value);
-        let literal = text.strip_suffix("_f32").expect("an f32 suffix");
-        prop_assert_eq!(literal.parse::<f32>().expect("a float").to_bits(), bits);
-      }
+        // Every finite f32 is written as a literal that reads back to the same bits.
+        #[test]
+        fn f32_reads_back_exactly(bits in any::<u32>()) {
+            let value = f32::from_bits(bits);
+            prop_assume!(value.is_finite());
+            let text = f32_text(value);
+            let literal = text.strip_suffix("_f32").expect("an f32 suffix");
+            prop_assert_eq!(literal.parse::<f32>().expect("a float").to_bits(), bits);
+        }
     }
 
     // A call writes its path and each argument through its own `ToRust`.

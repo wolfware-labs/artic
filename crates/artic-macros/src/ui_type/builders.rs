@@ -17,19 +17,19 @@ pub fn builders(analysis: &TypeAnalysis) -> TokenStream {
     let content = content_builder(analysis);
     let methods = properties.iter().map(property_method);
     quote! {
-      #(#constants)*
+        #(#constants)*
 
-      #new
+        #new
 
-      #[doc = #build_doc]
-      #[must_use = "the handle is needed to link or reach the node"]
-      pub fn build(self, tree: &mut __artic::UiTree) -> __artic::Handle<Self> {
-        tree.alloc_typed(self)
-      }
+        #[doc = #build_doc]
+        #[must_use = "the handle is needed to link or reach the node"]
+        pub fn build(self, tree: &mut __artic::UiTree) -> __artic::Handle<Self> {
+            tree.alloc_typed(self)
+        }
 
-      #content
+        #content
 
-      #(#methods)*
+        #(#methods)*
     }
 }
 
@@ -40,11 +40,11 @@ fn new(analysis: &TypeAnalysis) -> TokenStream {
     if required.is_empty() {
         let doc = format!("Creates a `{ident}` with each property at its default.");
         return quote! {
-          #[doc = #doc]
-          #[must_use]
-          pub fn new() -> Self {
-            <Self as ::core::default::Default>::default()
-          }
+            #[doc = #doc]
+            #[must_use]
+            pub fn new() -> Self {
+                <Self as ::core::default::Default>::default()
+            }
         };
     }
     let doc = format!(
@@ -56,11 +56,11 @@ fn new(analysis: &TypeAnalysis) -> TokenStream {
     });
     let body = initializer(&analysis.members, override_defaults(analysis));
     quote! {
-      #[doc = #doc]
-      #[must_use]
-      pub fn new(#(#parameters),*) -> Self {
-        #body
-      }
+        #[doc = #doc]
+        #[must_use]
+        pub fn new(#(#parameters),*) -> Self {
+            #body
+        }
     }
 }
 
@@ -79,22 +79,22 @@ fn content_builder(analysis: &TypeAnalysis) -> Option<TokenStream> {
     };
     Some(match method {
         ContentMethod::Child => quote! {
-          /// Sets the child, linked when the node is built.
-          #[must_use]
-          #vis fn #ident(self, child: impl ::core::convert::Into<__artic::NodeId>) -> __artic::WithChildren<Self, ::core::option::Option<__artic::NodeId>> {
-            __artic::WithChildren::new(self, ::core::option::Option::Some(::core::convert::Into::into(child)))
-          }
+            /// Sets the child, linked when the node is built.
+            #[must_use]
+            #vis fn #ident(self, child: impl ::core::convert::Into<__artic::NodeId>) -> __artic::WithChildren<Self, ::core::option::Option<__artic::NodeId>> {
+                __artic::WithChildren::new(self, ::core::option::Option::Some(::core::convert::Into::into(child)))
+            }
         },
         ContentMethod::Children => quote! {
-          /// Sets the children, linked in order when the node is built.
-          #[must_use]
-          #vis fn #ident<I>(self, children: I) -> __artic::WithChildren<Self, I>
-          where
-            I: ::core::iter::IntoIterator,
-            I::Item: ::core::convert::Into<__artic::NodeId>,
-          {
-            __artic::WithChildren::new(self, children)
-          }
+            /// Sets the children, linked in order when the node is built.
+            #[must_use]
+            #vis fn #ident<I>(self, children: I) -> __artic::WithChildren<Self, I>
+            where
+                I: ::core::iter::IntoIterator,
+                I::Item: ::core::convert::Into<__artic::NodeId>,
+            {
+                __artic::WithChildren::new(self, children)
+            }
         },
     })
 }
@@ -108,12 +108,12 @@ fn property_method(field: &PropertyField) -> TokenStream {
     } = setter(field);
     let (field_ident, vis) = (field.ident, field.vis);
     quote! {
-      #[doc = #doc]
-      #[must_use]
-      #vis fn #field_ident(self, value: #parameter) -> Self {
-        self.#field_ident.set(#stored);
-        self
-      }
+        #[doc = #doc]
+        #[must_use]
+        #vis fn #field_ident(self, value: #parameter) -> Self {
+            self.#field_ident.set(#stored);
+            self
+        }
     }
 }
 
@@ -138,13 +138,13 @@ mod tests {
     #[test]
     fn border_builders() {
         let input: DeriveInput = parse_quote! {
-          struct Border {
-            #[ui(content)] pub child: Child,
-            #[ui(default = Thickness::ZERO, affects = layout)] pub padding: Property<Thickness>,
-            #[ui(affects = render)] pub background: Property<Option<Brush>>,
-            #[ui] pub opacity: Property<f32>,
-            #[ui] pub pointer_pressed: Event<PointerEvent>,
-          }
+            struct Border {
+                #[ui(content)] pub child: Child,
+                #[ui(default = Thickness::ZERO, affects = layout)] pub padding: Property<Thickness>,
+                #[ui(affects = render)] pub background: Property<Option<Brush>>,
+                #[ui] pub opacity: Property<f32>,
+                #[ui] pub pointer_pressed: Event<PointerEvent>,
+            }
         };
 
         insta::assert_snapshot!(expand(&input));
@@ -154,10 +154,10 @@ mod tests {
     #[test]
     fn shared_key_field_has_a_method_and_no_constant() {
         let input: DeriveInput = parse_quote! {
-          struct TextBlock {
-            #[ui(key = TextElement::FONT_SIZE)] pub font_size: Property<f32>,
-            #[ui] pub text: Property<String>,
-          }
+            struct TextBlock {
+                #[ui(key = TextElement::FONT_SIZE)] pub font_size: Property<f32>,
+                #[ui] pub text: Property<String>,
+            }
         };
 
         insta::assert_snapshot!(expand(&input));
@@ -168,10 +168,10 @@ mod tests {
     #[test]
     fn builder_items_take_the_field_visibility() {
         let input: DeriveInput = parse_quote! {
-          pub struct Card {
-            #[ui] pub title: Property<String>,
-            #[ui] secret: Property<Secret>,
-          }
+            pub struct Card {
+                #[ui] pub title: Property<String>,
+                #[ui] secret: Property<Secret>,
+            }
         };
 
         let expanded = expand(&input);
@@ -185,10 +185,10 @@ mod tests {
     #[test]
     fn primitive_paths_are_numbers() {
         let input: DeriveInput = parse_quote! {
-          pub struct Gauge {
-            #[ui] pub low: Property<core::primitive::f32>,
-            #[ui] pub high: Property<::std::primitive::u32>,
-          }
+            pub struct Gauge {
+                #[ui] pub low: Property<core::primitive::f32>,
+                #[ui] pub high: Property<::std::primitive::u32>,
+            }
         };
 
         let expanded = expand(&input);
@@ -201,10 +201,10 @@ mod tests {
     #[test]
     fn children_builder() {
         let input: DeriveInput = parse_quote! {
-          pub struct StackPanel {
-            #[ui(content)] pub children: Children,
-            #[ui] pub spacing: Property<f32>,
-          }
+            pub struct StackPanel {
+                #[ui(content)] pub children: Children,
+                #[ui] pub spacing: Property<f32>,
+            }
         };
 
         insta::assert_snapshot!(expand(&input));
@@ -215,9 +215,9 @@ mod tests {
     #[test]
     fn value_collection_gets_no_content_method() {
         let input: DeriveInput = parse_quote! {
-          pub struct LinearGradientBrush {
-            #[ui(content)] pub gradient_stops: Vec<GradientStop>,
-          }
+            pub struct LinearGradientBrush {
+                #[ui(content)] pub gradient_stops: Vec<GradientStop>,
+            }
         };
 
         let expanded = expand(&input);
@@ -229,9 +229,9 @@ mod tests {
     #[test]
     fn other_collections_take_children_by_their_field_name() {
         let input: DeriveInput = parse_quote! {
-          pub struct TextBlock {
-            #[ui(content)] pub inlines: Inlines,
-          }
+            pub struct TextBlock {
+                #[ui(content)] pub inlines: Inlines,
+            }
         };
 
         let expanded = expand(&input);

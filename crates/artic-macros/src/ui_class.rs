@@ -107,14 +107,14 @@ pub fn expand(argument: TokenStream, item: TokenStream, site: &Site) -> syn::Res
     let vis = item.vis.clone();
     let ui_doc = format!("The named nodes of `{view}`.");
     let added: FieldsNamed = parse_quote!({
-      #[doc = #ui_doc]
-      #[ui(required)]
-      #vis ui: #module::View,
-      #(
-        /// The content of the view's root.
-        #[ui(content)]
-        #members,
-      )*
+        #[doc = #ui_doc]
+        #[ui(required)]
+        #vis ui: #module::View,
+        #(
+            /// The content of the view's root.
+            #[ui(content)]
+            #members,
+        )*
     });
     let own = std::mem::take(&mut fields.named);
     fields.named = added.named.into_iter().chain(own).collect();
@@ -132,31 +132,31 @@ pub fn expand(argument: TokenStream, item: TokenStream, site: &Site) -> syn::Res
     );
     let message_end = format!("::{name}` as its code type");
     Ok(quote_spanned! {ident.span()=>
-      #[doc = #module_doc]
-      #vis mod #module {
-        ::core::include!(::core::concat!(::core::env!("OUT_DIR"), #compiled));
-      }
-
-      #element
-
-      impl #root::__private::ElementImpl for #ident {}
-
-      impl #ident {
-        #[doc = #create_doc]
-        #[must_use = "the handle is needed to link or reach the node"]
-        #[allow(
-          clippy::redundant_closure,
-          reason = "the closure's return type reports a view with another code type at `create`"
-        )]
-        #vis fn create(tree: &mut #root::__private::UiTree) -> #root::__private::Handle<Self> {
-          #root::__private::create_view(tree, |tree| -> #root::__private::Handle<Self> { #module::build(tree) })
+        #[doc = #module_doc]
+        #vis mod #module {
+            ::core::include!(::core::concat!(::core::env!("OUT_DIR"), #compiled));
         }
-      }
 
-      const _: () = ::core::assert!(
-        #root::__private::same_code_type(#module::CODE_TYPE, ::core::concat!(::core::module_path!(), "::", #name)),
-        ::core::concat!(#message, ::core::module_path!(), #message_end),
-      );
+        #element
+
+        impl #root::__private::ElementImpl for #ident {}
+
+        impl #ident {
+            #[doc = #create_doc]
+            #[must_use = "the handle is needed to link or reach the node"]
+            #[allow(
+                clippy::redundant_closure,
+                reason = "the closure's return type reports a view with another code type at `create`"
+            )]
+            #vis fn create(tree: &mut #root::__private::UiTree) -> #root::__private::Handle<Self> {
+                #root::__private::create_view(tree, |tree| -> #root::__private::Handle<Self> { #module::build(tree) })
+            }
+        }
+
+        const _: () = ::core::assert!(
+            #root::__private::same_code_type(#module::CODE_TYPE, ::core::concat!(::core::module_path!(), "::", #name)),
+            ::core::concat!(#message, ::core::module_path!(), #message_end),
+        );
     })
 }
 
@@ -477,10 +477,10 @@ mod tests {
     #[test]
     fn whole_expansion() {
         let item = quote! {
-          #[derive(Debug)]
-          pub struct LoginView {
-            attempts: u32,
-          }
+            #[derive(Debug)]
+            pub struct LoginView {
+                attempts: u32,
+            }
         };
 
         let expanded = expand(quote!("login.ui"), item, &site("whole", true)).expect("valid");
@@ -893,10 +893,10 @@ mod tests {
     #[test]
     fn own_required_field_is_reported() {
         let item = quote! {
-          struct LoginView {
-            #[ui(required)]
-            session: u32,
-          }
+            struct LoginView {
+                #[ui(required)]
+                session: u32,
+            }
         };
 
         assert!(

@@ -638,8 +638,8 @@ mod tests {
         ));
 
         assert!(matches!(
-          chosen,
-          Err(Error::NoAdapterNamed { wanted: asked, available }) if asked == wanted && available == names
+            chosen,
+            Err(Error::NoAdapterNamed { wanted: asked, available }) if asked == wanted && available == names
         ));
     }
 
@@ -744,8 +744,8 @@ mod tests {
     fn a_size_fits_up_to_the_limit() {
         let too_large = |width, height| {
             matches!(
-              fits(PhysicalSize::new(width, height), 16),
-              Err(RenderError::SurfaceTooLarge { size, max: 16 }) if size == PhysicalSize::new(width, height)
+                fits(PhysicalSize::new(width, height), 16),
+                Err(RenderError::SurfaceTooLarge { size, max: 16 }) if size == PhysicalSize::new(width, height)
             )
         };
         assert!(fits(PhysicalSize::new(16, 16), 16).is_ok());

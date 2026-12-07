@@ -432,10 +432,10 @@ impl<'a> Builder<'a> {
                         == XamlNamespace::Markup;
                 if !is_markup {
                     self.diagnostics.push(
-            Diagnostic::error(name_span, format!("`{prefix}:{name}` names no property")).with_help(format!(
-              "a prefixed attribute must name an attached property, like `{prefix}:Owner.{name}`"
-            )),
-          );
+                        Diagnostic::error(name_span, format!("`{prefix}:{name}` names no property")).with_help(format!(
+                            "a prefixed attribute must name an attached property, like `{prefix}:Owner.{name}`"
+                        )),
+                    );
                     return None;
                 }
                 let Some(directive) = Directive::from_name(name) else {

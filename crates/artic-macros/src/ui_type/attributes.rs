@@ -207,8 +207,8 @@ mod tests {
     #[test]
     fn type_attributes_are_parsed() {
         let input: DeriveInput = parse_quote! {
-          #[ui(override_defaults, whitespace = "significant")]
-          struct Border { child: u8 }
+            #[ui(override_defaults, whitespace = "significant")]
+            struct Border { child: u8 }
         };
 
         let attributes = parse_type_attributes(&input).expect("valid attributes");
@@ -221,11 +221,11 @@ mod tests {
     #[test]
     fn code_type_root_is_a_flag() {
         let marked: DeriveInput = parse_quote! {
-          #[ui(code_type_root)]
-          struct UserControl { child: u8 }
+            #[ui(code_type_root)]
+            struct UserControl { child: u8 }
         };
         let plain: DeriveInput = parse_quote! {
-          struct Border { child: u8 }
+            struct Border { child: u8 }
         };
 
         let marked = parse_type_attributes(&marked).expect("valid attributes");
@@ -239,8 +239,8 @@ mod tests {
     #[test]
     fn code_type_root_with_a_value_is_refused() {
         let input: DeriveInput = parse_quote! {
-          #[ui(code_type_root = true)]
-          struct UserControl { child: u8 }
+            #[ui(code_type_root = true)]
+            struct UserControl { child: u8 }
         };
 
         assert!(parse_type_attributes(&input).is_err());
@@ -251,11 +251,11 @@ mod tests {
     #[test]
     fn view_is_a_module_path() {
         let marked: DeriveInput = parse_quote! {
-          #[ui(view = views::login_view)]
-          struct LoginView { ui: u8 }
+            #[ui(view = views::login_view)]
+            struct LoginView { ui: u8 }
         };
         let plain: DeriveInput = parse_quote! {
-          struct Border { child: u8 }
+            struct Border { child: u8 }
         };
 
         let marked = parse_type_attributes(&marked).expect("valid attributes");
@@ -269,8 +269,8 @@ mod tests {
     #[test]
     fn whitespace_collapse_is_parsed() {
         let input: DeriveInput = parse_quote! {
-          #[ui(whitespace = "collapse")]
-          struct Border { child: u8 }
+            #[ui(whitespace = "collapse")]
+            struct Border { child: u8 }
         };
 
         let attributes = parse_type_attributes(&input).expect("valid attributes");
@@ -282,8 +282,8 @@ mod tests {
     #[test]
     fn crate_path_is_parsed() {
         let input: DeriveInput = parse_quote! {
-          #[ui(crate = "::my_artic")]
-          struct Border;
+            #[ui(crate = "::my_artic")]
+            struct Border;
         };
 
         let attributes = parse_type_attributes(&input).expect("valid attributes");
@@ -295,9 +295,9 @@ mod tests {
     #[test]
     fn attached_is_parsed() {
         let input: DeriveInput = parse_quote! {
-          #[ui(attached(name = "Row", ty = usize, default = 1, affects = layout, target = children))]
-          #[ui(attached(name = "Label", ty = String, target = any))]
-          struct Grid;
+            #[ui(attached(name = "Row", ty = usize, default = 1, affects = layout, target = children))]
+            #[ui(attached(name = "Label", ty = String, target = any))]
+            struct Grid;
         };
 
         let attributes = parse_type_attributes(&input).expect("valid attributes");
@@ -318,8 +318,8 @@ mod tests {
     fn attached_errors() {
         let message = |attached: proc_macro2::TokenStream| {
             let input: DeriveInput = parse_quote! {
-              #[ui(attached(#attached))]
-              struct Grid;
+                #[ui(attached(#attached))]
+                struct Grid;
             };
             parse_type_attributes(&input)
                 .expect_err("invalid attached")
@@ -349,8 +349,8 @@ mod tests {
     fn attached_inherits_is_parsed() {
         let attached = |tokens: proc_macro2::TokenStream| {
             let input: DeriveInput = parse_quote! {
-              #[ui(attached(#tokens))]
-              struct Desktop;
+                #[ui(attached(#tokens))]
+                struct Desktop;
             };
             parse_type_attributes(&input)
                 .expect("valid")
@@ -370,8 +370,8 @@ mod tests {
             Some(Inherits::Replace)
         ));
         assert!(matches!(
-          attached(quote::quote!(name = "Enabled", ty = bool, target = any, inherits = and)).spec.inherits,
-          Some(Inherits::Combine(path)) if path.is_ident("and")
+            attached(quote::quote!(name = "Enabled", ty = bool, target = any, inherits = and)).spec.inherits,
+            Some(Inherits::Combine(path)) if path.is_ident("and")
         ));
         assert!(
             attached(quote::quote!(name = "Row", ty = u8, target = any))
@@ -393,8 +393,8 @@ mod tests {
         let plain: DeriveInput = parse_quote! { struct Border; };
         let bare: DeriveInput = parse_quote! { #[ui(value_provider)] struct Null; };
         let listed: DeriveInput = parse_quote! {
-          #[ui(value_provider(positional(key, fallback)))]
-          struct Localize;
+            #[ui(value_provider(positional(key, fallback)))]
+            struct Localize;
         };
 
         assert_eq!(positional(plain), None);

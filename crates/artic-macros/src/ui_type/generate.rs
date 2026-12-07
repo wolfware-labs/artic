@@ -54,46 +54,46 @@ pub fn generate(analysis: &TypeAnalysis) -> syn::Result<TokenStream> {
             .flat_map(|attached| property_checks(value_type(&attached.ty))),
     );
     Ok(quote! {
-      const _: () = {
-        use #root::__private as __artic;
+        const _: () = {
+            use #root::__private as __artic;
 
-        #(#keys)*
+            #(#keys)*
 
-        #default_impl
+            #default_impl
 
-        impl __artic::Object for #ident {
-          fn visit_properties(&self, visitor: &mut __artic::PropertyVisitor<'_>) {
-            #visits
-          }
-        }
+            impl __artic::Object for #ident {
+                fn visit_properties(&self, visitor: &mut __artic::PropertyVisitor<'_>) {
+                    #visits
+                }
+            }
 
-        #group_items
+            #group_items
 
-        #descriptors
+            #descriptors
 
-        #(#attached_keys)*
+            #(#attached_keys)*
 
-        #value_provider
+            #value_provider
 
-        #content_functions
+            #content_functions
 
-        impl #ident {
-          #builders
+            impl #ident {
+                #builders
 
-          #(#attached_helpers)*
-        }
+                #(#attached_helpers)*
+            }
 
-        #type_info
+            #type_info
 
-        impl __artic::Written for #ident {
-          type As = __artic::AsObject;
-          type FromObject = #from_object;
-        }
+            impl __artic::Written for #ident {
+                type As = __artic::AsObject;
+                type FromObject = #from_object;
+            }
 
-        #value_impl
+            #value_impl
 
-        #checks
-      };
+            #checks
+        };
     })
 }
 
@@ -130,11 +130,11 @@ fn group_items(ident: &Ident, members: &Members) -> TokenStream {
     let impls = groups.iter().map(|group| {
         let (ty, field_ident) = (group.ty, group.ident);
         quote! {
-          impl __artic::HasGroup<#ty> for #ident {
-            fn group(&self) -> &#ty {
-              &self.#field_ident
+            impl __artic::HasGroup<#ty> for #ident {
+                fn group(&self) -> &#ty {
+                    &self.#field_ident
+                }
             }
-          }
         }
     });
     let own_field_checks = members
@@ -160,13 +160,13 @@ fn group_items(ident: &Ident, members: &Members) -> TokenStream {
         })
     });
     quote! {
-      #(#impls)*
+        #(#impls)*
 
-      const _: () = {
-        #(#own_field_checks)*
-        #(#content_checks)*
-        #(#pair_checks)*
-      };
+        const _: () = {
+            #(#own_field_checks)*
+            #(#content_checks)*
+            #(#pair_checks)*
+        };
     }
 }
 
@@ -183,18 +183,18 @@ fn descriptors(ident: &Ident, members: &Members, attached: &[Attached]) -> Token
         let ty = group.ty;
         let field_name = group.ident.to_string();
         quote!(__artic::PropertyGroupInfo {
-          field: #field_name,
-          properties: <#ty as __artic::PropertyGroup>::PROPERTIES,
-          methods: <#ty as __artic::PropertyGroup>::METHODS,
+            field: #field_name,
+            properties: <#ty as __artic::PropertyGroup>::PROPERTIES,
+            methods: <#ty as __artic::PropertyGroup>::METHODS,
         })
     });
     let (event_count, attached_count, group_count) =
         (members.events.len(), attached.len(), members.groups.len());
     quote! {
-      #properties
-      static __EVENTS: [__artic::EventInfo; #event_count] = [#(#events),*];
-      static __ATTACHED: [__artic::AttachedPropertyInfo; #attached_count] = [#(#attached_infos),*];
-      static __GROUPS: [__artic::PropertyGroupInfo; #group_count] = [#(#groups),*];
+        #properties
+        static __EVENTS: [__artic::EventInfo; #event_count] = [#(#events),*];
+        static __ATTACHED: [__artic::AttachedPropertyInfo; #attached_count] = [#(#attached_infos),*];
+        static __GROUPS: [__artic::PropertyGroupInfo; #group_count] = [#(#groups),*];
     }
 }
 
@@ -212,21 +212,21 @@ fn content_functions(ident: &Ident, members: &Members, is_value: bool) -> Option
     };
     let value_check = is_value.then(|| quote!(const _: () = __artic::value_collection::<#ty>();));
     Some(quote! {
-      fn __content_field<'a>(
-        tree: &'a mut __artic::UiTree,
-        owner: __artic::NodeId,
-      ) -> ::core::option::Option<&'a mut #ty> {
-        tree.get_as_mut::<#ident>(owner).map(|node| &mut node.#field_ident)
-      }
+        fn __content_field<'a>(
+            tree: &'a mut __artic::UiTree,
+            owner: __artic::NodeId,
+        ) -> ::core::option::Option<&'a mut #ty> {
+            tree.get_as_mut::<#ident>(owner).map(|node| &mut node.#field_ident)
+        }
 
-      fn __add_child(
-        tree: &mut __artic::UiTree,
-        owner: __artic::NodeId,
-        child: __artic::NodeId,
-      ) -> ::core::result::Result<(), __artic::ValueError> {
-        #value_check
-        <#ty as __artic::UiCollection>::add_child(tree, owner, child, __content_field)
-      }
+        fn __add_child(
+            tree: &mut __artic::UiTree,
+            owner: __artic::NodeId,
+            child: __artic::NodeId,
+        ) -> ::core::result::Result<(), __artic::ValueError> {
+            #value_check
+            <#ty as __artic::UiCollection>::add_child(tree, owner, child, __content_field)
+        }
     })
 }
 
@@ -237,8 +237,8 @@ fn content_info(members: &Members) -> TokenStream {
         None => quote!(::core::option::Option::None),
         Some(Content::Property(index)) => {
             quote!(::core::option::Option::Some(__artic::ContentInfo::Property(__artic::PropertyRef {
-              group: ::core::option::Option::None,
-              info: &__PROPERTIES[#index],
+                group: ::core::option::Option::None,
+                info: &__PROPERTIES[#index],
             })))
         }
         Some(Content::Collection {
@@ -253,11 +253,11 @@ fn content_info(members: &Members) -> TokenStream {
                 None => quote!(::core::option::Option::None),
             };
             quote!(::core::option::Option::Some(__artic::ContentInfo::Collection {
-              field: #name,
-              method: #method,
-              takes: <#ty as __artic::UiCollection>::takes,
-              text_wrapper: <#ty as __artic::UiCollection>::text_wrapper,
-              add_child: __add_child,
+                field: #name,
+                method: #method,
+                takes: <#ty as __artic::UiCollection>::takes,
+                text_wrapper: <#ty as __artic::UiCollection>::text_wrapper,
+                add_child: __add_child,
             }))
         }
     };
@@ -290,9 +290,9 @@ fn type_info(analysis: &TypeAnalysis) -> TokenStream {
     };
     let (new_fn, new) = if analysis.members.required.is_empty() {
         let new_fn = quote! {
-          fn __new(tree: &mut __artic::UiTree) -> __artic::NodeId {
-            tree.alloc(::std::boxed::Box::new(<#ident as ::core::default::Default>::default()))
-          }
+            fn __new(tree: &mut __artic::UiTree) -> __artic::NodeId {
+                tree.alloc(::std::boxed::Box::new(<#ident as ::core::default::Default>::default()))
+            }
         };
         (new_fn, quote!(::core::option::Option::Some(__new)))
     } else {
@@ -303,30 +303,30 @@ fn type_info(analysis: &TypeAnalysis) -> TokenStream {
         None => quote!(::core::option::Option::None),
     };
     quote! {
-      #new_fn
+        #new_fn
 
-      static __TYPE_INFO: __artic::TypeInfo = __artic::TypeInfo {
-        name: ::core::stringify!(#ident),
-        rust_path: ::core::concat!(::core::module_path!(), "::", ::core::stringify!(#ident)),
-        is: __artic::is_a::<#ident>,
-        new: #new,
-        from_view: #from_view,
-        kind: #kind,
-        content: #content,
-        properties: &__PROPERTIES,
-        groups: &__GROUPS,
-        events: &__EVENTS,
-        attached_properties: &__ATTACHED,
-        value_provider: #value_provider,
-        whitespace: #whitespace,
-        code_type_root: #code_type_root,
-      };
+        static __TYPE_INFO: __artic::TypeInfo = __artic::TypeInfo {
+            name: ::core::stringify!(#ident),
+            rust_path: ::core::concat!(::core::module_path!(), "::", ::core::stringify!(#ident)),
+            is: __artic::is_a::<#ident>,
+            new: #new,
+            from_view: #from_view,
+            kind: #kind,
+            content: #content,
+            properties: &__PROPERTIES,
+            groups: &__GROUPS,
+            events: &__EVENTS,
+            attached_properties: &__ATTACHED,
+            value_provider: #value_provider,
+            whitespace: #whitespace,
+            code_type_root: #code_type_root,
+        };
 
-      impl __artic::UiType for #ident {
-        const TYPE_INFO: &'static __artic::TypeInfo = &__TYPE_INFO;
-      }
+        impl __artic::UiType for #ident {
+            const TYPE_INFO: &'static __artic::TypeInfo = &__TYPE_INFO;
+        }
 
-      __artic::register_type!(__TYPE_INFO);
+        __artic::register_type!(__TYPE_INFO);
     }
 }
 
@@ -350,12 +350,12 @@ fn value_provider(analysis: &TypeAnalysis) -> TokenStream {
     let named = properties.iter().map(|field| arg_info(field));
     let (positional_count, named_count) = (by_position.len(), properties.len());
     quote! {
-      static __POSITIONAL: [__artic::ArgInfo; #positional_count] = [#(#positional),*];
-      static __NAMED: [__artic::ArgInfo; #named_count] = [#(#named),*];
-      static __VALUE_PROVIDER: __artic::ValueProviderInfo = __artic::ValueProviderInfo {
-        positional: &__POSITIONAL,
-        named: &__NAMED,
-      };
+        static __POSITIONAL: [__artic::ArgInfo; #positional_count] = [#(#positional),*];
+        static __NAMED: [__artic::ArgInfo; #named_count] = [#(#named),*];
+        static __VALUE_PROVIDER: __artic::ValueProviderInfo = __artic::ValueProviderInfo {
+            positional: &__POSITIONAL,
+            named: &__NAMED,
+        };
     }
 }
 
@@ -383,7 +383,7 @@ fn attached_key(attached: &Attached) -> TokenStream {
     let affects = affects_tokens(&spec.affects);
     let inheritance = inheritance_tokens(spec.inherits.as_ref());
     quote! {
-      static #key: __artic::AttachedKey<#ty> = __artic::AttachedKey::new(#name, #affects, #inheritance, || #default);
+        static #key: __artic::AttachedKey<#ty> = __artic::AttachedKey::new(#name, #affects, #inheritance, || #default);
     }
 }
 
@@ -403,19 +403,19 @@ fn attached_helpers(owner: &Ident, attached: &Attached) -> TokenStream {
     let setter_doc = format!("Sets {property} on `node`, at local precedence.");
     let getter_doc = format!("Returns {property} of `node`, or its default when nothing set it.");
     quote! {
-      #[doc = #constant_doc]
-      pub const #constant: &'static __artic::AttachedKey<#ty> = &#key;
+        #[doc = #constant_doc]
+        pub const #constant: &'static __artic::AttachedKey<#ty> = &#key;
 
-      #[doc = #setter_doc]
-      pub fn #setter(tree: &mut __artic::UiTree, node: impl ::core::convert::Into<__artic::NodeId>, value: #ty) {
-        tree.attached_property(node.into(), Self::#constant).set(value);
-      }
+        #[doc = #setter_doc]
+        pub fn #setter(tree: &mut __artic::UiTree, node: impl ::core::convert::Into<__artic::NodeId>, value: #ty) {
+            tree.attached_property(node.into(), Self::#constant).set(value);
+        }
 
-      #[doc = #getter_doc]
-      #[must_use]
-      pub fn #getter(tree: &__artic::UiTree, node: impl ::core::convert::Into<__artic::NodeId>) -> #ty {
-        tree.attached(node.into(), Self::#constant)
-      }
+        #[doc = #getter_doc]
+        #[must_use]
+        pub fn #getter(tree: &__artic::UiTree, node: impl ::core::convert::Into<__artic::NodeId>) -> #ty {
+            tree.attached(node.into(), Self::#constant)
+        }
     }
 }
 
@@ -446,12 +446,12 @@ fn attached_info(attached: &Attached) -> TokenStream {
         clear: quote!(|tree, node, level| __artic::clear_attached(tree, node, &#key, level)),
     });
     quote! {
-      __artic::AttachedPropertyInfo {
-        name: #name,
-        value_type: ::core::stringify!(#ty),
-        target: #target,
-        literal: #literal,
-        access: __artic::access!(#access),
-      }
+        __artic::AttachedPropertyInfo {
+            name: #name,
+            value_type: ::core::stringify!(#ty),
+            target: #target,
+            literal: #literal,
+            access: __artic::access!(#access),
+        }
     }
 }

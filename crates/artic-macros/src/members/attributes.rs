@@ -193,7 +193,7 @@ mod tests {
     #[test]
     fn affects_lists_stages() {
         let input: DeriveInput = parse_quote! {
-          struct Text { #[ui(affects = layout | render, inherits, default = 12.0)] size: u8 }
+            struct Text { #[ui(affects = layout | render, inherits, default = 12.0)] size: u8 }
         };
 
         let attributes = field_attributes(&input);
@@ -347,7 +347,7 @@ mod tests {
     #[test]
     fn key_with_affects_is_an_error() {
         let input: DeriveInput = parse_quote! {
-          struct Text { #[ui(key = FONT_SIZE, affects = layout)] size: u8 }
+            struct Text { #[ui(key = FONT_SIZE, affects = layout)] size: u8 }
         };
 
         let error = parse_field_attributes(first_field(&input)).expect_err("conflict");

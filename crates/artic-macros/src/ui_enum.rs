@@ -14,36 +14,36 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let names: Vec<String> = variants.iter().map(ToString::to_string).collect();
     let paths: Vec<String> = names.iter().map(|name| format!("::{name}")).collect();
     Ok(quote! {
-      impl ::core::str::FromStr for #ident {
-        type Err = #root::__private::ParseEnumError;
+        impl ::core::str::FromStr for #ident {
+            type Err = #root::__private::ParseEnumError;
 
-        fn from_str(text: &str) -> ::core::result::Result<Self, Self::Err> {
-          #(
-            if text.eq_ignore_ascii_case(#names) {
-              return ::core::result::Result::Ok(Self::#variants);
+            fn from_str(text: &str) -> ::core::result::Result<Self, Self::Err> {
+                #(
+                    if text.eq_ignore_ascii_case(#names) {
+                        return ::core::result::Result::Ok(Self::#variants);
+                    }
+                )*
+                ::core::result::Result::Err(#root::__private::ParseEnumError {
+                    value: ::std::string::String::from(text),
+                    type_name: #type_name,
+                    expected: &[#(#names),*],
+                })
             }
-          )*
-          ::core::result::Result::Err(#root::__private::ParseEnumError {
-            value: ::std::string::String::from(text),
-            type_name: #type_name,
-            expected: &[#(#names),*],
-          })
         }
-      }
 
-      impl #root::__private::ToRust for #ident {
-        fn to_rust(&self, out: &mut #root::__private::RustExpr) {
-          out.type_path(::core::env!("CARGO_CRATE_NAME"), #type_name);
-          out.raw(match self {
-            #(Self::#variants => #paths,)*
-          });
+        impl #root::__private::ToRust for #ident {
+            fn to_rust(&self, out: &mut #root::__private::RustExpr) {
+                out.type_path(::core::env!("CARGO_CRATE_NAME"), #type_name);
+                out.raw(match self {
+                    #(Self::#variants => #paths,)*
+                });
+            }
         }
-      }
 
-      impl #root::__private::Written for #ident {
-        type As = #root::__private::AsText;
-        type FromObject = #root::__private::RefusesObject;
-      }
+        impl #root::__private::Written for #ident {
+            type As = #root::__private::AsText;
+            type FromObject = #root::__private::RefusesObject;
+        }
     })
 }
 

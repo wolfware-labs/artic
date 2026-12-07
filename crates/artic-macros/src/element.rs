@@ -97,80 +97,80 @@ pub fn expand_struct(mut item: ItemStruct, kind: Option<TokenStream>) -> syn::Re
     strip_element_settings(&mut item);
     let state_impls = states.iter().map(|(field_ident, ty)| {
         quote! {
-          impl __artic::HasState<#ty> for #ident {
-            fn state(&self) -> &#ty {
-              &self.#field_ident
-            }
+            impl __artic::HasState<#ty> for #ident {
+                fn state(&self) -> &#ty {
+                    &self.#field_ident
+                }
 
-            fn state_mut(&mut self) -> &mut #ty {
-              &mut self.#field_ident
+                fn state_mut(&mut self) -> &mut #ty {
+                    &mut self.#field_ident
+                }
             }
-          }
         }
     });
     Ok(quote! {
-      #item
+        #item
 
-      const _: () = {
-        use #root::__private as __artic;
+        const _: () = {
+            use #root::__private as __artic;
 
-        impl __artic::Layoutable for #ident {
-          fn measure(&self, cx: &mut __artic::MeasureCx<'_>, available: __artic::Size) -> __artic::Size {
-            self.layout.measure(cx, available, |cx, available| {
-              <Self as __artic::ElementImpl>::measure_override(self, cx, available)
-            })
-          }
+            impl __artic::Layoutable for #ident {
+                fn measure(&self, cx: &mut __artic::MeasureCx<'_>, available: __artic::Size) -> __artic::Size {
+                    self.layout.measure(cx, available, |cx, available| {
+                        <Self as __artic::ElementImpl>::measure_override(self, cx, available)
+                    })
+                }
 
-          fn arrange(&self, cx: &mut __artic::ArrangeCx<'_>, slot: __artic::Rect) {
-            self.layout.arrange(cx, slot, |cx, size| {
-              <Self as __artic::ElementImpl>::arrange_override(self, cx, size)
-            })
-          }
+                fn arrange(&self, cx: &mut __artic::ArrangeCx<'_>, slot: __artic::Rect) {
+                    self.layout.arrange(cx, slot, |cx, size| {
+                        <Self as __artic::ElementImpl>::arrange_override(self, cx, size)
+                    })
+                }
 
-          fn collapsed(&self) -> bool {
-            self.appearance.visibility.get() == __artic::Visibility::Collapsed
-          }
-        }
-
-        impl __artic::Element for #ident {
-          fn render(&self, cx: &mut __artic::RenderCx<'_>, scene: &mut __artic::SceneBuilder) {
-            <Self as __artic::ElementImpl>::render(self, cx, scene)
-          }
-
-          fn hit_test(&self, cx: &__artic::HitTestCx<'_>, point: __artic::Point) -> __artic::HitTestResult {
-            self.interaction.hit_test(cx, self.appearance.visibility.get(), point)
-          }
-
-          fn on_event(&mut self, cx: &mut __artic::EventCx<'_>, event: &__artic::InputEvent) -> __artic::Handled {
-            if !self.interaction.accepts_input() {
-              return __artic::Handled::No;
+                fn collapsed(&self) -> bool {
+                    self.appearance.visibility.get() == __artic::Visibility::Collapsed
+                }
             }
-            <Self as __artic::ElementImpl>::on_event(self, cx, event)
-          }
 
-          fn accessibility(&self, cx: &__artic::AccessCx<'_>) -> __artic::accesskit::Node {
-            let mut node = self.interaction.accessibility(cx);
-            <Self as __artic::ElementImpl>::accessibility(self, cx, &mut node);
-            node
-          }
+            impl __artic::Element for #ident {
+                fn render(&self, cx: &mut __artic::RenderCx<'_>, scene: &mut __artic::SceneBuilder) {
+                    <Self as __artic::ElementImpl>::render(self, cx, scene)
+                }
 
-          fn layers(&self, size: __artic::Size) -> __artic::Layers {
-            self.appearance.layers(size)
-          }
+                fn hit_test(&self, cx: &__artic::HitTestCx<'_>, point: __artic::Point) -> __artic::HitTestResult {
+                    self.interaction.hit_test(cx, self.appearance.visibility.get(), point)
+                }
 
-          fn clip(&self, size: __artic::Size) -> ::core::option::Option<__artic::Shape> {
-            <Self as __artic::ElementImpl>::clip(self, size)
-          }
-        }
+                fn on_event(&mut self, cx: &mut __artic::EventCx<'_>, event: &__artic::InputEvent) -> __artic::Handled {
+                    if !self.interaction.accepts_input() {
+                        return __artic::Handled::No;
+                    }
+                    <Self as __artic::ElementImpl>::on_event(self, cx, event)
+                }
 
-        impl __artic::ElementKind for #ident {
-          type Kind = #kind;
-        }
+                fn accessibility(&self, cx: &__artic::AccessCx<'_>) -> __artic::accesskit::Node {
+                    let mut node = self.interaction.accessibility(cx);
+                    <Self as __artic::ElementImpl>::accessibility(self, cx, &mut node);
+                    node
+                }
 
-        #(#state_impls)*
+                fn layers(&self, size: __artic::Size) -> __artic::Layers {
+                    self.appearance.layers(size)
+                }
 
-        __artic::element_type!(#ident);
-      };
+                fn clip(&self, size: __artic::Size) -> ::core::option::Option<__artic::Shape> {
+                    <Self as __artic::ElementImpl>::clip(self, size)
+                }
+            }
+
+            impl __artic::ElementKind for #ident {
+                type Kind = #kind;
+            }
+
+            #(#state_impls)*
+
+            __artic::element_type!(#ident);
+        };
     })
 }
 

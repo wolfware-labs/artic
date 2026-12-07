@@ -500,14 +500,14 @@ fn check_collections(collections: &[(&Type, bool)]) -> syn::Result<()> {
     for (ty, is_content) in collections {
         if !is_content {
             let message = match named_collection(ty) {
-        Some(method) => format!(
-          "a `{}` field must be the type's content: mark it `#[ui(content)]`",
-          method.variant()
-        ),
-        None => "`#[ui]` makes this field a collection of children, and only the content can be one: mark it \
+                Some(method) => format!(
+                    "a `{}` field must be the type's content: mark it `#[ui(content)]`",
+                    method.variant()
+                ),
+                None => "`#[ui]` makes this field a collection of children, and only the content can be one: mark it \
                  `#[ui(content)]`, or make it a `Property` field"
-          .to_owned(),
-      };
+                    .to_owned(),
+            };
             return Err(Error::new_spanned(ty, message));
         }
     }
@@ -633,13 +633,13 @@ mod tests {
     #[test]
     fn fields_are_sorted_by_role() {
         let input: DeriveInput = parse_quote! {
-          struct Border {
-            layout: Layout,
-            #[ui] child: Property<Option<NodeId>>,
-            #[ui(default = Thickness::ZERO)] padding: artic::Property<Thickness>,
-            #[ui] pointer_pressed: Event<PointerEvent>,
-            #[ui(content)] items: Vec<NodeId>,
-          }
+            struct Border {
+                layout: Layout,
+                #[ui] child: Property<Option<NodeId>>,
+                #[ui(default = Thickness::ZERO)] padding: artic::Property<Thickness>,
+                #[ui] pointer_pressed: Event<PointerEvent>,
+                #[ui(content)] items: Vec<NodeId>,
+            }
         };
 
         let members = Members::analyze(&input, Kind::Type).expect("valid struct");
@@ -666,7 +666,7 @@ mod tests {
     #[test]
     fn flatten_makes_a_group() {
         let input: DeriveInput = parse_quote! {
-          struct Border { #[ui(flatten)] layout: Layout }
+            struct Border { #[ui(flatten)] layout: Layout }
         };
 
         let members = Members::analyze(&input, Kind::Type).expect("valid struct");
@@ -678,10 +678,10 @@ mod tests {
     #[test]
     fn ui_names() {
         let input: DeriveInput = parse_quote! {
-          struct Border {
-            #[ui] corner_radius: Property<f32>,
-            #[ui(name = "BorderBrush")] brush: Property<f32>,
-          }
+            struct Border {
+                #[ui] corner_radius: Property<f32>,
+                #[ui(name = "BorderBrush")] brush: Property<f32>,
+            }
         };
 
         let members = Members::analyze(&input, Kind::Type).expect("valid struct");
@@ -698,7 +698,7 @@ mod tests {
     #[test]
     fn content_on_an_event_is_an_error() {
         let input: DeriveInput = parse_quote! {
-          struct Button { #[ui(content)] click: Event<ClickEvent> }
+            struct Button { #[ui(content)] click: Event<ClickEvent> }
         };
 
         assert!(error(&input, Kind::Type).contains("not an event"));
@@ -708,7 +708,7 @@ mod tests {
     #[test]
     fn unmarked_property_is_an_error() {
         let input: DeriveInput = parse_quote! {
-          struct Border { padding: Property<f32> }
+            struct Border { padding: Property<f32> }
         };
 
         assert!(error(&input, Kind::Type).starts_with("add `#[ui]` to this `Property` field"));
@@ -718,7 +718,7 @@ mod tests {
     #[test]
     fn property_settings_on_an_event_are_an_error() {
         let input: DeriveInput = parse_quote! {
-          struct Button { #[ui(affects = render)] clicked: Event<ClickArgs> }
+            struct Button { #[ui(affects = render)] clicked: Event<ClickArgs> }
         };
 
         assert!(error(&input, Kind::Type).contains("only apply to `Property` fields"));
@@ -729,7 +729,7 @@ mod tests {
     #[test]
     fn a_name_on_content_is_an_error() {
         let input: DeriveInput = parse_quote! {
-          struct Border { #[ui(content, name = "Inner")] child: Child }
+            struct Border { #[ui(content, name = "Inner")] child: Child }
         };
 
         assert_eq!(

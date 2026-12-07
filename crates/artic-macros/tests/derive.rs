@@ -558,8 +558,8 @@ fn override_defaults_runs_after_field_defaults() {
 #[test]
 fn content_child_on_a_field() {
     assert!(matches!(
-      lookup("Border").content,
-      Some(ContentInfo::Property(PropertyRef { group: None, info })) if info.name == "Child"
+        lookup("Border").content,
+        Some(ContentInfo::Property(PropertyRef { group: None, info })) if info.name == "Child"
     ));
 }
 
@@ -603,8 +603,8 @@ struct Tag {
 #[test]
 fn content_property_in_a_group() {
     assert!(matches!(
-      <Tag as UiType>::TYPE_INFO.content,
-      Some(ContentInfo::Property(PropertyRef { group: Some("labeled"), info })) if info.name == "Label"
+        <Tag as UiType>::TYPE_INFO.content,
+        Some(ContentInfo::Property(PropertyRef { group: Some("labeled"), info })) if info.name == "Label"
     ));
 }
 

@@ -57,7 +57,7 @@ fn geometry() {
 #[test]
 fn transform() {
     assert_writes!(parse::<Transform>("translate(10, 20) scale(2)") => ::artic_layout::Transform {
-      xx: 2.0_f32, yx: 0.0_f32, xy: 0.0_f32, yy: 2.0_f32, dx: 10.0_f32, dy: 20.0_f32
+        xx: 2.0_f32, yx: 0.0_f32, xy: 0.0_f32, yy: 2.0_f32, dx: 10.0_f32, dy: 20.0_f32
     });
 }
 
@@ -74,8 +74,8 @@ fn relative_values() {
 #[test]
 fn font_family() {
     assert_writes!(parse::<FontFamily>("'Noto \"Sans\"', sans-serif") => ::artic_layout::FontFamily::from_names([
-      ::artic_layout::FamilyName::Named(::std::sync::Arc::from("Noto \"Sans\"")),
-      ::artic_layout::FamilyName::Generic(::artic_layout::GenericFamily::SansSerif)
+        ::artic_layout::FamilyName::Named(::std::sync::Arc::from("Noto \"Sans\"")),
+        ::artic_layout::FamilyName::Generic(::artic_layout::GenericFamily::SansSerif)
     ]));
 }
 
@@ -104,8 +104,8 @@ fn color() {
 #[test]
 fn solid_brush() {
     assert_writes!(parse::<Brush>("SteelBlue") => ::artic_render::Brush::Solid(::artic_render::SolidColorBrush {
-      color: ::artic_render::Color::rgba(70_u8, 130_u8, 180_u8, 255_u8),
-      opacity: 1.0_f32
+        color: ::artic_render::Color::rgba(70_u8, 130_u8, 180_u8, 255_u8),
+        opacity: 1.0_f32
     }));
 }
 
@@ -121,13 +121,13 @@ fn linear_gradient() {
         ],
     );
     assert_writes!(Brush::from(gradient) => ::artic_render::Brush::Linear(::artic_render::LinearGradientBrush {
-      start: ::artic_layout::RelativePoint::relative(0.0_f32, 0.0_f32),
-      end: ::artic_layout::RelativePoint::fixed(10.0_f32, 0.0_f32),
-      stops: ::std::sync::Arc::from([
-        ::artic_render::GradientStop::new(0.0_f32, ::artic_render::Color::rgba(255_u8, 0_u8, 0_u8, 255_u8)),
-        ::artic_render::GradientStop::new(1.0_f32, ::artic_render::Color::rgba(0_u8, 0_u8, 255_u8, 255_u8))
-      ]),
-      opacity: 1.0_f32
+        start: ::artic_layout::RelativePoint::relative(0.0_f32, 0.0_f32),
+        end: ::artic_layout::RelativePoint::fixed(10.0_f32, 0.0_f32),
+        stops: ::std::sync::Arc::from([
+            ::artic_render::GradientStop::new(0.0_f32, ::artic_render::Color::rgba(255_u8, 0_u8, 0_u8, 255_u8)),
+            ::artic_render::GradientStop::new(1.0_f32, ::artic_render::Color::rgba(0_u8, 0_u8, 255_u8, 255_u8))
+        ]),
+        opacity: 1.0_f32
     }));
 }
 
@@ -135,11 +135,11 @@ fn linear_gradient() {
 #[test]
 fn radial_gradient() {
     assert_writes!(Brush::from(RadialGradientBrush::default()) => ::artic_render::Brush::Radial(::artic_render::RadialGradientBrush {
-      center: ::artic_layout::RelativePoint::relative(0.5_f32, 0.5_f32),
-      radius_x: ::artic_layout::RelativeScalar::relative(0.5_f32),
-      radius_y: ::artic_layout::RelativeScalar::relative(0.5_f32),
-      stops: ::std::sync::Arc::from([]),
-      opacity: 1.0_f32
+        center: ::artic_layout::RelativePoint::relative(0.5_f32, 0.5_f32),
+        radius_x: ::artic_layout::RelativeScalar::relative(0.5_f32),
+        radius_y: ::artic_layout::RelativeScalar::relative(0.5_f32),
+        stops: ::std::sync::Arc::from([]),
+        opacity: 1.0_f32
     }));
 }
 

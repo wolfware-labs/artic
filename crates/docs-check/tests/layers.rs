@@ -550,9 +550,9 @@ mod rules {
                 });
                 if !excepted {
                     problems.push(format!(
-            "{name} -> {} (dev): layer {target} from layer {layer}, and no row of the exceptions table allows it",
-            edge.name
-          ));
+                        "{name} -> {} (dev): layer {target} from layer {layer}, and no row of the exceptions table allows it",
+                        edge.name
+                    ));
                 }
             }
         }
@@ -1954,22 +1954,22 @@ fn parse_reports_two_dependency_rows_once() {
 #[test]
 fn packages_read_cargo_metadata() {
     let json = serde_json::json!({
-      "packages": [
-        {
-          "name": "a",
-          "publish": null,
-          "features": { "x": ["dep:b"] },
-          "dependencies": [
-            { "name": "b", "kind": null, "optional": true },
-            { "name": "c", "kind": "dev", "optional": false },
-            { "name": "c", "kind": "build", "optional": false },
-            { "name": "a", "kind": "dev", "optional": false },
-            { "name": "serde", "kind": null, "optional": false }
-          ]
-        },
-        { "name": "b", "publish": [], "features": {}, "dependencies": [] },
-        { "name": "c", "publish": ["crates-io"], "features": {}, "dependencies": [] }
-      ]
+        "packages": [
+            {
+                "name": "a",
+                "publish": null,
+                "features": { "x": ["dep:b"] },
+                "dependencies": [
+                    { "name": "b", "kind": null, "optional": true },
+                    { "name": "c", "kind": "dev", "optional": false },
+                    { "name": "c", "kind": "build", "optional": false },
+                    { "name": "a", "kind": "dev", "optional": false },
+                    { "name": "serde", "kind": null, "optional": false }
+                ]
+            },
+            { "name": "b", "publish": [], "features": {}, "dependencies": [] },
+            { "name": "c", "publish": ["crates-io"], "features": {}, "dependencies": [] }
+        ]
     });
 
     assert_eq!(

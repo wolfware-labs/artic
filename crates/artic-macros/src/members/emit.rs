@@ -23,17 +23,17 @@ pub fn initializer(members: &Members, after: Option<TokenStream>) -> TokenStream
         .chain(members.unmarked.iter().copied());
     let required = members.required.iter().map(|field| field.ident);
     let value = quote! {
-      Self {
-        #(#properties,)*
-        #(#plain: ::core::default::Default::default(),)*
-        #(#required,)*
-      }
+        Self {
+            #(#properties,)*
+            #(#plain: ::core::default::Default::default(),)*
+            #(#required,)*
+        }
     };
     match after {
         Some(after) => quote! {
-          let __artic_value = #value;
-          #after
-          __artic_value
+            let __artic_value = #value;
+            #after
+            __artic_value
         },
         None => value,
     }
@@ -43,11 +43,11 @@ pub fn initializer(members: &Members, after: Option<TokenStream>) -> TokenStream
 pub fn default_impl(ident: &Ident, members: &Members, after: Option<TokenStream>) -> TokenStream {
     let body = initializer(members, after);
     quote! {
-      impl ::core::default::Default for #ident {
-        fn default() -> Self {
-          #body
+        impl ::core::default::Default for #ident {
+            fn default() -> Self {
+                #body
+            }
         }
-      }
     }
 }
 
@@ -101,12 +101,12 @@ pub fn checks(
     });
     let extra_checks = extra_checks.into_iter();
     quote! {
-      #[allow(dead_code)]
-      fn __checks() {
-        #(#values)*
-        #(#groups)*
-        #(#extra_checks)*
-      }
+        #[allow(dead_code)]
+        fn __checks() {
+            #(#values)*
+            #(#groups)*
+            #(#extra_checks)*
+        }
     }
 }
 
@@ -125,7 +125,7 @@ pub fn key_static(field: &PropertyField) -> TokenStream {
     let affects = affects_tokens(affects);
     let inheritance = inheritance_tokens(inherits.as_ref());
     quote! {
-      static #key: __artic::PropertyKey<#inner> = __artic::PropertyKey::new(#name, #affects, #inheritance);
+        static #key: __artic::PropertyKey<#inner> = __artic::PropertyKey::new(#name, #affects, #inheritance);
     }
 }
 
@@ -143,8 +143,8 @@ pub fn key_constant(field: &PropertyField) -> Option<TokenStream> {
     let (vis, inner) = (field.vis, field.inner);
     let doc = format!("The key of `{}`, for styles.", field.ui_name);
     Some(quote! {
-      #[doc = #doc]
-      #vis const #constant: &'static __artic::PropertyKey<#inner> = &#key_static;
+        #[doc = #doc]
+        #vis const #constant: &'static __artic::PropertyKey<#inner> = &#key_static;
     })
 }
 
@@ -157,8 +157,8 @@ fn default_field(field: &PropertyField) -> TokenStream {
             quote_spanned!(expression.span()=> __artic::default_beside(&#shared, #expression))
         }
         (Key::Shared(shared), None) => quote!({
-          use __artic::SharedKey as _;
-          #shared.initial_value()
+            use __artic::SharedKey as _;
+            #shared.initial_value()
         }),
         (Key::Own { .. }, Some(expression)) => quote!(#expression),
         (Key::Own { .. }, None) => {
@@ -175,15 +175,15 @@ pub fn property_info(field: &PropertyField) -> TokenStream {
     let field_name = field.ident.to_string();
     let access = property_access(field);
     quote! {
-      __artic::PropertyInfo {
-        name: #key.name(),
-        field: #field_name,
-        value_type: ::core::stringify!(#inner),
-        affects: #key.affects(),
-        inherits: #key.inherits(),
-        literal: __artic::literal!(#value),
-        access: __artic::access!(#access),
-      }
+        __artic::PropertyInfo {
+            name: #key.name(),
+            field: #field_name,
+            value_type: ::core::stringify!(#inner),
+            affects: #key.affects(),
+            inherits: #key.inherits(),
+            literal: __artic::literal!(#value),
+            access: __artic::access!(#access),
+        }
     }
 }
 
@@ -208,15 +208,15 @@ fn value_field_info(owner: &Ident, field: &ValueField) -> TokenStream {
     let field_name = field.ident.to_string();
     let access = value_field_access(owner, field);
     quote! {
-      __artic::PropertyInfo {
-        name: #name,
-        field: #field_name,
-        value_type: ::core::stringify!(#ty),
-        affects: __artic::Affects::NONE,
-        inherits: false,
-        literal: __artic::literal!(#value),
-        access: __artic::access!(#access),
-      }
+        __artic::PropertyInfo {
+            name: #name,
+            field: #field_name,
+            value_type: ::core::stringify!(#ty),
+            affects: __artic::Affects::NONE,
+            inherits: false,
+            literal: __artic::literal!(#value),
+            access: __artic::access!(#access),
+        }
     }
 }
 
@@ -234,7 +234,7 @@ fn value_field_access(owner: &Ident, field: &ValueField) -> TokenStream {
         level: quote!(_),
         write: &|value| quote!(__artic::set_field(tree, node, #reach, #value)),
         clear: quote!(|tree, node, _| {
-          __artic::set_field(tree, node, #reach, <#owner as ::core::default::Default>::default().#ident)
+            __artic::set_field(tree, node, #reach, <#owner as ::core::default::Default>::default().#ident)
         }),
     })
 }
@@ -278,8 +278,8 @@ pub fn access_tokens(access: &Access) -> TokenStream {
         let converted = wrap(converted);
         let written = write(quote!(value));
         quote!({
-          let value = #converted;
-          #written
+            let value = #converted;
+            #written
         })
     };
     let ops = value_ops(value);
@@ -294,13 +294,13 @@ pub fn access_tokens(access: &Access) -> TokenStream {
         quote!(|_, _, _| ::core::result::Result::Err(__artic::ValueError::NotNullable { property: #name }))
     };
     quote! {
-      &__artic::PropertyAccess {
-        set_text: |tree, node, text, #level| #parsed,
-        set_node: |tree, node, child, #level| #node_value,
-        set_object: |tree, node, object, #level| #object,
-        set_null: #set_null,
-        clear: #clear,
-      }
+        &__artic::PropertyAccess {
+            set_text: |tree, node, text, #level| #parsed,
+            set_node: |tree, node, child, #level| #node_value,
+            set_object: |tree, node, object, #level| #object,
+            set_null: #set_null,
+            clear: #clear,
+        }
     }
 }
 
@@ -395,7 +395,7 @@ fn value_check(value: &Type) -> TokenStream {
 /// out.
 fn plain_value_check(value: &Type) -> TokenStream {
     quote_spanned!(value.span()=>
-      <<#value as __artic::Written>::As as __artic::PlainRoute<#value>>::plain_value_ops();
+        <<#value as __artic::Written>::As as __artic::PlainRoute<#value>>::plain_value_ops();
     )
 }
 
@@ -413,17 +413,17 @@ fn object_check(value: &Type) -> TokenStream {
 /// at run time. Text and child elements have no kind to check.
 fn kind_check(value: &Type) -> TokenStream {
     quote_spanned!(value.span()=>
-      const _: () = match <<#value as __artic::Written>::As as __artic::KindCheck<#value>>::MISMATCH {
-        ::core::option::Option::Some(__artic::TypeKind::Value) => ::core::panic!("{}", ::core::concat!(
-          "`", ::core::stringify!(#value), "` is a value type (`TypeKind::Value`), so a property takes its staged object: ",
-          "its `Written` impl writes `type FromObject = TakesObject`, not `node_type_value!`"
-        )),
-        ::core::option::Option::Some(__artic::TypeKind::Node) => ::core::panic!("{}", ::core::concat!(
-          "`", ::core::stringify!(#value), "` is a node type (`TypeKind::Node`), whose objects stay in the tree: ",
-          "its `Written` impl writes `type FromObject = RefusesObject`, as `artic::core::node_type_value!` does"
-        )),
-        ::core::option::Option::None => {}
-      };
+        const _: () = match <<#value as __artic::Written>::As as __artic::KindCheck<#value>>::MISMATCH {
+            ::core::option::Option::Some(__artic::TypeKind::Value) => ::core::panic!("{}", ::core::concat!(
+                "`", ::core::stringify!(#value), "` is a value type (`TypeKind::Value`), so a property takes its staged object: ",
+                "its `Written` impl writes `type FromObject = TakesObject`, not `node_type_value!`"
+            )),
+            ::core::option::Option::Some(__artic::TypeKind::Node) => ::core::panic!("{}", ::core::concat!(
+                "`", ::core::stringify!(#value), "` is a node type (`TypeKind::Node`), whose objects stay in the tree: ",
+                "its `Written` impl writes `type FromObject = RefusesObject`, as `artic::core::node_type_value!` does"
+            )),
+            ::core::option::Option::None => {}
+        };
     )
 }
 
@@ -431,7 +431,7 @@ fn kind_check(value: &Type) -> TokenStream {
 /// route the value type's `Written` impl names, by a fully qualified path.
 fn object_ops(value: &Type) -> TokenStream {
     quote_spanned!(value.span()=>
-      <<#value as __artic::Written>::FromObject as __artic::ObjectRoute<#value>>::object_ops()
+        <<#value as __artic::Written>::FromObject as __artic::ObjectRoute<#value>>::object_ops()
     )
 }
 
@@ -440,7 +440,7 @@ fn object_ops(value: &Type) -> TokenStream {
 /// UI language can write, and no trait in scope where the derive expands takes part.
 fn value_ops(value: &Type) -> TokenStream {
     quote_spanned!(value.span()=>
-      <<#value as __artic::Written>::As as __artic::Route<#value>>::value_ops()
+        <<#value as __artic::Written>::As as __artic::Route<#value>>::value_ops()
     )
 }
 

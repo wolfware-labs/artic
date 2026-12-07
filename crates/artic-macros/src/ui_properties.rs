@@ -64,33 +64,33 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let checks = checks(members, []);
     let methods = methods_trait(input, &members.properties, &root);
     Ok(quote! {
-      const _: () = {
-        use #root::__private as __artic;
+        const _: () = {
+            use #root::__private as __artic;
 
-        #(#keys)*
+            #(#keys)*
 
-        #default_impl
+            #default_impl
 
-        #properties
+            #properties
 
-        impl #ident {
-          #(#constants)*
-        }
+            impl #ident {
+                #(#constants)*
+            }
 
-        impl __artic::PropertyGroup for #ident {
-          const PROPERTIES: &'static [__artic::PropertyInfo] = &__PROPERTIES;
-          const METHODS: &'static str = ::core::concat!(::core::module_path!(), "::", #trait_name);
-          #content
+            impl __artic::PropertyGroup for #ident {
+                const PROPERTIES: &'static [__artic::PropertyInfo] = &__PROPERTIES;
+                const METHODS: &'static str = ::core::concat!(::core::module_path!(), "::", #trait_name);
+                #content
 
-          fn visit_properties(&self, visitor: &mut __artic::PropertyVisitor<'_>) {
-            #visits
-          }
-        }
+                fn visit_properties(&self, visitor: &mut __artic::PropertyVisitor<'_>) {
+                    #visits
+                }
+            }
 
-        #checks
-      };
+            #checks
+        };
 
-      #methods
+        #methods
     })
 }
 
@@ -119,12 +119,12 @@ fn methods_trait(
         }
     });
     quote! {
-      #[doc = #doc]
-      #vis trait #name: #root::__private::HasGroup<#ident> + ::core::marker::Sized {
-        #(#methods)*
-      }
+        #[doc = #doc]
+        #vis trait #name: #root::__private::HasGroup<#ident> + ::core::marker::Sized {
+            #(#methods)*
+        }
 
-      impl<T: #root::__private::HasGroup<#ident>> #name for T {}
+        impl<T: #root::__private::HasGroup<#ident>> #name for T {}
     }
 }
 
@@ -180,10 +180,10 @@ mod tests {
     #[test]
     fn layout_methods_trait() {
         let input: DeriveInput = parse_quote! {
-          pub struct Layout {
-            #[ui] pub width: Property<Option<f32>>,
-            #[ui] pub margin: Property<Thickness>,
-          }
+            pub struct Layout {
+                #[ui] pub width: Property<Option<f32>>,
+                #[ui] pub margin: Property<Thickness>,
+            }
         };
 
         insta::assert_snapshot!(expand_trait(&input));
@@ -193,10 +193,10 @@ mod tests {
     #[test]
     fn private_group_field_gets_no_method() {
         let input: DeriveInput = parse_quote! {
-          pub struct Layout {
-            #[ui] pub width: Property<f32>,
-            #[ui] cache: Property<f32>,
-          }
+            pub struct Layout {
+                #[ui] pub width: Property<f32>,
+                #[ui] cache: Property<f32>,
+            }
         };
 
         let expanded = expand_trait(&input);
@@ -209,11 +209,11 @@ mod tests {
     #[test]
     fn restricted_scopes_compare_by_reach() {
         let input: DeriveInput = parse_quote! {
-          pub(super) struct Layout {
-            #[ui] pub(crate) wide: Property<f32>,
-            #[ui] pub(in super) same: Property<f32>,
-            #[ui] pub(self) narrow: Property<f32>,
-          }
+            pub(super) struct Layout {
+                #[ui] pub(crate) wide: Property<f32>,
+                #[ui] pub(in super) same: Property<f32>,
+                #[ui] pub(self) narrow: Property<f32>,
+            }
         };
 
         let expanded = expand_trait(&input);
@@ -226,11 +226,11 @@ mod tests {
     #[test]
     fn whole_group_expansion() {
         let input: DeriveInput = parse_quote! {
-          pub struct Layout {
-            #[ui(content)] pub width: Property<f32>,
-            #[ui(affects = layout)] pub margin: Property<Thickness>,
-            cache: u8,
-          }
+            pub struct Layout {
+                #[ui(content)] pub width: Property<f32>,
+                #[ui(affects = layout)] pub margin: Property<Thickness>,
+                cache: u8,
+            }
         };
 
         insta::assert_snapshot!(unparse(expand(&input).expect("valid")));

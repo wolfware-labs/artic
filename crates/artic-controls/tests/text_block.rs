@@ -321,8 +321,8 @@ fn foreground_change_does_not_remeasure() {
         drawn_commands(&mut layout, root)
             .iter()
             .any(|command| matches!(
-              command,
-              Command::Text { brushes, .. } if *brushes == TextBrushes::from(Color::rgb(0, 0, 255))
+                command,
+                Command::Text { brushes, .. } if *brushes == TextBrushes::from(Color::rgb(0, 0, 255))
             ))
     );
 }
