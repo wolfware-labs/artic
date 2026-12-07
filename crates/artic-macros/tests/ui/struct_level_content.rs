@@ -4,8 +4,8 @@ use artic_macros::UiType;
 #[derive(Debug, UiType)]
 #[ui(content = text)]
 struct Label {
-  #[ui]
-  text: Property<String>,
+    #[ui]
+    text: Property<String>,
 }
 
 fn main() {}

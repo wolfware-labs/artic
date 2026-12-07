@@ -7,19 +7,19 @@ use std::str::FromStr;
 struct Telemetry;
 
 impl FromStr for Telemetry {
-  type Err = Infallible;
+    type Err = Infallible;
 
-  fn from_str(_text: &str) -> Result<Self, Self::Err> {
-    Ok(Telemetry)
-  }
+    fn from_str(_text: &str) -> Result<Self, Self::Err> {
+        Ok(Telemetry)
+    }
 }
 
 artic_core::text_value!(Telemetry);
 
 #[derive(Debug, UiType)]
 struct Gauge {
-  #[ui]
-  reading: Property<Telemetry>,
+    #[ui]
+    reading: Property<Telemetry>,
 }
 
 fn main() {}

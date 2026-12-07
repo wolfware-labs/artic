@@ -5,7 +5,13 @@ use linkme::distributed_slice;
 use spike_registry::{ENTRIES, Entry};
 
 #[distributed_slice(ENTRIES)]
-static GRID: Entry = Entry { name: "Grid", origin: "entries-b" };
+static GRID: Entry = Entry {
+    name: "Grid",
+    origin: "entries-b",
+};
 
 #[distributed_slice(ENTRIES)]
-static STACKPANEL: Entry = Entry { name: "StackPanel", origin: "entries-b" };
+static STACKPANEL: Entry = Entry {
+    name: "StackPanel",
+    origin: "entries-b",
+};

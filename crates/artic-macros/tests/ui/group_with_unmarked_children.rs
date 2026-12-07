@@ -4,9 +4,9 @@ use artic_macros::UiProperties;
 
 #[derive(Debug, UiProperties)]
 struct Common {
-  #[ui]
-  width: Property<f32>,
-  items: Children,
+    #[ui]
+    width: Property<f32>,
+    items: Children,
 }
 
 fn main() {}

@@ -3,8 +3,8 @@ use artic_macros::UiProperties;
 
 #[derive(Debug, UiProperties)]
 struct Common {
-  #[ui]
-  clicked: Event<()>,
+    #[ui]
+    clicked: Event<()>,
 }
 
 fn main() {}

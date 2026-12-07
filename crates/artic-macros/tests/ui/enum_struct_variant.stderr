@@ -1,5 +1,5 @@
 error: `UiEnum` variants can't have fields: each one is a name written as text
- --> tests/ui/enum_struct_variant.rs:5:10
+ --> tests/ui/enum_struct_variant.rs:5:12
   |
-5 |   Circle { radius: f32 },
-  |          ^^^^^^^^^^^^^^^
+5 |     Circle { radius: f32 },
+  |            ^^^^^^^^^^^^^^^

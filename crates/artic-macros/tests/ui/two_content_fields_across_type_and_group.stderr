@@ -11,8 +11,8 @@ note: inside `artic_registry::__private::one_content`
    |
   ::: $WORKSPACE/crates/artic-registry/src/__private.rs
    |
-   | /       assert!(
-   | |         found.is_none(),
-   | |         "a type has at most one `#[ui(content)]` member, counting the groups it flattens"
-   | |       );
-   | |_______- in this macro invocation
+   | /             assert!(
+   | |                 found.is_none(),
+   | |                 "a type has at most one `#[ui(content)]` member, counting the groups it flattens"
+   | |             );
+   | |_____________- in this macro invocation
