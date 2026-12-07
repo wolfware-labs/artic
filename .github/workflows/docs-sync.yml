@@ -16,22 +16,29 @@ jobs:
   dispatch:
     # A close counts when the issue was completed, or when it carries
     # docs-workaround (any close reason; the receiver refuses duplicates). A
-    # docs-workaround label added after the issue closed counts too. A label
-    # added before the close needs no second path: the closed event comes later.
-    # A self-close by an author who is not on the team stops here, before the
+    # self-close by an author who is not on the team stops here, before the
     # bot key loads, unless the issue has docs-workaround (only someone with
-    # triage access can add it). That part copies artic-docs' docsDecision,
-    # which stays the full rule: change the two and CONTRIBUTING.md together.
+    # triage access can add it). A docs-workaround label added after the issue
+    # closed counts too, whoever closed it. A label added before the close
+    # needs no second path: the closed event comes later.
+    #
+    # This condition must pass every issue that artic-docs' docsDecision
+    # (scripts/lib/docs-issue.mjs) files, since a close it stops is never
+    # filed. The rule is also written out in the artic-docs README ("Docs
+    # issues for closed framework issues") and in CONTRIBUTING.md ("Issues and
+    # labels"): change all four together. A change that loosens the rule
+    # merges here first, then in artic-docs; one that tightens it merges in
+    # artic-docs first.
     if: >-
-      ((github.event.action == 'closed' &&
+      (github.event.action == 'closed' &&
       (github.event.issue.state_reason == 'completed' ||
+      contains(github.event.issue.labels.*.name, 'docs-workaround')) &&
+      (github.event.sender.login != github.event.issue.user.login ||
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association) ||
       contains(github.event.issue.labels.*.name, 'docs-workaround'))) ||
       (github.event.action == 'labeled' &&
       github.event.label.name == 'docs-workaround' &&
-      github.event.issue.state == 'closed')) &&
-      (github.event.sender.login != github.event.issue.user.login ||
-      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association) ||
-      contains(github.event.issue.labels.*.name, 'docs-workaround'))
+      github.event.issue.state == 'closed')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
