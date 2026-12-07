@@ -132,9 +132,6 @@ pub struct Problem {
 ```rust,ignore
 /// A UI language: what reads its files into documents.
 pub trait Language {
-  /// The extension of its files, such as `xaml`.
-  fn extension(&self) -> &str;
-
   /// Reads `file` into a document, looking each type up in `registry`. Returns `None` when the
   /// file can't be read as a document, with at least one diagnostic saying why.
   fn read(&self, sources: &SourceMap, file: SourceId, registry: &Registry) -> (Option<Document>, Diagnostics);
@@ -146,7 +143,7 @@ pub trait Language {
 }
 ```
 
-`read` returns a partial document, not a `Result`, so a view with an unknown type and a property set twice reports both in one build. Its own diagnostics are for problems that don't depend on where the checker looks; XAML has none once it has parsed, so it returns `(Some(document), Diagnostics::new())` or the parse errors. `Language` takes `&self` and returns owned values, so the CLI can pick a `&dyn Language` by a file's extension. The compiler takes any `Language`, and the loader will too; XAML's is `Xaml::new(namespaces)`.
+`read` returns a partial document, not a `Result`, so a view with an unknown type and a property set twice reports both in one build. Its own diagnostics are for problems that don't depend on where the checker looks; XAML has none once it has parsed, so it returns `(Some(document), Diagnostics::new())` or the parse errors. `Language` takes `&self` and returns owned values, so a tool can pick one at run time, as a `&dyn Language`. A language names no extension: a tool that reads files, such as the CLI or the language server, keeps its own map from an extension to a language, and each language's layer names its extension, XAML's as `Xaml::EXTENSION`. The compiler takes any `Language`, and the loader will too; XAML's is `Xaml::new(namespaces)`.
 
 ## Checking
 
@@ -272,27 +269,43 @@ pub fn compile_str(
   paths: &CratePaths,
 ) -> Result<String, Diagnostics>;
 
-/// Compiles every file of `language` under `dir` to `$OUT_DIR/views/`, each view at its path in
-/// the crate, for a build script.
-pub fn compile_dir(dir: impl AsRef<Path>, language: &(impl Language + ?Sized), paths: &CratePaths) -> Result<(), CompileError>;
+/// The extension a language's files are picked by, such as `ui`, written without its dot. `new` is a
+/// `const fn` that panics for an empty name or one holding a `.`, a `/` or a `\`, so a misspelled
+/// `const` fails to compile.
+pub struct Extension(/* a `&'static str` */);
+
+impl Extension {
+  pub const fn new(name: &'static str) -> Extension;
+  pub const fn as_str(self) -> &'static str;
+}
+
+/// Compiles every file with `extension` under `dir`, read as `language`, to `$OUT_DIR/views/`, each
+/// view at its path in the crate, for a build script.
+pub fn compile_dir(
+  dir: impl AsRef<Path>,
+  extension: Extension,
+  language: &(impl Language + ?Sized),
+  paths: &CratePaths,
+) -> Result<(), CompileError>;
 
 /// `compile_dir`'s work with every input passed in, for a tool that isn't a build script.
 pub fn compile_into(
   dir: &Path,
   out: &Path,
+  extension: Extension,
   language: &(impl Language + ?Sized),
   registry: &Registry,
   paths: &CratePaths,
 ) -> Result<Vec<PathBuf>, CompileError>;
 ```
 
-`compile_str` reads, checks and emits. When `read` returns no document it returns the language's diagnostics. Otherwise it gathers the diagnostics of the three stages, sorts them by where they start, keeping the order they were found in for one position, and returns them all if any is an error, or the Rust. A view with warnings only returns the Rust and drops them, as `Diagnostics::into_result` does today; #51 decides how cargo shows them. The generated file references every crate of `language.crates()` and `paths.crates_named()`, each once and sorted, as it references every crate the namespace map names today. `compile_dir` is `dir.rs` with the extension and the language passed in. It reads `OUT_DIR` and `CARGO_MANIFEST_DIR`, and no other part of the compiler reads the environment. `compile_into`, which its tests use, moves with it and becomes documented: it takes every input `compile_dir` reads, the output directory and the registry included, and reads no environment.
+`compile_str` reads, checks and emits. When `read` returns no document it returns the language's diagnostics. Otherwise it gathers the diagnostics of the three stages, sorts them by where they start, keeping the order they were found in for one position, and returns them all if any is an error, or the Rust. A view with warnings only returns the Rust and drops them, as `Diagnostics::into_result` does today; #51 decides how cargo shows them. The generated file references every crate of `language.crates()` and `paths.crates_named()`, each once and sorted, as it references every crate the namespace map names today. `compile_dir` is `dir.rs` with the extension and the language passed in, each as an argument. It reads `OUT_DIR` and `CARGO_MANIFEST_DIR`, and no other part of the compiler reads the environment. `compile_into`, which its tests use, moves with it and becomes documented: it takes every input `compile_dir` reads, the output directory and the registry included, and reads no environment.
 
 `CratePaths` is the half of `NamespaceMap` that isn't XAML: `path`, `path_of` and the paths part of `crates_named` move here. `item` and `module` translate a Rust path through it, with `artic-registry`'s `crate_of` and `crate_and_item`, the only readers of a Rust path's ends. Generated code names `Handle` and `UiTree` as `module("artic_core::tree")`, so the facade re-exports `artic_core` as `artic::core` and maps it. `NamespaceMap` keeps `alias` and `crates`, plus a `crates_named` over the crates its URIs stand for, which `Xaml::crates` returns.
 
 ## The XAML front end
 
-`artic-xaml-lang` holds `Xaml`, which implements `Language` with `extension` `xaml`. Its `read` parses the file and builds the `Document` from the infoset, member for member:
+`artic-xaml-lang` holds `Xaml`, which implements `Language` and names its files' extension in `Xaml::EXTENSION`, `xaml`. Its `read` parses the file and builds the `Document` from the infoset, member for member:
 
 - each object element's type through a URI's crates or a `using:` module, or a problem: an undeclared URI (`once` set to `namespace:` and the URI), an unknown type with the linking hint when the type's crate is the one `with_app_crate` names, an ambiguous one ("use a `using:` namespace to pick one"), an `x:` primitive (#62), or a value provider written as an element;
 - each property member, attribute or property element, as one `Member::Property`; a markup extension in it (the issue that adds it, or an unknown value provider) or an element in it (#438) is the value's problem;
@@ -305,11 +318,12 @@ Every message keeps its text and its span, and the checker reaches each problem 
 
 | Name | Feature | What it is |
 | --- | --- | --- |
-| `artic::xaml::compile_dir(dir, &namespaces)` | `xaml-compiler` | `artic::view::compile_dir(dir, &Xaml::new(namespaces.clone()).with_app_crate(name), &artic::view::crate_paths())`, with `name` read from `CARGO_PKG_NAME`: unchanged for an app that sets no crate paths of its own; one that does uses the long form below |
+| `artic::xaml::compile_dir(dir, &namespaces)` | `xaml-compiler` | `artic::view::compile_dir(dir, Extension::new(Xaml::EXTENSION), &Xaml::new(namespaces.clone()).with_app_crate(name), &artic::view::crate_paths())`, with `name` read from `CARGO_PKG_NAME`: unchanged for an app that sets no crate paths of its own; one that does uses the long form below |
 | `artic::xaml::namespaces()` | `xaml` | artic's URI only: `https://artic.rs/ui` → `artic_element`, `artic_controls` |
 | `artic::xaml::Xaml` | `xaml-compiler` | the language, for the long form below; `Xaml::with_app_crate(name)` names the crate whose build script runs, for the build-dependency help |
 | `artic::view::crate_paths()` | `view-compiler` | artic's crate paths: `artic_controls` → `::artic::controls` and the others, `artic_core` → `::artic::core` included, which generated code reaches `Handle` and `UiTree` by |
 | `artic::view::compile_dir`, `artic::view::CompileError` | `view-compiler` | the generic driver and its error |
+| `artic::view::Extension` | `view-compiler` | the checked extension the driver picks files by, built in a `const` |
 | `artic::view::CratePaths` | `view-compiler` | the paths, for the long form below |
 
 `xaml-compiler` turns `view-compiler` on. Two names move, so a build script that used them changes:
@@ -321,7 +335,8 @@ Every message keeps its text and its span, and the checker reaches each problem 
 let mut paths = artic::view::crate_paths();
 paths.path("acme_controls", "::acme::controls");
 let xaml = artic::xaml::Xaml::new(artic::xaml::namespaces()).with_app_crate(env!("CARGO_PKG_NAME"));
-artic::view::compile_dir("src/views", &xaml, &paths)?;
+const XAML: artic::view::Extension = artic::view::Extension::new(artic::xaml::Xaml::EXTENSION);
+artic::view::compile_dir("src/views", XAML, &xaml, &paths)?;
 ```
 
 An app that renamed its `artic` dependency, such as `ui = { package = "artic" }`, used to set `path("artic", "::ui")` on the map. Generated code no longer names the facade: it names each crate through its path, so the app starts from `artic::view::crate_paths()` and sets all five again, `artic_controls`, `artic_core`, `artic_element`, `artic_layout` and `artic_render`, such as `paths.path("artic_core", "::ui::core")`.

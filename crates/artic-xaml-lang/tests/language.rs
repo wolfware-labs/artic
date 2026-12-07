@@ -3,10 +3,13 @@
 use artic_diagnostics::SourceMap;
 use artic_registry::Registry;
 use artic_view::Language;
+use artic_view_compiler::Extension;
 use artic_xaml_lang::Xaml;
 
-// XAML reads a file into a document whose root type is looked up, and names its extension and
-// the crates its URIs stand for.
+const XAML: Extension = Extension::new(Xaml::EXTENSION);
+
+// XAML reads a file into a document whose root type is looked up, and names the crates its URIs
+// stand for.
 #[test]
 fn xaml_reads_a_document() {
   let xaml = Xaml::new(artic::xaml::namespaces());
@@ -20,7 +23,7 @@ fn xaml_reads_a_document() {
   let root = document.expect("a document").root;
   assert_eq!(root.ty.expect("Border is found").info.name, "Border");
   assert_eq!(root.members.len(), 1);
-  assert_eq!(xaml.extension(), "xaml");
+  assert_eq!(Xaml::EXTENSION, "xaml");
   assert!(xaml.crates().contains(&"artic_controls"), "{:?}", xaml.crates());
 }
 
@@ -44,4 +47,10 @@ fn xaml_crates_are_its_uris_only() {
   let xaml = Xaml::new(artic::xaml::namespaces());
 
   assert_eq!(xaml.crates(), ["artic_controls", "artic_element"]);
+}
+
+// XAML's extension is one a compiler accepts: the constant above compiles only for a valid name.
+#[test]
+fn xaml_extension_is_a_valid_extension() {
+  assert_eq!(XAML.as_str(), "xaml");
 }

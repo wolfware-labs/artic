@@ -19,6 +19,9 @@ pub struct Xaml {
 }
 
 impl Xaml {
+  /// The extension of XAML files, `xaml`, written without its dot.
+  pub const EXTENSION: &str = "xaml";
+
   /// XAML with the URIs of `namespaces`, such as `artic::xaml::namespaces()`.
   #[must_use]
   pub fn new(namespaces: NamespaceMap) -> Xaml {
@@ -40,10 +43,6 @@ impl Xaml {
 }
 
 impl Language for Xaml {
-  fn extension(&self) -> &str {
-    "xaml"
-  }
-
   fn read(&self, sources: &SourceMap, file: SourceId, registry: &Registry) -> (Option<Document>, Diagnostics) {
     read(sources, file, registry, &self.namespaces, self.app_crate.as_deref())
   }

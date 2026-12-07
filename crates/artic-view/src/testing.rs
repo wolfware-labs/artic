@@ -237,10 +237,6 @@ impl<F> Language for Built<F>
 where
   F: Fn(SourceId) -> Document,
 {
-  fn extension(&self) -> &str {
-    "view"
-  }
-
   fn read(&self, _sources: &SourceMap, file: SourceId, _registry: &Registry) -> (Option<Document>, Diagnostics) {
     (Some(self.0(file)), Diagnostics::new())
   }
@@ -269,10 +265,6 @@ impl<F> Language for Faulty<F>
 where
   F: Fn(SourceId) -> Document,
 {
-  fn extension(&self) -> &str {
-    "view"
-  }
-
   fn read(&self, _sources: &SourceMap, file: SourceId, _registry: &Registry) -> (Option<Document>, Diagnostics) {
     (Some(self.0(file)), read_error(file))
   }
@@ -288,10 +280,6 @@ where
 pub struct Unreadable;
 
 impl Language for Unreadable {
-  fn extension(&self) -> &str {
-    "view"
-  }
-
   fn read(&self, _sources: &SourceMap, file: SourceId, _registry: &Registry) -> (Option<Document>, Diagnostics) {
     let mut diagnostics: Diagnostics = Diagnostic::error(Span::new(file, 4, 4), "expected `>`").into();
     diagnostics.extend(read_error(file));
@@ -308,10 +296,6 @@ impl Language for Unreadable {
 pub struct Silent;
 
 impl Language for Silent {
-  fn extension(&self) -> &str {
-    "view"
-  }
-
   fn read(&self, _sources: &SourceMap, _file: SourceId, _registry: &Registry) -> (Option<Document>, Diagnostics) {
     (None, Diagnostics::new())
   }
@@ -492,7 +476,7 @@ mod tests {
 
     assert_eq!(document.expect("a document").root.span, Span::new(file, 3, 4));
     assert!(diagnostics.is_empty());
-    assert_eq!((language.extension(), language.crates()), ("view", vec!["test_ui"]));
+    assert_eq!(language.crates(), ["test_ui"]);
     assert_eq!(format!("{language:?}"), "Built");
   }
 
@@ -511,7 +495,7 @@ mod tests {
 
     assert_eq!(document.expect("a document").root.span, Span::new(file, 3, 4));
     assert_eq!(reported(&diagnostics), [at("expected an element", 0)]);
-    assert_eq!((language.extension(), language.crates()), ("view", vec!["test_ui"]));
+    assert_eq!(language.crates(), ["test_ui"]);
     assert_eq!(format!("{language:?}"), "Faulty");
   }
 
@@ -526,12 +510,12 @@ mod tests {
     let (document, diagnostics) = Unreadable.read(&sources, file, &registry);
     assert!(document.is_none());
     assert_eq!(reported(&diagnostics), [at("expected `>`", 4), at("expected an element", 0)]);
-    assert_eq!((Unreadable.extension(), Unreadable.crates()), ("view", vec!["test_ui"]));
+    assert_eq!(Unreadable.crates(), ["test_ui"]);
 
     let (document, diagnostics) = Silent.read(&sources, file, &registry);
     assert!(document.is_none());
     assert!(diagnostics.is_empty());
-    assert_eq!((Silent.extension(), Silent.crates()), ("view", vec!["test_ui"]));
+    assert_eq!(Silent.crates(), ["test_ui"]);
   }
 
   // Each diagnostic is listed by its message and where it starts, in order.

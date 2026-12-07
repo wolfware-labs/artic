@@ -5,8 +5,8 @@ use artic_registry::Registry;
 use artic_view::Language;
 use artic_view::testing::Unreadable;
 
-// A language can be picked at run time as a `&dyn Language`, as the CLI will by extension, and a
-// file it can't read gives no document and at least one diagnostic.
+// A language can be picked at run time as a `&dyn Language`, and a file it can't read gives no
+// document and at least one diagnostic.
 #[test]
 fn language_works_as_a_trait_object() {
   let mut sources = SourceMap::new();
@@ -18,6 +18,5 @@ fn language_works_as_a_trait_object() {
 
   assert!(document.is_none());
   assert!(!diagnostics.is_empty());
-  assert_eq!(language.extension(), "view");
   assert_eq!(language.crates(), ["test_ui"]);
 }

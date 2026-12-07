@@ -37,7 +37,7 @@ mod emit;
 mod lower;
 mod paths;
 
-pub use dir::{CompileError, compile_dir, compile_into};
+pub use dir::{CompileError, Extension, compile_dir, compile_into};
 pub use paths::CratePaths;
 
 use artic_diagnostics::{Diagnostics, SourceId, SourceMap};

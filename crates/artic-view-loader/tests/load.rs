@@ -792,10 +792,6 @@ struct Counted<L> {
 }
 
 impl<L: Language> Language for Counted<L> {
-  fn extension(&self) -> &str {
-    self.language.extension()
-  }
-
   fn read(&self, sources: &SourceMap, file: SourceId, registry: &Registry) -> (Option<Document>, Diagnostics) {
     self.reads.set(self.reads.get() + 1);
     self.language.read(sources, file, registry)

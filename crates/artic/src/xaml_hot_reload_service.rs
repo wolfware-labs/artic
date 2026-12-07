@@ -37,6 +37,7 @@ use artic_element::ElementKind;
 use artic_platform::Runner;
 use artic_registry::UiType;
 use artic_render::Renderer;
+use artic_xaml_lang::Xaml;
 use notify::event::{ModifyKind, RenameMode};
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::cell::{Cell, RefCell};
@@ -467,7 +468,7 @@ fn read(sources: &mut SourceMap, file: &Path) -> io::Result<SourceId> {
 
 /// Whether `file` is a view: a `.xaml` file.
 fn is_view(file: &Path) -> bool {
-  file.extension().is_some_and(|extension| extension == "xaml")
+  file.extension().is_some_and(|extension| extension == Xaml::EXTENSION)
 }
 
 /// Whether `path` is a folder, not a link to one, as [`find_views`] tells them apart.

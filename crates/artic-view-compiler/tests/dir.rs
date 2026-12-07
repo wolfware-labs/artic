@@ -5,8 +5,8 @@ mod common;
 
 use artic_core::testing::{rerun, run_child};
 use artic_view::testing::Silent;
-use artic_view_compiler::{CompileError, CratePaths, compile_dir, compile_into};
-use common::{Named, registry};
+use artic_view_compiler::{CompileError, CratePaths, Extension, compile_dir, compile_into};
+use common::{Named, VIEW, registry};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -25,9 +25,9 @@ fn setup(test: impl AsRef<Path>, files: &[(&str, &str)]) -> PathBuf {
   root
 }
 
-/// Runs `compile_into` from `dir` into `root/out`.
-fn run(root: &Path, dir: &Path) -> Result<Vec<PathBuf>, CompileError> {
-  compile_into(dir, &root.join("out"), &Named, &registry(), &CratePaths::new())
+/// Runs `compile_into` from `dir` into `root/out`, for the files with `extension`.
+fn run(root: &Path, dir: &Path, extension: Extension) -> Result<Vec<PathBuf>, CompileError> {
+  compile_into(dir, &root.join("out"), extension, &Named, &registry(), &CratePaths::new())
 }
 
 // Views in subdirectories are written to the same layout under the output, other files are
@@ -35,7 +35,7 @@ fn run(root: &Path, dir: &Path) -> Result<Vec<PathBuf>, CompileError> {
 #[test]
 fn nested_views_mirror_the_layout() {
   let root = setup("nested", &[("b.view", PANEL), ("a/c.view", PANEL), ("notes.txt", "x")]);
-  let read = run(&root, &root.join("views")).expect("valid views");
+  let read = run(&root, &root.join("views"), VIEW).expect("valid views");
   assert_eq!(read, [root.join("views/a/c.view"), root.join("views/b.view")]);
   assert!(root.join("out/a/c.rs").is_file());
   assert!(root.join("out/b.rs").is_file());
@@ -50,7 +50,7 @@ fn every_failing_view_is_reported() {
     "failing",
     &[("a.view", PANEL), ("b.view", "Gauge"), ("c.view", PANEL), ("d.view", "Knob")],
   );
-  let error = run(&root, &root.join("views")).expect_err("b and d have errors");
+  let error = run(&root, &root.join("views"), VIEW).expect_err("b and d have errors");
   let message = error.to_string();
   assert!(message.contains("b.view:1:1: error: no type `Gauge`"), "{message}");
   assert!(message.contains("d.view:1:1: error: no type `Knob`"), "{message}");
@@ -65,9 +65,9 @@ fn every_failing_view_is_reported() {
 #[test]
 fn summary_counts_errors_and_views() {
   let root = setup("summary", &[("a.view", "Gauge")]);
-  let error = run(&root, &root.join("views")).expect_err("a has an error");
+  let error = run(&root, &root.join("views"), VIEW).expect_err("a has an error");
   assert_eq!(error.summary(), "1 error in 1 view");
-  let missing = run(&root, &root.join("absent")).expect_err("no directory");
+  let missing = run(&root, &root.join("absent"), VIEW).expect_err("no directory");
   assert_eq!(missing.summary(), missing.to_string());
 }
 
@@ -76,7 +76,7 @@ fn summary_counts_errors_and_views() {
 #[test]
 fn missing_dir_is_an_io_error() {
   let root = setup("missing", &[]);
-  let error = run(&root, &root.join("views")).expect_err("no directory");
+  let error = run(&root, &root.join("views"), VIEW).expect_err("no directory");
   assert!(
     matches!(error, CompileError::Io { ref path, .. } if path.ends_with("views")),
     "{error}"
@@ -94,9 +94,9 @@ fn missing_dir_is_an_io_error() {
 fn control_character_in_a_name_is_refused() {
   let name = "a\nfn x() {}\n.view";
   let root = setup("control_character", &[("b.view", PANEL)]);
-  run(&root, &root.join("views")).expect("a valid view");
+  run(&root, &root.join("views"), VIEW).expect("a valid view");
   fs::write(root.join("views").join(name), PANEL).expect("writable");
-  let error = run(&root, &root.join("views")).expect_err("a newline in a name");
+  let error = run(&root, &root.join("views"), VIEW).expect_err("a newline in a name");
   assert!(
     matches!(error, CompileError::ControlCharacter { ref path } if path.ends_with(name)),
     "{error}"
@@ -111,7 +111,7 @@ fn control_character_in_a_name_is_refused() {
 #[test]
 fn control_character_in_a_folder_is_refused() {
   let root = setup("control_folder", &[("a\nb/c.view", PANEL)]);
-  let error = run(&root, &root.join("views")).expect_err("a newline in a folder");
+  let error = run(&root, &root.join("views"), VIEW).expect_err("a newline in a folder");
   assert!(
     matches!(error, CompileError::ControlCharacter { ref path } if path.ends_with("a\nb/c.view")),
     "{error}"
@@ -119,7 +119,7 @@ fn control_character_in_a_folder_is_refused() {
   let dir = root.join("views\nx");
   fs::create_dir_all(&dir).expect("a writable temp dir");
   fs::write(dir.join("c.view"), PANEL).expect("a writable temp dir");
-  let error = run(&root, &dir).expect_err("a newline in the directory");
+  let error = run(&root, &dir, VIEW).expect_err("a newline in the directory");
   assert!(
     matches!(error, CompileError::ControlCharacter { ref path } if *path == dir),
     "{error}"
@@ -130,7 +130,7 @@ fn control_character_in_a_folder_is_refused() {
 #[test]
 fn absolute_dir_is_shown_relative() {
   let root = setup("absolute", &[("a.view", PANEL)]);
-  run(&root, &root.join("views")).expect("a valid view");
+  run(&root, &root.join("views"), VIEW).expect("a valid view");
   let rust = fs::read_to_string(root.join("out/a.rs")).expect("written");
   assert!(rust.starts_with("// Generated from a.view.\n"), "{rust}");
 }
@@ -155,7 +155,7 @@ fn parent_relative_dir_stays_in_the_output() {
     .join(views.strip_prefix(shared).expect("below it"));
   assert!(dir.starts_with(".."), "{}", dir.display());
 
-  run(&root, &dir).expect("a valid view");
+  run(&root, &dir, VIEW).expect("a valid view");
 
   assert!(root.join("out/a.rs").is_file());
 }
@@ -165,10 +165,10 @@ fn parent_relative_dir_stays_in_the_output() {
 #[test]
 fn removed_view_leaves_no_output() {
   let root = setup("removed", &[("a.view", PANEL)]);
-  run(&root, &root.join("views")).expect("a valid view");
+  run(&root, &root.join("views"), VIEW).expect("a valid view");
   fs::remove_file(root.join("views/a.view")).expect("removable");
   fs::write(root.join("views/b.view"), PANEL).expect("writable");
-  run(&root, &root.join("views")).expect("a valid view");
+  run(&root, &root.join("views"), VIEW).expect("a valid view");
   assert!(!root.join("out/a.rs").exists());
   assert!(root.join("out/b.rs").is_file());
 }
@@ -178,7 +178,7 @@ fn removed_view_leaves_no_output() {
 #[test]
 fn debug_renders_the_diagnostics() {
   let root = setup("debug", &[("a.view", "Gauge")]);
-  let error = run(&root, &root.join("views")).expect_err("a has errors");
+  let error = run(&root, &root.join("views"), VIEW).expect_err("a has errors");
   let shown = format!("{error:?}");
   assert!(shown.contains("no type `Gauge`") && !shown.contains("SourceMap"), "{shown}");
 }
@@ -190,7 +190,7 @@ fn debug_renders_the_diagnostics() {
 fn directory_symlink_is_not_followed() {
   let root = setup("symlink", &[("a.view", PANEL)]);
   std::os::unix::fs::symlink(root.join("views"), root.join("views/loop")).expect("a symlink");
-  let read = run(&root, &root.join("views")).expect("a valid view");
+  let read = run(&root, &root.join("views"), VIEW).expect("a valid view");
   assert_eq!(read, [root.join("views/a.view")]);
 }
 
@@ -202,7 +202,7 @@ fn compile_dir_needs_out_dir() {
     "Cargo sets OUT_DIR only for build scripts"
   );
 
-  let result = compile_dir("views", &Named, &CratePaths::new());
+  let result = compile_dir("views", VIEW, &Named, &CratePaths::new());
 
   assert!(matches!(result, Err(CompileError::NoOutDir)), "{result:?}");
 }
@@ -229,7 +229,7 @@ fn run_as_build_script(test: &str, root: &Path) -> String {
 #[test]
 fn compile_dir_tells_cargo_the_views_folder() {
   if std::env::var_os(VIEWS_DIR_CHILD).is_some() {
-    compile_dir("views", &Named, &CratePaths::new()).expect("an empty directory compiles");
+    compile_dir("views", VIEW, &Named, &CratePaths::new()).expect("an empty directory compiles");
     return;
   }
   let root = setup("views_dir", &[]);
@@ -247,7 +247,7 @@ fn compile_dir_tells_cargo_the_views_folder() {
 fn compile_dir_warns_for_a_views_folder_that_is_not_utf8() {
   use std::os::unix::ffi::OsStrExt;
   if std::env::var_os(VIEWS_DIR_CHILD).is_some() {
-    compile_dir("views", &Named, &CratePaths::new()).expect("an empty directory compiles");
+    compile_dir("views", VIEW, &Named, &CratePaths::new()).expect("an empty directory compiles");
     return;
   }
   let root = setup(std::ffi::OsStr::from_bytes(b"views_dir_\xff"), &[]);
@@ -269,7 +269,7 @@ fn compile_dir_warns_for_a_views_folder_that_is_not_utf8() {
 fn assert_compile_dir_refuses(test: &str, crate_folder: &str, dir: &str) {
   if std::env::var_os(VIEWS_DIR_CHILD).is_some() {
     let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("set by the parent"));
-    let result = compile_dir(dir, &Named, &CratePaths::new());
+    let result = compile_dir(dir, VIEW, &Named, &CratePaths::new());
     assert!(
       matches!(result, Err(CompileError::ControlCharacter { ref path }) if *path == manifest.join(dir)),
       "{result:?}"
@@ -319,7 +319,7 @@ const EXIT_CHILD: &str = "ARTIC_EXIT_CHILD";
 fn exit_reports_and_fails_the_build_script() {
   if std::env::var_os(EXIT_CHILD).is_some() {
     let root = setup("exit", &[("a.view", "Gauge")]);
-    run(&root, &root.join("views")).expect_err("a has an error").exit();
+    run(&root, &root.join("views"), VIEW).expect_err("a has an error").exit();
   }
   let output = rerun("exit_reports_and_fails_the_build_script", EXIT_CHILD)
     .output()
@@ -342,6 +342,7 @@ fn a_view_read_with_no_error_still_fails() {
   let error = compile_into(
     &root.join("views"),
     &root.join("out"),
+    VIEW,
     &Silent,
     &registry(),
     &CratePaths::new(),
@@ -353,4 +354,18 @@ fn a_view_read_with_no_error_still_fails() {
     "{message}"
   );
   assert_eq!(error.summary(), "1 error in 1 view");
+}
+
+// Only the files with the given extension are compiled: another extension picks other files, and
+// a name that merely contains the extension is left alone.
+#[test]
+fn only_files_with_the_extension_are_compiled() {
+  let root = setup("extension", &[("a.view", PANEL), ("b.card", PANEL), ("c.card.bak", PANEL)]);
+  let read = run(&root, &root.join("views"), Extension::new("card")).expect("valid views");
+  assert_eq!(read, [root.join("views/b.card")]);
+  assert!(root.join("out/b.rs").is_file());
+  assert!(!root.join("out/a.rs").exists());
+  assert!(!root.join("out/c.rs").exists());
+  let read = run(&root, &root.join("views"), VIEW).expect("valid views");
+  assert_eq!(read, [root.join("views/a.view")]);
 }
