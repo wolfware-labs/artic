@@ -57,63 +57,67 @@ Also rejected:
 // artic-registry
 
 pub struct PropertyInfo {
-  pub name: &'static str,
-  pub field: &'static str,
-  pub value_type: &'static str,
-  pub affects: Affects,
-  pub inherits: bool,
-  pub access: Option<&'static PropertyAccess>,   // new; `Some` with the registry's `access` feature
+    pub name: &'static str,
+    pub field: &'static str,
+    pub value_type: &'static str,
+    pub affects: Affects,
+    pub inherits: bool,
+    // new; `Some` with the registry's `access` feature
+    pub access: Option<&'static PropertyAccess>,
 }
 
 /// How the loader writes one property. Signatures are type-free; bodies are typed.
 pub struct PropertyAccess {
-  /// Parses `text` with the value type's `FromStr` and sets it at `level`.
-  pub set_text: fn(&mut UiTree, NodeId, &str, Precedence) -> Result<(), ValueError>,
-  /// Sets a node, for properties that hold one (`Property<NodeId>` / `Property<Option<NodeId>>`,
-  /// such as `DataContext`). Present for every property; other value types return
-  /// `ValueError::WrongType`.
-  pub set_node: fn(&mut UiTree, NodeId, NodeId, Precedence) -> Result<(), ValueError>,
-  /// Converts a built object into the value type with `FromUiObject` and sets it. Present for
-  /// every property; types that can't come from an object return `ValueError::WrongType`.
-  pub set_object: fn(&mut UiTree, NodeId, NodeId, Precedence) -> Result<(), ValueError>,
-  /// Sets `None`, for `Property<Option<T>>`. Present for every property; the others return
-  /// `ValueError::NotNullable`.
-  pub set_null: fn(&mut UiTree, NodeId, Precedence) -> Result<(), ValueError>,
-  /// Empties `level`, when a style stops matching or a reload removes the attribute.
-  pub clear: fn(&mut UiTree, NodeId, Precedence) -> Result<(), ValueError>,
+    /// Parses `text` with the value type's `FromStr` and sets it at `level`.
+    pub set_text: fn(&mut UiTree, NodeId, &str, Precedence) -> Result<(), ValueError>,
+    /// Sets a node, for properties that hold one (`Property<NodeId>` / `Property<Option<NodeId>>`,
+    /// such as `DataContext`). Present for every property; other value types return
+    /// `ValueError::WrongType`.
+    pub set_node: fn(&mut UiTree, NodeId, NodeId, Precedence) -> Result<(), ValueError>,
+    /// Converts a built object into the value type with `FromUiObject` and sets it. Present for
+    /// every property; types that can't come from an object return `ValueError::WrongType`.
+    pub set_object: fn(&mut UiTree, NodeId, NodeId, Precedence) -> Result<(), ValueError>,
+    /// Sets `None`, for `Property<Option<T>>`. Present for every property; the others return
+    /// `ValueError::NotNullable`.
+    pub set_null: fn(&mut UiTree, NodeId, Precedence) -> Result<(), ValueError>,
+    /// Empties `level`, when a style stops matching or a reload removes the attribute.
+    pub clear: fn(&mut UiTree, NodeId, Precedence) -> Result<(), ValueError>,
 }
 
 pub struct AttachedPropertyInfo {
-  // existing fields …
-  pub access: Option<&'static PropertyAccess>,   // new; `Some` with the registry's `access` feature; writes the node's attached value of the owner's key
+    // existing fields …
+    // new; `Some` with the registry's `access` feature; writes the node's attached value of the
+    // owner's key
+    pub access: Option<&'static PropertyAccess>,
 }
 
 pub struct TypeInfo {
-  // existing fields …
-  /// What receives content: a property, or a collection field whose `add_child` appends a child
-  /// node ([panels design](panels.md)).
-  pub content: Option<ContentInfo>,   // replaces `content: Option<&str>` and a separate `add_child`
+    // existing fields …
+    /// What receives content: a property, or a collection field whose `add_child` appends a child
+    /// node ([panels design](panels.md)).
+    // replaces `content: Option<&str>` and a separate `add_child`
+    pub content: Option<ContentInfo>,
 }
 
 /// Why a thunk refused a value. Positions are added by the loader.
 pub enum ValueError {
-  /// The text didn't parse. `message` is the value type's `FromStr` error, displayed.
-  Parse { expected: &'static str, message: String },
-  /// `x:Null` on a property whose type isn't `Option<T>`.
-  NotNullable { property: &'static str },
-  /// An object or resource of the wrong type.
-  WrongType { expected: &'static str, found: &'static str },
-  /// The target node isn't the property's owner type.
-  WrongNode,
-  /// The child can't be linked to its parent.
-  InvalidChild(LinkError),
-  /// An object given as a staged value that isn't one: a stale id, the owner itself, or a node
-  /// linked in either tree.
-  NotStaged(NodeId),
-  /// A second child for an element that takes one.
-  OneChildOnly,
-  /// A child of a kind the content doesn't take.
-  UnexpectedChild { expected: String },
+    /// The text didn't parse. `message` is the value type's `FromStr` error, displayed.
+    Parse { expected: &'static str, message: String },
+    /// `x:Null` on a property whose type isn't `Option<T>`.
+    NotNullable { property: &'static str },
+    /// An object or resource of the wrong type.
+    WrongType { expected: &'static str, found: &'static str },
+    /// The target node isn't the property's owner type.
+    WrongNode,
+    /// The child can't be linked to its parent.
+    InvalidChild(LinkError),
+    /// An object given as a staged value that isn't one: a stale id, the owner itself, or a node
+    /// linked in either tree.
+    NotStaged(NodeId),
+    /// A second child for an element that takes one.
+    OneChildOnly,
+    /// A child of a kind the content doesn't take.
+    UnexpectedChild { expected: String },
 }
 ```
 
@@ -122,17 +126,24 @@ Function pointers are `Copy`, `const`-friendly and fit in the `static` descripto
 What the derive generates for `Border.padding`, shown as plain Rust:
 
 ```rust,ignore
-fn padding_set_text(tree: &mut UiTree, node: NodeId, text: &str, level: Precedence) -> Result<(), ValueError> {
-  let value: Thickness = text.parse().map_err(|error: <Thickness as FromStr>::Err| ValueError::Parse {
-    expected: "Thickness",
-    message: error.to_string(),
-  })?;
-  if !tree.contains(node) {
-    return Err(ValueError::WrongNode);
-  }
-  let padding = tree.property(node, Border::PADDING).ok_or(ValueError::WrongNode)?;
-  padding.set_at(level, value);
-  Ok(())
+fn padding_set_text(
+    tree: &mut UiTree,
+    node: NodeId,
+    text: &str,
+    level: Precedence,
+) -> Result<(), ValueError> {
+    let value: Thickness = text
+        .parse()
+        .map_err(|error: <Thickness as FromStr>::Err| ValueError::Parse {
+            expected: "Thickness",
+            message: error.to_string(),
+        })?;
+    if !tree.contains(node) {
+        return Err(ValueError::WrongNode);
+    }
+    let padding = tree.property(node, Border::PADDING).ok_or(ValueError::WrongNode)?;
+    padding.set_at(level, value);
+    Ok(())
 }
 ```
 

@@ -15,19 +15,19 @@ use std::thread;
 // loop calls it back.
 #[test]
 fn post_from_another_thread_wakes_the_loop_and_runs() {
-  let mut runner = one_window(Counter::default());
-  let mut cx = Context::default();
-  let wakes = Arc::new(AtomicUsize::new(0));
-  runner.started(&mut cx, counting(&wakes));
-  let ran = Arc::new(AtomicBool::new(false));
-  let task_ran = Arc::clone(&ran);
+    let mut runner = one_window(Counter::default());
+    let mut cx = Context::default();
+    let wakes = Arc::new(AtomicUsize::new(0));
+    runner.started(&mut cx, counting(&wakes));
+    let ran = Arc::new(AtomicBool::new(false));
+    let task_ran = Arc::clone(&ran);
 
-  thread::spawn(move || Dispatcher::post(move || task_ran.store(true, Ordering::Relaxed)))
-    .join()
-    .unwrap();
-  assert_eq!(wakes.load(Ordering::Relaxed), 1);
-  assert!(!ran.load(Ordering::Relaxed), "the task waits for the loop");
+    thread::spawn(move || Dispatcher::post(move || task_ran.store(true, Ordering::Relaxed)))
+        .join()
+        .unwrap();
+    assert_eq!(wakes.load(Ordering::Relaxed), 1);
+    assert!(!ran.load(Ordering::Relaxed), "the task waits for the loop");
 
-  runner.woken(&mut cx);
-  assert!(ran.load(Ordering::Relaxed));
+    runner.woken(&mut cx);
+    assert!(ran.load(Ordering::Relaxed));
 }

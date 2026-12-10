@@ -5,7 +5,7 @@
 // Every compile-fail case fails with its expected error, and every pass case builds and runs.
 #[test]
 fn ui() {
-  let cases = trybuild::TestCases::new();
-  cases.compile_fail("tests/ui/*.rs");
-  cases.pass("tests/ui/pass/*.rs");
+    let cases = trybuild::TestCases::new();
+    cases.compile_fail("tests/ui/*.rs");
+    cases.pass("tests/ui/pass/*.rs");
 }

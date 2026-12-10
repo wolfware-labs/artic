@@ -32,12 +32,12 @@ Both are geometry, beside `RoundedRect` and `Path` in `artic-layout`:
 
 ```rust,ignore
 impl RoundedRect {
-  /// The shape inside a border of `thickness`, as CSS defines its inner border edge.
-  pub fn inner(self, thickness: Thickness) -> Path;
-  /// The border between this shape and its `inner` shape, as one even-odd path.
-  pub fn ring(self, thickness: Thickness) -> Path;
-  /// The fitted shape with radii a border of `thickness` can follow inside.
-  pub fn fitted_for_border(self, thickness: Thickness) -> RoundedRect;
+    /// The shape inside a border of `thickness`, as CSS defines its inner border edge.
+    pub fn inner(self, thickness: Thickness) -> Path;
+    /// The border between this shape and its `inner` shape, as one even-odd path.
+    pub fn ring(self, thickness: Thickness) -> Path;
+    /// The fitted shape with radii a border of `thickness` can follow inside.
+    pub fn fitted_for_border(self, thickness: Thickness) -> RoundedRect;
 }
 ```
 
@@ -59,19 +59,19 @@ Errors carry the text and a problem enum, as `ParseGeometryError` does; the type
 
 ```rust,ignore
 pub struct ParseBoxShadowError {
-  pub text: String,
-  pub problem: ShadowProblem,
+    pub text: String,
+    pub problem: ShadowProblem,
 }
 
 pub enum ShadowProblem {
-  Empty,
-  Inset,
-  MissingColor,
-  TooFewNumbers,
-  TooManyNumbers,
-  Number(NumberProblem),
-  NegativeBlur(String),
-  Color(ParseColorError),
+    Empty,
+    Inset,
+    MissingColor,
+    TooFewNumbers,
+    TooManyNumbers,
+    Number(NumberProblem),
+    NegativeBlur(String),
+    Color(ParseColorError),
 }
 ```
 
@@ -85,13 +85,13 @@ In `artic-controls`:
 #[element]
 #[derive(Debug)]
 pub struct Border {
-  #[ui(content)] pub child: Child,
-  #[ui(affects = layout)] pub padding: Property<Thickness>,
-  #[ui(affects = layout | render)] pub border_thickness: Property<Thickness>,
-  #[ui(affects = render)] pub background: Property<Option<Brush>>,
-  #[ui(affects = render)] pub border_brush: Property<Option<Brush>>,
-  #[ui(affects = render)] pub corner_radius: Property<CornerRadius>,
-  #[ui(affects = render)] pub box_shadow: Property<Option<BoxShadow>>,
+    #[ui(content)] pub child: Child,
+    #[ui(affects = layout)] pub padding: Property<Thickness>,
+    #[ui(affects = layout | render)] pub border_thickness: Property<Thickness>,
+    #[ui(affects = render)] pub background: Property<Option<Brush>>,
+    #[ui(affects = render)] pub border_brush: Property<Option<Brush>>,
+    #[ui(affects = render)] pub corner_radius: Property<CornerRadius>,
+    #[ui(affects = render)] pub box_shadow: Property<Option<BoxShadow>>,
 }
 ```
 

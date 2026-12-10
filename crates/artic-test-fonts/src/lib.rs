@@ -13,13 +13,13 @@ pub const BOLD: &[u8] = include_bytes!("../fonts/AtkinsonHyperlegible-Bold.ttf")
 
 #[cfg(test)]
 mod tests {
-  use super::*;
+    use super::*;
 
-  // Both faces are TrueType files: they start with the 0x00010000 version tag.
-  #[test]
-  fn faces_are_truetype_files() {
-    assert_eq!(REGULAR[..4], [0, 1, 0, 0]);
-    assert_eq!(BOLD[..4], [0, 1, 0, 0]);
-    assert_ne!(REGULAR, BOLD);
-  }
+    // Both faces are TrueType files: they start with the 0x00010000 version tag.
+    #[test]
+    fn faces_are_truetype_files() {
+        assert_eq!(REGULAR[..4], [0, 1, 0, 0]);
+        assert_eq!(BOLD[..4], [0, 1, 0, 0]);
+        assert_ne!(REGULAR, BOLD);
+    }
 }

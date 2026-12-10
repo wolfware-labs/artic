@@ -14,13 +14,25 @@ use std::path::Path;
 // `start` does, ends the replaced service's watcher thread, and stopping it ends the last one.
 #[test]
 fn restarting_and_stopping_end_the_watcher_threads() {
-  let [first, second] = [(); 2].map(|()| tempfile::tempdir().expect("a temporary folder"));
+    let [first, second] = [(); 2].map(|()| tempfile::tempdir().expect("a temporary folder"));
 
-  HotReload::start(namespaces(), Some(first.path()), |_, _| {});
-  assert!(reaches(1, testing::watchers), "{} running", testing::watchers());
-  testing::start(namespaces(), Some(second.path()), |_, _| {});
-  assert!(reaches(1, testing::watchers), "{} running", testing::watchers());
-  HotReload::start(namespaces(), None::<&Path>, |_, _| {});
+    HotReload::start(namespaces(), Some(first.path()), |_, _| {});
+    assert!(
+        reaches(1, testing::watchers),
+        "{} running",
+        testing::watchers()
+    );
+    testing::start(namespaces(), Some(second.path()), |_, _| {});
+    assert!(
+        reaches(1, testing::watchers),
+        "{} running",
+        testing::watchers()
+    );
+    HotReload::start(namespaces(), None::<&Path>, |_, _| {});
 
-  assert!(reaches(0, testing::watchers), "{} running", testing::watchers());
+    assert!(
+        reaches(0, testing::watchers),
+        "{} running",
+        testing::watchers()
+    );
 }

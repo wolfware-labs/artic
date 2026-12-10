@@ -30,69 +30,79 @@ const FIRST: SurfaceId = SurfaceId::new(1);
 
 /// A settle with one after-drain hook that does nothing.
 fn after_drain(c: &mut Criterion) {
-  let mut runner = one_window(Counter::default());
-  let runs = count_after_drain(&mut runner);
-  let mut cx = Context::default();
-  runner.started(&mut cx, Waker::new(|| {}));
-  let frames = cx.frames.len();
-  let before = runs.get();
-  runner.woken(&mut cx);
-  assert_eq!(runs.get(), before + 1);
-  assert_eq!(cx.frames.len(), frames, "a settle with nothing to do asks for no frame");
+    let mut runner = one_window(Counter::default());
+    let runs = count_after_drain(&mut runner);
+    let mut cx = Context::default();
+    runner.started(&mut cx, Waker::new(|| {}));
+    let frames = cx.frames.len();
+    let before = runs.get();
+    runner.woken(&mut cx);
+    assert_eq!(runs.get(), before + 1);
+    assert_eq!(
+        cx.frames.len(),
+        frames,
+        "a settle with nothing to do asks for no frame"
+    );
 
-  let mut group = c.benchmark_group("settle");
-  group.bench_function("after_drain", |b| b.iter(|| runner.woken(&mut cx)));
-  group.finish();
+    let mut group = c.benchmark_group("settle");
+    group.bench_function("after_drain", |b| b.iter(|| runner.woken(&mut cx)));
+    group.finish();
 }
 
 /// A one-window runner with an after-drain hook that counts its runs, started, sized and drawn
 /// once, with its renderer and the count.
 fn drawn() -> (Runner<Counter>, Context, Counter, Rc<Cell<u64>>) {
-  let renderer = Counter::default();
-  let mut runner = one_window(renderer.clone());
-  let runs = count_after_drain(&mut runner);
-  let mut cx = Context::default();
-  let mut buffer = pixels();
-  runner.started(&mut cx, Waker::new(|| {}));
-  runner.surface_changed(&mut cx, FIRST, info(64, 64, 1.0));
-  runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
-  cx.clear();
-  (runner, cx, renderer, runs)
+    let renderer = Counter::default();
+    let mut runner = one_window(renderer.clone());
+    let runs = count_after_drain(&mut runner);
+    let mut cx = Context::default();
+    let mut buffer = pixels();
+    runner.started(&mut cx, Waker::new(|| {}));
+    runner.surface_changed(&mut cx, FIRST, info(64, 64, 1.0));
+    runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+    cx.clear();
+    (runner, cx, renderer, runs)
 }
 
 /// An OS redraw of a drawn window, which presents the last scene again and settles.
 fn frame_redraw(c: &mut Criterion) {
-  let (mut runner, mut cx, renderer, runs) = drawn();
-  let mut buffer = pixels();
-  let (rendered, before) = (renderer.rendered.get(), runs.get());
-  runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
-  assert_eq!(renderer.rendered.get(), rendered + 1);
-  assert_eq!(runs.get(), before + 1);
-  assert!(cx.frames.is_empty(), "a redraw with nothing changed asks for no frame");
+    let (mut runner, mut cx, renderer, runs) = drawn();
+    let mut buffer = pixels();
+    let (rendered, before) = (renderer.rendered.get(), runs.get());
+    runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+    assert_eq!(renderer.rendered.get(), rendered + 1);
+    assert_eq!(runs.get(), before + 1);
+    assert!(
+        cx.frames.is_empty(),
+        "a redraw with nothing changed asks for no frame"
+    );
 
-  let mut group = c.benchmark_group("settle");
-  group.bench_function("frame_redraw", |b| {
-    b.iter(|| runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO))
-  });
-  group.finish();
+    let mut group = c.benchmark_group("settle");
+    group.bench_function("frame_redraw", |b| {
+        b.iter(|| runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO))
+    });
+    group.finish();
 }
 
 /// A frame for a suspended window, which draws nothing and settles.
 fn frame_suspended(c: &mut Criterion) {
-  let (mut runner, mut cx, renderer, runs) = drawn();
-  let mut buffer = pixels();
-  runner.surface_lost(&mut cx, FIRST, SurfaceLoss::Suspended);
-  let (rendered, before) = (renderer.rendered.get(), runs.get());
-  runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
-  assert_eq!(renderer.rendered.get(), rendered);
-  assert_eq!(runs.get(), before + 1);
-  assert!(cx.frames.is_empty(), "a frame for a suspended window asks for no frame");
+    let (mut runner, mut cx, renderer, runs) = drawn();
+    let mut buffer = pixels();
+    runner.surface_lost(&mut cx, FIRST, SurfaceLoss::Suspended);
+    let (rendered, before) = (renderer.rendered.get(), runs.get());
+    runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+    assert_eq!(renderer.rendered.get(), rendered);
+    assert_eq!(runs.get(), before + 1);
+    assert!(
+        cx.frames.is_empty(),
+        "a frame for a suspended window asks for no frame"
+    );
 
-  let mut group = c.benchmark_group("settle");
-  group.bench_function("frame_suspended", |b| {
-    b.iter(|| runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO))
-  });
-  group.finish();
+    let mut group = c.benchmark_group("settle");
+    group.bench_function("frame_suspended", |b| {
+        b.iter(|| runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO))
+    });
+    group.finish();
 }
 
 criterion_group!(settle, after_drain, frame_redraw, frame_suspended);

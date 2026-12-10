@@ -10,18 +10,18 @@ use artic_registry::Registry;
 // facade.
 #[test]
 fn artic_uri_crates_are_linked() {
-  let registry = Registry::from_link_time().expect("no duplicates");
-  let map = namespaces();
+    let registry = Registry::from_link_time().expect("no duplicates");
+    let map = namespaces();
 
-  for name in map.crates(ARTIC_UI).expect("artic's URI") {
-    let probe = match name.as_str() {
-      "artic_controls" => "Border",
-      "artic_element" => "Surface",
-      other => panic!("no probe type for {other}"),
-    };
-    assert!(
-      registry.type_by_name(name, probe).found().is_some(),
-      "{name}::{probe} isn't linked"
-    );
-  }
+    for name in map.crates(ARTIC_UI).expect("artic's URI") {
+        let probe = match name.as_str() {
+            "artic_controls" => "Border",
+            "artic_element" => "Surface",
+            other => panic!("no probe type for {other}"),
+        };
+        assert!(
+            registry.type_by_name(name, probe).found().is_some(),
+            "{name}::{probe} isn't linked"
+        );
+    }
 }

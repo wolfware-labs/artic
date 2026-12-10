@@ -13,8 +13,14 @@
 //! let file = sources.add("view.xaml", r#"<Border xmlns="https://artic.rs/ui"/>"#);
 //! let registry = Registry::from_link_time().expect("no duplicate types");
 //! let xaml = Xaml::new(artic::xaml::namespaces());
-//! let rust = artic_view_compiler::compile_str(&sources, file, &xaml, &registry, &artic::view::crate_paths())
-//!   .expect("a valid view");
+//! let rust = artic_view_compiler::compile_str(
+//!     &sources,
+//!     file,
+//!     &xaml,
+//!     &registry,
+//!     &artic::view::crate_paths(),
+//! )
+//! .expect("a valid view");
 //! assert!(rust.contains("::artic::controls::Border::new()"));
 //! ```
 

@@ -6,5 +6,5 @@ use artic_text::Engine;
 /// measures the same on every machine and in every crate's tests.
 #[must_use]
 pub fn engine() -> Engine {
-  Engine::with_fonts([artic_test_fonts::REGULAR, artic_test_fonts::BOLD])
+    Engine::with_fonts([artic_test_fonts::REGULAR, artic_test_fonts::BOLD])
 }

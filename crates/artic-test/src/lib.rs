@@ -13,12 +13,12 @@ pub mod text;
 
 /// Whether the environment variable `name` is `1`.
 fn flag(name: &str) -> bool {
-  std::env::var_os(name).is_some_and(|value| value == "1")
+    std::env::var_os(name).is_some_and(|value| value == "1")
 }
 
 #[doc(hidden)]
 pub mod __private {
-  pub use accesskit;
-  pub use artic_element::{AccessCx, Element, RenderCx, element_type};
-  pub use artic_render::SceneBuilder;
+    pub use accesskit;
+    pub use artic_element::{AccessCx, Element, RenderCx, element_type};
+    pub use artic_render::SceneBuilder;
 }

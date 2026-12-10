@@ -2,8 +2,8 @@ use artic_macros::UiEnum;
 
 #[derive(UiEnum)]
 enum Size {
-  Auto,
-  AUTO,
+    Auto,
+    AUTO,
 }
 
 fn main() {}

@@ -7,10 +7,11 @@ A golden test draws a scene into memory and compares the pixels with a PNG check
 ```rust,ignore
 #[test]
 fn box_shadow() {
-  with_renderer(|renderer| {
-    let image = golden::render(renderer, &scenes::box_shadow(), scenes::SIZE, 1.0).expect("renders");
-    golden!("box_shadow").assert(&image);
-  });
+    with_renderer(|renderer| {
+        let image =
+            golden::render(renderer, &scenes::box_shadow(), scenes::SIZE, 1.0).expect("renders");
+        golden!("box_shadow").assert(&image);
+    });
 }
 ```
 
@@ -22,21 +23,21 @@ The harness lives in `artic_test::golden` and draws through the `Renderer` trait
 pub struct Image { /* width: u32, height: u32, pixels: Vec<[u8; 4]> */ }
 
 impl Image {
-  pub fn new(width: u32, height: u32, pixels: Vec<[u8; 4]>) -> Image;
-  pub fn load(path: &Path) -> io::Result<Image>;
-  pub fn save(&self, path: &Path) -> io::Result<()>;
-  pub fn pixel(&self, x: u32, y: u32) -> [u8; 4];
+    pub fn new(width: u32, height: u32, pixels: Vec<[u8; 4]>) -> Image;
+    pub fn load(path: &Path) -> io::Result<Image>;
+    pub fn save(&self, path: &Path) -> io::Result<()>;
+    pub fn pixel(&self, x: u32, y: u32) -> [u8; 4];
 }
 
 pub fn render(renderer: &mut impl Renderer, scene: &Scene, size: PhysicalSize, scale: f32) -> Result<Image, RenderError>;
 
 pub fn render_tree(
-  renderer: &mut impl Renderer,
-  tree: &mut UiTree,
-  root: NodeId,
-  types: &ElementTypes,
-  size: PhysicalSize,
-  scale: f32,
+    renderer: &mut impl Renderer,
+    tree: &mut UiTree,
+    root: NodeId,
+    types: &ElementTypes,
+    size: PhysicalSize,
+    scale: f32,
 ) -> Result<Image, RenderError>;
 ```
 
@@ -53,9 +54,9 @@ pub struct Tolerance { pub channel: u8, pub pixels: f32 }
 impl Default for Tolerance { /* channel 8, pixels 0.001 */ }
 
 impl Tolerance {
-  pub fn with_channel(self, channel: u8) -> Tolerance;
-  pub fn with_pixels(self, pixels: f32) -> Tolerance;
-  pub fn text() -> Tolerance; // the default with 0.6% of the pixels
+    pub fn with_channel(self, channel: u8) -> Tolerance;
+    pub fn with_pixels(self, pixels: f32) -> Tolerance;
+    pub fn text() -> Tolerance; // the default with 0.6% of the pixels
 }
 
 pub struct Golden { /* path, tolerance, per_os */ }
@@ -63,19 +64,19 @@ pub struct Golden { /* path, tolerance, per_os */ }
 macro_rules! golden { ($name:expr) => { /* Golden::at(<calling crate>/tests/goldens/<name>.png) */ } }
 
 impl Golden {
-  pub fn at(path: impl Into<PathBuf>) -> Golden;
-  pub fn with_tolerance(self, tolerance: Tolerance) -> Golden;
-  pub fn per_os(self) -> Golden;
-  pub fn check(&self, actual: &Image) -> Result<(), GoldenError>;
-  pub fn assert(&self, actual: &Image);
+    pub fn at(path: impl Into<PathBuf>) -> Golden;
+    pub fn with_tolerance(self, tolerance: Tolerance) -> Golden;
+    pub fn per_os(self) -> Golden;
+    pub fn check(&self, actual: &Image) -> Result<(), GoldenError>;
+    pub fn assert(&self, actual: &Image);
 }
 
 #[non_exhaustive]
 pub enum GoldenError {
-  Missing { golden: PathBuf },
-  Size { expected: (u32, u32), found: (u32, u32), actual: PathBuf },
-  Pixels { differing: usize, allowed: usize, actual: PathBuf, diff: PathBuf },
-  Io { path: PathBuf, error: io::Error },
+    Missing { golden: PathBuf },
+    Size { expected: (u32, u32), found: (u32, u32), actual: PathBuf },
+    Pixels { differing: usize, allowed: usize, actual: PathBuf, diff: PathBuf },
+    Io { path: PathBuf, error: io::Error },
 }
 ```
 
@@ -111,11 +112,13 @@ Each renderer's tests skip when the renderer reports no usable GPU, in the helpe
 
 ```rust,ignore
 fn with_renderer(test: impl FnOnce(&mut Renderer)) {
-  match Renderer::new() {
-    Ok(mut renderer) => test(&mut renderer),
-    Err(error @ (Error::Adapter(_) | Error::UnsupportedAdapter(_))) => require::no_gpu(Chain(&error)),
-    Err(error) => panic!("the renderer failed to start: {}", Chain(&error)),
-  }
+    match Renderer::new() {
+        Ok(mut renderer) => test(&mut renderer),
+        Err(error @ (Error::Adapter(_) | Error::UnsupportedAdapter(_))) => {
+            require::no_gpu(Chain(&error))
+        }
+        Err(error) => panic!("the renderer failed to start: {}", Chain(&error)),
+    }
 }
 ```
 

@@ -7,8 +7,8 @@ struct Text;
 
 #[derive(Debug, UiType)]
 struct Label {
-  #[ui(key = Text::SIZE, default = 12.0)]
-  size: Property<f32>,
+    #[ui(key = Text::SIZE, default = 12.0)]
+    size: Property<f32>,
 }
 
 fn main() {}

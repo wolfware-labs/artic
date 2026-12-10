@@ -5,7 +5,13 @@ use linkme::distributed_slice;
 use spike_registry::{ENTRIES, Entry};
 
 #[distributed_slice(ENTRIES)]
-static BUTTON: Entry = Entry { name: "Button", origin: "entries-a" };
+static BUTTON: Entry = Entry {
+    name: "Button",
+    origin: "entries-a",
+};
 
 #[distributed_slice(ENTRIES)]
-static TEXTBLOCK: Entry = Entry { name: "TextBlock", origin: "entries-a" };
+static TEXTBLOCK: Entry = Entry {
+    name: "TextBlock",
+    origin: "entries-a",
+};

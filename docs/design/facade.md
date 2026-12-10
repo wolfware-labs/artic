@@ -11,13 +11,13 @@ An app depends on one crate, `artic`. Its views and its code import nothing else
 pub struct HelloApp;
 
 pub fn app() -> artic::App {
-  artic::App::new(HelloApp::create)
+    artic::App::new(HelloApp::create)
 }
 
 // The launcher.
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-  artic::run(artic_winit::Host::new()?, artic_vello::Renderer::new()?, my_app::app())?;
-  Ok(())
+    artic::run(artic_winit::Host::new()?, artic_vello::Renderer::new()?, my_app::app())?;
+    Ok(())
 }
 ```
 
@@ -35,8 +35,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```rust,ignore
 impl App {
-  /// The app whose tree `build` creates, with an `Application`, or a code type of one, at its root.
-  pub fn new<T: ElementKind<Kind = Application>>(build: impl FnOnce(&mut UiTree) -> Handle<T> + 'static) -> App;
+    /// The app whose tree `build` creates, with an `Application`, or a code type of one, at its
+    /// root.
+    pub fn new<T: ElementKind<Kind = Application>>(
+        build: impl FnOnce(&mut UiTree) -> Handle<T> + 'static,
+    ) -> App;
 }
 ```
 
@@ -56,8 +59,8 @@ pub type Root = ::artic::element::Application;
 #[allow(dead_code, reason = "only a code type's macro reads it")]
 #[derive(Debug)]
 pub struct Members {
-  /// The root's content, which the code type takes in the root's place.
-  pub surfaces: ::artic::element::Children,
+    /// The root's content, which the code type takes in the root's place.
+    pub surfaces: ::artic::element::Children,
 }
 ```
 

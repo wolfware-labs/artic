@@ -11,14 +11,14 @@ A view's code type is the Rust type that holds its handlers and its named nodes 
 #[ui_class("login.xaml")]
 #[derive(Debug)]
 pub struct LoginView {
-  attempts: u32,
+    attempts: u32,
 }
 
 impl LoginView {
-  fn on_click(&mut self, cx: &mut ViewCx, _: &RoutedEventArgs) {
-    self.attempts += 1;
-    cx.get(self.ui.email).text.set(String::new());
-  }
+    fn on_click(&mut self, cx: &mut ViewCx, _: &RoutedEventArgs) {
+        self.attempts += 1;
+        cx.get(self.ui.email).text.set(String::new());
+    }
 }
 ```
 
@@ -58,17 +58,17 @@ The layout `UserControl` writes by hand today, "the children share my box and fi
 
 ```rust,ignore
 pub trait ElementImpl {
-  /// The content's size within `available`. By default, the largest size the children want, as
-  /// children sharing one box.
-  fn measure_override(&self, cx: &mut MeasureCx<'_>, available: Size) -> Size {
-    cx.measure_children(available)
-  }
+    /// The content's size within `available`. By default, the largest size the children want, as
+    /// children sharing one box.
+    fn measure_override(&self, cx: &mut MeasureCx<'_>, available: Size) -> Size {
+        cx.measure_children(available)
+    }
 
-  /// Places the children within `size`. By default, each child fills it.
-  fn arrange_override(&self, cx: &mut ArrangeCx<'_>, size: Size) {
-    cx.arrange_children(Rect::new(0.0, 0.0, size.width, size.height));
-  }
-  // …
+    /// Places the children within `size`. By default, each child fills it.
+    fn arrange_override(&self, cx: &mut ArrangeCx<'_>, size: Size) {
+        cx.arrange_children(Rect::new(0.0, 0.0, size.width, size.height));
+    }
+    // …
 }
 ```
 
@@ -80,9 +80,9 @@ The compiled file already gathers every named node in a `View` struct of `Handle
 
 ```rust,ignore
 pub struct LoginView {
-  // added by #[ui_class]
-  pub ui: login_view::View,
-  // …
+    // added by #[ui_class]
+    pub ui: login_view::View,
+    // …
 }
 ```
 
@@ -123,10 +123,10 @@ The view checker reports "`LoginView` can't be created from markup: it's built f
 
 ```rust,ignore
 impl LoginView {
-  /// Builds the view in `tree`: every node of `login.xaml`, with this type at the root.
-  pub fn create(tree: &mut UiTree) -> Handle<LoginView> {
-    login_view::build(tree)
-  }
+    /// Builds the view in `tree`: every node of `login.xaml`, with this type at the root.
+    pub fn create(tree: &mut UiTree) -> Handle<LoginView> {
+        login_view::build(tree)
+    }
 }
 ```
 
@@ -137,13 +137,16 @@ The compiled `build` constructs the code type as the root:
 ```rust,ignore
 // $OUT_DIR/views/src/views/login.rs
 pub fn build(tree: &mut UiTree) -> Handle<crate::views::login::LoginView> {
-  let __e0 = ::artic::controls::TextBox::new().build(tree);
-  let __e1 = ::artic::controls::Button::new().content("Sign in").build(tree);
-  let __e2 = ::artic::controls::StackPanel::new().spacing(8.0_f32).children([__e0.id(), __e1.id()]).build(tree);
-  crate::views::login::LoginView::new(View { email: __e0 })
-    .margin(::artic::layout::Thickness::uniform(16.0_f32))
-    .child(__e2)
-    .build(tree)
+    let __e0 = ::artic::controls::TextBox::new().build(tree);
+    let __e1 = ::artic::controls::Button::new().content("Sign in").build(tree);
+    let __e2 = ::artic::controls::StackPanel::new()
+        .spacing(8.0_f32)
+        .children([__e0.id(), __e1.id()])
+        .build(tree);
+    crate::views::login::LoginView::new(View { email: __e0 })
+        .margin(::artic::layout::Thickness::uniform(16.0_f32))
+        .child(__e2)
+        .build(tree)
 }
 ```
 

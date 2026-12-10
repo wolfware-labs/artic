@@ -7,13 +7,13 @@ use artic::prelude::Handle;
 #[artic::ui_class("login.xaml")]
 #[derive(Debug)]
 pub struct LoginView {
-  /// How many times sign-in was tried.
-  pub attempts: u32,
+    /// How many times sign-in was tried.
+    pub attempts: u32,
 }
 
 impl LoginView {
-  /// The status line, a named node only this module reaches by default.
-  pub fn status(&self) -> Handle<TextBlock> {
-    self.ui.status
-  }
+    /// The status line, a named node only this module reaches by default.
+    pub fn status(&self) -> Handle<TextBlock> {
+        self.ui.status
+    }
 }

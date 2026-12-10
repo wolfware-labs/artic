@@ -16,46 +16,46 @@ use artic_render::{Layers, SceneBuilder, Shape};
 /// `#[element]` writes it around their [`ElementImpl`], with the shared work of the property
 /// groups.
 pub trait Element: Object + Layoutable {
-  /// Records the element's own drawing, in its own coordinates, without its descendants.
-  fn render(&self, cx: &mut RenderCx<'_>, scene: &mut SceneBuilder);
+    /// Records the element's own drawing, in its own coordinates, without its descendants.
+    fn render(&self, cx: &mut RenderCx<'_>, scene: &mut SceneBuilder);
 
-  /// Whether `point`, in the element's own coordinates, hits it. By default, inside its arranged
-  /// bounds.
-  fn hit_test(&self, cx: &HitTestCx<'_>, point: Point) -> HitTestResult {
-    cx.bounds_test(point)
-  }
+    /// Whether `point`, in the element's own coordinates, hits it. By default, inside its arranged
+    /// bounds.
+    fn hit_test(&self, cx: &HitTestCx<'_>, point: Point) -> HitTestResult {
+        cx.bounds_test(point)
+    }
 
-  /// Handles one input event. By default, nothing is handled.
-  fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent) -> Handled {
-    let _ = (cx, event);
-    Handled::No
-  }
+    /// Handles one input event. By default, nothing is handled.
+    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent) -> Handled {
+        let _ = (cx, event);
+        Handled::No
+    }
 
-  /// The element's accessibility node: its role, name, value, state, bounds and actions.
-  fn accessibility(&self, cx: &AccessCx<'_>) -> accesskit::Node;
+    /// The element's accessibility node: its role, name, value, state, bounds and actions.
+    fn accessibility(&self, cx: &AccessCx<'_>) -> accesskit::Node;
 
-  /// The element's layers in composition, for its arranged `size`: transform, opacity, visibility
-  /// and z-index. The clip comes from [`clip`](Self::clip); a clip returned here panics in debug
-  /// builds. By default, none.
-  fn layers(&self, size: Size) -> Layers {
-    let _ = size;
-    Layers::default()
-  }
+    /// The element's layers in composition, for its arranged `size`: transform, opacity, visibility
+    /// and z-index. The clip comes from [`clip`](Self::clip); a clip returned here panics in debug
+    /// builds. By default, none.
+    fn layers(&self, size: Size) -> Layers {
+        let _ = size;
+        Layers::default()
+    }
 
-  /// The clip of the element's descendants, in its own coordinates, for its arranged `size`. Kept
-  /// apart from [`layers`](Self::layers), so what needs only placement and visibility, such as the
-  /// accessibility pass, doesn't build it. By default, none.
-  fn clip(&self, size: Size) -> Option<Shape> {
-    let _ = size;
-    None
-  }
+    /// The clip of the element's descendants, in its own coordinates, for its arranged `size`. Kept
+    /// apart from [`layers`](Self::layers), so what needs only placement and visibility, such as
+    /// the accessibility pass, doesn't build it. By default, none.
+    fn clip(&self, size: Size) -> Option<Shape> {
+        let _ = size;
+        None
+    }
 }
 
 /// Which element type a type is: itself for an element, its root's type for a code type.
 /// `#[element]` and `#[ui_class]` write it.
 pub trait ElementKind: Element {
-  /// The element type.
-  type Kind: Element;
+    /// The element type.
+    type Kind: Element;
 }
 
 /// What a control writes: only what is special about it. Every method has a default.
@@ -66,43 +66,43 @@ pub trait ElementKind: Element {
 /// transform around the rest. A control with nothing special writes
 /// `impl ElementImpl for Spacer {}`.
 pub trait ElementImpl {
-  /// The content's size within `available`, which already excludes the margin and is held within
-  /// the element's limits. By default, the largest size the children want, as children sharing
-  /// one box; nothing for an element with no children.
-  fn measure_override(&self, cx: &mut MeasureCx<'_>, available: Size) -> Size {
-    cx.measure_children(available)
-  }
+    /// The content's size within `available`, which already excludes the margin and is held within
+    /// the element's limits. By default, the largest size the children want, as children sharing
+    /// one box; nothing for an element with no children.
+    fn measure_override(&self, cx: &mut MeasureCx<'_>, available: Size) -> Size {
+        cx.measure_children(available)
+    }
 
-  /// Places the children within `size`, in the element's own coordinates. By default, each child
-  /// fills it.
-  fn arrange_override(&self, cx: &mut ArrangeCx<'_>, size: Size) {
-    cx.arrange_children(Rect::from_size(size));
-  }
+    /// Places the children within `size`, in the element's own coordinates. By default, each child
+    /// fills it.
+    fn arrange_override(&self, cx: &mut ArrangeCx<'_>, size: Size) {
+        cx.arrange_children(Rect::from_size(size));
+    }
 
-  /// Records the control's own drawing. By default, nothing.
-  fn render(&self, cx: &mut RenderCx<'_>, scene: &mut SceneBuilder) {
-    let _ = (cx, scene);
-  }
+    /// Records the control's own drawing. By default, nothing.
+    fn render(&self, cx: &mut RenderCx<'_>, scene: &mut SceneBuilder) {
+        let _ = (cx, scene);
+    }
 
-  /// Handles one input event. Not called while the element is disabled. By default, nothing is
-  /// handled.
-  fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent) -> Handled {
-    let _ = (cx, event);
-    Handled::No
-  }
+    /// Handles one input event. Not called while the element is disabled. By default, nothing is
+    /// handled.
+    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent) -> Handled {
+        let _ = (cx, event);
+        Handled::No
+    }
 
-  /// Adds the control's role, name, value and actions to the default node built from the property
-  /// groups. By default, nothing.
-  fn accessibility(&self, cx: &AccessCx<'_>, node: &mut accesskit::Node) {
-    let _ = (cx, node);
-  }
+    /// Adds the control's role, name, value and actions to the default node built from the property
+    /// groups. By default, nothing.
+    fn accessibility(&self, cx: &AccessCx<'_>, node: &mut accesskit::Node) {
+        let _ = (cx, node);
+    }
 
-  /// Clips the element's descendants, in its own coordinates, for its arranged `size`; the
-  /// element's own drawing isn't clipped. By default, no clip.
-  fn clip(&self, size: Size) -> Option<Shape> {
-    let _ = size;
-    None
-  }
+    /// Clips the element's descendants, in its own coordinates, for its arranged `size`; the
+    /// element's own drawing isn't clipped. By default, no clip.
+    fn clip(&self, size: Size) -> Option<Shape> {
+        let _ = size;
+        None
+    }
 }
 
 /// Gives a control's state struct of type `S` to the traits built on it.
@@ -111,66 +111,72 @@ pub trait ElementImpl {
 /// impl gives the matching trait, such as `HasContent` for `HasState<ContentState>`. A struct has
 /// at most one field per state type.
 pub trait HasState<S> {
-  /// The state.
-  fn state(&self) -> &S;
+    /// The state.
+    fn state(&self) -> &S;
 
-  /// The state, to change it.
-  fn state_mut(&mut self) -> &mut S;
+    /// The state, to change it.
+    fn state_mut(&mut self) -> &mut S;
 }
 
 #[cfg(test)]
 mod tests {
-  use super::*;
-  use artic_core::property::PropertyVisitor;
-  use artic_core::tree::UiTree;
-  use pretty_assertions::assert_eq;
+    use super::*;
+    use artic_core::property::PropertyVisitor;
+    use artic_core::tree::UiTree;
+    use pretty_assertions::assert_eq;
 
-  /// A control with nothing special, to check `ElementImpl`'s defaults.
-  struct Spacer;
-  impl ElementImpl for Spacer {}
+    /// A control with nothing special, to check `ElementImpl`'s defaults.
+    struct Spacer;
+    impl ElementImpl for Spacer {}
 
-  /// A leaf element written by hand, using every default `Element` has.
-  #[derive(Debug)]
-  struct Leaf;
+    /// A leaf element written by hand, using every default `Element` has.
+    #[derive(Debug)]
+    struct Leaf;
 
-  impl Object for Leaf {
-    fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
-  }
-
-  impl Layoutable for Leaf {
-    fn measure(&self, _cx: &mut MeasureCx<'_>, _available: Size) -> Size {
-      Size::new(10.0, 10.0)
+    impl Object for Leaf {
+        fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
     }
 
-    fn arrange(&self, _cx: &mut ArrangeCx<'_>, _rect: artic_layout::geometry::Rect) {}
-  }
+    impl Layoutable for Leaf {
+        fn measure(&self, _cx: &mut MeasureCx<'_>, _available: Size) -> Size {
+            Size::new(10.0, 10.0)
+        }
 
-  impl Element for Leaf {
-    fn render(&self, _cx: &mut RenderCx<'_>, _scene: &mut SceneBuilder) {}
-
-    fn accessibility(&self, _cx: &AccessCx<'_>) -> accesskit::Node {
-      accesskit::Node::new(accesskit::Role::GenericContainer)
+        fn arrange(&self, _cx: &mut ArrangeCx<'_>, _rect: artic_layout::geometry::Rect) {}
     }
-  }
 
-  // Element's defaults: no input handled, no layers.
-  #[test]
-  fn element_defaults_handle_nothing_and_add_no_layers() {
-    let mut leaf = Leaf;
-    let node = UiTree::new().alloc(Box::new(Leaf));
+    impl Element for Leaf {
+        fn render(&self, _cx: &mut RenderCx<'_>, _scene: &mut SceneBuilder) {}
 
-    assert_eq!(leaf.on_event(&mut EventCx::new(node), &InputEvent::default()), Handled::No);
-    assert_eq!(leaf.layers(Size::new(10.0, 10.0)), Layers::default());
-  }
+        fn accessibility(&self, _cx: &AccessCx<'_>) -> accesskit::Node {
+            accesskit::Node::new(accesskit::Role::GenericContainer)
+        }
+    }
 
-  // ElementImpl's defaults: no input handled, no clip. measure_override's default needs a
-  // MeasureCx, which only a layout pass makes, so the integration test covers it.
-  #[test]
-  fn element_impl_defaults_handle_nothing_and_add_no_clip() {
-    let node = UiTree::new().alloc(Box::new(Leaf));
-    let mut spacer = Spacer;
+    // Element's defaults: no input handled, no layers.
+    #[test]
+    fn element_defaults_handle_nothing_and_add_no_layers() {
+        let mut leaf = Leaf;
+        let node = UiTree::new().alloc(Box::new(Leaf));
 
-    assert_eq!(spacer.on_event(&mut EventCx::new(node), &InputEvent::default()), Handled::No);
-    assert_eq!(spacer.clip(Size::new(10.0, 10.0)), None);
-  }
+        assert_eq!(
+            leaf.on_event(&mut EventCx::new(node), &InputEvent::default()),
+            Handled::No
+        );
+        assert_eq!(leaf.layers(Size::new(10.0, 10.0)), Layers::default());
+    }
+
+    // ElementImpl's defaults: no input handled, no clip. measure_override's default needs a
+    // MeasureCx, which only a layout pass makes, so the integration test covers it.
+    #[test]
+    fn element_impl_defaults_handle_nothing_and_add_no_clip() {
+        let node = UiTree::new().alloc(Box::new(Leaf));
+        let mut spacer = Spacer;
+
+        assert_eq!(
+            spacer.on_event(&mut EventCx::new(node), &InputEvent::default()),
+            Handled::No
+        );
+        assert_eq!(spacer.clip(Size::new(10.0, 10.0)), None);
+    }
 }
