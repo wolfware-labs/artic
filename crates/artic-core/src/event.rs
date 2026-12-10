@@ -22,13 +22,13 @@ use std::marker::PhantomData;
 pub struct Event<A>(PhantomData<fn(&A)>);
 
 impl<A> Default for Event<A> {
-  fn default() -> Self {
-    Event(PhantomData)
-  }
+    fn default() -> Self {
+        Event(PhantomData)
+    }
 }
 
 impl<A> Debug for Event<A> {
-  fn fmt(&self, formatter: &mut Formatter<'_>) -> Result {
-    formatter.write_str("Event")
-  }
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> Result {
+        formatter.write_str("Event")
+    }
 }

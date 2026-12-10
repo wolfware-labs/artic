@@ -11,12 +11,14 @@ use std::collections::BTreeSet;
 // reaches it in an app that depends only on the facade.
 #[test]
 fn defining_crates_have_facade_paths() {
-  let paths = crate_paths();
-  let unmapped: BTreeSet<_> = UI_TYPES
-    .iter()
-    .flat_map(|info| std::iter::once(info.rust_path).chain(info.groups.iter().map(|group| group.methods)))
-    .map(crate_of)
-    .filter(|krate| !paths.path_of(krate).starts_with("::artic::"))
-    .collect();
-  assert!(unmapped.is_empty(), "no facade path: {unmapped:?}");
+    let paths = crate_paths();
+    let unmapped: BTreeSet<_> = UI_TYPES
+        .iter()
+        .flat_map(|info| {
+            std::iter::once(info.rust_path).chain(info.groups.iter().map(|group| group.methods))
+        })
+        .map(crate_of)
+        .filter(|krate| !paths.path_of(krate).starts_with("::artic::"))
+        .collect();
+    assert!(unmapped.is_empty(), "no facade path: {unmapped:?}");
 }

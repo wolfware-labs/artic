@@ -1,11 +1,11 @@
 error[E0599]: no associated function or constant named `LAYUT` found for struct `Affects` in the current scope
- --> tests/ui/unknown_affects_stage.rs:6:18
+ --> tests/ui/unknown_affects_stage.rs:6:20
   |
-6 |   #[ui(affects = layut)]
-  |                  ^^^^^ associated function or constant not found in `Affects`
+6 |     #[ui(affects = layut)]
+  |                    ^^^^^ associated function or constant not found in `Affects`
   |
 help: there is an associated constant `LAYOUT` with a similar name
   |
-6 -   #[ui(affects = layut)]
-6 +   #[ui(affects = LAYOUT)]
+6 -     #[ui(affects = layut)]
+6 +     #[ui(affects = LAYOUT)]
   |

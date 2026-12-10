@@ -21,10 +21,10 @@ artic's `NodeId` is an arena slot index and the slot's generation, two `u32`s. `
 
 ```rust,ignore
 impl NodeId {
-  /// The id as one number: the generation in the high 32 bits, the slot index in the low 32. Stable
-  /// for the node's life; a node that later reuses the slot has another generation, so its bits
-  /// differ from the old node's.
-  pub fn to_bits(self) -> u64;
+    /// The id as one number: the generation in the high 32 bits, the slot index in the low 32.
+    /// Stable for the node's life; a node that later reuses the slot has another generation, so its
+    /// bits differ from the old node's.
+    pub fn to_bits(self) -> u64;
 }
 ```
 
@@ -58,15 +58,15 @@ Per surface, the pass keeps a cache: for each node it described last time, the a
 
 ```rust,ignore
 struct Described {
-  node: accesskit::Node,
-  rect: Option<Rect>,
+    node: accesskit::Node,
+    rect: Option<Rect>,
 }
 
 pub struct AccessTree {
-  described: NodeMap<Described>,
-  root: Option<NodeId>,
-  scale: f32,
-  full: bool,
+    described: NodeMap<Described>,
+    root: Option<NodeId>,
+    scale: f32,
+    full: bool,
 }
 ```
 
@@ -99,26 +99,26 @@ A new `AccessTree` starts with `full` set, and `update` clears it when it builds
 
 ```rust,ignore
 pub trait HostContext {
-  // …
-  /// The host's connection to the OS accessibility API, if it has one.
-  fn accessibility(&mut self) -> Option<&mut dyn Accessibility> { None }
+    // …
+    /// The host's connection to the OS accessibility API, if it has one.
+    fn accessibility(&mut self) -> Option<&mut dyn Accessibility> { None }
 }
 
 pub trait Accessibility {
-  /// Whether a screen reader is reading the surface, counted from the `AccessibilityRequested`
-  /// the host reported for it. While it isn't, artic builds nothing.
-  fn is_active(&self, surface: SurfaceId) -> bool;
-  /// Hands an update to the OS.
-  fn update(&mut self, surface: SurfaceId, update: accesskit::TreeUpdate);
+    /// Whether a screen reader is reading the surface, counted from the `AccessibilityRequested`
+    /// the host reported for it. While it isn't, artic builds nothing.
+    fn is_active(&self, surface: SurfaceId) -> bool;
+    /// Hands an update to the OS.
+    fn update(&mut self, surface: SurfaceId, update: accesskit::TreeUpdate);
 }
 
 pub enum HostEvent {
-  // …
-  /// A screen reader started reading the surface. The next frame sends it the whole tree.
-  AccessibilityRequested {
-    /// The window's surface.
-    surface: SurfaceId,
-  },
+    // …
+    /// A screen reader started reading the surface. The next frame sends it the whole tree.
+    AccessibilityRequested {
+        /// The window's surface.
+        surface: SurfaceId,
+    },
 }
 ```
 

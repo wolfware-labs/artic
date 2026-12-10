@@ -29,16 +29,19 @@ All in `artic-platform`, which depends on `artic-element` to drive the tree as `
 
 ```rust,ignore
 impl<R: Renderer> Runner<R> {
-  pub fn new(tree: UiTree, renderer: R, text: Box<dyn TextEngine>, application: NodeId) -> Self;
-  pub fn hooks(&mut self) -> &mut Hooks;
+    pub fn new(tree: UiTree, renderer: R, text: Box<dyn TextEngine>, application: NodeId) -> Self;
+    pub fn hooks(&mut self) -> &mut Hooks;
 }
 
 impl Hooks {
-  pub fn before_layout(&mut self, hook: impl FnMut(&mut UiTree, NodeId, &SurfaceInfo, Duration) + 'static);
-  pub fn after_present(&mut self, hook: impl FnMut(&UiTree, NodeId, &FrameStats) + 'static);
-  pub fn wants_frame(&mut self, hook: impl FnMut() -> bool + 'static);
-  pub fn on_error(&mut self, hook: impl FnMut(&Error) + 'static);
-  pub fn after_drain(&mut self, hook: impl FnMut(&mut UiTree) + 'static);
+    pub fn before_layout(
+        &mut self,
+        hook: impl FnMut(&mut UiTree, NodeId, &SurfaceInfo, Duration) + 'static,
+    );
+    pub fn after_present(&mut self, hook: impl FnMut(&UiTree, NodeId, &FrameStats) + 'static);
+    pub fn wants_frame(&mut self, hook: impl FnMut() -> bool + 'static);
+    pub fn on_error(&mut self, hook: impl FnMut(&Error) + 'static);
+    pub fn after_drain(&mut self, hook: impl FnMut(&mut UiTree) + 'static);
 }
 ```
 

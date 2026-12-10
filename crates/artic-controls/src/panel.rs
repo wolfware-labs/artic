@@ -8,17 +8,17 @@ use artic_render::{Brush, SceneBuilder};
 /// [`render`](Panel::render) from its own `render`.
 #[derive(Debug, UiProperties)]
 pub struct Panel {
-  /// The brush the panel's bounds are filled with, if any.
-  #[ui(affects = render)]
-  pub background: Property<Option<Brush>>,
+    /// The brush the panel's bounds are filled with, if any.
+    #[ui(affects = render)]
+    pub background: Property<Option<Brush>>,
 }
 
 impl Panel {
-  /// Fills the element's bounds with `Background`, if it's set.
-  pub fn render(&self, cx: &RenderCx<'_>, scene: &mut SceneBuilder) {
-    if let Some(brush) = self.background.get() {
-      let size = cx.size();
-      scene.fill(Rect::from_size(size), brush);
+    /// Fills the element's bounds with `Background`, if it's set.
+    pub fn render(&self, cx: &RenderCx<'_>, scene: &mut SceneBuilder) {
+        if let Some(brush) = self.background.get() {
+            let size = cx.size();
+            scene.fill(Rect::from_size(size), brush);
+        }
     }
-  }
 }

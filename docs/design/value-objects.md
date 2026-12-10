@@ -28,16 +28,17 @@ Values are immutable Rust data (`Clone`, usually `PartialEq`). Unlike WPF's `Fre
 
 ```rust,ignore
 pub enum TypeKind {
-  /// The object stays in the tree.
-  Node,
-  /// The object is staged in the tree while its members are set, then moved into a property.
-  Value,
+    /// The object stays in the tree.
+    Node,
+    /// The object is staged in the tree while its members are set, then moved into a property.
+    Value,
 }
 
 pub struct TypeInfo {
-  // existing fields …
-  pub new: Option<fn(&mut UiTree) -> NodeId>,   // `None` for a code type (#52), `Some` for every value type
-  pub kind: TypeKind,                      // new
+    // existing fields …
+    // `None` for a code type (#52), `Some` for every value type
+    pub new: Option<fn(&mut UiTree) -> NodeId>,
+    pub kind: TypeKind,                      // new
 }
 ```
 
@@ -49,8 +50,8 @@ A value type uses the same derive with a `value` flag. Its fields are plain, not
 #[derive(Debug, Clone, PartialEq, UiType)]
 #[ui(value)]
 pub struct SolidColorBrush {
-  #[ui] pub color: Color,
-  #[ui] pub opacity: f32,   // 1.0 in the type's own `Default`
+    #[ui] pub color: Color,
+    #[ui] pub opacity: f32,   // 1.0 in the type's own `Default`
 }
 ```
 
@@ -72,8 +73,8 @@ A property's value type may be a family rather than the element's type: #35 plan
 // artic-registry
 /// A property value type that can be taken from a staged object.
 pub trait FromUiObject: Sized {
-  /// Takes the staged object `object` out of the tree as `Self`.
-  fn from_object(tree: &mut UiTree, object: NodeId) -> Result<Self, ValueError>;
+    /// Takes the staged object `object` out of the tree as `Self`.
+    fn from_object(tree: &mut UiTree, object: NodeId) -> Result<Self, ValueError>;
 }
 
 /// Every value takes itself: take the staged object out of the tree and check it is a `T`.
@@ -81,10 +82,10 @@ impl<T: UiValue> FromUiObject for T { /* … */ }
 
 // In #35's crate: a family accepts its members, written in terms of its `From` impls.
 impl FromUiObject for Brush {
-  fn from_object(tree: &mut UiTree, object: NodeId) -> Result<Brush, ValueError> {
-    // a SolidColorBrush becomes Brush::from(solid), a LinearGradientBrush Brush::from(linear),
-    // anything else ValueError::WrongType
-  }
+    fn from_object(tree: &mut UiTree, object: NodeId) -> Result<Brush, ValueError> {
+        // a SolidColorBrush becomes Brush::from(solid), a LinearGradientBrush Brush::from(linear),
+        // anything else ValueError::WrongType
+    }
 }
 ```
 
@@ -112,11 +113,12 @@ The compiled path knows every type at build time, so it stages nothing and never
 
 ```rust,ignore
 border.background.set(Some(
-  ::artic::render::SolidColorBrush {
-    color: ::artic::render::Color::rgb(0x3B, 0x82, 0xF6),   // parsed at build time and written by `ToRust` (#49)
-    ..::core::default::Default::default()
-  }
-  .into(),               // SolidColorBrush → Brush through `From`
+    ::artic::render::SolidColorBrush {
+        // parsed at build time and written by `ToRust` (#49)
+        color: ::artic::render::Color::rgb(0x3B, 0x82, 0xF6),
+        ..::core::default::Default::default()
+    }
+    .into(),               // SolidColorBrush → Brush through `From`
 ));
 ```
 
@@ -134,7 +136,7 @@ For `<SolidColorBrush x:Key="Accent" Color="#3B82F6"/>` used as `Background="{St
 ```rust,ignore
 // compiled output for the resource itself
 fn resource_accent() -> SolidColorBrush {
-  SolidColorBrush::new(COLOR_3B82F6)
+    SolidColorBrush::new(COLOR_3B82F6)
 }
 ```
 

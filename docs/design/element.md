@@ -21,32 +21,36 @@ Every control has the same body: a size, a margin, an alignment, a visibility, a
 
 ```rust,ignore
 pub trait Element: Object + Layoutable {
-  fn render(&self, cx: &mut RenderCx<'_>, scene: &mut SceneBuilder);
-  fn hit_test(&self, cx: &HitTestCx<'_>, point: Point) -> HitTestResult { cx.bounds_test(point) }
-  fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent) -> Handled { Handled::No }
-  fn accessibility(&self, cx: &AccessCx<'_>) -> accesskit::Node;
-  /// The node's layers in composition for its arranged `size`: transform, opacity, visibility,
-  /// z-index. The clip comes from `clip`.
-  fn layers(&self, size: Size) -> Layers { Layers::default() }
-  /// The clip of the node's descendants for its arranged `size`.
-  fn clip(&self, size: Size) -> Option<Shape> { None }
+    fn render(&self, cx: &mut RenderCx<'_>, scene: &mut SceneBuilder);
+    fn hit_test(&self, cx: &HitTestCx<'_>, point: Point) -> HitTestResult { cx.bounds_test(point) }
+    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent) -> Handled { Handled::No }
+    fn accessibility(&self, cx: &AccessCx<'_>) -> accesskit::Node;
+    /// The node's layers in composition for its arranged `size`: transform, opacity, visibility,
+    /// z-index. The clip comes from `clip`.
+    fn layers(&self, size: Size) -> Layers { Layers::default() }
+    /// The clip of the node's descendants for its arranged `size`.
+    fn clip(&self, size: Size) -> Option<Shape> { None }
 }
 
 pub trait ElementImpl {
-  /// The content's size within `available`, which already excludes the margin and is held within
-  /// the element's limits. By default, the largest size the children want, as children sharing
-  /// one box ([code type design](ui-class.md#the-code-type-is-the-element)).
-  fn measure_override(&self, cx: &mut MeasureCx<'_>, available: Size) -> Size { cx.measure_children(available) }
-  /// Places the children within `size`, in the element's own coordinates. By default, each child
-  /// fills it.
-  fn arrange_override(&self, cx: &mut ArrangeCx<'_>, size: Size) { cx.arrange_children(Rect::new(0.0, 0.0, size.width, size.height)) }
-  fn render(&self, cx: &mut RenderCx<'_>, scene: &mut SceneBuilder) {}
-  fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent) -> Handled { Handled::No }
-  /// Adds the control's role, name, value and actions to the default node built from the groups.
-  fn accessibility(&self, cx: &AccessCx<'_>, node: &mut accesskit::Node) {}
-  /// Clips the element and its descendants, in its own coordinates, for its arranged `size`.
-  fn clip(&self, size: Size) -> Option<Shape> { None }
-  // #84 adds, with TemplateCx: fn on_apply_template(&mut self, cx: &mut TemplateCx<'_>) {}
+    /// The content's size within `available`, which already excludes the margin and is held within
+    /// the element's limits. By default, the largest size the children want, as children sharing
+    /// one box ([code type design](ui-class.md#the-code-type-is-the-element)).
+    fn measure_override(&self, cx: &mut MeasureCx<'_>, available: Size) -> Size {
+        cx.measure_children(available)
+    }
+    /// Places the children within `size`, in the element's own coordinates. By default, each child
+    /// fills it.
+    fn arrange_override(&self, cx: &mut ArrangeCx<'_>, size: Size) {
+        cx.arrange_children(Rect::new(0.0, 0.0, size.width, size.height))
+    }
+    fn render(&self, cx: &mut RenderCx<'_>, scene: &mut SceneBuilder) {}
+    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent) -> Handled { Handled::No }
+    /// Adds the control's role, name, value and actions to the default node built from the groups.
+    fn accessibility(&self, cx: &AccessCx<'_>, node: &mut accesskit::Node) {}
+    /// Clips the element and its descendants, in its own coordinates, for its arranged `size`.
+    fn clip(&self, size: Size) -> Option<Shape> { None }
+    // #84 adds, with TemplateCx: fn on_apply_template(&mut self, cx: &mut TemplateCx<'_>) {}
 }
 ```
 
@@ -85,23 +89,26 @@ For a field marked `#[element(state)]`, `#[element]` implements `HasState<S>` fo
 
 ```rust,ignore
 pub trait HasState<S> {
-  fn state(&self) -> &S;
-  fn state_mut(&mut self) -> &mut S;
+    fn state(&self) -> &S;
+    fn state_mut(&mut self) -> &mut S;
 }
 
 #[element]
 #[derive(Debug)]
 pub struct Button {
-  #[element(state)] #[ui(flatten)] pub content: ContentState, // HasState<ContentState>; its properties are Button's
+    // HasState<ContentState>; its properties are Button's
+    #[element(state)]
+    #[ui(flatten)]
+    pub content: ContentState,
 }
 
 impl ElementImpl for Button { /* measure_override, render, on_event, … */ }
 
 // next to ContentState, in artic-controls (#84):
 pub trait HasContent: Element + HasState<ContentState> {
-  fn content(&self) -> &Property<Content> {
-    &HasState::<ContentState>::state(self).content
-  }
+    fn content(&self) -> &Property<Content> {
+        &HasState::<ContentState>::state(self).content
+    }
 }
 impl<T: Element + HasState<ContentState>> HasContent for T {}
 ```
@@ -114,15 +121,15 @@ The rule, as documented on `#[element]`: for each `#[element(state)]` field of t
 
 ```rust,ignore
 pub struct ElementType {
-  pub type_id: fn() -> TypeId,
-  pub cast: fn(&dyn Object) -> Option<&dyn Element>,
-  pub cast_mut: fn(&mut dyn Object) -> Option<&mut dyn Element>,
+    pub type_id: fn() -> TypeId,
+    pub cast: fn(&dyn Object) -> Option<&dyn Element>,
+    pub cast_mut: fn(&mut dyn Object) -> Option<&mut dyn Element>,
 }
 
 // emitted for Border; downcasting is defined on dyn Any, so the object is upcast first, as
 // UiTree::get_as does. Generated code names every item by its full path, since `Any` isn't in the
-// prelude and the caller may not import `Element`. `__artic` is `<root>::__private`, where the root is
-// whichever of `artic` and `artic-element` the calling crate depends on. `artic-element` depends
+// prelude and the caller may not import `Element`. `__artic` is `<root>::__private`, where the root
+// is whichever of `artic` and `artic-element` the calling crate depends on. `artic-element` depends
 // on `artic-registry`, so its `__private` also re-exports what the UiType output names, and
 // `#[element]` needs that one root. `derive(UiType)` alone still resolves `artic` or
 // `artic-registry`, so PR C extends `crate_root` to take each macro's candidates:
@@ -165,10 +172,10 @@ A control changes a group's default with `#[ui(override_defaults)]` and an `Over
 
 ```rust,ignore
 impl OverrideDefaults for Button {
-  fn override_defaults(&self) {
-    self.interaction.focusable.set_default(true);
-    self.interaction.cursor.set_default(Cursor::Hand);
-  }
+    fn override_defaults(&self) {
+        self.interaction.focusable.set_default(true);
+        self.interaction.cursor.set_default(Cursor::Hand);
+    }
 }
 ```
 
@@ -200,8 +207,8 @@ Whether an element and all its ancestors are visible is computed when needed, fo
 #[element]
 #[derive(Debug)]
 pub struct Border {
-  // #[element] adds: #[ui(flatten)] pub layout: Layout, and the other three groups
-  #[ui(content)] pub child: Child,
+    // #[element] adds: #[ui(flatten)] pub layout: Layout, and the other three groups
+    #[ui(content)] pub child: Child,
 }
 ```
 

@@ -20,10 +20,10 @@ use crate::tree::{NodeId, UiTree};
 struct Control;
 
 impl Object for Control {
-  fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
 }
 
 /// Allocates `N` nodes and returns their ids, in order.
 fn nodes<const N: usize>(tree: &mut UiTree) -> [NodeId; N] {
-  std::array::from_fn(|_| tree.alloc(Box::new(Control)))
+    std::array::from_fn(|_| tree.alloc(Box::new(Control)))
 }

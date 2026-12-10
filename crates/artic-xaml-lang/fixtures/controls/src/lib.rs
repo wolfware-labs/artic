@@ -7,7 +7,7 @@ use artic_macros::UiType;
 /// A control no view uses.
 #[derive(Debug, UiType)]
 pub struct Gauge {
-  /// The value shown.
-  #[ui]
-  pub value: Property<f32>,
+    /// The value shown.
+    #[ui]
+    pub value: Property<f32>,
 }

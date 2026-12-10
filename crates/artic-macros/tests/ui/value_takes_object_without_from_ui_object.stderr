@@ -1,8 +1,8 @@
 error[E0277]: the trait bound `Telemetry: UiValue` is not satisfied
-  --> tests/ui/value_takes_object_without_from_ui_object.rs:32:21
+  --> tests/ui/value_takes_object_without_from_ui_object.rs:32:23
    |
-32 |   reading: Property<Telemetry>,
-   |                     ^^^^^^^^^ unsatisfied trait bound
+32 |     reading: Property<Telemetry>,
+   |                       ^^^^^^^^^ unsatisfied trait bound
    |
 help: the trait `UiValue` is not implemented for `Telemetry`
   --> tests/ui/value_takes_object_without_from_ui_object.rs:8:1
