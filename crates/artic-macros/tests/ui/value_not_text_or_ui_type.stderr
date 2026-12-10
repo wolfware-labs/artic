@@ -1,8 +1,8 @@
 error[E0277]: `Telemetry` can't be written in a UI language
-  --> tests/ui/value_not_text_or_ui_type.rs:10:21
+  --> tests/ui/value_not_text_or_ui_type.rs:10:23
    |
-10 |   reading: Property<Telemetry>,
-   |                     ^^^^^^^^^ neither text, an object nor a child element
+10 |     reading: Property<Telemetry>,
+   |                       ^^^^^^^^^ neither text, an object nor a child element
    |
 help: the trait `Written` is not implemented for `Telemetry`
   --> tests/ui/value_not_text_or_ui_type.rs:5:1

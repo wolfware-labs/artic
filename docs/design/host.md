@@ -20,42 +20,48 @@ All in `artic-platform`, which has no backend dependencies.
 
 ```rust,ignore
 pub trait Host {
-  /// Why the host's loop can fail, such as a lost connection to the display server.
-  type Error: std::error::Error + Send + Sync + 'static;
+    /// Why the host's loop can fail, such as a lost connection to the display server.
+    type Error: std::error::Error + Send + Sync + 'static;
 
-  /// What kind of target the host offers, so `artic::run` can reject a renderer that can't draw
-  /// on it before the loop starts.
-  fn targets(&self) -> TargetKind;
+    /// What kind of target the host offers, so `artic::run` can reject a renderer that can't draw
+    /// on it before the loop starts.
+    fn targets(&self) -> TargetKind;
 
-  /// Runs the loop, calling `app` until it exits, and returns the host's own failure. A host whose
-  /// loop can't block, such as a browser, installs its callbacks and returns `Ok(())` at once; the
-  /// callbacks keep calling `app`.
-  fn run(self, app: impl AppHandler + 'static) -> Result<(), Self::Error>;
+    /// Runs the loop, calling `app` until it exits, and returns the host's own failure. A host
+    /// whose loop can't block, such as a browser, installs its callbacks and returns `Ok(())` at
+    /// once; the callbacks keep calling `app`.
+    fn run(self, app: impl AppHandler + 'static) -> Result<(), Self::Error>;
 }
 
 pub trait AppHandler {
-  fn started(&mut self, cx: &mut dyn HostContext, waker: Waker);
-  fn woken(&mut self, cx: &mut dyn HostContext);
-  fn surface_changed(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, info: SurfaceInfo);
-  fn surface_lost(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, loss: SurfaceLoss);
-  fn event(&mut self, cx: &mut dyn HostContext, event: HostEvent);
-  fn frame(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, target: Target<'_>, time: Duration);
+    fn started(&mut self, cx: &mut dyn HostContext, waker: Waker);
+    fn woken(&mut self, cx: &mut dyn HostContext);
+    fn surface_changed(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, info: SurfaceInfo);
+    fn surface_lost(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, loss: SurfaceLoss);
+    fn event(&mut self, cx: &mut dyn HostContext, event: HostEvent);
+    fn frame(
+        &mut self,
+        cx: &mut dyn HostContext,
+        surface: SurfaceId,
+        target: Target<'_>,
+        time: Duration,
+    );
 }
 
 pub trait HostContext {
-  fn request_frame(&mut self, surface: SurfaceId);
-  fn exit(&mut self);
-  fn windows(&mut self) -> Option<&mut dyn Windows> { None }
-  fn accessibility(&mut self) -> Option<&mut dyn Accessibility> { None }
-  // clipboard, text input, cursor, …: added by their issues, each defaulting to None
+    fn request_frame(&mut self, surface: SurfaceId);
+    fn exit(&mut self);
+    fn windows(&mut self) -> Option<&mut dyn Windows> { None }
+    fn accessibility(&mut self) -> Option<&mut dyn Accessibility> { None }
+    // clipboard, text input, cursor, …: added by their issues, each defaulting to None
 }
 
 pub trait Windows {
-  /// Opens a window; its surface arrives through `surface_changed`, or `surface_lost` if it
-  /// couldn't be created.
-  fn open(&mut self, desc: &WindowDesc) -> SurfaceId;
-  fn update(&mut self, surface: SurfaceId, desc: &WindowDesc);
-  fn close(&mut self, surface: SurfaceId);
+    /// Opens a window; its surface arrives through `surface_changed`, or `surface_lost` if it
+    /// couldn't be created.
+    fn open(&mut self, desc: &WindowDesc) -> SurfaceId;
+    fn update(&mut self, surface: SurfaceId, desc: &WindowDesc);
+    fn close(&mut self, surface: SurfaceId);
 }
 ```
 

@@ -1,8 +1,8 @@
 error[E0277]: the trait bound `Telemetry: ToRust` is not satisfied
-  --> tests/ui/value_without_to_rust.rs:22:21
+  --> tests/ui/value_without_to_rust.rs:22:23
    |
-22 |   reading: Property<Telemetry>,
-   |                     ^^^^^^^^^ unsatisfied trait bound
+22 |     reading: Property<Telemetry>,
+   |                       ^^^^^^^^^ unsatisfied trait bound
    |
 help: the trait `ToRust` is not implemented for `Telemetry`
   --> tests/ui/value_without_to_rust.rs:7:1

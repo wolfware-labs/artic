@@ -31,7 +31,8 @@ pub use color::{Color, ColorProblem, ParseColorError};
 pub use compose::{Compositor, Layers, Nodes};
 pub use paint::Paint;
 pub use renderer::{
-  PhysicalSize, PixelBuffer, PixelFormat, RawHandles, RenderError, Renderer, SurfaceId, SurfaceView, Target, TargetKind,
+    PhysicalSize, PixelBuffer, PixelFormat, RawHandles, RenderError, Renderer, SurfaceId,
+    SurfaceView, Target, TargetKind,
 };
 pub use scene::{Command, FragmentId, Layer, Scene, SceneFragment, SceneItem, drawable_opacity};
 pub use shadow::{BoxShadow, ParseBoxShadowError, ShadowProblem};

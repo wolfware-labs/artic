@@ -45,25 +45,25 @@ pub struct FontWeight(u16);
 pub enum FontStyle { Normal, Italic, Oblique }
 
 pub struct TextStyle {
-  pub family: FontFamily,
-  pub size: f32,
-  pub weight: FontWeight,
-  pub style: FontStyle,
+    pub family: FontFamily,
+    pub size: f32,
+    pub weight: FontWeight,
+    pub style: FontStyle,
 }
 
 pub struct StyledText { text: String, styles: Vec<TextStyle>, spans: Vec<(Range<usize>, usize)> }
 
 pub struct ParagraphStyle {
-  pub line_height: Option<f32>,
-  pub alignment: TextAlignment,
-  pub wrapping: TextWrapping,
-  pub trimming: TextTrimming,
-  pub max_lines: Option<NonZeroU32>,
+    pub line_height: Option<f32>,
+    pub alignment: TextAlignment,
+    pub wrapping: TextWrapping,
+    pub trimming: TextTrimming,
+    pub max_lines: Option<NonZeroU32>,
 }
 
 pub struct TextLimits {
-  pub max_width: Option<f32>,
-  pub max_height: Option<f32>,
+    pub max_width: Option<f32>,
+    pub max_height: Option<f32>,
 }
 
 pub struct Paragraph { size: Size, lines: Arc<[Line]>, runs: Arc<[GlyphRun]>, right_to_left: bool, limited_width: bool, limited_height: bool }
@@ -104,24 +104,29 @@ pub enum WeightProblem { UnknownName, OutOfRange }
 
 ```rust,ignore
 pub trait TextEngine {
-  /// Shapes `text`, each span in its style, and breaks it into lines within `limits`.
-  fn paragraph(&mut self, text: &StyledText, paragraph: &ParagraphStyle, limits: TextLimits) -> Paragraph;
+    /// Shapes `text`, each span in its style, and breaks it into lines within `limits`.
+    fn paragraph(
+        &mut self,
+        text: &StyledText,
+        paragraph: &ParagraphStyle,
+        limits: TextLimits,
+    ) -> Paragraph;
 }
 
 impl MeasureCx<'_> {
-  pub fn text(&mut self) -> &mut dyn TextEngine;
-  /// Keeps what this measure produced, beside the size it returns.
-  pub fn set_measured<T: Any>(&mut self, result: T);
+    pub fn text(&mut self) -> &mut dyn TextEngine;
+    /// Keeps what this measure produced, beside the size it returns.
+    pub fn set_measured<T: Any>(&mut self, result: T);
 }
 
 impl ArrangeCx<'_> {
-  pub fn text(&mut self) -> &mut dyn TextEngine;
-  /// Keeps what this arrange produced for the final size, in place of the measured result.
-  pub fn set_arranged<T: Any>(&mut self, result: T);
-  /// The arranged result the node holds for its current size, if it set one.
-  pub fn arranged<T: Any>(&self) -> Option<&T>;
-  /// The result the node's last measure kept, if it set one.
-  pub fn measured<T: Any>(&self) -> Option<&T>;
+    pub fn text(&mut self) -> &mut dyn TextEngine;
+    /// Keeps what this arrange produced for the final size, in place of the measured result.
+    pub fn set_arranged<T: Any>(&mut self, result: T);
+    /// The arranged result the node holds for its current size, if it set one.
+    pub fn arranged<T: Any>(&self) -> Option<&T>;
+    /// The result the node's last measure kept, if it set one.
+    pub fn measured<T: Any>(&self) -> Option<&T>;
 }
 ```
 
@@ -169,13 +174,14 @@ In `artic-text`:
 pub struct Engine { /* parley::FontContext, parley::LayoutContext, its font table, its default family */ }
 
 impl Engine {
-  /// An engine that finds the system's fonts. Its default family is `system-ui`.
-  pub fn system() -> Engine;
-  /// An engine that knows only `fonts`, with every generic family pointing at them, in order.
-  /// Its default family is the first font's.
-  pub fn with_fonts(fonts: impl IntoIterator<Item = impl Into<FontBytes>>) -> Engine;
-  /// An engine that knows no font, so every paragraph has no lines: for layout with no text in it.
-  pub fn without_fonts() -> Engine;
+    /// An engine that finds the system's fonts. Its default family is `system-ui`.
+    pub fn system() -> Engine;
+    /// An engine that knows only `fonts`, with every generic family pointing at them, in order.
+    /// Its default family is the first font's.
+    pub fn with_fonts(fonts: impl IntoIterator<Item = impl Into<FontBytes>>) -> Engine;
+    /// An engine that knows no font, so every paragraph has no lines: for layout with no text in
+    /// it.
+    pub fn without_fonts() -> Engine;
 }
 
 impl TextEngine for Engine { /* … */ }
@@ -212,16 +218,16 @@ In `artic-render`:
 
 ```rust,ignore
 pub enum Command {
-  // …
-  /// Draws `paragraph`'s glyphs with its top-left corner at `origin`, each glyph run painted with
-  /// the brush for its style.
-  Text { paragraph: Paragraph, origin: Point, brushes: TextBrushes },
+    // …
+    /// Draws `paragraph`'s glyphs with its top-left corner at `origin`, each glyph run painted with
+    /// the brush for its style.
+    Text { paragraph: Paragraph, origin: Point, brushes: TextBrushes },
 }
 
 pub struct TextBrushes(Vec<Brush>);
 
 impl SceneBuilder {
-  pub fn text(&mut self, paragraph: &Paragraph, origin: Point, brushes: impl Into<TextBrushes>);
+    pub fn text(&mut self, paragraph: &Paragraph, origin: Point, brushes: impl Into<TextBrushes>);
 }
 ```
 

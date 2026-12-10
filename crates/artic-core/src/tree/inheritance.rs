@@ -21,33 +21,33 @@ use std::iter::once;
 /// Makes each inheritable property of `root` and its logical descendants, fields and attached
 /// values alike, follow its nearest logical ancestor.
 pub(super) fn relink(objects: &Objects, attached: &AttachedValues, logical: &Tree, root: NodeId) {
-  for node in once(root).chain(logical.descendants(root)) {
-    let mut follow = |property: AnyProperty<'_>| {
-      if property.inherits() {
-        inherit_from_nearest_ancestor(objects, attached, logical, node, property);
-      }
-    };
-    for_each_property(objects.object(node), &mut follow);
-    attached.of(node).for_each(follow);
-  }
+    for node in once(root).chain(logical.descendants(root)) {
+        let mut follow = |property: AnyProperty<'_>| {
+            if property.inherits() {
+                inherit_from_nearest_ancestor(objects, attached, logical, node, property);
+            }
+        };
+        for_each_property(objects.object(node), &mut follow);
+        attached.of(node).for_each(follow);
+    }
 }
 
 fn inherit_from_nearest_ancestor(
-  objects: &Objects,
-  attached: &AttachedValues,
-  logical: &Tree,
-  node: NodeId,
-  property: AnyProperty<'_>,
+    objects: &Objects,
+    attached: &AttachedValues,
+    logical: &Tree,
+    node: NodeId,
+    property: AnyProperty<'_>,
 ) {
-  let key = property.key_id();
-  let followed = logical.ancestors(node).find_map(|ancestor| {
-    with_property(objects, attached, ancestor, key, |candidate| {
-      property.inherit_from(Some(candidate))
-    })
-  });
-  if followed.is_none() {
-    property.inherit_from(None);
-  }
+    let key = property.key_id();
+    let followed = logical.ancestors(node).find_map(|ancestor| {
+        with_property(objects, attached, ancestor, key, |candidate| {
+            property.inherit_from(Some(candidate))
+        })
+    });
+    if followed.is_none() {
+        property.inherit_from(None);
+    }
 }
 
 /// Calls `function` with `node`'s property of the kind `key`: its field of that kind, else its
@@ -58,23 +58,23 @@ fn inherit_from_nearest_ancestor(
 /// Panics if `node` is stale.
 #[track_caller]
 pub(super) fn with_property<R>(
-  objects: &Objects,
-  attached: &AttachedValues,
-  node: NodeId,
-  key: KeyId,
-  function: impl FnOnce(AnyProperty<'_>) -> R,
+    objects: &Objects,
+    attached: &AttachedValues,
+    node: NodeId,
+    key: KeyId,
+    function: impl FnOnce(AnyProperty<'_>) -> R,
 ) -> Option<R> {
-  let mut function = Some(function);
-  let mut result = None;
-  for_each_property(objects.object(node), |property| {
-    if property.key_id() == key
-      && let Some(function) = function.take()
-    {
-      result = Some(function(property));
+    let mut function = Some(function);
+    let mut result = None;
+    for_each_property(objects.object(node), |property| {
+        if property.key_id() == key
+            && let Some(function) = function.take()
+        {
+            result = Some(function(property));
+        }
+    });
+    match function {
+        Some(function) => attached.find(node, key).map(function),
+        None => result,
     }
-  });
-  match function {
-    Some(function) => attached.find(node, key).map(function),
-    None => result,
-  }
 }

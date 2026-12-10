@@ -8,7 +8,10 @@ use artic_element::{AccessCx, Element, ElementTypes, RenderCx};
 use artic_layout::geometry::{Rect, Size};
 use artic_layout::{ArrangeCx, Layoutable, MeasureCx};
 use artic_render::testing::FirstColor;
-use artic_render::{Color, Layers, PhysicalSize, RenderError, Renderer, Scene, SceneBuilder, SurfaceView, TargetKind};
+use artic_render::{
+    Color, Layers, PhysicalSize, RenderError, Renderer, Scene, SceneBuilder, SurfaceView,
+    TargetKind,
+};
 use artic_test::golden::{self, Image};
 use pretty_assertions::assert_eq;
 use std::cell::Cell;
@@ -17,100 +20,105 @@ use std::path::Path;
 struct WindowsOnly;
 
 impl Renderer for WindowsOnly {
-  fn accepts(&self, kind: TargetKind) -> bool {
-    kind == TargetKind::Handles
-  }
+    fn accepts(&self, kind: TargetKind) -> bool {
+        kind == TargetKind::Handles
+    }
 
-  fn render(&mut self, _scene: &Scene, surface: SurfaceView<'_>) -> Result<(), RenderError> {
-    Err(RenderError::Unsupported(surface.target.kind()))
-  }
+    fn render(&mut self, _scene: &Scene, surface: SurfaceView<'_>) -> Result<(), RenderError> {
+        Err(RenderError::Unsupported(surface.target.kind()))
+    }
 }
 
 #[derive(Debug, Default)]
 struct Swatch {
-  seen: Cell<Option<Size>>,
+    seen: Cell<Option<Size>>,
 }
 
 impl Object for Swatch {
-  fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
 }
 
 impl Layoutable for Swatch {
-  fn measure(&self, _cx: &mut MeasureCx<'_>, _available: Size) -> Size {
-    Size::ZERO
-  }
+    fn measure(&self, _cx: &mut MeasureCx<'_>, _available: Size) -> Size {
+        Size::ZERO
+    }
 
-  fn arrange(&self, _cx: &mut ArrangeCx<'_>, _rect: Rect) {}
+    fn arrange(&self, _cx: &mut ArrangeCx<'_>, _rect: Rect) {}
 }
 
 impl Element for Swatch {
-  fn render(&self, cx: &mut RenderCx<'_>, scene: &mut SceneBuilder) {
-    self.seen.set(Some(cx.size()));
-    scene.fill(Rect::from_size(cx.size()), Color::rgb(255, 0, 0));
-  }
+    fn render(&self, cx: &mut RenderCx<'_>, scene: &mut SceneBuilder) {
+        self.seen.set(Some(cx.size()));
+        scene.fill(Rect::from_size(cx.size()), Color::rgb(255, 0, 0));
+    }
 
-  fn accessibility(&self, _cx: &AccessCx<'_>) -> accesskit::Node {
-    accesskit::Node::new(accesskit::Role::GenericContainer)
-  }
+    fn accessibility(&self, _cx: &AccessCx<'_>) -> accesskit::Node {
+        accesskit::Node::new(accesskit::Role::GenericContainer)
+    }
 
-  fn layers(&self, _size: Size) -> Layers {
-    Layers::default()
-  }
+    fn layers(&self, _size: Size) -> Layers {
+        Layers::default()
+    }
 }
 
 artic_element::element_type!(Swatch);
 
 fn red_scene() -> Scene {
-  Scene::record(|builder| builder.fill(Rect::new(0.0, 0.0, 1.0, 1.0), Color::rgb(255, 0, 0)))
+    Scene::record(|builder| builder.fill(Rect::new(0.0, 0.0, 1.0, 1.0), Color::rgb(255, 0, 0)))
 }
 
 // `render` reads the renderer's pixels into an image of the surface's size.
 #[test]
 fn render_reads_the_renderers_pixels() {
-  let image = golden::render(&mut FirstColor, &red_scene(), PhysicalSize::new(3, 2), 1.0).expect("renders");
+    let image = golden::render(&mut FirstColor, &red_scene(), PhysicalSize::new(3, 2), 1.0)
+        .expect("renders");
 
-  assert_eq!(image, Image::new(3, 2, vec![[255, 0, 0, 255]; 6]));
+    assert_eq!(image, Image::new(3, 2, vec![[255, 0, 0, 255]; 6]));
 }
 
 // A renderer that can't draw into pixels returns its error through `render`.
 #[test]
 fn rejected_targets_return_the_renderers_error() {
-  let error = golden::render(&mut WindowsOnly, &red_scene(), PhysicalSize::new(3, 2), 1.0).expect_err("rejects");
+    let error = golden::render(&mut WindowsOnly, &red_scene(), PhysicalSize::new(3, 2), 1.0)
+        .expect_err("rejects");
 
-  assert!(matches!(error, RenderError::Unsupported(TargetKind::Pixels)), "{error:?}");
+    assert!(
+        matches!(error, RenderError::Unsupported(TargetKind::Pixels)),
+        "{error:?}"
+    );
 }
 
 // `render_tree` lays the root out in the image's logical size and draws it.
 #[test]
 fn render_tree_draws_the_root() {
-  let mut tree = UiTree::new();
-  let root = tree.alloc(Box::new(Swatch::default()));
+    let mut tree = UiTree::new();
+    let root = tree.alloc(Box::new(Swatch::default()));
 
-  let image = golden::render_tree(
-    &mut FirstColor,
-    &mut tree,
-    root,
-    &ElementTypes::from_link_time(),
-    PhysicalSize::new(64, 32),
-    2.0,
-  )
-  .expect("renders");
+    let image = golden::render_tree(
+        &mut FirstColor,
+        &mut tree,
+        root,
+        &ElementTypes::from_link_time(),
+        PhysicalSize::new(64, 32),
+        2.0,
+    )
+    .expect("renders");
 
-  assert_eq!(image, Image::new(64, 32, vec![[255, 0, 0, 255]; 64 * 32]));
-  let seen = tree.get_as::<Swatch>(root).expect("a swatch").seen.get();
-  assert_eq!(seen, Some(Size::new(32.0, 16.0)));
+    assert_eq!(image, Image::new(64, 32, vec![[255, 0, 0, 255]; 64 * 32]));
+    let seen = tree.get_as::<Swatch>(root).expect("a swatch").seen.get();
+    assert_eq!(seen, Some(Size::new(32.0, 16.0)));
 }
 
 // `golden!` names a PNG in the calling crate's `tests/goldens`.
 #[test]
 fn golden_finds_the_calling_crates_folder() {
-  let golden = artic_test::golden!("box_shadow");
+    let golden = artic_test::golden!("box_shadow");
 
-  assert_eq!(
-    golden.path(),
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-      .join("tests")
-      .join("goldens")
-      .join("box_shadow.png")
-  );
+    assert_eq!(
+        golden.path(),
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("goldens")
+            .join("box_shadow.png")
+    );
 }

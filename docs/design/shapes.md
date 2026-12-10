@@ -9,7 +9,7 @@ builder.box_shadow(card, BoxShadow::new(Point::new(0.0, 2.0), 8.0, Color::rgba(0
 builder.fill(card, Color::WHITE);
 builder.stroke(card, Color::LIGHT_GRAY, Stroke::new(1.0));
 builder.with_clip(card, |builder| {
-  builder.with_opacity(0.5, |builder| builder.fill(star, LinearGradientBrush::default()));
+    builder.with_opacity(0.5, |builder| builder.fill(star, LinearGradientBrush::default()));
 });
 ```
 
@@ -25,11 +25,11 @@ pub enum FillRule { EvenOdd, NonZero }
 pub struct Path { /* elements: Arc<[PathElement]>, fill_rule: FillRule */ }
 
 let triangle = Path::builder(Point::new(50.0, 0.0))
-  .line_to(Point::new(100.0, 100.0))
-  .line_to(Point::new(0.0, 100.0))
-  .close()
-  .fill_rule(FillRule::NonZero)
-  .build();
+    .line_to(Point::new(100.0, 100.0))
+    .line_to(Point::new(0.0, 100.0))
+    .close()
+    .fill_rule(FillRule::NonZero)
+    .build();
 ```
 
 | Rule | Why |
@@ -53,11 +53,11 @@ A shape says *what* is drawn; a command says *how*. Fills, strokes and clips wor
 pub enum Shape { Rect(Rect), RoundedRect(RoundedRect), Path(Path) }
 
 pub enum Command {
-  Push(Layer),
-  Pop,
-  Fill { shape: Shape, brush: Brush },
-  Stroke { shape: Shape, brush: Brush, stroke: Stroke },
-  BoxShadow { rect: RoundedRect, shadow: BoxShadow },
+    Push(Layer),
+    Pop,
+    Fill { shape: Shape, brush: Brush },
+    Stroke { shape: Shape, brush: Brush, stroke: Stroke },
+    BoxShadow { rect: RoundedRect, shadow: BoxShadow },
 }
 
 pub enum Layer { Transform(Transform), Clip(Shape), Opacity(f32) }
@@ -97,12 +97,12 @@ BoxShadow::new(Point::new(0.0, 2.0), 8.0, Color::rgba(0, 0, 0, 64)).with_spread(
 
 ```rust,ignore
 impl SceneBuilder {
-  pub fn fill(&mut self, shape: impl Into<Shape>, brush: impl Into<Brush>);
-  pub fn stroke(&mut self, shape: impl Into<Shape>, brush: impl Into<Brush>, stroke: Stroke);
-  pub fn box_shadow(&mut self, rect: impl Into<RoundedRect>, shadow: BoxShadow);
-  pub fn with_clip(&mut self, shape: impl Into<Shape>, draw: impl FnOnce(&mut SceneBuilder));
-  pub fn with_opacity(&mut self, opacity: f32, draw: impl FnOnce(&mut SceneBuilder));
-  pub fn with_transform(&mut self, transform: Transform, draw: impl FnOnce(&mut SceneBuilder));
+    pub fn fill(&mut self, shape: impl Into<Shape>, brush: impl Into<Brush>);
+    pub fn stroke(&mut self, shape: impl Into<Shape>, brush: impl Into<Brush>, stroke: Stroke);
+    pub fn box_shadow(&mut self, rect: impl Into<RoundedRect>, shadow: BoxShadow);
+    pub fn with_clip(&mut self, shape: impl Into<Shape>, draw: impl FnOnce(&mut SceneBuilder));
+    pub fn with_opacity(&mut self, opacity: f32, draw: impl FnOnce(&mut SceneBuilder));
+    pub fn with_transform(&mut self, transform: Transform, draw: impl FnOnce(&mut SceneBuilder));
 }
 ```
 

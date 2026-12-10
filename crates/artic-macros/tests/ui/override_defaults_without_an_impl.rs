@@ -4,8 +4,8 @@ use artic_macros::UiType;
 #[derive(Debug, UiType)]
 #[ui(override_defaults)]
 struct Gauge {
-  #[ui]
-  value: Property<i32>,
+    #[ui]
+    value: Property<i32>,
 }
 
 fn main() {}

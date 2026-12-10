@@ -17,21 +17,21 @@ use crate::reactive::runtime::Runtime;
 /// ```
 #[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
 pub struct LiveCounts {
-  /// Live signals.
-  pub signals: usize,
-  /// Live memos.
-  pub memos: usize,
-  /// Live effects.
-  pub effects: usize,
-  /// Live scopes.
-  pub scopes: usize,
+    /// Live signals.
+    pub signals: usize,
+    /// Live memos.
+    pub memos: usize,
+    /// Live effects.
+    pub effects: usize,
+    /// Live scopes.
+    pub scopes: usize,
 }
 
 /// Returns how many reactive nodes are alive on the current thread.
 ///
 /// See [`LiveCounts`].
 pub fn live_counts() -> LiveCounts {
-  Runtime::live_counts()
+    Runtime::live_counts()
 }
 
 /// Panics if the reactive nodes alive now differ from `baseline`.
@@ -54,16 +54,20 @@ pub fn live_counts() -> LiveCounts {
 #[cfg(any(test, feature = "testing"))]
 #[track_caller]
 pub fn assert_no_reactive_leaks(baseline: LiveCounts) {
-  let now = live_counts();
-  let changes: Vec<String> = [
-    ("signals", baseline.signals, now.signals),
-    ("memos", baseline.memos, now.memos),
-    ("effects", baseline.effects, now.effects),
-    ("scopes", baseline.scopes, now.scopes),
-  ]
-  .into_iter()
-  .filter(|(_, before, after)| before != after)
-  .map(|(name, before, after)| format!("{name} {before} -> {after}"))
-  .collect();
-  assert!(changes.is_empty(), "reactive nodes leaked: {}", changes.join(", "));
+    let now = live_counts();
+    let changes: Vec<String> = [
+        ("signals", baseline.signals, now.signals),
+        ("memos", baseline.memos, now.memos),
+        ("effects", baseline.effects, now.effects),
+        ("scopes", baseline.scopes, now.scopes),
+    ]
+    .into_iter()
+    .filter(|(_, before, after)| before != after)
+    .map(|(name, before, after)| format!("{name} {before} -> {after}"))
+    .collect();
+    assert!(
+        changes.is_empty(),
+        "reactive nodes leaked: {}",
+        changes.join(", ")
+    );
 }

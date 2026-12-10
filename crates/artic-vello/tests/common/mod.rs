@@ -13,23 +13,25 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 ///
 /// When the renderer finds an adapter but can't open its device or build vello's pipelines.
 pub fn with_renderer(test: impl FnOnce(&mut Renderer)) {
-  static RENDERER: OnceLock<Mutex<Result<Renderer, String>>> = OnceLock::new();
-  let shared = RENDERER.get_or_init(|| Mutex::new(start()));
-  let mut renderer = shared.lock().unwrap_or_else(PoisonError::into_inner);
-  match renderer.as_mut() {
-    Ok(renderer) => test(renderer),
-    Err(reason) => require::no_gpu(reason),
-  }
+    static RENDERER: OnceLock<Mutex<Result<Renderer, String>>> = OnceLock::new();
+    let shared = RENDERER.get_or_init(|| Mutex::new(start()));
+    let mut renderer = shared.lock().unwrap_or_else(PoisonError::into_inner);
+    match renderer.as_mut() {
+        Ok(renderer) => test(renderer),
+        Err(reason) => require::no_gpu(reason),
+    }
 }
 
 /// The renderer, or why the tests skip.
 fn start() -> Result<Renderer, String> {
-  match Renderer::new() {
-    Ok(renderer) => {
-      eprintln!("using {renderer:?}");
-      Ok(renderer)
+    match Renderer::new() {
+        Ok(renderer) => {
+            eprintln!("using {renderer:?}");
+            Ok(renderer)
+        }
+        Err(error @ (Error::Adapter(_) | Error::UnsupportedAdapter(_))) => {
+            Err(Chain(&error).to_string())
+        }
+        Err(error) => panic!("the renderer failed to start: {}", Chain(&error)),
     }
-    Err(error @ (Error::Adapter(_) | Error::UnsupportedAdapter(_))) => Err(Chain(&error).to_string()),
-    Err(error) => panic!("the renderer failed to start: {}", Chain(&error)),
-  }
 }

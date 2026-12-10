@@ -110,8 +110,8 @@ use syn::{DeriveInput, parse_macro_input};
 /// # use artic_macros::UiType;
 /// #[derive(Debug, UiType)]
 /// struct Card {
-///   #[ui(default = 1.0)]
-///   width: Property<f32>,
+///     #[ui(default = 1.0)]
+///     width: Property<f32>,
 /// }
 ///
 /// let mut tree = UiTree::new();
@@ -134,8 +134,10 @@ use syn::{DeriveInput, parse_macro_input};
 /// rename the field, or the attached property with `name = ...`.
 #[proc_macro_derive(UiType, attributes(ui))]
 pub fn derive_ui_type(input: TokenStream) -> TokenStream {
-  let input = parse_macro_input!(input as DeriveInput);
-  ui_type::expand(&input).unwrap_or_else(syn::Error::into_compile_error).into()
+    let input = parse_macro_input!(input as DeriveInput);
+    ui_type::expand(&input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
 }
 
 /// Makes a struct a property group: a set of properties several UI types share by embedding it
@@ -155,14 +157,14 @@ pub fn derive_ui_type(input: TokenStream) -> TokenStream {
 /// shares them, and an inheriting property inherits across those types.
 #[proc_macro_derive(UiProperties, attributes(ui))]
 pub fn derive_ui_properties(input: TokenStream) -> TokenStream {
-  let input = parse_macro_input!(input as DeriveInput);
-  ui_properties::expand(&input)
-    .unwrap_or_else(syn::Error::into_compile_error)
-    .into()
+    let input = parse_macro_input!(input as DeriveInput);
+    ui_properties::expand(&input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
 }
 
-/// Parses a fieldless enum from its variant names, ignoring ASCII case, so a UI language can set it from
-/// text: `Orientation="horizontal"` becomes `Orientation::Horizontal`.
+/// Parses a fieldless enum from its variant names, ignoring ASCII case, so a UI language can set it
+/// from text: `Orientation="horizontal"` becomes `Orientation::Horizontal`.
 ///
 /// It implements `FromStr` with `Err = ParseEnumError`, whose message lists every valid name,
 /// `ToRust`, which writes the variant's path at the crate root, and `Written`, which says the enum
@@ -172,8 +174,10 @@ pub fn derive_ui_properties(input: TokenStream) -> TokenStream {
 /// has only `artic-core` can derive it.
 #[proc_macro_derive(UiEnum)]
 pub fn derive_ui_enum(input: TokenStream) -> TokenStream {
-  let input = parse_macro_input!(input as DeriveInput);
-  ui_enum::expand(&input).unwrap_or_else(syn::Error::into_compile_error).into()
+    let input = parse_macro_input!(input as DeriveInput);
+    ui_enum::expand(&input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
 }
 
 /// Makes a struct an element: it adds the property groups every control has, writes what
@@ -185,19 +189,18 @@ pub fn derive_ui_enum(input: TokenStream) -> TokenStream {
 /// #[element]
 /// #[derive(Debug)]
 /// pub struct Border {
-///   #[ui(content)] pub child: Child,
+///     #[ui(content)] pub child: Child,
 /// }
 ///
 /// impl ElementImpl for Border { /* measure_override, render, … */ }
 /// ```
 ///
-/// `#[element]` goes first, above the struct's `#[derive(...)]` and `#[ui(...)]` attributes,
-/// and takes no settings. It adds four fields before the struct's own, each flattened into the
-/// struct's properties: `layout: Layout`, `appearance: Appearance`,
-/// `interaction: Interaction` and `identity: Identity`. A field of the
-/// struct with one of those names is an error, as are `UiType` and `Default` in its derives,
-/// since `#[element]` adds a derive that writes both. A unit struct gets the four fields; a tuple struct or a generic
-/// one is an error.
+/// `#[element]` goes first, above the struct's `#[derive(...)]` and `#[ui(...)]` attributes, and
+/// takes no settings. It adds four fields before the struct's own, each flattened into the struct's
+/// properties: `layout: Layout`, `appearance: Appearance`, `interaction: Interaction` and
+/// `identity: Identity`. A field of the struct with one of those names is an error, as are `UiType`
+/// and `Default` in its derives, since `#[element]` adds a derive that writes both. A unit struct
+/// gets the four fields; a tuple struct or a generic one is an error.
 ///
 /// `#[element]` adds `#[derive(UiType)]`, so the struct's `#[ui(...)]` settings are the
 /// derive's: a control changes a group's default with `#[ui(override_defaults)]` and an
@@ -229,9 +232,9 @@ pub fn derive_ui_enum(input: TokenStream) -> TokenStream {
 /// on `artic`; `#[ui(crate = path)]` names another path.
 #[proc_macro_attribute]
 pub fn element(attribute: TokenStream, item: TokenStream) -> TokenStream {
-  element::expand(attribute.into(), item.into())
-    .unwrap_or_else(syn::Error::into_compile_error)
-    .into()
+    element::expand(attribute.into(), item.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
 }
 
 /// Makes a struct the code type of a compiled view: the element at the root of the view, holding
@@ -242,7 +245,7 @@ pub fn element(attribute: TokenStream, item: TokenStream) -> TokenStream {
 /// #[ui_class("login.ui")]
 /// #[derive(Debug)]
 /// pub struct LoginView {
-///   attempts: u32,
+///     attempts: u32,
 /// }
 ///
 /// let login: Handle<LoginView> = LoginView::create(&mut tree);
@@ -264,24 +267,27 @@ pub fn element(attribute: TokenStream, item: TokenStream) -> TokenStream {
 /// Every other field starts at its `Default`, and the registry can't create the type from markup,
 /// since `ui` exists only once the view is built.
 ///
-/// It reports, at the path, a view outside the crate, a crate without a build script and a view
-/// the build script didn't compile; at the struct, a generic or tuple struct, a field named `ui` or
-/// `child` or marked `#[ui(required)]`, and a view that names another code type or none. The struct's own `#[ui(...)]`
-/// settings and derives follow `#[element]`'s rules.
+/// It reports, at the path, a view outside the crate, a crate without a build script and a view the
+/// build script didn't compile; at the struct, a generic or tuple struct, a field named `ui` or
+/// `child` or marked `#[ui(required)]`, and a view that names another code type or none. The
+/// struct's own `#[ui(...)]` settings and derives follow `#[element]`'s rules.
 #[proc_macro_attribute]
 pub fn ui_class(argument: TokenStream, item: TokenStream) -> TokenStream {
-  let source_file = proc_macro::Span::call_site()
-    .local_file()
-    .map(|file| match std::env::current_dir() {
-      Ok(current) => current.join(file),
-      Err(_) => file,
-    });
-  let site = ui_class::Site {
-    source_file,
-    manifest_dir: std::env::var_os("CARGO_MANIFEST_DIR").map(Into::into).unwrap_or_default(),
-    out_dir: std::env::var_os("OUT_DIR").map(Into::into),
-  };
-  ui_class::expand(argument.into(), item.into(), &site)
-    .unwrap_or_else(syn::Error::into_compile_error)
-    .into()
+    let source_file =
+        proc_macro::Span::call_site()
+            .local_file()
+            .map(|file| match std::env::current_dir() {
+                Ok(current) => current.join(file),
+                Err(_) => file,
+            });
+    let site = ui_class::Site {
+        source_file,
+        manifest_dir: std::env::var_os("CARGO_MANIFEST_DIR")
+            .map(Into::into)
+            .unwrap_or_default(),
+        out_dir: std::env::var_os("OUT_DIR").map(Into::into),
+    };
+    ui_class::expand(argument.into(), item.into(), &site)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
 }

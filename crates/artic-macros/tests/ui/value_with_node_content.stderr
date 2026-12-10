@@ -1,8 +1,8 @@
 error[E0277]: a value's content is a collection of values, not `artic_element::Children`
- --> tests/ui/value_with_node_content.rs:8:10
+ --> tests/ui/value_with_node_content.rs:8:12
   |
-8 |   items: Children,
-  |          ^^^^^^^^ a value can't hold child nodes
+8 |     items: Children,
+  |            ^^^^^^^^ a value can't hold child nodes
   |
   = help: the trait `artic_element::__private::ValueCollection` is not implemented for `artic_element::Children`
   = note: use `Vec<T>` or `Arc<[T]>` of a value type, such as `Vec<GradientStop>`

@@ -55,22 +55,22 @@ The derive can't tell the two kinds of key apart by their path, so the generated
 #[element]
 #[derive(Debug)]
 pub struct TextBlock {
-  #[ui(affects = layout)] pub text: Property<String>,
-  #[ui(affects = layout)] pub text_wrapping: Property<TextWrapping>,
-  #[ui(affects = layout)] pub text_trimming: Property<TextTrimming>,
-  #[ui(affects = layout)] pub text_alignment: Property<TextAlignment>,
-  #[ui(affects = layout)] pub max_lines: Property<Option<NonZeroU32>>,
-  #[ui(affects = layout)] pub line_height: Property<Option<f32>>,
-  #[ui(flatten)] pub format: TextFormat,
+    #[ui(affects = layout)] pub text: Property<String>,
+    #[ui(affects = layout)] pub text_wrapping: Property<TextWrapping>,
+    #[ui(affects = layout)] pub text_trimming: Property<TextTrimming>,
+    #[ui(affects = layout)] pub text_alignment: Property<TextAlignment>,
+    #[ui(affects = layout)] pub max_lines: Property<Option<NonZeroU32>>,
+    #[ui(affects = layout)] pub line_height: Property<Option<f32>>,
+    #[ui(flatten)] pub format: TextFormat,
 }
 
 #[derive(Debug, UiProperties)]
 pub struct TextFormat {
-  #[ui(key = TextElement::FONT_FAMILY)] pub font_family: Property<FontFamily>,
-  #[ui(key = TextElement::FONT_SIZE)] pub font_size: Property<f32>,
-  #[ui(key = TextElement::FONT_WEIGHT)] pub font_weight: Property<FontWeight>,
-  #[ui(key = TextElement::FONT_STYLE)] pub font_style: Property<FontStyle>,
-  #[ui(key = TextElement::FOREGROUND)] pub foreground: Property<Brush>,
+    #[ui(key = TextElement::FONT_FAMILY)] pub font_family: Property<FontFamily>,
+    #[ui(key = TextElement::FONT_SIZE)] pub font_size: Property<f32>,
+    #[ui(key = TextElement::FONT_WEIGHT)] pub font_weight: Property<FontWeight>,
+    #[ui(key = TextElement::FONT_STYLE)] pub font_style: Property<FontStyle>,
+    #[ui(key = TextElement::FOREGROUND)] pub foreground: Property<Brush>,
 }
 ```
 
@@ -95,37 +95,42 @@ The engine takes three inputs, split by who decides them, as Avalonia splits run
 
 ```rust,ignore
 pub trait TextEngine {
-  fn paragraph(&mut self, text: &StyledText, paragraph: &ParagraphStyle, limits: TextLimits) -> Paragraph;
+    fn paragraph(
+        &mut self,
+        text: &StyledText,
+        paragraph: &ParagraphStyle,
+        limits: TextLimits,
+    ) -> Paragraph;
 }
 
 /// How the characters look: the font. Each span of a `StyledText` has one.
 pub struct TextStyle {
-  pub family: FontFamily,
-  pub size: f32,
-  pub weight: FontWeight,
-  pub style: FontStyle,
+    pub family: FontFamily,
+    pub size: f32,
+    pub weight: FontWeight,
+    pub style: FontStyle,
 }
 
 /// How the paragraph is laid out: one per paragraph, from the control's properties.
 pub struct ParagraphStyle {
-  /// The distance from one line's top to the next one's, or `None` for the font's own spacing.
-  pub line_height: Option<f32>,
-  /// Where each line sits in the paragraph's width.
-  pub alignment: TextAlignment,
-  /// Whether and how lines break to fit `max_width`.
-  pub wrapping: TextWrapping,
-  /// How a line that doesn't fit is cut.
-  pub trimming: TextTrimming,
-  /// The number of lines kept, or `None` to keep every line.
-  pub max_lines: Option<NonZeroU32>,
+    /// The distance from one line's top to the next one's, or `None` for the font's own spacing.
+    pub line_height: Option<f32>,
+    /// Where each line sits in the paragraph's width.
+    pub alignment: TextAlignment,
+    /// Whether and how lines break to fit `max_width`.
+    pub wrapping: TextWrapping,
+    /// How a line that doesn't fit is cut.
+    pub trimming: TextTrimming,
+    /// The number of lines kept, or `None` to keep every line.
+    pub max_lines: Option<NonZeroU32>,
 }
 
 /// How much room layout gives the paragraph.
 pub struct TextLimits {
-  /// The width lines break at and trimmed lines fit, or `None` for no limit.
-  pub max_width: Option<f32>,
-  /// The height the kept lines fit, or `None` for no limit. The first line is always kept.
-  pub max_height: Option<f32>,
+    /// The width lines break at and trimmed lines fit, or `None` for no limit.
+    pub max_width: Option<f32>,
+    /// The height the kept lines fit, or `None` for no limit. The first line is always kept.
+    pub max_height: Option<f32>,
 }
 ```
 

@@ -24,14 +24,15 @@ pub use access::PropertyAccess;
 /// How a UI language writes a property's value type, re-exported beside [`ToRust`] for a value
 /// type of an app's own.
 pub use artic_core::{AsChild, AsObject, AsText, RefusesObject, TakesObject, Written};
-/// What [`PropertyInfo::literal`] writes with, re-exported so a code generator needs only this crate.
+/// What [`PropertyInfo::literal`] writes with, re-exported so a code generator needs only this
+/// crate.
 pub use artic_core::{RustExpr, ToRust};
 pub use collection::{UiCollection, check_child, is_a, type_names};
 pub use defaults::OverrideDefaults;
 pub use descriptors::{
-  ArgInfo, AttachedPropertyInfo, AttachedTarget, ContentInfo, ContentMethod, EventInfo, FromView, HasGroup, PropertyGroup,
-  PropertyGroupInfo, PropertyInfo, PropertyRef, TypeInfo, TypeKind, UiType, ValueProviderInfo, Whitespace, WriteLiteral,
-  crate_and_item, crate_of,
+    ArgInfo, AttachedPropertyInfo, AttachedTarget, ContentInfo, ContentMethod, EventInfo, FromView,
+    HasGroup, PropertyGroup, PropertyGroupInfo, PropertyInfo, PropertyRef, TypeInfo, TypeKind,
+    UiType, ValueProviderInfo, Whitespace, WriteLiteral, crate_and_item, crate_of,
 };
 pub use registry::{Duplicate, Lookup, Registry, RegistryError};
 pub use value::{ANOTHER_OBJECT, FromUiObject, UiValue};
@@ -56,11 +57,11 @@ use linkme::distributed_slice;
 /// #[derive(Debug)]
 /// struct Gauge;
 /// impl Object for Gauge {
-///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
 /// }
 ///
 /// static GAUGE: TypeInfo = TypeInfo::node("Gauge", "my_app::views::Gauge", is_a::<Gauge>)
-///   .with_new(|tree: &mut UiTree| -> NodeId { tree.alloc(Box::new(Gauge)) });
+///     .with_new(|tree: &mut UiTree| -> NodeId { tree.alloc(Box::new(Gauge)) });
 ///
 /// artic_registry::register_type!(GAUGE);
 ///
@@ -102,11 +103,11 @@ pub static UI_TYPES: [&'static TypeInfo];
 /// #[derive(Debug)]
 /// struct Dial;
 /// impl Object for Dial {
-///   fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
 /// }
 ///
 /// static DIAL: TypeInfo = TypeInfo::node("Dial", "my_app::views::Dial", is_a::<Dial>)
-///   .with_new(|tree: &mut UiTree| -> NodeId { tree.alloc(Box::new(Dial)) });
+///     .with_new(|tree: &mut UiTree| -> NodeId { tree.alloc(Box::new(Dial)) });
 ///
 /// artic_registry::register_type!(DIAL);
 ///
@@ -115,11 +116,11 @@ pub static UI_TYPES: [&'static TypeInfo];
 /// ```
 #[macro_export]
 macro_rules! register_type {
-  ($info:path) => {
-    const _: () = {
-      #[$crate::linkme::distributed_slice($crate::UI_TYPES)]
-      #[linkme(crate = $crate::linkme)]
-      static ENTRY: &$crate::TypeInfo = &$info;
+    ($info:path) => {
+        const _: () = {
+            #[$crate::linkme::distributed_slice($crate::UI_TYPES)]
+            #[linkme(crate = $crate::linkme)]
+            static ENTRY: &$crate::TypeInfo = &$info;
+        };
     };
-  };
 }
