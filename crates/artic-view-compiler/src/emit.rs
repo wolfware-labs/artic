@@ -223,8 +223,8 @@ fn from_nodes(view: &View, view_error: &syn::Path) -> TokenStream {
     let read_by_macro = read_by_macro();
     quote! {
         impl View {
-            /// Fills a `View` with the nodes `lookup` finds in `tree` by field name, or returns an error
-            /// for each field with no node, or with a node of another type.
+            /// Fills a `View` with the nodes `lookup` finds in `tree` by field name, or returns an
+            /// error for each field with no node, or with a node of another type.
             #read_by_macro
             pub fn from_nodes(#tree: &UiTree, #lookup: &dyn Fn(&str) -> Option<NodeId>) -> Result<View, Vec<#view_error>> {
                 #(#lookups)*
