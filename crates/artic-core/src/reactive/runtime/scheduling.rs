@@ -7,104 +7,111 @@ use std::ops::Bound::{Excluded, Unbounded};
 const MAX_FLUSH_PASSES: usize = 100;
 
 pub struct Scheduler {
-  is_flushing: Cell<bool>,
-  batch_depth: Cell<usize>,
-  pending: RefCell<BTreeMap<u64, Node>>,
+    is_flushing: Cell<bool>,
+    batch_depth: Cell<usize>,
+    pending: RefCell<BTreeMap<u64, Node>>,
 }
 
 impl Scheduler {
-  pub const fn new() -> Self {
-    Self {
-      is_flushing: Cell::new(false),
-      batch_depth: Cell::new(0),
-      pending: RefCell::new(BTreeMap::new()),
+    pub const fn new() -> Self {
+        Self {
+            is_flushing: Cell::new(false),
+            batch_depth: Cell::new(0),
+            pending: RefCell::new(BTreeMap::new()),
+        }
     }
-  }
 
-  pub fn add_pending(&self, seq: u64, effect: Node) {
-    self.pending.borrow_mut().insert(seq, effect);
-  }
+    pub fn add_pending(&self, seq: u64, effect: Node) {
+        self.pending.borrow_mut().insert(seq, effect);
+    }
 
-  pub fn remove_pending(&self, seq: u64) {
-    self.pending.borrow_mut().remove(&seq);
-  }
+    pub fn remove_pending(&self, seq: u64) {
+        self.pending.borrow_mut().remove(&seq);
+    }
 
-  fn has_pending(&self) -> bool {
-    !self.pending.borrow().is_empty()
-  }
+    fn has_pending(&self) -> bool {
+        !self.pending.borrow().is_empty()
+    }
 
-  fn take_pending_after(&self, cursor: Option<u64>) -> Option<(u64, Node)> {
-    let mut pending = self.pending.borrow_mut();
-    let lower = cursor.map_or(Unbounded, Excluded);
-    let (seq, effect) = pending.range((lower, Unbounded)).next().map(|(seq, id)| (*seq, *id))?;
-    pending.remove(&seq);
-    Some((seq, effect))
-  }
+    fn take_pending_after(&self, cursor: Option<u64>) -> Option<(u64, Node)> {
+        let mut pending = self.pending.borrow_mut();
+        let lower = cursor.map_or(Unbounded, Excluded);
+        let (seq, effect) = pending
+            .range((lower, Unbounded))
+            .next()
+            .map(|(seq, id)| (*seq, *id))?;
+        pending.remove(&seq);
+        Some((seq, effect))
+    }
 
-  fn start_flush(&self) -> bool {
-    self.batch_depth.get() == 0 && !self.is_flushing.replace(true)
-  }
+    fn start_flush(&self) -> bool {
+        self.batch_depth.get() == 0 && !self.is_flushing.replace(true)
+    }
 
-  fn end_flush(&self) {
-    self.is_flushing.set(false);
-  }
+    fn end_flush(&self) {
+        self.is_flushing.set(false);
+    }
 
-  fn enter_batch(&self) {
-    self.batch_depth.set(self.batch_depth.get() + 1);
-  }
+    fn enter_batch(&self) {
+        self.batch_depth.set(self.batch_depth.get() + 1);
+    }
 
-  fn exit_batch(&self) {
-    self.batch_depth.set(self.batch_depth.get() - 1);
-  }
+    fn exit_batch(&self) {
+        self.batch_depth.set(self.batch_depth.get() - 1);
+    }
 }
 
 impl Runtime {
-  pub fn batch<TResult>(action: impl FnOnce() -> TResult) -> TResult {
-    RUNTIME.with(|runtime| runtime.scheduler.enter_batch());
-    let result = {
-      let _batch = defer(|| RUNTIME.with(|runtime| runtime.scheduler.exit_batch()));
-      action()
-    };
-    Self::flush_effects();
-    result
-  }
-
-  pub fn flush_effects() {
-    if !RUNTIME.with(|runtime| runtime.scheduler.start_flush()) {
-      return;
+    pub fn batch<TResult>(action: impl FnOnce() -> TResult) -> TResult {
+        RUNTIME.with(|runtime| runtime.scheduler.enter_batch());
+        let result = {
+            let _batch = defer(|| RUNTIME.with(|runtime| runtime.scheduler.exit_batch()));
+            action()
+        };
+        Self::flush_effects();
+        result
     }
-    let _flushing = defer(|| RUNTIME.with(|runtime| runtime.scheduler.end_flush()));
-    Self::run_passes();
-  }
 
-  #[cfg(test)]
-  pub fn collect_pending_effects() -> usize {
-    Self::collect_pending();
-    RUNTIME.with(|runtime| runtime.scheduler.pending.borrow().len())
-  }
+    pub fn flush_effects() {
+        if !RUNTIME.with(|runtime| runtime.scheduler.start_flush()) {
+            return;
+        }
+        let _flushing = defer(|| RUNTIME.with(|runtime| runtime.scheduler.end_flush()));
+        Self::run_passes();
+    }
 
-  fn run_passes() {
-    for _ in 0..MAX_FLUSH_PASSES {
-      Self::collect_pending();
-      if !RUNTIME.with(|runtime| runtime.scheduler.has_pending()) {
-        return;
-      }
-      let mut cursor = None;
-      while let Some((seq, effect)) = RUNTIME.with(|runtime| runtime.scheduler.take_pending_after(cursor)) {
-        cursor = Some(seq);
-        Self::refresh(effect);
+    #[cfg(test)]
+    pub fn collect_pending_effects() -> usize {
         Self::collect_pending();
-      }
+        RUNTIME.with(|runtime| runtime.scheduler.pending.borrow().len())
     }
-    panic!("effects did not settle after {MAX_FLUSH_PASSES} passes; two effects probably write each other's inputs");
-  }
 
-  fn collect_pending() {
-    RUNTIME.with(|runtime| {
-      let written = runtime.tracker.take_writes().into_iter().map(Node::from);
-      for (seq, effect) in runtime.nodes.reached_effects(written) {
-        runtime.scheduler.add_pending(seq, effect);
-      }
-    });
-  }
+    fn run_passes() {
+        for _ in 0..MAX_FLUSH_PASSES {
+            Self::collect_pending();
+            if !RUNTIME.with(|runtime| runtime.scheduler.has_pending()) {
+                return;
+            }
+            let mut cursor = None;
+            while let Some((seq, effect)) =
+                RUNTIME.with(|runtime| runtime.scheduler.take_pending_after(cursor))
+            {
+                cursor = Some(seq);
+                Self::refresh(effect);
+                Self::collect_pending();
+            }
+        }
+        panic!(
+            "effects did not settle after {MAX_FLUSH_PASSES} passes; two effects probably write each other's inputs"
+        );
+    }
+
+    fn collect_pending() {
+        RUNTIME.with(|runtime| {
+            let written = runtime.tracker.take_writes().into_iter().map(Node::from);
+            for (seq, effect) in runtime.nodes.reached_effects(written) {
+                runtime.scheduler.add_pending(seq, effect);
+            }
+        });
+    }
 }

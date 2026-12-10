@@ -46,24 +46,33 @@
 //!
 //! /// The root's content: each text's `text`, or `<Name>` for a child element.
 //! fn content(xaml: &str) -> Vec<String> {
-//!   let mut sources = SourceMap::new();
-//!   let file = sources.add("view.xaml", xaml.replace("<Root", r#"<Root xmlns="https://artic.rs/ui""#));
-//!   let XamlNode::Object { members, .. } = parse(&sources, file).expect("valid XAML").root else {
-//!     unreachable!()
-//!   };
-//!   let content = members.into_iter().find(|member| member.key == MemberKey::Content).expect("content");
-//!   let show = |node| match node {
-//!     XamlNode::Value { text, .. } => text,
-//!     XamlNode::Object { ty, .. } => format!("<{}>", ty.name),
-//!     XamlNode::MarkupExtension { .. } => unreachable!(),
-//!   };
-//!   content.value.into_iter().map(show).collect()
+//!     let mut sources = SourceMap::new();
+//!     let file =
+//!         sources.add("view.xaml", xaml.replace("<Root", r#"<Root xmlns="https://artic.rs/ui""#));
+//!     let XamlNode::Object { members, .. } =
+//!         parse(&sources, file).expect("valid XAML").root
+//!     else {
+//!         unreachable!()
+//!     };
+//!     let content = members
+//!         .into_iter()
+//!         .find(|member| member.key == MemberKey::Content)
+//!         .expect("content");
+//!     let show = |node| match node {
+//!         XamlNode::Value { text, .. } => text,
+//!         XamlNode::Object { ty, .. } => format!("<{}>", ty.name),
+//!         XamlNode::MarkupExtension { .. } => unreachable!(),
+//!     };
+//!     content.value.into_iter().map(show).collect()
 //! }
 //!
 //! // Trimmed at the tags, runs collapsed.
 //! assert_eq!(content("<Root>\n    Hello \t world\n</Root>"), ["Hello world"]);
 //! // Text beside a child keeps that space.
-//! assert_eq!(content("<Root>\n  Hello <Bold>world</Bold> !\n</Root>"), ["Hello ", "<Bold>", " !"]);
+//! assert_eq!(
+//!     content("<Root>\n  Hello <Bold>world</Bold> !\n</Root>"),
+//!     ["Hello ", "<Bold>", " !"]
+//! );
 //! // Indentation between elements is empty.
 //! assert_eq!(content("<Root>\n  <A/>\n  <B/>\n</Root>"), ["", "<A>", "", "<B>", ""]);
 //! // `xml:space="preserve"` keeps text as written.

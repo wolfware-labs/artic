@@ -21,6 +21,6 @@ pub use rust_expr::RustExpr;
 /// [`RustExpr::type_path`] and `env!("CARGO_CRATE_NAME")`, and standard types in full with
 /// [`RustExpr::raw`].
 pub trait ToRust {
-  /// Writes an expression that evaluates to this value.
-  fn to_rust(&self, out: &mut RustExpr);
+    /// Writes an expression that evaluates to this value.
+    fn to_rust(&self, out: &mut RustExpr);
 }

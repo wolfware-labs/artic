@@ -10,46 +10,46 @@ use std::str::FromStr;
 pub struct Classes(Vec<String>);
 
 impl Classes {
-  /// Whether `class` is among them.
-  #[must_use]
-  pub fn contains(&self, class: &str) -> bool {
-    self.0.iter().any(|name| name == class)
-  }
+    /// Whether `class` is among them.
+    #[must_use]
+    pub fn contains(&self, class: &str) -> bool {
+        self.0.iter().any(|name| name == class)
+    }
 }
 
 impl FromStr for Classes {
-  type Err = Infallible;
+    type Err = Infallible;
 
-  /// Splits `text` at whitespace; any text is valid.
-  fn from_str(text: &str) -> Result<Self, Self::Err> {
-    Ok(Self(text.split_whitespace().map(str::to_owned).collect()))
-  }
+    /// Splits `text` at whitespace; any text is valid.
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        Ok(Self(text.split_whitespace().map(str::to_owned).collect()))
+    }
 }
 
 impl<const N: usize> From<[&str; N]> for Classes {
-  /// Each item split at whitespace, as `FromStr` splits the text.
-  fn from(names: [&str; N]) -> Self {
-    Self(
-      names
-        .iter()
-        .flat_map(|names| names.split_whitespace())
-        .map(str::to_owned)
-        .collect(),
-    )
-  }
+    /// Each item split at whitespace, as `FromStr` splits the text.
+    fn from(names: [&str; N]) -> Self {
+        Self(
+            names
+                .iter()
+                .flat_map(|names| names.split_whitespace())
+                .map(str::to_owned)
+                .collect(),
+        )
+    }
 }
 
 impl ToRust for Classes {
-  /// Writes `Classes::from([...])` with each name, or `Classes::default()` when there are none.
-  fn to_rust(&self, out: &mut RustExpr) {
-    if self.0.is_empty() {
-      out.type_path(env!("CARGO_CRATE_NAME"), "Classes::default()");
-      return;
+    /// Writes `Classes::from([...])` with each name, or `Classes::default()` when there are none.
+    fn to_rust(&self, out: &mut RustExpr) {
+        if self.0.is_empty() {
+            out.type_path(env!("CARGO_CRATE_NAME"), "Classes::default()");
+            return;
+        }
+        out.type_path(env!("CARGO_CRATE_NAME"), "Classes::from([");
+        out.list(&self.0, |out, name| out.str(name));
+        out.raw("])");
     }
-    out.type_path(env!("CARGO_CRATE_NAME"), "Classes::from([");
-    out.list(&self.0, |out, name| out.str(name));
-    out.raw("])");
-  }
 }
 
 artic_core::text_value!(Classes);

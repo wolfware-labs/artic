@@ -1,5 +1,5 @@
 error: a property group holds only `Property` fields
- --> tests/ui/group_with_event.rs:7:12
+ --> tests/ui/group_with_event.rs:7:14
   |
-7 |   clicked: Event<()>,
-  |            ^^^^^^^^^
+7 |     clicked: Event<()>,
+  |              ^^^^^^^^^

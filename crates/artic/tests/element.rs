@@ -14,8 +14,12 @@ impl ElementImpl for Spacer {}
 // Spacer, with the facade as its crate root, is found in the cast table.
 #[test]
 fn facade_element_is_registered() {
-  let mut tree = UiTree::new();
-  let node = tree.alloc(Box::new(Spacer::default()));
+    let mut tree = UiTree::new();
+    let node = tree.alloc(Box::new(Spacer::default()));
 
-  assert!(ElementTypes::from_link_time().element(tree.get(node).unwrap()).is_some());
+    assert!(
+        ElementTypes::from_link_time()
+            .element(tree.get(node).unwrap())
+            .is_some()
+    );
 }

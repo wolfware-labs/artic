@@ -7,9 +7,9 @@
 pub use artic_xaml::namespaces::NamespaceMap;
 #[cfg(feature = "xaml-runtime")]
 use {
-  crate::view::{Diagnostics, LoadedView, RegistryError, SourceId, SourceMap},
-  artic_core::tree::UiTree,
-  artic_registry::Registry,
+    crate::view::{Diagnostics, LoadedView, RegistryError, SourceId, SourceMap},
+    artic_core::tree::UiTree,
+    artic_registry::Registry,
 };
 
 /// XAML as a UI language, which [`compile_dir`] compiles with.
@@ -33,28 +33,38 @@ pub use artic_xaml_lang::Xaml;
 /// the app's package itself:
 ///
 /// ```no_run
-/// use artic::view::{compile_dir, crate_paths};
+/// use artic::view::{Extension, compile_dir, crate_paths};
 /// use artic::xaml::{Xaml, namespaces};
 ///
 /// let mut paths = crate_paths();
-/// for (krate, module) in [("artic_controls", "controls"), ("artic_core", "core"), ("artic_element", "element"),
-///   ("artic_layout", "layout"), ("artic_render", "render")] {
-///   paths.path(krate, &format!("::ui::{module}"));
+/// for (krate, module) in [
+///     ("artic_controls", "controls"),
+///     ("artic_core", "core"),
+///     ("artic_element", "element"),
+///     ("artic_layout", "layout"),
+///     ("artic_render", "render"),
+/// ] {
+///     paths.path(krate, &format!("::ui::{module}"));
 /// }
+/// const XAML: Extension = Extension::new(Xaml::EXTENSION);
 /// let xaml = Xaml::new(namespaces()).with_app_crate(env!("CARGO_PKG_NAME"));
-/// compile_dir("src/views", &xaml, &paths).unwrap_or_else(|error| error.exit());
+/// compile_dir("src/views", XAML, &xaml, &paths).unwrap_or_else(|error| error.exit());
 /// ```
 ///
 /// # Errors
 ///
 /// As [`crate::view::compile_dir`].
 #[cfg(feature = "xaml-compiler")]
-pub fn compile_dir(dir: impl AsRef<std::path::Path>, namespaces: &NamespaceMap) -> Result<(), crate::view::CompileError> {
-  let mut xaml = Xaml::new(namespaces.clone());
-  if let Ok(app) = std::env::var("CARGO_PKG_NAME") {
-    xaml = xaml.with_app_crate(&app);
-  }
-  crate::view::compile_dir(dir, &xaml, &crate::view::crate_paths())
+pub fn compile_dir(
+    dir: impl AsRef<std::path::Path>,
+    namespaces: &NamespaceMap,
+) -> Result<(), crate::view::CompileError> {
+    let mut xaml = Xaml::new(namespaces.clone());
+    if let Ok(app) = std::env::var("CARGO_PKG_NAME") {
+        xaml = xaml.with_app_crate(&app);
+    }
+    const XAML: crate::view::Extension = crate::view::Extension::new(Xaml::EXTENSION);
+    crate::view::compile_dir(dir, XAML, &xaml, &crate::view::crate_paths())
 }
 
 /// Loads XAML views into a tree at run time, as a compiled view builds them: each element created
@@ -75,61 +85,75 @@ pub fn compile_dir(dir: impl AsRef<std::path::Path>, namespaces: &NamespaceMap) 
 /// let loader = Loader::new(namespaces())?;
 /// let mut sources = SourceMap::new();
 /// let text = r#"<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup" Padding="8">
-///   <TextBlock x:Name="title" Text="Welcome"/>
+///     <TextBlock x:Name="title" Text="Welcome"/>
 /// </Border>"#;
 /// let file = sources.add("card.xaml", text);
 /// let mut tree = UiTree::new();
-/// let view = loader.load(&mut tree, &sources, file).map_err(|diagnostics| diagnostics.render(&sources))?;
+/// let view = loader
+///     .load(&mut tree, &sources, file)
+///     .map_err(|diagnostics| diagnostics.render(&sources))?;
 /// assert!(tree.get_as::<Border>(view.root).is_some());
 /// let title = view.names.get("title").ok_or("the title")?;
-/// assert_eq!(tree.get_as::<TextBlock>(title).map(|block| block.text.get()), Some("Welcome".to_owned()));
+/// assert_eq!(
+///     tree.get_as::<TextBlock>(title).map(|block| block.text.get()),
+///     Some("Welcome".to_owned())
+/// );
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[cfg(feature = "xaml-runtime")]
 #[derive(Debug)]
 pub struct Loader {
-  registry: Registry,
-  xaml: artic_xaml_lang::Xaml,
+    registry: Registry,
+    xaml: artic_xaml_lang::Xaml,
 }
 
 #[cfg(feature = "xaml-runtime")]
 impl Loader {
-  /// A loader over the types linked into the app, reading the URIs of `namespaces`, such as
-  /// [`namespaces()`] with the app's own aliases.
-  ///
-  /// # Errors
-  ///
-  /// Returns the types two linked crates register under one name, as
-  /// [`Registry::from_link_time`] does.
-  pub fn new(namespaces: NamespaceMap) -> Result<Loader, RegistryError> {
-    Ok(Loader {
-      registry: Registry::from_link_time()?,
-      xaml: artic_xaml_lang::Xaml::new(namespaces),
-    })
-  }
+    /// A loader over the types linked into the app, reading the URIs of `namespaces`, such as
+    /// [`namespaces()`] with the app's own aliases.
+    ///
+    /// # Errors
+    ///
+    /// Returns the types two linked crates register under one name, as
+    /// [`Registry::from_link_time`] does.
+    pub fn new(namespaces: NamespaceMap) -> Result<Loader, RegistryError> {
+        Ok(Loader {
+            registry: Registry::from_link_time()?,
+            xaml: artic_xaml_lang::Xaml::new(namespaces),
+        })
+    }
 
-  /// Loads the XAML file `file` of `sources` into `tree` and returns the loaded view: its root,
-  /// the node of each name it writes with `x:Name`, and its code type. A view with a code type
-  /// (`x:Class`) builds it at the root in the root element's place, from the named nodes, as its
-  /// compiled `create` does; the code type's crate must be linked into the app.
-  ///
-  /// # Errors
-  ///
-  /// Returns every problem the view has, in source order, which render against `sources` as
-  /// `file:line:col`, a code type that isn't linked into the app and an `x:Class` naming a type that
-  /// isn't a view's code type among them, and each `x:Name` the code type's compiled view has that
-  /// this file no longer writes, or writes on another type. When the code type isn't built, after
-  /// its own error or an earlier one, the root element's attributes are still checked against its
-  /// own type. `tree` then holds no node this call created.
-  pub fn load(&self, tree: &mut UiTree, sources: &SourceMap, file: SourceId) -> Result<LoadedView, Diagnostics> {
-    self.check(sources, file).build(tree)
-  }
+    /// Loads the XAML file `file` of `sources` into `tree` and returns the loaded view: its root,
+    /// the node of each name it writes with `x:Name`, and its code type. A view with a code type
+    /// (`x:Class`) builds it at the root in the root element's place, from the named nodes, as its
+    /// compiled `create` does; the code type's crate must be linked into the app.
+    ///
+    /// # Errors
+    ///
+    /// Returns every problem the view has, in source order, which render against `sources` as
+    /// `file:line:col`, a code type that isn't linked into the app and an `x:Class` naming a type
+    /// that isn't a view's code type among them, and each `x:Name` the code type's compiled view
+    /// has that this file no longer writes, or writes on another type. When the code type isn't
+    /// built, after its own error or an earlier one, the root element's attributes are still
+    /// checked against its own type. `tree` then holds no node this call created.
+    pub fn load(
+        &self,
+        tree: &mut UiTree,
+        sources: &SourceMap,
+        file: SourceId,
+    ) -> Result<LoadedView, Diagnostics> {
+        self.check(sources, file).build(tree)
+    }
 
-  /// Reads and checks the XAML file `file` of `sources` once, for its code type and then its build,
-  /// which [`Loader::load`] makes in one call.
-  pub(crate) fn check(&self, sources: &SourceMap, file: SourceId) -> artic_view_loader::Checked<'_> {
-    artic_view_loader::check(sources, file, &self.xaml, &self.registry)
-  }
+    /// Reads and checks the XAML file `file` of `sources` once, for its code type and then its
+    /// build, which [`Loader::load`] makes in one call.
+    pub(crate) fn check(
+        &self,
+        sources: &SourceMap,
+        file: SourceId,
+    ) -> artic_view_loader::Checked<'_> {
+        artic_view_loader::check(sources, file, &self.xaml, &self.registry)
+    }
 }
 
 #[cfg(feature = "xaml-hot-reload")]
@@ -148,12 +172,16 @@ pub use reload::{HotReload, Reload};
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __hot_reload {
-  ($namespaces:expr, $on_reload:expr $(,)?) => {{
-    #[cfg(debug_assertions)]
-    $crate::xaml::HotReload::start($namespaces, ::core::option_env!("ARTIC_VIEWS_DIR"), $on_reload);
-    #[cfg(not(debug_assertions))]
-    let _ = $namespaces;
-  }};
+    ($namespaces:expr, $on_reload:expr $(,)?) => {{
+        #[cfg(debug_assertions)]
+        $crate::xaml::HotReload::start(
+            $namespaces,
+            ::core::option_env!("ARTIC_VIEWS_DIR"),
+            $on_reload,
+        );
+        #[cfg(not(debug_assertions))]
+        let _ = $namespaces;
+    }};
 }
 
 /// `hot_reload!` without the `xaml-hot-reload` feature: evaluates `namespaces` only.
@@ -161,9 +189,9 @@ macro_rules! __hot_reload {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __hot_reload {
-  ($namespaces:expr, $on_reload:expr $(,)?) => {{
-    let _ = $namespaces;
-  }};
+    ($namespaces:expr, $on_reload:expr $(,)?) => {{
+        let _ = $namespaces;
+    }};
 }
 
 /// Starts view hot reload: `hot_reload!(namespaces, on_reload)` watches the views folder the app's
@@ -195,12 +223,12 @@ macro_rules! __hot_reload {
 /// use artic::xaml::{hot_reload, namespaces};
 ///
 /// let app = artic::App::new(|tree| {
-///   hot_reload!(namespaces(), |tree, reload| {
-///     if let Ok(view) = reload.result {
-///       tree.free(view.root);
-///     }
-///   });
-///   artic::element::Application::new().build(tree)
+///     hot_reload!(namespaces(), |tree, reload| {
+///         if let Ok(view) = reload.result {
+///             tree.free(view.root);
+///         }
+///     });
+///     artic::element::Application::new().build(tree)
 /// });
 /// # drop(app);
 /// ```
@@ -217,47 +245,46 @@ pub use artic_xaml::namespaces::ARTIC_UI;
 /// A map holding artic's URI, standing for the artic crates that define UI types.
 #[must_use]
 pub fn namespaces() -> NamespaceMap {
-  let mut map = NamespaceMap::new();
-  map.alias(ARTIC_UI, &["artic_element", "artic_controls"]);
-  map
+    let mut map = NamespaceMap::new();
+    map.alias(ARTIC_UI, &["artic_element", "artic_controls"]);
+    map
 }
 
 #[cfg(test)]
 mod tests {
-  use super::*;
+    use super::*;
 
-  // Each crate artic's URI names is the namespace of a real UI type, so renaming or splitting a
-  // crate can't leave the map pointing at nothing.
-  #[test]
-  fn artic_uri_names_real_namespaces() {
-    use artic_registry::UiType;
+    // Each crate artic's URI names is the namespace of a real UI type, so renaming or splitting a
+    // crate can't leave the map pointing at nothing.
+    #[test]
+    fn artic_uri_names_real_namespaces() {
+        use artic_registry::UiType;
 
-    let map = namespaces();
-    let crates = map.crates(ARTIC_UI).expect("artic's URI");
+        let map = namespaces();
+        let crates = map.crates(ARTIC_UI).expect("artic's URI");
 
-    assert!(
-      crates
-        .iter()
-        .any(|name| name == <artic_controls::Border as UiType>::TYPE_INFO.namespace())
-    );
-    assert!(
-      crates
-        .iter()
-        .any(|name| name == <artic_element::Surface as UiType>::TYPE_INFO.namespace())
-    );
-  }
+        assert!(
+            crates
+                .iter()
+                .any(|name| name == <artic_controls::Border as UiType>::TYPE_INFO.namespace())
+        );
+        assert!(
+            crates
+                .iter()
+                .any(|name| name == <artic_element::Surface as UiType>::TYPE_INFO.namespace())
+        );
+    }
 
-  // artic's URI stands for the crates that define its UI types, the same each time.
-  #[test]
-  fn facade_maps_the_artic_uri() {
-    let map = namespaces();
+    // artic's URI stands for the crates that define its UI types, the same each time.
+    #[test]
+    fn facade_maps_the_artic_uri() {
+        let map = namespaces();
 
-    assert_eq!(
-      map
-        .crates(ARTIC_UI)
-        .map(|crates| crates.iter().map(String::as_str).collect::<Vec<_>>()),
-      Some(vec!["artic_element", "artic_controls"])
-    );
-    assert_eq!(namespaces(), map);
-  }
+        assert_eq!(
+            map.crates(ARTIC_UI)
+                .map(|crates| crates.iter().map(String::as_str).collect::<Vec<_>>()),
+            Some(vec!["artic_element", "artic_controls"])
+        );
+        assert_eq!(namespaces(), map);
+    }
 }

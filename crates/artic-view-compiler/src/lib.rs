@@ -30,14 +30,15 @@
 //! ```
 //!
 //! Read up from the line rustc names to the nearest such comment, and open the view at that line
-//! and column. Cargo prints `$OUT_DIR` in full, under `target/<profile>/build/<package>-<hash>/out`.
+//! and column. Cargo prints `$OUT_DIR` in full, under
+//! `target/<profile>/build/<package>-<hash>/out`.
 
 mod dir;
 mod emit;
 mod lower;
 mod paths;
 
-pub use dir::{CompileError, compile_dir, compile_into};
+pub use dir::{CompileError, Extension, compile_dir, compile_into};
 pub use paths::CratePaths;
 
 use artic_diagnostics::{Diagnostics, SourceId, SourceMap};
@@ -56,24 +57,24 @@ use artic_view::Language;
 /// as a document, every unknown type or property, every literal its type refuses and every
 /// construct the compiler doesn't support yet.
 pub fn compile_str(
-  sources: &SourceMap,
-  file: SourceId,
-  language: &(impl Language + ?Sized),
-  registry: &Registry,
-  paths: &CratePaths,
+    sources: &SourceMap,
+    file: SourceId,
+    language: &(impl Language + ?Sized),
+    registry: &Registry,
+    paths: &CratePaths,
 ) -> Result<String, Diagnostics> {
-  let (document, mut diagnostics) = language.read(sources, file, registry);
-  let Some(document) = document else {
+    let (document, mut diagnostics) = language.read(sources, file, registry);
+    let Some(document) = document else {
+        diagnostics.sort_by_start();
+        return Err(diagnostics);
+    };
+    let (view, checked) = artic_view::check(&document);
+    let (view, lowered) = lower::lower(&view, paths, &language.crates());
+    diagnostics.extend(checked);
+    diagnostics.extend(lowered);
     diagnostics.sort_by_start();
-    return Err(diagnostics);
-  };
-  let (view, checked) = artic_view::check(&document);
-  let (view, lowered) = lower::lower(&view, paths, &language.crates());
-  diagnostics.extend(checked);
-  diagnostics.extend(lowered);
-  diagnostics.sort_by_start();
-  match view {
-    Some(view) if !diagnostics.has_errors() => Ok(emit::emit(&view, sources.get(file))),
-    _ => Err(diagnostics),
-  }
+    match view {
+        Some(view) if !diagnostics.has_errors() => Ok(emit::emit(&view, sources.get(file))),
+        _ => Err(diagnostics),
+    }
 }

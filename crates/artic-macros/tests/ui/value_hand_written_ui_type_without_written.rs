@@ -9,17 +9,17 @@ struct Telemetry;
 static TELEMETRY: TypeInfo = TypeInfo::node("Telemetry", "telemetry::Telemetry", |_| false);
 
 impl UiType for Telemetry {
-  const TYPE_INFO: &'static TypeInfo = &TELEMETRY;
+    const TYPE_INFO: &'static TypeInfo = &TELEMETRY;
 }
 
 impl Object for Telemetry {
-  fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
 }
 
 #[derive(Debug, UiType)]
 struct Gauge {
-  #[ui]
-  reading: Property<Telemetry>,
+    #[ui]
+    reading: Property<Telemetry>,
 }
 
 fn main() {}

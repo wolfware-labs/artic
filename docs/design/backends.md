@@ -39,16 +39,16 @@ Every target provides four things:
 
 ```rust,ignore
 pub trait Host {
-  /// Why the host's loop can fail.
-  type Error: std::error::Error + Send + Sync + 'static;
+    /// Why the host's loop can fail.
+    type Error: std::error::Error + Send + Sync + 'static;
 
-  /// What kind of target the host offers, checked against the renderer before the loop starts.
-  fn targets(&self) -> TargetKind;
+    /// What kind of target the host offers, checked against the renderer before the loop starts.
+    fn targets(&self) -> TargetKind;
 
-  /// Runs the loop, reporting surfaces, events and frame times to `app` until it quits, and returns
-  /// the host's own failure. A host whose loop can't block (a browser) installs its callbacks and
-  /// returns `Ok(())` at once.
-  fn run(self, app: impl AppHandler + 'static) -> Result<(), Self::Error>;
+    /// Runs the loop, reporting surfaces, events and frame times to `app` until it quits, and
+    /// returns the host's own failure. A host whose loop can't block (a browser) installs its
+    /// callbacks and returns `Ok(())` at once.
+    fn run(self, app: impl AppHandler + 'static) -> Result<(), Self::Error>;
 }
 ```
 
@@ -88,15 +88,15 @@ A host offers each surface as a `Target`, split by how a renderer gets pixels on
 
 ```rust,ignore
 pub enum Target<'a> {
-  /// Native handles (`raw-window-handle`): OS windows, DRM/GBM screens, browser canvases. The
-  /// renderer creates its swapchain from them and presents. The host lends their owner as an `Arc`:
-  /// a swapchain may clone it and outlive a frame, and must drop it on `surface_lost`.
-  Handles(&'a Arc<dyn RawHandles>),
-  /// A CPU pixel buffer (data, stride, format; the size is the surface's): framebuffers, offscreen
-  /// tests, `putImageData`. The renderer fills it; the host presents it.
-  Pixels(PixelBuffer<'a>),
-  /// Anything else, for a host and renderer from one adapter crate that agree on the type.
-  Custom(&'a mut dyn Any),
+    /// Native handles (`raw-window-handle`): OS windows, DRM/GBM screens, browser canvases. The
+    /// renderer creates its swapchain from them and presents. The host lends their owner as an
+    /// `Arc`: a swapchain may clone it and outlive a frame, and must drop it on `surface_lost`.
+    Handles(&'a Arc<dyn RawHandles>),
+    /// A CPU pixel buffer (data, stride, format; the size is the surface's): framebuffers,
+    /// offscreen tests, `putImageData`. The renderer fills it; the host presents it.
+    Pixels(PixelBuffer<'a>),
+    /// Anything else, for a host and renderer from one adapter crate that agree on the type.
+    Custom(&'a mut dyn Any),
 }
 ```
 
@@ -110,22 +110,22 @@ pub enum Target<'a> {
 
 ```rust,ignore
 pub trait Renderer {
-  /// Whether it can draw on targets of `kind`; `artic::run` asks before the host starts.
-  fn accepts(&self, kind: TargetKind) -> bool;
+    /// Whether it can draw on targets of `kind`; `artic::run` asks before the host starts.
+    fn accepts(&self, kind: TargetKind) -> bool;
 
-  /// Draws `scene` on `surface`.
-  fn render(&mut self, scene: &Scene, surface: SurfaceView<'_>) -> Result<(), RenderError>;
+    /// Draws `scene` on `surface`.
+    fn render(&mut self, scene: &Scene, surface: SurfaceView<'_>) -> Result<(), RenderError>;
 
-  /// Releases what the renderer holds for a surface that's gone, such as its swapchain.
-  fn surface_lost(&mut self, surface: SurfaceId) {}
+    /// Releases what the renderer holds for a surface that's gone, such as its swapchain.
+    fn surface_lost(&mut self, surface: SurfaceId) {}
 }
 
 /// One surface to draw on this frame.
 pub struct SurfaceView<'a> {
-  pub id: SurfaceId,        // which surface: a renderer keeps a swapchain per surface
-  pub size: PhysicalSize,   // in device pixels: a swapchain needs it, and handles don't carry it
-  pub scale: f32,           // device pixels per logical unit
-  pub target: Target<'a>,
+    pub id: SurfaceId,        // which surface: a renderer keeps a swapchain per surface
+    pub size: PhysicalSize,   // in device pixels: a swapchain needs it, and handles don't carry it
+    pub scale: f32,           // device pixels per logical unit
+    pub target: Target<'a>,
 }
 ```
 
@@ -176,14 +176,14 @@ pub fn app() -> artic::App { /* … */ }
 
 // launchers/desktop/src/main.rs
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-  artic::run(artic_winit::Host::new()?, artic_vello::Renderer::new()?, my_app::app())?;
-  Ok(())
+    artic::run(artic_winit::Host::new()?, artic_vello::Renderer::new()?, my_app::app())?;
+    Ok(())
 }
 
 // launchers/pi/src/main.rs
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-  artic::run(artic_fbdev::Host::new()?, artic_tiny_skia::Renderer::new()?, my_app::app())?;
-  Ok(())
+    artic::run(artic_fbdev::Host::new()?, artic_tiny_skia::Renderer::new()?, my_app::app())?;
+    Ok(())
 }
 ```
 

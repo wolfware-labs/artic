@@ -6,14 +6,14 @@ use artic_macros::UiType;
 struct Telemetry;
 
 impl Written for Telemetry {
-  type As = AsChild;
-  type FromObject = RefusesObject;
+    type As = AsChild;
+    type FromObject = RefusesObject;
 }
 
 #[derive(Debug, UiType)]
 struct Gauge {
-  #[ui]
-  reading: Property<Telemetry>,
+    #[ui]
+    reading: Property<Telemetry>,
 }
 
 fn main() {}

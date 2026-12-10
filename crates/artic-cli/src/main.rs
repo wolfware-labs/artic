@@ -16,5 +16,5 @@ No commands are implemented yet.
 ";
 
 fn main() {
-  print!("{USAGE}");
+    print!("{USAGE}");
 }

@@ -18,73 +18,76 @@ type AfterDrain = Box<dyn FnMut(&mut UiTree)>;
 /// updates and animations, plug into the frame here.
 #[derive(Default)]
 pub struct Hooks {
-  pub(crate) before_layout: Vec<BeforeLayout>,
-  pub(crate) after_present: Vec<AfterPresent>,
-  pub(crate) wants_frame: Vec<WantsFrame>,
-  pub(crate) on_error: Vec<OnError>,
-  pub(crate) after_drain: Vec<AfterDrain>,
+    pub(crate) before_layout: Vec<BeforeLayout>,
+    pub(crate) after_present: Vec<AfterPresent>,
+    pub(crate) wants_frame: Vec<WantsFrame>,
+    pub(crate) on_error: Vec<OnError>,
+    pub(crate) after_drain: Vec<AfterDrain>,
 }
 
 impl Hooks {
-  /// Runs `hook` before each frame's layout, with the surface's root, its `SurfaceInfo` and the
-  /// frame's time. Its writes land in the same frame.
-  pub fn before_layout(&mut self, hook: impl FnMut(&mut UiTree, NodeId, &SurfaceInfo, Duration) + 'static) {
-    self.before_layout.push(Box::new(hook));
-  }
+    /// Runs `hook` before each frame's layout, with the surface's root, its `SurfaceInfo` and the
+    /// frame's time. Its writes land in the same frame.
+    pub fn before_layout(
+        &mut self,
+        hook: impl FnMut(&mut UiTree, NodeId, &SurfaceInfo, Duration) + 'static,
+    ) {
+        self.before_layout.push(Box::new(hook));
+    }
 
-  /// Runs `hook` after each frame is presented, with the surface's root and what the frame did. A
-  /// write it makes asks for one more frame.
-  pub fn after_present(&mut self, hook: impl FnMut(&UiTree, NodeId, &FrameStats) + 'static) {
-    self.after_present.push(Box::new(hook));
-  }
+    /// Runs `hook` after each frame is presented, with the surface's root and what the frame did. A
+    /// write it makes asks for one more frame.
+    pub fn after_present(&mut self, hook: impl FnMut(&UiTree, NodeId, &FrameStats) + 'static) {
+        self.after_present.push(Box::new(hook));
+    }
 
-  /// Asks `hook` after each frame whether the surface needs another, as a running animation does.
-  pub fn wants_frame(&mut self, hook: impl FnMut() -> bool + 'static) {
-    self.wants_frame.push(Box::new(hook));
-  }
+    /// Asks `hook` after each frame whether the surface needs another, as a running animation does.
+    pub fn wants_frame(&mut self, hook: impl FnMut() -> bool + 'static) {
+        self.wants_frame.push(Box::new(hook));
+    }
 
-  /// Runs `hook` when a frame fails to render. On a host whose `run` returns at once, such as a
-  /// browser's, this is how the app learns of it.
-  pub fn on_error(&mut self, hook: impl FnMut(&Error) + 'static) {
-    self.on_error.push(Box::new(hook));
-  }
+    /// Runs `hook` when a frame fails to render. On a host whose `run` returns at once, such as a
+    /// browser's, this is how the app learns of it.
+    pub fn on_error(&mut self, hook: impl FnMut(&Error) + 'static) {
+        self.on_error.push(Box::new(hook));
+    }
 
-  /// Runs `hook` at the end of every call from the host, frames included, once the tasks queued
-  /// before it have run, with the tree. Its writes ask for frames, and the tasks it posts run, in
-  /// the same call.
-  pub fn after_drain(&mut self, hook: impl FnMut(&mut UiTree) + 'static) {
-    self.after_drain.push(Box::new(hook));
-  }
+    /// Runs `hook` at the end of every call from the host, frames included, once the tasks queued
+    /// before it have run, with the tree. Its writes ask for frames, and the tasks it posts run, in
+    /// the same call.
+    pub fn after_drain(&mut self, hook: impl FnMut(&mut UiTree) + 'static) {
+        self.after_drain.push(Box::new(hook));
+    }
 }
 
 impl Debug for Hooks {
-  fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-    formatter
-      .debug_struct("Hooks")
-      .field("before_layout", &self.before_layout.len())
-      .field("after_present", &self.after_present.len())
-      .field("wants_frame", &self.wants_frame.len())
-      .field("on_error", &self.on_error.len())
-      .field("after_drain", &self.after_drain.len())
-      .finish()
-  }
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Hooks")
+            .field("before_layout", &self.before_layout.len())
+            .field("after_present", &self.after_present.len())
+            .field("wants_frame", &self.wants_frame.len())
+            .field("on_error", &self.on_error.len())
+            .field("after_drain", &self.after_drain.len())
+            .finish()
+    }
 }
 
 #[cfg(test)]
 mod tests {
-  use super::*;
+    use super::*;
 
-  // A hooks list prints how many closures each stage holds, not the closures.
-  #[test]
-  fn debug_counts_each_stage() {
-    let mut hooks = Hooks::default();
-    hooks.wants_frame(|| false);
-    hooks.after_drain(|_| {});
-    hooks.after_drain(|_| {});
+    // A hooks list prints how many closures each stage holds, not the closures.
+    #[test]
+    fn debug_counts_each_stage() {
+        let mut hooks = Hooks::default();
+        hooks.wants_frame(|| false);
+        hooks.after_drain(|_| {});
+        hooks.after_drain(|_| {});
 
-    assert_eq!(
-      format!("{hooks:?}"),
-      "Hooks { before_layout: 0, after_present: 0, wants_frame: 1, on_error: 0, after_drain: 2 }"
-    );
-  }
+        assert_eq!(
+            format!("{hooks:?}"),
+            "Hooks { before_layout: 0, after_present: 0, wants_frame: 1, on_error: 0, after_drain: 2 }"
+        );
+    }
 }

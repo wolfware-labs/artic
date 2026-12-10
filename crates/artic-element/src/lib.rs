@@ -36,7 +36,8 @@ pub use context::{AccessCx, EventCx, Handled, HitTestCx, HitTestResult, RenderCx
 pub use element::{Element, ElementImpl, ElementKind, HasState};
 pub use nodes::ElementNodes;
 pub use properties::{
-  Appearance, AppearanceMethods, Identity, IdentityMethods, Interaction, InteractionMethods, Layout, LayoutMethods,
+    Appearance, AppearanceMethods, Identity, IdentityMethods, Interaction, InteractionMethods,
+    Layout, LayoutMethods,
 };
 pub use surface::{Application, Chrome, Desktop, SizeToContent, Surface};
 pub use types::{ELEMENT_TYPES, ElementType, ElementTypes};
@@ -46,17 +47,18 @@ pub use visibility::{Cursor, Visibility};
 /// Not part of the stable API.
 #[doc(hidden)]
 pub mod __private {
-  pub use crate::create::create_view;
-  pub use crate::{
-    AccessCx, Appearance, Child, ELEMENT_TYPES, Element, ElementImpl, ElementKind, ElementType, EventCx, Handled, HasState,
-    HitTestCx, HitTestResult, Identity, Interaction, Layout, RenderCx, Visibility, element_type,
-  };
-  pub use accesskit;
-  pub use artic_core::input::InputEvent;
-  pub use artic_layout::geometry::{Point, Rect, Size};
-  pub use artic_layout::{ArrangeCx, Layoutable, MeasureCx};
-  pub use artic_macros::UiType;
-  pub use artic_registry::__private::*;
-  pub use artic_render::{Layers, SceneBuilder, Shape};
-  pub use linkme;
+    pub use crate::create::create_view;
+    pub use crate::{
+        AccessCx, Appearance, Child, ELEMENT_TYPES, Element, ElementImpl, ElementKind, ElementType,
+        EventCx, Handled, HasState, HitTestCx, HitTestResult, Identity, Interaction, Layout,
+        RenderCx, Visibility, element_type,
+    };
+    pub use accesskit;
+    pub use artic_core::input::InputEvent;
+    pub use artic_layout::geometry::{Point, Rect, Size};
+    pub use artic_layout::{ArrangeCx, Layoutable, MeasureCx};
+    pub use artic_macros::UiType;
+    pub use artic_registry::__private::*;
+    pub use artic_render::{Layers, SceneBuilder, Shape};
+    pub use linkme;
 }

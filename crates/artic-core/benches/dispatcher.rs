@@ -28,82 +28,94 @@ const BATCH: u64 = 100;
 
 /// Posts a batch of tasks that each bump `ran`, then runs them.
 fn post_batch(ran: &Arc<AtomicU64>) {
-  for _ in 0..BATCH {
-    let ran = Arc::clone(ran);
-    Dispatcher::post(move || {
-      ran.fetch_add(1, Ordering::Relaxed);
-    });
-  }
-  Dispatcher::run_pending();
+    for _ in 0..BATCH {
+        let ran = Arc::clone(ran);
+        Dispatcher::post(move || {
+            ran.fetch_add(1, Ordering::Relaxed);
+        });
+    }
+    Dispatcher::run_pending();
 }
 
 /// A batch of posted tasks run on the thread that owns them.
 fn post(c: &mut Criterion) {
-  let wakes = Arc::new(AtomicU64::new(0));
-  let hook_wakes = Arc::clone(&wakes);
-  let _hook = Dispatcher::set_wake(move || {
-    hook_wakes.fetch_add(1, Ordering::Relaxed);
-  })
-  .expect("no other hook is live");
-  let ran = Arc::new(AtomicU64::new(0));
-  post_batch(&ran);
-  assert_eq!(ran.load(Ordering::Relaxed), BATCH);
-  assert_eq!(wakes.load(Ordering::Relaxed), BATCH);
+    let wakes = Arc::new(AtomicU64::new(0));
+    let hook_wakes = Arc::clone(&wakes);
+    let _hook = Dispatcher::set_wake(move || {
+        hook_wakes.fetch_add(1, Ordering::Relaxed);
+    })
+    .expect("no other hook is live");
+    let ran = Arc::new(AtomicU64::new(0));
+    post_batch(&ran);
+    assert_eq!(ran.load(Ordering::Relaxed), BATCH);
+    assert_eq!(wakes.load(Ordering::Relaxed), BATCH);
 
-  let mut group = c.benchmark_group("dispatcher");
-  group.bench_function("post", |b| b.iter(|| post_batch(black_box(&ran))));
-  group.finish();
+    let mut group = c.benchmark_group("dispatcher");
+    group.bench_function("post", |b| b.iter(|| post_batch(black_box(&ran))));
+    group.finish();
 }
 
 /// Installs a hook holding `captures` and drops it.
 fn install_and_drop(captures: &Arc<AtomicU64>) {
-  let captures = Arc::clone(captures);
-  drop(
-    Dispatcher::set_wake(move || {
-      captures.fetch_add(1, Ordering::Relaxed);
-    })
-    .expect("no other hook is live"),
-  );
+    let captures = Arc::clone(captures);
+    drop(
+        Dispatcher::set_wake(move || {
+            captures.fetch_add(1, Ordering::Relaxed);
+        })
+        .expect("no other hook is live"),
+    );
 }
 
 /// A wake hook installed and dropped, as a runner does over its life.
 fn set_wake(c: &mut Criterion) {
-  let captures = Arc::new(AtomicU64::new(0));
-  install_and_drop(&captures);
-  assert_eq!(Arc::strong_count(&captures), 1);
+    let captures = Arc::new(AtomicU64::new(0));
+    install_and_drop(&captures);
+    assert_eq!(Arc::strong_count(&captures), 1);
 
-  let mut group = c.benchmark_group("dispatcher");
-  group.bench_function("set_wake", |b| b.iter(|| install_and_drop(black_box(&captures))));
-  group.finish();
+    let mut group = c.benchmark_group("dispatcher");
+    group.bench_function("set_wake", |b| {
+        b.iter(|| install_and_drop(black_box(&captures)))
+    });
+    group.finish();
 }
 
 /// Asks for a hook holding `captures` while another is live, which refuses it.
 fn ask_refused(captures: &Arc<AtomicU64>) {
-  let captures = Arc::clone(captures);
-  Dispatcher::set_wake(move || {
-    captures.fetch_add(1, Ordering::Relaxed);
-  })
-  .expect_err("another hook is live");
+    let captures = Arc::clone(captures);
+    Dispatcher::set_wake(move || {
+        captures.fetch_add(1, Ordering::Relaxed);
+    })
+    .expect_err("another hook is live");
 }
 
 /// A wake hook refused while another is live, as for an app run while another app's runner lives.
 fn set_wake_refused(c: &mut Criterion) {
-  let wakes = Arc::new(AtomicU64::new(0));
-  let hook_wakes = Arc::clone(&wakes);
-  let _live = Dispatcher::set_wake(move || {
-    hook_wakes.fetch_add(1, Ordering::Relaxed);
-  })
-  .expect("no other hook is live");
-  let captures = Arc::new(AtomicU64::new(0));
-  ask_refused(&captures);
-  assert_eq!(Arc::strong_count(&captures), 1, "the refused hook's captures were kept");
-  Dispatcher::post(|| {});
-  assert_eq!(wakes.load(Ordering::Relaxed), 1, "the live hook was replaced");
-  Dispatcher::run_pending();
+    let wakes = Arc::new(AtomicU64::new(0));
+    let hook_wakes = Arc::clone(&wakes);
+    let _live = Dispatcher::set_wake(move || {
+        hook_wakes.fetch_add(1, Ordering::Relaxed);
+    })
+    .expect("no other hook is live");
+    let captures = Arc::new(AtomicU64::new(0));
+    ask_refused(&captures);
+    assert_eq!(
+        Arc::strong_count(&captures),
+        1,
+        "the refused hook's captures were kept"
+    );
+    Dispatcher::post(|| {});
+    assert_eq!(
+        wakes.load(Ordering::Relaxed),
+        1,
+        "the live hook was replaced"
+    );
+    Dispatcher::run_pending();
 
-  let mut group = c.benchmark_group("dispatcher");
-  group.bench_function("set_wake_refused", |b| b.iter(|| ask_refused(black_box(&captures))));
-  group.finish();
+    let mut group = c.benchmark_group("dispatcher");
+    group.bench_function("set_wake_refused", |b| {
+        b.iter(|| ask_refused(black_box(&captures)))
+    });
+    group.finish();
 }
 
 criterion_group!(dispatcher, post, set_wake, set_wake_refused);

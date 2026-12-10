@@ -18,7 +18,10 @@ mod names;
 pub mod testing;
 pub mod unsupported;
 
-pub use check::{CheckedAttached, CheckedContent, CheckedElement, CheckedName, CheckedView, FieldVisibility, check};
+pub use check::{
+    CheckedAttached, CheckedContent, CheckedElement, CheckedName, CheckedView, FieldVisibility,
+    check,
+};
 pub use conversion::conversion_error;
 pub use document::Document;
 pub use language::Language;
