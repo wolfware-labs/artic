@@ -33,8 +33,8 @@ pub struct View {
     pub(super) r#type: Handle<::artic::controls::TextBlock>,
 }
 impl View {
-    /// Fills a `View` with the nodes `lookup` finds in `tree` by field name, or returns an error
-    /// for each field with no node, or with a node of another type.
+    /// Fills a `View` with the nodes `lookup` finds in `tree` by field name, or returns an
+    /// error for each field with no node, or with a node of another type.
     #[allow(dead_code, reason = "only a code type's macro reads it")]
     pub fn from_nodes(
         tree: &UiTree,
