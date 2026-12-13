@@ -32,7 +32,7 @@ use artic::xaml::testing::{
 use artic::xaml::testing::{make_unseen_subfolder, report_rescan};
 use artic::xaml::{HotReload, Reload, namespaces};
 use artic_platform::{AppHandler, Host, Waker};
-use artic_test::doubles::{Blank, Idle};
+use artic_test::doubles::{Blank, Idle, WakeDriven, WakeLoop};
 use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
 use artic_xaml_compiler_fixture_app::views::login::LoginView;
 use common::{COMPILED, login_status, status};
@@ -42,7 +42,6 @@ use std::cell::{Cell, RefCell};
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
 const LOGIN: &str = include_str!("../src/views/login.xaml");
@@ -1414,39 +1413,29 @@ impl Seen {
     }
 }
 
-/// Calls `app`'s `woken` every 10 ms, as a host whose waker ran would, until `done` holds or
-/// `limit` has passed.
-fn run_until(app: &mut dyn AppHandler, limit: Duration, done: impl Fn() -> bool) {
-    let deadline = Instant::now() + limit;
-    while !done() && Instant::now() < deadline {
-        app.woken(&mut Idle);
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
 /// Runs an app that watches `views` and, once hot reload runs, creates a login view and the
-/// fixture's app, which a reload swaps, with `on_reload` and `script` driving the loop.
+/// fixture's app, which a reload swaps, with `on_reload` and `script` driving the loop, which wakes
+/// the app only when the service's wake arrives.
 fn run_watching(
     views: &Path,
     on_reload: impl FnMut(&mut UiTree, &Reload) + 'static,
-    script: impl FnOnce(&mut dyn AppHandler, &RefCell<Vec<Seen>>) + 'static,
+    script: impl FnOnce(&mut WakeLoop<'_>, &RefCell<Vec<Seen>>) + 'static,
 ) {
     let _turn = wake_turn();
     let seen = Rc::new(RefCell::new(Vec::new()));
     let reported = Rc::clone(&seen);
     let mut on_reload = on_reload;
     let watched = views.to_path_buf();
-    run_app(
-        move |tree| {
-            HotReload::start(namespaces(), Some(&watched), move |tree, reload| {
-                on_reload(tree, &reload);
-                reported.borrow_mut().push(Seen::new(tree, &reload));
-            });
-            let _ = LoginView::create(tree);
-            let _ = FixtureApp::create(tree);
-        },
-        move |mut app| script(app.as_mut(), &seen),
-    );
+    let app = app_building(move |tree| {
+        HotReload::start(namespaces(), Some(&watched), move |tree, reload| {
+            on_reload(tree, &reload);
+            reported.borrow_mut().push(Seen::new(tree, &reload));
+        });
+        let _ = LoginView::create(tree);
+        let _ = FixtureApp::create(tree);
+    });
+    let host = WakeDriven::new(move |main| script(main, &seen));
+    artic::run(host, Blank, app).expect("the run ends");
 }
 
 /// Writes the login view five times in a burst with `write` while the UI thread's loop runs, and
@@ -1458,18 +1447,18 @@ fn reloads_what_was_written_last(write: fn(&Path, &str)) {
     run_watching(
         &views,
         |_, _| {},
-        move |app, seen| {
+        move |main, seen| {
             let writer = std::thread::spawn(move || {
                 for status in 1..=5 {
                     write_rapidly(&file, &login(&status.to_string()), 1, write);
                 }
             });
             let last = Ok(vec!["5".to_owned()]);
-            run_until(app, DEADLINE, || {
+            main.run_until(DEADLINE, || {
                 seen.borrow().last().is_some_and(|seen| seen.result == last)
             });
             writer.join().expect("the writes");
-            run_until(app, QUIET, || false);
+            main.run_until(QUIET, || false);
 
             let seen = seen.borrow();
             assert!(
@@ -1514,10 +1503,10 @@ fn a_folder_moved_in_reloads_every_view_under_it() {
     run_watching(
         &views,
         |_, _| {},
-        move |app, seen| {
+        move |main, seen| {
             std::fs::rename(&incoming, &moved).expect("the folder moved in");
-            run_until(app, DEADLINE, || seen.borrow().len() == 2);
-            run_until(app, QUIET, || false);
+            main.run_until(DEADLINE, || seen.borrow().len() == 2);
+            main.run_until(QUIET, || false);
 
             let mut seen: Vec<(String, Result<Vec<String>, String>)> = seen
                 .borrow()
@@ -1551,11 +1540,11 @@ fn removing_a_link_to_a_subfolder_keeps_it_watched() {
     run_watching(
         &views,
         |_, _| {},
-        move |app, seen| {
+        move |main, seen| {
             std::fs::remove_file(&link).expect("the link");
             std::thread::sleep(QUIET);
             save(&real.join("signin.xaml"), &login("1"));
-            run_until(app, DEADLINE, || !seen.borrow().is_empty());
+            main.run_until(DEADLINE, || !seen.borrow().is_empty());
 
             let seen = seen.borrow();
             assert_eq!(seen.len(), 1, "{seen:?}");
@@ -1577,12 +1566,12 @@ fn watching_the_folder_again_watches_a_subfolder_made_unseen() {
     run_watching(
         &views,
         |_, _| {},
-        move |app, seen| {
+        move |main, seen| {
             make_unseen_subfolder(&sub);
             report_rescan();
             reload_due(&mut UiTree::new());
             save(&sub.join("signin.xaml"), &login("1"));
-            run_until(app, DEADLINE, || !seen.borrow().is_empty());
+            main.run_until(DEADLINE, || !seen.borrow().is_empty());
 
             let seen = seen.borrow();
             assert_eq!(seen.len(), 1, "{seen:?}");
@@ -1614,12 +1603,12 @@ fn on_reload_may_restart_with_a_new_callback() {
                 let _ = LoginView::create(tree);
             }
         },
-        move |app, seen| {
+        move |main, seen| {
             write_rapidly(&file, &login("1"), 1, save);
-            run_until(app, DEADLINE, || !seen.borrow().is_empty());
+            main.run_until(DEADLINE, || !seen.borrow().is_empty());
             write_rapidly(&file, &login("2"), 1, save);
-            run_until(app, DEADLINE, || false);
-            run_until(app, QUIET, || false);
+            main.run_until(DEADLINE, || false);
+            main.run_until(QUIET, || false);
 
             assert_eq!(seen.borrow().len(), 1);
         },

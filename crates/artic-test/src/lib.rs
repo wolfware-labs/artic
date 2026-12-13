@@ -1,6 +1,7 @@
 //! Test utilities for artic: golden images, headless layout, shared scenes, the test text engine,
-//! and a renderer and a host context that do nothing. A headless host (`TestHost`, #101) and tree
-//! serialization (#60) are planned.
+//! a renderer and a host context that do nothing, and a windowless host whose loop wakes the app
+//! when its waker runs. A headless host (`TestHost`, #101) and tree serialization (#60) are
+//! planned.
 
 pub use artic_core::reactive::{LiveCounts, assert_no_reactive_leaks, live_counts};
 

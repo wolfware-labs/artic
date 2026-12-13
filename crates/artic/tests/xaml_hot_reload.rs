@@ -18,24 +18,22 @@ use artic::core::dispatcher::{Dispatcher, WakeHook};
 use artic::core::testing::{rerun, run_child, wake_turn};
 use artic::core::tree::{Handle, NodeId, UiTree};
 use artic::element::Application;
-use artic::render::TargetKind;
 use artic::xaml::testing::{
     self, DEADLINE, QUIET, capture_logs, logged, reload_due, report_due, reported_path, save,
     watched_folder, write_rapidly,
 };
 use artic::xaml::{HotReload, Reload, namespaces};
-use artic_platform::{AppHandler, Host, Runner, Waker};
-use artic_test::doubles::{Blank, Idle};
+use artic_platform::Runner;
+use artic_test::doubles::{Blank, WakeDriven, WakeLoop};
 use log::Level;
 use notify::event::{CreateKind, DataChange, Event, EventKind, Flag, ModifyKind};
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
-use std::convert::Infallible;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
@@ -337,61 +335,11 @@ fn a_rescan_watches_the_folder_again_and_reloads_every_view_under_it() {
     assert_eq!(*heard.borrow(), ["a.xaml", "b.xaml"]);
 }
 
-/// A host with no windows whose loop calls `woken` each time the waker runs, as `script` asks.
-struct Watching {
-    script: Box<dyn FnOnce(&mut Loop<'_>)>,
-}
-
-/// The loop a script drives: the app, and the wakes its waker sent.
-struct Loop<'a> {
-    app: &'a mut dyn AppHandler,
-    woken: Receiver<()>,
-}
-
-impl Loop<'_> {
-    /// Calls the app's `woken` for each wake until `done` holds or `limit` has passed.
-    fn run_until(&mut self, limit: Duration, done: impl Fn() -> bool) {
-        let deadline = Instant::now() + limit;
-        while !done() {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return;
-            }
-            if self.woken.recv_timeout(left).is_ok() {
-                self.app.woken(&mut Idle);
-            }
-        }
-    }
-}
-
-impl Host for Watching {
-    type Error = Infallible;
-
-    fn targets(&self) -> TargetKind {
-        TargetKind::Pixels
-    }
-
-    fn run(self, mut app: impl AppHandler + 'static) -> Result<(), Infallible> {
-        let (wake, woken) = mpsc::channel();
-        app.started(
-            &mut Idle,
-            Waker::new(move || {
-                let _ = wake.send(());
-            }),
-        );
-        (self.script)(&mut Loop {
-            app: &mut app,
-            woken,
-        });
-        Ok(())
-    }
-}
-
 /// Runs an app that watches `views`, with `on_reload` and `script` driving the loop.
 fn run_watching(
     views: &Path,
     on_reload: impl FnMut(&mut UiTree, &Reload) + 'static,
-    script: impl FnOnce(&mut Loop<'_>, &RefCell<Vec<Seen>>) + 'static,
+    script: impl FnOnce(&mut WakeLoop<'_>, &RefCell<Vec<Seen>>) + 'static,
 ) {
     let _turn = wake_turn();
     let seen = Rc::new(RefCell::new(Vec::new()));
@@ -405,9 +353,7 @@ fn run_watching(
         });
         Application::new().build(tree)
     });
-    let host = Watching {
-        script: Box::new(move |main| script(main, &seen)),
-    };
+    let host = WakeDriven::new(move |main| script(main, &seen));
     artic::run(host, Blank, app).expect("the run ends");
 }
 
@@ -742,9 +688,7 @@ fn a_build_that_panics_after_starting_hot_reload_ends_it() {
         HotReload::start(namespaces(), Some(&watched), |_, _| panic!("nothing loads"));
         panic!("the build failed");
     });
-    let host = Watching {
-        script: Box::new(|_| panic!("the host started")),
-    };
+    let host = WakeDriven::new(|_| panic!("the host started"));
 
     let ran = panic::catch_unwind(AssertUnwindSafe(|| artic::run(host, Blank, app)));
     assert!(ran.is_err(), "the build didn't panic");
