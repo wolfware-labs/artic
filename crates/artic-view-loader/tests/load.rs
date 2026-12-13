@@ -1538,8 +1538,8 @@ fn refused_into_login(language: &dyn Language) -> Vec<(String, usize)> {
 
 // A view built into a kept node of its code type moves its content under that node in both trees,
 // in place of the node's old content, which is freed: the node keeps its id, its parent and its
-// place, its siblings keep theirs, its named handles point at the new nodes, the root's property and
-// attached value are set on it, and the tree holds as many nodes as before.
+// place, its siblings keep theirs, its named handles point at the new nodes, the root's property
+// and attached value are set on it, and the tree holds as many nodes as before.
 #[test]
 fn a_view_built_into_a_kept_node_takes_its_place() {
     let mut tree = UiTree::new();
