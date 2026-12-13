@@ -948,9 +948,9 @@ impl Debounce {
 
 /// The service's parts, for the facade's own tests and benches and an app's: the watcher thread's,
 /// with its debounce interval, what it sends the current service, the folder it watches, the path
-/// it reports for a view, the ways an editor saves one, the after-drain hook, the views it
-/// recorded, how many watcher threads run, and the log lines a thread wrote. Not part of the stable
-/// API.
+/// it reports for a view, the ways an editor saves one, how long a test waits for a reload, the
+/// after-drain hook, the views it recorded, how many watcher threads run, and the log lines a
+/// thread wrote. Not part of the stable API.
 #[cfg(feature = "testing")]
 pub mod testing {
     use super::{
@@ -965,6 +965,13 @@ pub mod testing {
     use std::time::Duration;
 
     pub use super::{Debounce, INTERVAL, changed_views, reload_due, watch};
+
+    /// How long a test waits for a reload before it gives up.
+    pub const DEADLINE: Duration = Duration::from_secs(2);
+
+    /// How long a test waits after a reload for one it doesn't expect, three times the debounce
+    /// interval.
+    pub const QUIET: Duration = INTERVAL.saturating_mul(3);
 
     /// Starts hot reload as [`HotReload::start`](crate::xaml::HotReload::start) does, in every
     /// build: the benches run in the `bench` profile, which has no debug assertions.

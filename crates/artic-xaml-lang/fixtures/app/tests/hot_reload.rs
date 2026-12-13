@@ -25,8 +25,8 @@ use artic::core::tree::{Handle, NodeId, TreeKind, UiTree};
 use artic::element::Application;
 use artic::render::TargetKind;
 use artic::xaml::testing::{
-    Debounce, INTERVAL, capture_logs, changed_views, logged, recorded, reload_due, report_due,
-    reported_path, save, watched_folder, write_in_place, write_rapidly,
+    DEADLINE, Debounce, QUIET, capture_logs, changed_views, logged, recorded, reload_due,
+    report_due, reported_path, save, watched_folder, write_in_place, write_rapidly,
 };
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use artic::xaml::testing::{make_unseen_subfolder, report_rescan};
@@ -1380,13 +1380,6 @@ fn a_refused_app_that_would_start_hot_reload_starts_none() {
         ("From file", COMPILED)
     );
 }
-
-/// How long a runner-driven test waits for a reload before it gives up.
-const DEADLINE: Duration = Duration::from_secs(2);
-
-/// How long a runner-driven test waits after a reload for one it doesn't expect, three times the
-/// debounce interval.
-const QUIET: Duration = INTERVAL.saturating_mul(3);
 
 /// What a view of the fixture's code types at `root` shows: the login view's status line, or the
 /// app's greeting.

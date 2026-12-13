@@ -20,8 +20,8 @@ use artic::core::tree::{Handle, NodeId, UiTree};
 use artic::element::Application;
 use artic::render::TargetKind;
 use artic::xaml::testing::{
-    self, capture_logs, logged, reload_due, report_due, reported_path, save, watched_folder,
-    write_rapidly,
+    self, DEADLINE, QUIET, capture_logs, logged, reload_due, report_due, reported_path, save,
+    watched_folder, write_rapidly,
 };
 use artic::xaml::{HotReload, Reload, namespaces};
 use artic_platform::{AppHandler, Host, Runner, Waker};
@@ -39,13 +39,6 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
-
-/// How long a test waits for a reload before it gives up.
-const DEADLINE: Duration = Duration::from_secs(2);
-
-/// How long a test waits after a reload for one it doesn't expect, three times the debounce
-/// interval.
-const QUIET: Duration = testing::INTERVAL.saturating_mul(3);
 
 /// A card with a padding of `padding`.
 fn card(padding: u32) -> String {
