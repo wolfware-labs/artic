@@ -24,7 +24,8 @@ use syn::{DeriveInput, parse_macro_input};
 /// - `view = module`: the type is the code type of the compiled view in `module`. With
 ///   artic-registry's `access` feature, its `TypeInfo::from_view` fills `module::View` with the
 ///   view's named nodes through `View::from_nodes` and creates the type with `new`, so its only
-///   `required` field must be `ui`. `#[ui_class]` writes it.
+///   `required` field must be `ui`, and its `TypeInfo::rebind_view` copies one node's `ui` into
+///   another's. `#[ui_class]` writes it.
 /// - `crate = "path"`: where generated code finds artic, if neither `artic` nor `artic-registry`
 ///   is a direct dependency under its usual name.
 /// - `attached(name = "Row", ty = usize, default = 0, affects = layout, target = children)`, once

@@ -109,7 +109,7 @@ A code type is built like any element, except for `ui`: every other field starts
 
 Such a type has no node to create from the tree alone, so `TypeInfo::new` becomes `Option<fn(&mut UiTree) -> NodeId>`, `None` for a type with a required field. Every other type keeps `Some`. The runtime loader creates a node with `TypeInfo::new` and then sets its members and builds its children from the source, so pointing it at `create` would build the compiled children a second time, and a view that only exists at run time has no compiled file to call.
 
-The loader builds a code type the way the compiled `build` does instead, through `TypeInfo::from_view: Option<fn(&mut UiTree, &dyn Fn(&str) -> Option<NodeId>) -> Result<NodeId, Vec<ViewError>>>`. `#[ui_class]` passes the compiled module to the derive (`#[ui(view = login_view)]`), whose thunk calls the compiled `View::from_nodes(tree, lookup)`, then `LoginView::new(ui)`, then allocates the node; every other type keeps `None`, and so does every type without artic-registry's `access` feature, as `PropertyInfo::access` does. `from_nodes` looks each field up by its raw name (`email`, `r#type`), takes a typed handle with `UiTree::handle::<T>`, and returns a `ViewError` for every field with no node (`Missing`) or a node of another type (`WrongType`). The loader:
+The loader builds a code type the way the compiled `build` does instead, through `TypeInfo::from_view: Option<fn(&mut UiTree, &dyn Fn(&str) -> Option<NodeId>) -> Result<NodeId, Vec<ViewError>>>`. `#[ui_class]` passes the compiled module to the derive (`#[ui(view = login_view)]`), whose thunk calls the compiled `View::from_nodes(tree, lookup)`, then `LoginView::new(ui)`, then allocates the node; every other type keeps `None`, and so does every type without artic-registry's `access` feature, as `PropertyInfo::access` does. The same thunks fill `TypeInfo::rebind_view: Option<fn(&mut UiTree, NodeId, NodeId) -> bool>`, which copies the `ui` of one node of the code type into another (`View` is `Copy`), so a view rebuilt on a fresh node can keep its first node ([hot reload](../spec/technical_spec.md#hot-reload)), and returns `false`, changing nothing, when either node isn't of the code type. `from_nodes` looks each field up by its raw name (`email`, `r#type`), takes a typed handle with `UiTree::handle::<T>`, and returns a `ViewError` for every field with no node (`Missing`) or a node of another type (`WrongType`). The loader:
 
 1. finds the code type with `Registry::type_by_rust_path`, and reports "`<path>` isn't a registered type" at the code type when the registry doesn't hold it (its crate isn't linked into the app), and "`<path>` isn't a view's code type" when it holds it without `from_view` (a type `#[ui_class]` didn't make, such as an element; artic-view-loader turns `access` on, so every code type it can find has `from_view`);
 2. builds every element but the root, children first;
@@ -173,8 +173,8 @@ Two checks keep the struct and the file together:
 
 | Piece | Crate |
 | --- | --- |
-| `#[ui_class]`, `#[ui(required)]`, `#[ui(view = ..)]` and its `from_view` thunk | `artic-macros`, re-exported as `artic::ui_class` |
-| `TypeInfo::new` as an `Option`, `TypeInfo::from_view`, `ViewError` | `artic-registry` |
+| `#[ui_class]`, `#[ui(required)]`, `#[ui(view = ..)]` and its `from_view` and `rebind_view` thunks | `artic-macros`, re-exported as `artic::ui_class` |
+| `TypeInfo::new` as an `Option`, `TypeInfo::from_view`, `TypeInfo::rebind_view`, `ViewError` | `artic-registry` |
 | `UiTree::handle::<T>`, the checked typed handle `from_nodes` takes | `artic-core` |
 | Building the code type in the root's place at run time, `LoadedView::code_type` | `artic-view-loader` |
 | `ElementImpl`'s fill default | `artic-element` |
@@ -213,7 +213,7 @@ Two checks keep the struct and the file together:
 
 - `artic-element`: an element with no `ElementImpl` methods fills its box with its children; `UserControl` and `Surface` layouts are unchanged.
 - `artic-macros`: the expansion, snapshot-tested with the struct's file and `OUT_DIR` passed in; trybuild for what the macro reports before it reads a file (a field named `ui` or `child`, generics, a tuple struct, a view outside the crate).
-- `artic-registry`: a type with a required field registers `new: None`; every other type `Some`; `with_from_view` sets `from_view`, which the derive fills only with `access`.
+- `artic-registry`: a type with a required field registers `new: None`; every other type `Some`; `with_from_view` sets `from_view` and `with_rebind_view` sets `rebind_view`, which the derive fills only with `access`; `rebind_view` copies one node's `ui` into another and refuses a node of another type or a freed one.
 - `artic-core`: `UiTree::handle::<T>` for a node of that type, of another type, and a freed node.
 - `artic-view-loader`: a hand-registered code type built in the root's place, with the root's property set on it, its child under its content, its descriptor in `LoadedView::code_type` and the names still listed; an unregistered code type, a missing name, a name of the wrong type, an unknown named element (only its type reported), a refused value before and after the code type, and a child the code type refuses, each freeing every node.
 - The view compiler (`artic-view`, `artic-view-compiler`) and `artic-xaml-lang`: snapshots of a view with a code type and field visibilities; each new diagnostic.

@@ -24,6 +24,10 @@ pub struct TypeInfo {
     /// code type's field names, and returns its id, or every field it found no node of the field's
     /// type for. `None` for any other type, and without the `access` feature.
     pub from_view: Option<FromView>,
+    /// Points a node of this code type at the nodes another node of it names, by copying that
+    /// node's named nodes into it, so a view rebuilt on a fresh node can keep its first node.
+    /// `None` for any other type, and without the `access` feature.
+    pub rebind_view: Option<RebindView>,
     /// Whether the type's objects stay in the tree, or are values moved into a property.
     pub kind: TypeKind,
     /// What receives content written directly inside the element, if anything.
@@ -94,7 +98,8 @@ impl TypeInfo {
     /// A descriptor of a [`TypeKind::Node`] type named `name`, defined at `rust_path`, whose nodes
     /// `is` recognizes, usable in a `static`. Every other field starts empty: no
     /// [`new`](TypeInfo::new), so markup alone can't create it, no
-    /// [`from_view`](TypeInfo::from_view), so it isn't a code type, no content, properties, groups,
+    /// [`from_view`](TypeInfo::from_view) or [`rebind_view`](TypeInfo::rebind_view), so it isn't a
+    /// code type, no content, properties, groups,
     /// events or attached properties, not a value provider, [`Whitespace::Collapse`], and no
     /// [`code_type_root`](TypeInfo::code_type_root). The `with_*` methods set each of these but
     /// [`value_provider`](TypeInfo::value_provider), which only the derive fills.
@@ -110,6 +115,7 @@ impl TypeInfo {
             is,
             new: None,
             from_view: None,
+            rebind_view: None,
             kind: TypeKind::Node,
             content: None,
             properties: &[],
@@ -133,6 +139,13 @@ impl TypeInfo {
     #[must_use]
     pub const fn with_from_view(mut self, from_view: FromView) -> Self {
         self.from_view = Some(from_view);
+        self
+    }
+
+    /// The descriptor, with `rebind_view` pointing one of its nodes at another's named nodes.
+    #[must_use]
+    pub const fn with_rebind_view(mut self, rebind_view: RebindView) -> Self {
+        self.rebind_view = Some(rebind_view);
         self
     }
 
@@ -331,6 +344,11 @@ pub type WriteLiteral = fn(&str, &mut RustExpr) -> Result<(), String>;
 /// one.
 pub type FromView =
     fn(&mut UiTree, &dyn Fn(&str) -> Option<NodeId>) -> Result<NodeId, Vec<ViewError>>;
+
+/// Copies the named nodes of the code type's node `from` into its node `into`, the second and
+/// third arguments, and returns `true`; when either isn't a node of the code type, as when the tree
+/// no longer holds it, it changes nothing and returns `false`. [`TypeInfo::rebind_view`] holds one.
+pub type RebindView = fn(&mut UiTree, NodeId, NodeId) -> bool;
 
 /// Properties several types share by embedding one struct, such as `Layout`.
 ///
@@ -591,6 +609,7 @@ mod tests {
         );
         assert!(DEFAULT_TYPE.new.is_none());
         assert!(DEFAULT_TYPE.from_view.is_none());
+        assert!(DEFAULT_TYPE.rebind_view.is_none());
         assert_eq!(DEFAULT_TYPE.kind, TypeKind::Node);
         assert!(DEFAULT_TYPE.content.is_none());
         assert!(DEFAULT_TYPE.properties.is_empty());
@@ -646,9 +665,15 @@ mod tests {
         Ok(new_border(tree))
     }
 
+    /// Points no border anywhere, whatever the nodes.
+    fn border_rebind_view(_tree: &mut UiTree, _from: NodeId, _into: NodeId) -> bool {
+        false
+    }
+
     static SET_TYPE: TypeInfo = TypeInfo::node("Shelf", "app::Shelf", crate::is_a::<Border>)
         .with_new(new_border)
         .with_from_view(border_from_view)
+        .with_rebind_view(border_rebind_view)
         .with_kind(TypeKind::Value)
         .with_content(ContentInfo::Property(PropertyRef {
             group: None,
@@ -681,10 +706,12 @@ mod tests {
 
         let node = (SET_TYPE.new.expect("a constructor"))(&mut tree);
         let from_view = (SET_TYPE.from_view.expect("built from a view"))(&mut tree, &|_| None);
+        let rebind_view = SET_TYPE.rebind_view.expect("rebound from a view");
         (SET_PROPERTY.literal.expect("a literal"))("Hi", &mut out).expect("any text");
 
         assert!(tree.get_as::<Border>(node).is_some());
         assert!(from_view.is_ok_and(|built| tree.get_as::<Border>(built).is_some()));
+        assert!(!rebind_view(&mut tree, node, node));
         assert_eq!(SET_TYPE.kind, TypeKind::Value);
         assert!(
             matches!(SET_TYPE.content, Some(ContentInfo::Property(found)) if found.info.name == "Text")
@@ -718,6 +745,7 @@ mod tests {
         let built_type = TypeInfo::node(SET_TYPE.name, SET_TYPE.rust_path, SET_TYPE.is)
             .with_new(SET_TYPE.new.expect("a constructor"))
             .with_from_view(SET_TYPE.from_view.expect("built from a view"))
+            .with_rebind_view(SET_TYPE.rebind_view.expect("rebound from a view"))
             .with_kind(SET_TYPE.kind)
             .with_content(SET_TYPE.content.expect("content"))
             .with_properties(SET_TYPE.properties)

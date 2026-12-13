@@ -232,7 +232,6 @@ struct Badge {
     #[ui(flatten)]
     spacing: Spacing,
     #[ui(required)]
-    #[expect(dead_code, reason = "its loads fail before anything reads it")]
     ui: login_view::View,
 }
 

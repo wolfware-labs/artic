@@ -45,7 +45,8 @@ mod tests {
     }
 
     // `view` fills `TypeInfo::from_view` with the thunk that builds the type from its view's named
-    // nodes; without it, `from_view` is `None`.
+    // nodes, and `TypeInfo::rebind_view` with the one that points a node of the type at another's;
+    // without it, both are `None`.
     #[test]
     fn view_fills_from_view() {
         let code_type: DeriveInput = parse_quote! {
@@ -60,12 +61,18 @@ mod tests {
         let code_type = expand(&code_type).expect("valid").to_string();
         let plain = expand(&plain).expect("valid").to_string();
 
-        let thunk = "from_view : __artic :: from_view ! (login_view :: View , Login)";
-        assert!(code_type.contains(thunk), "{thunk} in {code_type}");
-        assert!(
-            plain.contains("from_view : :: core :: option :: Option :: None"),
-            "no thunk in {plain}"
-        );
+        for thunk in [
+            "from_view : __artic :: from_view ! (login_view :: View , Login)",
+            "rebind_view : __artic :: rebind_view ! (login_view :: View , Login)",
+        ] {
+            assert!(code_type.contains(thunk), "{thunk} in {code_type}");
+        }
+        for none in [
+            "from_view : :: core :: option :: Option :: None",
+            "rebind_view : :: core :: option :: Option :: None",
+        ] {
+            assert!(plain.contains(none), "{none} in {plain}");
+        }
     }
 
     // A type with required fields: `new` takes them in order, and there is no `Default` and no
