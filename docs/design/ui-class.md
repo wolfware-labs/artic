@@ -103,7 +103,7 @@ The compiled file is included in a module named after the struct in snake case (
 
 ## Building it
 
-A code type is built like any element, except for `ui`: every other field starts at its `Default` (`attempts` at 0). Data a view needs arrives after it's built, through the handle or, later, the view-model (#82, #94).
+A code type is built like any element, except for `ui`: every other field starts at its `Default` (`attempts` at 0). Data a view needs arrives after it's built, through the handle or, later, the view-model (#82, #94). A hot reload keeps the node and its own fields: it builds the view's content from the file again under the same node and points `ui` at the new nodes, so what code set on the inner nodes is rebuilt from the file ([hot reload](../spec/technical_spec.md#hot-reload)).
 
 `ui` has no default: its handles exist only once the view's nodes are built. The `UiType` derive gains a field setting for that, usable by any type: `#[ui(required)]`. The derive then writes `new(ui: View) -> Self`, with every other field as `Default` would write it, instead of `Default` and `new()`.
 

@@ -6,8 +6,8 @@
 //! a view builds through its compiled `build`.
 
 use super::NamespaceMap;
-use crate::view::{Diagnostics, LoadedView, SourceMap};
-use artic_core::tree::UiTree;
+use crate::view::{Diagnostics, SourceMap};
+use artic_core::tree::{NodeId, UiTree};
 use std::path::{Path, PathBuf};
 
 #[cfg(any(debug_assertions, feature = "testing"))]
@@ -17,7 +17,8 @@ mod service;
 pub use service::testing;
 pub(crate) use service::{BuildGuard, create_view, register};
 
-/// A view file loaded again after it changed, as the app's `on_reload` gets it.
+/// A view file loaded again after it changed, and the views it swapped, as the app's `on_reload`
+/// hears of it.
 #[derive(Debug)]
 pub struct Reload {
     /// The file's path under the watched folder, where the watcher or the start scan found it: a
@@ -25,14 +26,19 @@ pub struct Reload {
     pub file: PathBuf,
     /// The file's source, which the diagnostics render against.
     pub sources: SourceMap,
-    /// The view, built in the tree and in nothing else, or every problem the file has, after which
-    /// the tree holds no node the load made. `on_reload` owns a loaded view's nodes: it attaches
-    /// the root to the tree or frees it with [`UiTree::free`]; a dropped one stays in the tree.
-    pub result: Result<LoadedView, Diagnostics>,
+    /// The roots of the views the file was swapped into, in the order `create` built them, or every
+    /// problem the file has, after which no view changed and the tree holds no node the load made.
+    /// Each root is a live view of the code type the file names, which kept its node while its
+    /// content was built from the file again ([`HotReload`] says what a swap keeps), so these are
+    /// the app's hook to set again what its code set inside them. A file that names no code type,
+    /// that another file also names, or whose code type has no live view swaps none: the service
+    /// builds it, to find its problems, and frees it. The service owns every node it built:
+    /// `on_reload` frees none.
+    pub result: Result<Vec<NodeId>, Diagnostics>,
 }
 
-/// Watches the app's views folder, and loads each view file saved there again on the UI thread,
-/// handing it to the app.
+/// Watches the app's views folder, loads each view file saved there again on the UI thread, swaps
+/// the live views it builds in place, and tells the app.
 ///
 /// An app starts it with [`hot_reload!`](crate::xaml::hot_reload) in its build closure, before it
 /// creates a view. It reads each `.xaml` file under the folder once to find the code type its
@@ -45,6 +51,17 @@ pub struct Reload {
 /// thread when nothing sent waits there yet, and the file loads there through a
 /// [`Loader`](crate::xaml::Loader) and `on_reload` gets the result. What the watcher sent a service
 /// goes with it when hot reload stops or starts again.
+///
+/// A save swaps every live view of the code type the file names in place, once the whole file has
+/// loaded. Each view keeps its node, so the handle `create` returned still names it, and it keeps
+/// its place in its parent, the code type's own fields, and the values set on it from outside the
+/// file, but for those the file's root sets; a value the old file set on the root that the new one
+/// no longer sets keeps its old value until the app restarts. Every node inside the view is built
+/// from the file again, so text, children or handlers that code set on them after `create` are
+/// gone: [`Reload::result`] lists the views swapped, for the app to set them again. A file that
+/// fails, or a view whose logical and visual children differ, changes no view. The service records
+/// the views `create` builds while it runs, so a view built before hot reload started, or started
+/// again, isn't swapped.
 ///
 /// It holds nothing and isn't built: the service lives on the UI thread from
 /// [`start`](HotReload::start).
