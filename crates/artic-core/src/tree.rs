@@ -739,12 +739,57 @@ impl UiTree {
         self.tree(tree).descendants(id)
     }
 
+    /// Returns the nodes [`free`](UiTree::free) frees for `id`: `id` and every node reachable from
+    /// it through child links of either tree, in any mix, each once.
+    ///
+    /// A stale `id` has an empty subtree.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use artic_core::Object;
+    /// use artic_core::property::PropertyVisitor;
+    /// use artic_core::tree::{TreeKind, UiTree};
+    /// use std::collections::HashSet;
+    ///
+    /// #[derive(Debug)]
+    /// struct Stack;
+    /// impl Object for Stack {
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    /// }
+    ///
+    /// let mut tree = UiTree::new();
+    /// let [root, content, part] = [(); 3].map(|_| tree.alloc(Box::new(Stack)));
+    /// tree.add_child(TreeKind::Logical, root, content);
+    /// tree.add_child(TreeKind::Visual, content, part);
+    ///
+    /// assert_eq!(tree.subtree(root), HashSet::from([root, content, part]));
+    /// ```
+    #[must_use]
+    pub fn subtree(&self, id: NodeId) -> HashSet<NodeId> {
+        if !self.contains(id) {
+            return HashSet::new();
+        }
+        let mut subtree = HashSet::from([id]);
+        let mut pending = vec![id];
+        while let Some(node) = pending.pop() {
+            for tree in TreeKind::ALL {
+                for child in self.tree(tree).children(node) {
+                    if subtree.insert(*child) {
+                        pending.push(*child);
+                    }
+                }
+            }
+        }
+        subtree
+    }
+
     /// Frees `id` and everything below it in either tree.
     ///
-    /// The subtree is every node reachable from `id` through child links of either tree, so
-    /// template parts that only exist in the visual tree go too. Any freed node whose parent
-    /// survives is detached from that parent first, so no live node keeps the id of a freed child,
-    /// and every child of a freed node is freed with it.
+    /// The subtree is every node reachable from `id` through child links of either tree
+    /// ([`subtree`](UiTree::subtree)), so template parts that only exist in the visual tree go
+    /// too. Any freed node whose parent survives is detached from that parent first, so no live
+    /// node keeps the id of a freed child, and every child of a freed node is freed with it.
     ///
     /// Each freed node's properties and attached values are disposed with it: a copy of one kept
     /// outside the tree panics when used. An effect or memo that read one stops depending on it,
@@ -832,17 +877,7 @@ impl UiTree {
     fn free_subtree(&mut self, id: NodeId) -> Box<dyn Object> {
         self.check_touched();
         self.check(id);
-        let mut subtree = HashSet::from([id]);
-        let mut pending = vec![id];
-        while let Some(node) = pending.pop() {
-            for tree in TreeKind::ALL {
-                for child in self.tree(tree).children(node) {
-                    if subtree.insert(*child) {
-                        pending.push(*child);
-                    }
-                }
-            }
-        }
+        let mut subtree = self.subtree(id);
         for node in &subtree {
             for tree in TreeKind::ALL {
                 if self

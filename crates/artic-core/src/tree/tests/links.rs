@@ -2,6 +2,7 @@ use super::{Control, nodes};
 use crate::property::Affects;
 use crate::tree::{LinkError, NodeId, TreeKind, UiTree};
 use pretty_assertions::assert_eq;
+use std::collections::HashSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// Clears every node's dirty flags.
@@ -447,4 +448,115 @@ fn link_places_in_one_tree_and_refuses_a_cycle() {
         Err(LinkError::IndexOutOfRange { index: 1, len: 0 })
     );
     assert_eq!(children(&tree, TreeKind::Logical, block), [run, bold]);
+}
+
+/// The nodes of `ids`, as a set.
+fn set(ids: &[NodeId]) -> HashSet<NodeId> {
+    ids.iter().copied().collect()
+}
+
+// `subtree` holds a node and every node below it in the logical tree.
+#[test]
+fn subtree_follows_a_logical_chain() {
+    let mut tree = UiTree::new();
+    let [root, child, grandchild, outside] = nodes(&mut tree);
+    tree.add_child(TreeKind::Logical, root, child);
+    tree.add_child(TreeKind::Logical, child, grandchild);
+    tree.add_child(TreeKind::Logical, outside, root);
+
+    assert_eq!(tree.subtree(root), set(&[root, child, grandchild]));
+}
+
+// `subtree` holds a node and every node below it in the visual tree.
+#[test]
+fn subtree_follows_a_visual_chain() {
+    let mut tree = UiTree::new();
+    let [root, child, grandchild, outside] = nodes(&mut tree);
+    tree.add_child(TreeKind::Visual, root, child);
+    tree.add_child(TreeKind::Visual, child, grandchild);
+    tree.add_child(TreeKind::Visual, outside, root);
+
+    assert_eq!(tree.subtree(root), set(&[root, child, grandchild]));
+}
+
+// `subtree` follows a chain that changes trees, a logical link then a visual one and the reverse.
+#[test]
+fn subtree_follows_a_chain_through_both_trees() {
+    let mut tree = UiTree::new();
+    let [root, logical, under_logical, visual, under_visual] = nodes(&mut tree);
+    tree.add_child(TreeKind::Logical, root, logical);
+    tree.add_child(TreeKind::Visual, logical, under_logical);
+    tree.add_child(TreeKind::Visual, root, visual);
+    tree.add_child(TreeKind::Logical, visual, under_visual);
+
+    assert_eq!(
+        tree.subtree(root),
+        set(&[root, logical, under_logical, visual, under_visual])
+    );
+}
+
+// A node linked under a different parent in each tree, both inside the subtree, is in it once.
+#[test]
+fn subtree_holds_a_node_with_two_parents_once() {
+    let mut tree = UiTree::new();
+    let [root, first, second, shared] = nodes(&mut tree);
+    tree.add_child(TreeKind::Logical, root, first);
+    tree.add_child(TreeKind::Logical, root, second);
+    tree.add_child(TreeKind::Logical, first, shared);
+    tree.add_child(TreeKind::Visual, second, shared);
+
+    assert_eq!(tree.subtree(root), set(&[root, first, second, shared]));
+}
+
+// A node the tree no longer holds has an empty subtree.
+#[test]
+fn subtree_of_a_stale_id_is_empty() {
+    let mut tree = UiTree::new();
+    let [freed] = nodes(&mut tree);
+    tree.free(freed);
+
+    assert_eq!(tree.subtree(freed), HashSet::new());
+}
+
+/// A tree of the chains above, with a node outside them linked in both trees: its nodes.
+fn chains(tree: &mut UiTree) -> [NodeId; 9] {
+    let all @ [
+        root,
+        logical,
+        under_logical,
+        visual,
+        under_visual,
+        shared,
+        other,
+        outside,
+        popup,
+    ] = nodes(tree);
+    tree.add_child(TreeKind::Logical, outside, root);
+    tree.add_child(TreeKind::Logical, root, logical);
+    tree.add_child(TreeKind::Visual, logical, under_logical);
+    tree.add_child(TreeKind::Visual, root, visual);
+    tree.add_child(TreeKind::Logical, visual, under_visual);
+    tree.add_child(TreeKind::Logical, under_logical, shared);
+    tree.add_child(TreeKind::Visual, under_visual, shared);
+    tree.add_child(TreeKind::Logical, outside, other);
+    tree.add_child(TreeKind::Visual, popup, under_visual);
+    all
+}
+
+// For every node of a tree that mixes both trees, `subtree` is exactly the set `free` removes.
+#[test]
+fn subtree_is_what_free_removes() {
+    for index in 0..9 {
+        let mut tree = UiTree::new();
+        let all = chains(&mut tree);
+        let reached = tree.subtree(all[index]);
+
+        tree.free(all[index]);
+
+        let removed: HashSet<NodeId> = all
+            .into_iter()
+            .filter(|node| !tree.contains(*node))
+            .collect();
+        assert_eq!(reached, removed, "node {index}");
+    }
 }
