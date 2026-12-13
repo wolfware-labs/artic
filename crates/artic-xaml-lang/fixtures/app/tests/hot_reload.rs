@@ -21,7 +21,7 @@ use artic::core::tree::{Handle, TreeKind, UiTree};
 use artic::element::Application;
 use artic::render::TargetKind;
 use artic::xaml::testing::{
-    Debounce, capture_logs, changed_views, logged, reload_due, report_due, reported_path,
+    Debounce, capture_logs, changed_views, logged, recorded, reload_due, report_due, reported_path,
     watched_folder,
 };
 use artic::xaml::{HotReload, Reload, namespaces};
@@ -169,6 +169,29 @@ fn a_code_type_builds_from_the_file_that_names_it() {
     assert_eq!(status(&tree, built), "From file");
     assert_eq!(tree.len(), 5);
     assert_eq!(*heard.borrow(), []);
+}
+
+// The service records each view `create` builds, from its file or compiled, and drops the views the
+// tree no longer holds each time it records one, so a code type created and freed over and over
+// keeps one record, and one created and kept keeps one per view.
+#[test]
+fn the_service_records_only_the_views_the_tree_still_holds() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    start(&views);
+    let mut tree = UiTree::new();
+
+    for _ in 0..100 {
+        let login = LoginView::create(&mut tree);
+        tree.free(login.id());
+    }
+    let once = recorded::<LoginView>();
+    let kept = [(); 3].map(|_| LoginView::create(&mut tree));
+    let app = FixtureApp::create(&mut tree);
+
+    assert_eq!(once, 1);
+    assert_eq!(recorded::<LoginView>(), kept.len());
+    assert_eq!(recorded::<FixtureApp>(), 1);
+    assert!(tree.contains(app.id()));
 }
 
 // A code type no file under the watched folder names builds through its compiled `build`, as does

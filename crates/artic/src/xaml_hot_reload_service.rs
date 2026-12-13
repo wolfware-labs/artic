@@ -31,7 +31,7 @@ use crate::view::{Diagnostics, LoadedView, RegistryError, SourceId, SourceMap, T
 use crate::xaml::{Loader, NamespaceMap};
 use artic_core::dispatcher::Dispatcher;
 use artic_core::error::Chain;
-use artic_core::tree::{Handle, UiTree};
+use artic_core::tree::{Handle, NodeId, UiTree};
 use artic_diagnostics::{Diagnostic, Span};
 use artic_element::ElementKind;
 use artic_platform::Runner;
@@ -256,14 +256,16 @@ impl Inbox {
 }
 
 /// The UI thread's hot reload: its id, the watched folder, its loader, the view file of each code
-/// type, the files due, what its watcher thread sent, the app's `on_reload` (none while it's lent
-/// out) and the reports made meanwhile, and the watcher, which a rescan watches the folder with
-/// again, and whose drop ends its thread.
+/// type, the roots of the views `create` built while it ran, by code type, the files due, what its
+/// watcher thread sent, the app's `on_reload` (none while it's lent out) and the reports made
+/// meanwhile, and the watcher, which a rescan watches the folder with again, and whose drop ends its
+/// thread.
 struct Service {
     id: u64,
     dir: PathBuf,
     loader: Loader,
     code_types: CodeTypes,
+    views: HashMap<&'static str, Vec<NodeId>>,
     due: Vec<PathBuf>,
     inbox: Inbox,
     on_reload: Option<OnReload>,
@@ -314,6 +316,7 @@ impl Service {
             dir,
             loader,
             code_types,
+            views: HashMap::new(),
             due: Vec::new(),
             inbox,
             on_reload: Some(on_reload),
@@ -355,6 +358,15 @@ impl Service {
             sources,
             result,
         }
+    }
+
+    /// Records `view`, the root of a view of the code type at `rust_path` that `create` built in
+    /// `tree`, first dropping that type's views `tree` no longer holds, so the record holds no more
+    /// than the live views and the one added.
+    fn record(&mut self, tree: &UiTree, rust_path: &'static str, view: NodeId) {
+        let views = self.views.entry(rust_path).or_default();
+        views.retain(|recorded| tree.contains(*recorded));
+        views.push(view);
     }
 
     /// Takes what the watcher thread sent: each due view under the folder into `due`, by the path
@@ -565,28 +577,40 @@ fn expecting(
 
 /// Builds the view of the code type `T` in `tree`: from the file that names `T` when the current
 /// thread's service maps one, or else, and whenever that load fails, with its compiled `build`. A
-/// failed load is handed to `on_reload` and leaves no node in the tree.
+/// failed load is handed to `on_reload` and leaves no node in the tree. The current service records
+/// the view, so a reload of its file swaps it.
 pub(crate) fn create_view<T: ElementKind + UiType>(
     tree: &mut UiTree,
     build: fn(&mut UiTree) -> Handle<T>,
 ) -> Handle<T> {
+    let rust_path = T::TYPE_INFO.rust_path;
+    let view = from_file::<T>(tree).unwrap_or_else(|| build(tree));
+    SERVICE.with(|service| {
+        if let Some(service) = service.borrow_mut().as_mut() {
+            service.record(tree, rust_path, view.id());
+        }
+    });
+    view
+}
+
+/// Builds the view of the code type `T` in `tree` from the file that names `T`, when the current
+/// thread's service maps one and it loads; a failed load is handed to `on_reload`.
+fn from_file<T: ElementKind + UiType>(tree: &mut UiTree) -> Option<Handle<T>> {
     let rust_path = T::TYPE_INFO.rust_path;
     let reload = SERVICE.with(|service| {
         let mut service = service.borrow_mut();
         let service = service.as_mut()?;
         let file = service.code_types.file_of(rust_path)?;
         Some(service.load(tree, file, Some(rust_path)))
-    });
-    let Some(reload) = reload else {
-        return build(tree);
-    };
+    })?;
     if let Ok(view) = &reload.result {
-        return tree
-            .handle::<T>(view.root)
-            .expect("`load` keeps only a view built as the code type it was asked for");
+        return Some(
+            tree.handle::<T>(view.root)
+                .expect("`load` keeps only a view built as the code type it was asked for"),
+        );
     }
     report(tree, reload);
-    build(tree)
+    None
 }
 
 /// Hands `reload` to the service's `on_reload`, or, while the service has lent it out, queues it
@@ -813,7 +837,9 @@ impl Debounce {
 /// thread wrote. Not part of the stable API.
 #[cfg(feature = "testing")]
 pub mod testing {
-    use super::{NamespaceMap, Outbox, Reload, Renderer, Runner, SERVICE, UiTree, start_service};
+    use super::{
+        NamespaceMap, Outbox, Reload, Renderer, Runner, SERVICE, UiTree, UiType, start_service,
+    };
     use log::{Level, LevelFilter, Log, Metadata, Record};
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -857,6 +883,20 @@ pub mod testing {
         if let Some(outbox) = outbox() {
             outbox.rescan();
         }
+    }
+
+    /// How many views of the code type `T` the current service has recorded: each view `create`
+    /// built while it ran, less those the tree no longer held when it last recorded one of the type.
+    /// None without a service.
+    pub fn recorded<T: UiType>() -> usize {
+        SERVICE.with(|service| {
+            service.borrow().as_ref().map_or(0, |service| {
+                service
+                    .views
+                    .get(T::TYPE_INFO.rust_path)
+                    .map_or(0, Vec::len)
+            })
+        })
     }
 
     /// The way to the current service that its watcher thread has, if a service runs.
