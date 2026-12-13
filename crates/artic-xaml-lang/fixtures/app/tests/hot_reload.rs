@@ -989,11 +989,36 @@ fn inner_then_outer(tree: &mut UiTree) -> [Handle<LoginView>; 2] {
     [LoginView::create(tree), inner]
 }
 
+/// Puts `inner` in `panel` in both trees, as a panel's children are.
+fn in_both_trees(tree: &mut UiTree, panel: NodeId, inner: NodeId) {
+    tree.link_both(panel, None, inner)
+        .expect("the inner view in the panel");
+}
+
+/// Puts `inner` in `panel` in the visual tree only, as a template part is.
+fn in_the_visual_tree(tree: &mut UiTree, panel: NodeId, inner: NodeId) {
+    tree.link(TreeKind::Visual, panel, None, inner)
+        .expect("the inner view in the panel's visual tree");
+}
+
+/// Puts `inner` under a block that is a logical child of `panel`, linked to the block in the visual
+/// tree only: a chain that changes trees.
+fn through_both_trees(tree: &mut UiTree, panel: NodeId, inner: NodeId) {
+    let block = TextBlock::new().build(tree).id();
+    tree.link(TreeKind::Logical, panel, None, block)
+        .expect("the block in the panel's logical tree");
+    tree.link(TreeKind::Visual, block, None, inner)
+        .expect("the inner view in the block's visual tree");
+}
+
 /// Creates two login views with `create`, which returns the outer and the inner, puts the inner one
-/// in the outer one's panel, as code may, and reloads their file: checks that the reload swaps the
-/// outer view alone, which frees the inner one with its old content, and logs the inner one as
-/// skipped at debug level.
-fn assert_a_view_inside_another_is_skipped(create: fn(&mut UiTree) -> [Handle<LoginView>; 2]) {
+/// in the outer one's panel with `nest`, as code may, and reloads their file: checks that the reload
+/// returns and swaps the outer view alone, whose swap frees the inner one with its old content, and
+/// logs the inner one as skipped at debug level.
+fn assert_a_view_inside_another_is_skipped(
+    create: fn(&mut UiTree) -> [Handle<LoginView>; 2],
+    nest: fn(&mut UiTree, NodeId, NodeId),
+) {
     capture_logs();
     let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
     let swaps = start_swapping(&views);
@@ -1003,8 +1028,7 @@ fn assert_a_view_inside_another_is_skipped(create: fn(&mut UiTree) -> [Handle<Lo
         .children(TreeKind::Logical, outer.id())
         .next()
         .expect("the view's panel");
-    tree.link_both(panel, None, inner.id())
-        .expect("the inner view in the outer view's panel");
+    nest(&mut tree, panel, inner.id());
     std::fs::write(views.join("signin.xaml"), login("Reloaded")).expect("a view file");
 
     reload(&mut tree, &views, "signin.xaml");
@@ -1013,7 +1037,7 @@ fn assert_a_view_inside_another_is_skipped(create: fn(&mut UiTree) -> [Handle<Lo
     assert!(!tree.contains(inner.id()));
     assert_eq!(status(&tree, outer), "Reloaded");
     let skipped = format!(
-        "skipped a view of `{}` inside another view of its type, which the swap of {} rebuilds",
+        "skipped a view of `{}` that the swap of {} frees with another view's content",
         LoginView::TYPE_INFO.rust_path,
         reported_path(&views, "signin.xaml").display()
     );
@@ -1028,14 +1052,40 @@ fn assert_a_view_inside_another_is_skipped(create: fn(&mut UiTree) -> [Handle<Lo
 // the outer view's swap frees it with its old content.
 #[test]
 fn a_view_inside_another_of_its_type_is_skipped() {
-    assert_a_view_inside_another_is_skipped(outer_then_inner);
+    assert_a_view_inside_another_is_skipped(outer_then_inner, in_both_trees);
 }
 
 // The same for an inner view created before the outer one, which the reload would reach first: it
 // isn't built into and then freed, nor listed among the views swapped.
 #[test]
 fn a_view_inside_another_created_after_it_is_skipped() {
-    assert_a_view_inside_another_is_skipped(inner_then_outer);
+    assert_a_view_inside_another_is_skipped(inner_then_outer, in_both_trees);
+}
+
+// The same for a view inside another in the visual tree only, which the outer view's swap frees
+// too, created after the outer view.
+#[test]
+fn a_view_inside_another_in_the_visual_tree_only_is_skipped() {
+    assert_a_view_inside_another_is_skipped(outer_then_inner, in_the_visual_tree);
+}
+
+// The same, created before the outer view.
+#[test]
+fn a_view_inside_another_in_the_visual_tree_only_created_first_is_skipped() {
+    assert_a_view_inside_another_is_skipped(inner_then_outer, in_the_visual_tree);
+}
+
+// The same for a view inside another through a chain that changes trees, created after the outer
+// view.
+#[test]
+fn a_view_inside_another_through_both_trees_is_skipped() {
+    assert_a_view_inside_another_is_skipped(outer_then_inner, through_both_trees);
+}
+
+// The same, created before the outer view.
+#[test]
+fn a_view_inside_another_through_both_trees_created_first_is_skipped() {
+    assert_a_view_inside_another_is_skipped(inner_then_outer, through_both_trees);
 }
 
 // A file that is one of two naming a code type swaps nothing, as the code type builds compiled: its
