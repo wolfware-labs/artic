@@ -112,78 +112,60 @@ impl fmt::Debug for WakeLoop<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use artic_platform::{HostEvent, SurfaceInfo, SurfaceLoss};
-    use artic_render::Target;
-    use std::cell::{Cell, RefCell};
-    use std::rc::Rc;
+    use artic_core::dispatcher::Dispatcher;
+    use artic_core::testing::wake_turn;
+    use artic_core::tree::UiTree;
+    use artic_element::Application;
+    use artic_platform::Runner;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
 
-    /// An app that keeps the waker it's started with in `waker` and counts its wakes in `woken`.
-    struct Counting {
-        waker: Rc<RefCell<Option<Waker>>>,
-        woken: Rc<Cell<u32>>,
+    /// Runs, on `host`, a runner whose root is an application with no surface.
+    fn run_runner(host: WakeDriven) {
+        let mut tree = UiTree::new();
+        let application = Application::new().build(&mut tree).id();
+        let runner = Runner::new(tree, Blank, Box::new(crate::text::engine()), application);
+        host.run(runner).expect("the run ends");
     }
 
-    impl AppHandler for Counting {
-        fn started(&mut self, _cx: &mut dyn HostContext, waker: Waker) {
-            *self.waker.borrow_mut() = Some(waker);
-        }
-
-        fn woken(&mut self, _cx: &mut dyn HostContext) {
-            self.woken.set(self.woken.get() + 1);
-        }
-
-        fn surface_changed(&mut self, _cx: &mut dyn HostContext, _: SurfaceId, _: SurfaceInfo) {}
-
-        fn surface_lost(&mut self, _cx: &mut dyn HostContext, _: SurfaceId, _: SurfaceLoss) {}
-
-        fn event(&mut self, _cx: &mut dyn HostContext, _event: HostEvent) {}
-
-        fn frame(&mut self, _cx: &mut dyn HostContext, _: SurfaceId, _: Target<'_>, _: Duration) {}
-    }
-
-    /// Runs a counting app on a wake-driven host whose script gets the loop, the app's waker and
-    /// its count of wakes, and returns how many times the app was woken.
-    fn run_counting(script: impl FnOnce(&mut WakeLoop<'_>, Waker, &Cell<u32>) + 'static) -> u32 {
-        let waker = Rc::new(RefCell::new(None));
-        let woken = Rc::new(Cell::new(0));
-        let app = Counting {
-            waker: Rc::clone(&waker),
-            woken: Rc::clone(&woken),
-        };
-        let counted = Rc::clone(&woken);
-        let host = WakeDriven::new(move |main| {
-            let started = waker.borrow_mut().take().expect("the app started");
-            script(main, started, &counted);
-        });
-        host.run(app).expect("the run ends");
-        woken.get()
-    }
-
-    // `run_until` calls the app's `woken` when a wake arrives from another thread, and returns
-    // once `done` holds.
+    // A runner on the wake-driven host runs a task posted from another thread once the wake it
+    // sends arrives, and `run_until` returns once `done` holds; the host and its loop print their
+    // names alone.
     #[test]
     fn run_until_returns_once_a_wake_makes_done_hold() {
+        let _turn = wake_turn();
+        let ran = Arc::new(AtomicBool::new(false));
+        let done = Arc::clone(&ran);
         let started = Instant::now();
-
-        let woken = run_counting(|main, waker, woken| {
-            thread::spawn(move || waker.wake());
-            main.run_until(Duration::from_secs(5), || woken.get() == 1);
+        let host = WakeDriven::new(move |main| {
+            assert_eq!(format!("{main:?}"), "WakeLoop { .. }");
+            let posted = Arc::clone(&done);
+            thread::spawn(move || Dispatcher::post(move || posted.store(true, Ordering::SeqCst)));
+            main.run_until(Duration::from_secs(5), || done.load(Ordering::SeqCst));
         });
+        assert_eq!(format!("{host:?}"), "WakeDriven { .. }");
 
-        assert_eq!(woken, 1);
+        run_runner(host);
+
+        assert!(ran.load(Ordering::SeqCst));
         assert!(started.elapsed() < Duration::from_secs(5));
     }
 
-    // With no wake, `run_until` calls no `woken` and returns once its limit has passed.
+    // With no wake, `run_until` runs nothing and returns once its limit has passed.
     #[test]
     fn run_until_times_out_with_no_wake() {
+        let _turn = wake_turn();
+        let ran = Arc::new(AtomicBool::new(false));
+        let done = Arc::clone(&ran);
         let limit = Duration::from_millis(50);
         let started = Instant::now();
 
-        let woken = run_counting(move |main, _waker, _woken| main.run_until(limit, || false));
+        run_runner(WakeDriven::new(move |main| {
+            main.run_until(limit, || done.load(Ordering::SeqCst));
+        }));
 
-        assert_eq!(woken, 0);
+        assert!(!ran.load(Ordering::SeqCst));
         assert!(started.elapsed() >= limit);
     }
 
