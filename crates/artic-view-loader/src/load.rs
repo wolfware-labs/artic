@@ -136,7 +136,9 @@ impl Checked<'_> {
     /// is pointed at the view's named nodes with the code type's
     /// [`rebind_view`](TypeInfo::rebind_view), the root's property and attached values are set on
     /// it, and the fresh node is freed. `into` keeps its id, its parent and its place there, the
-    /// code type's own fields, and the values set on it that the view doesn't write.
+    /// code type's own fields, and the values set on it that the view doesn't write. A code type
+    /// whose content isn't a collection gets no children on the fresh node, which only that
+    /// collection adds, so it has none to move.
     ///
     /// # Errors
     ///
@@ -160,14 +162,11 @@ impl Checked<'_> {
         {
             tree.free(child);
         }
-        let children = tree
-            .shared_children(fresh.root)
-            .expect("the view's root holds its content in both trees");
-        if !children.is_empty() {
-            let Some(ContentInfo::Collection { add_child, .. }) = info.content else {
-                unreachable!("the fresh node's children came through the code type's collection");
-            };
-            for child in children {
+        if let Some(ContentInfo::Collection { add_child, .. }) = info.content {
+            for child in tree
+                .shared_children(fresh.root)
+                .expect("the view's root holds its content in both trees")
+            {
                 add_child(tree, into, child)
                     .expect("the code type's content takes back what it took on the fresh node");
             }

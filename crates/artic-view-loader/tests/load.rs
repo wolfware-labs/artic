@@ -242,6 +242,37 @@ struct Badge {
     ui: login_view::View,
 }
 
+/// What a back end writes for a view that names no node.
+mod bare_view {
+    use artic_core::tree::{NodeId, UiTree};
+    use artic_registry::ViewError;
+
+    /// The named nodes of a view that names none.
+    #[derive(Debug, Clone, Copy)]
+    pub struct View;
+
+    impl View {
+        /// The view, which needs no node.
+        pub fn from_nodes(
+            _tree: &UiTree,
+            _lookup: &dyn Fn(&str) -> Option<NodeId>,
+        ) -> Result<View, Vec<ViewError>> {
+            Ok(View)
+        }
+    }
+}
+
+/// A code type whose view names no node and which takes no content, as one compiled with a `Card`
+/// root that holds nothing.
+#[derive(Debug, UiType)]
+#[ui(view = bare_view)]
+struct Bare {
+    #[ui(flatten)]
+    spacing: Spacing,
+    #[ui(required)]
+    ui: bare_view::View,
+}
+
 static PLAIN_TEXT: [PropertyInfo; 1] = [PropertyInfo::new("Text", "text", "String")];
 
 /// A `Label` whose `Text` has no access, as a registry without the `access` feature gives.
@@ -1481,6 +1512,7 @@ fn checked_with<R>(language: &dyn Language, use_checked: impl FnOnce(Checked<'_>
         Login::TYPE_INFO,
         Badge::TYPE_INFO,
         Label::TYPE_INFO,
+        Bare::TYPE_INFO,
         &UNBOUND,
     ])
     .expect("no duplicates");
@@ -1889,4 +1921,40 @@ fn check_into_refuses_what_build_into_refuses() {
             "{case}"
         );
     }
+}
+
+/// The bare view, its `Gap` set to `gap` and its `Card` root holding nothing.
+fn bare(file: SourceId, gap: &str) -> Document {
+    coded(
+        file,
+        Card::TYPE_INFO,
+        Bare::TYPE_INFO.rust_path,
+        gap,
+        Vec::new(),
+    )
+}
+
+// A view whose code type takes no content is built into a kept node of that type: there is no child
+// to move, the node keeps its id and has none, the root's value is set on it, and the fresh node is
+// freed.
+#[test]
+fn a_view_without_content_is_built_into_a_kept_node() {
+    let mut tree = UiTree::new();
+    let kept = checked_with(&Built(|file| bare(file, "8")), |checked| {
+        checked.build(&mut tree)
+    })
+    .expect("a valid view")
+    .root;
+    let nodes = tree.len();
+
+    let loaded =
+        build_into(&mut tree, kept, &Built(|file| bare(file, "12"))).expect("a valid view");
+
+    assert_eq!(loaded.root, kept);
+    assert_eq!(tree.len(), nodes);
+    for tree_kind in [TreeKind::Logical, TreeKind::Visual] {
+        assert_eq!(tree.children(tree_kind, kept).count(), 0);
+    }
+    let bare = tree.get_as::<Bare>(kept).expect("the bare view");
+    assert_eq!(bare.spacing.gap.get(), 12.0);
 }
