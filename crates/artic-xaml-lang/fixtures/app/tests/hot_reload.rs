@@ -859,6 +859,32 @@ fn swap_disposes_old_scope() {
     assert_eq!((tree.len(), live_counts()), before);
 }
 
+// A save that leaves the file unreadable, here bytes that aren't UTF-8, fails the reload with the
+// read error, and the live view keeps its content.
+#[test]
+fn a_reload_of_an_unreadable_file_changes_no_view() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let heard = start_noting(&views, problems);
+    let mut tree = UiTree::new();
+    let view = LoginView::create(&mut tree);
+    let before = (tree.len(), live_counts());
+    let file = views.join("signin.xaml");
+    std::fs::write(&file, [0xff, 0xfe]).expect("a view file");
+    let error = std::fs::read_to_string(&file).expect_err("bytes that aren't UTF-8");
+
+    reload(&mut tree, &views, "signin.xaml");
+
+    assert_eq!(
+        *heard.borrow(),
+        [(
+            "signin.xaml".to_owned(),
+            vec![format!("the view can't be read: {error}")]
+        )]
+    );
+    assert_eq!(status(&tree, view), "From file");
+    assert_eq!((tree.len(), live_counts()), before);
+}
+
 // A swapped view keeps its place among its siblings, and they keep their ids.
 #[test]
 fn swap_keeps_sibling_ids() {
