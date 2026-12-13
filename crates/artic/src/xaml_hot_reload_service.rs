@@ -361,9 +361,9 @@ impl Service {
     /// ran, when `file` is the one file that names the type, logging how it went. A file that names
     /// no code type, or one another file also names, or whose code type has no live view, is built
     /// to find its problems and freed. A view the swap of another view of its type frees with that
-    /// view's content, one code put anywhere under it in either tree, is skipped and logged at debug
-    /// level. Before the first swap every other view is checked, so a file or a view that fails
-    /// changes no view.
+    /// view's content, one code put anywhere under it in either tree, is skipped and logged at
+    /// debug level. Before the first swap every other view is checked, so a file or a view that
+    /// fails changes no view.
     fn swap(&mut self, tree: &mut UiTree, file: PathBuf) -> Reload {
         let started = Instant::now();
         let mut sources = SourceMap::new();
@@ -483,8 +483,8 @@ fn log_load<T>(file: &Path, result: Result<T, &Diagnostics>, started: Instant) {
     }
 }
 
-/// The nodes a swap of `view` frees: its content, every node [`UiTree::subtree`] reaches from it but
-/// `view` itself, which the swap keeps.
+/// The nodes a swap of `view` frees: its content, every node [`UiTree::subtree`] reaches from it
+/// but `view` itself, which the swap keeps.
 fn freed_by_swap(tree: &UiTree, view: NodeId) -> HashSet<NodeId> {
     let mut freed = tree.subtree(view);
     freed.remove(&view);

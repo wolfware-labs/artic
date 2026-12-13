@@ -119,9 +119,9 @@ fn handle(c: &mut Criterion) {
     group.finish();
 }
 
-/// The tree [`build`] makes, with parts linked under three of its nodes in the visual tree only, one
-/// of which has a logical child of its own, so a walk of both trees, in a mix, reaches every node.
-/// Returns the tree and its root.
+/// The tree [`build`] makes, with parts linked under three of its nodes in the visual tree only,
+/// one of which has a logical child of its own, so a walk of both trees, in a mix, reaches every
+/// node. Returns the tree and its root.
 fn mixed(count: usize) -> (UiTree, NodeId) {
     let mut tree = UiTree::new();
     let (_, nodes) = build(&mut tree, count);

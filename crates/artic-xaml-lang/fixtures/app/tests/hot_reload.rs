@@ -1012,9 +1012,9 @@ fn through_both_trees(tree: &mut UiTree, panel: NodeId, inner: NodeId) {
 }
 
 /// Creates two login views with `create`, which returns the outer and the inner, puts the inner one
-/// in the outer one's panel with `nest`, as code may, and reloads their file: checks that the reload
-/// returns and swaps the outer view alone, whose swap frees the inner one with its old content, and
-/// logs the inner one as skipped at debug level.
+/// in the outer one's panel with `nest`, as code may, and reloads their file: checks that the
+/// reload returns and swaps the outer view alone, whose swap frees the inner one with its old
+/// content, and logs the inner one as skipped at debug level.
 fn assert_a_view_inside_another_is_skipped(
     create: fn(&mut UiTree) -> [Handle<LoginView>; 2],
     nest: fn(&mut UiTree, NodeId, NodeId),
