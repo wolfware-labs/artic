@@ -10,7 +10,7 @@ use artic_registry::{
     PropertyInfo, Registry, TypeInfo, UiCollection, UiType as _, ValueError, ViewError, is_a,
 };
 use artic_view::Language;
-use artic_view::document::{Content, Document};
+use artic_view::document::{Content, Document, Member};
 use artic_view::testing::{
     Built, Faulty, Silent, Unreadable, at, attached, children, code_type, content, element, name,
     property, reported, text, unknown,
@@ -1624,6 +1624,62 @@ fn an_attached_value_the_view_does_not_write_stays_on_the_kept_node() {
     .expect("a valid view");
 
     assert_eq!(Slot::order(&tree, login), 5);
+}
+
+/// The login view saying `New`, with no `Gap` on its root.
+fn login_without_gap(file: SourceId) -> Document {
+    let mut document = new_login(file);
+    document
+        .root
+        .members
+        .retain(|member| !matches!(member, Member::Property { name, .. } if name == "Gap"));
+    document
+}
+
+// A property code set on the kept node stays when the view's root doesn't write it.
+#[test]
+fn a_property_the_view_does_not_write_stays_on_the_kept_node() {
+    let mut tree = UiTree::new();
+    let (_, login, _) = login_between_labels(&mut tree);
+    let gap = |tree: &UiTree| {
+        tree.get_as::<Login>(login)
+            .expect("the login view")
+            .spacing
+            .gap
+            .get()
+    };
+    tree.get_as::<Login>(login)
+        .expect("the login view")
+        .spacing
+        .gap
+        .set(20.0);
+
+    build_into(&mut tree, login, &Built(login_without_gap)).expect("a valid view");
+
+    assert_eq!(gap(&tree), 20.0);
+}
+
+// A property code set on the kept node takes the view's value when the view's root writes it.
+#[test]
+fn a_property_the_view_writes_takes_its_value_on_the_kept_node() {
+    let mut tree = UiTree::new();
+    let (_, login, _) = login_between_labels(&mut tree);
+    let gap = |tree: &UiTree| {
+        tree.get_as::<Login>(login)
+            .expect("the login view")
+            .spacing
+            .gap
+            .get()
+    };
+    tree.get_as::<Login>(login)
+        .expect("the login view")
+        .spacing
+        .gap
+        .set(20.0);
+
+    build_into(&mut tree, login, &Built(new_login)).expect("a valid view");
+
+    assert_eq!(gap(&tree), 12.0);
 }
 
 // A file the language can't read changes nothing, and its errors come back as `load` reports them.
