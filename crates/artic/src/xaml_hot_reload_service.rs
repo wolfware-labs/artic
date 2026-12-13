@@ -777,7 +777,7 @@ fn with_service<R>(id: u64, f: impl FnOnce(&mut Service) -> R) -> Option<R> {
 
 /// The runner's after-drain hook: takes what the watcher thread sent the current service, then
 /// loads each file due, once however many of its paths were reported, by the first reported,
-/// mapping the others to it, swaps the live views of the code type it names ([`Service::swap`]),
+/// mapping the others to it, swaps the live views of the code type it names (`Service::swap`),
 /// and hands the result to `on_reload`, which may create views itself, since the service lends it
 /// out meanwhile. Once `on_reload` stops hot reload or starts it again, the files still due load no
 /// more: they belong to the service the batch came from.
