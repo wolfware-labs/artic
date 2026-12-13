@@ -58,10 +58,11 @@ pub struct Reload {
 /// file, but for those the file's root sets; a value the old file set on the root that the new one
 /// no longer sets keeps its old value until the app restarts. Every node inside the view is built
 /// from the file again, so text, children or handlers that code set on them after `create` are
-/// gone: [`Reload::result`] lists the views swapped, for the app to set them again. A file that
-/// fails, or a view whose logical and visual children differ, changes no view. The service records
-/// the views `create` builds while it runs, so a view built before hot reload started, or started
-/// again, isn't swapped.
+/// gone: [`Reload::result`] lists the views swapped, for the app to set them again. Every view is
+/// checked first (in the tree, of the code type, which can be rebuilt in place, with logical and
+/// visual children that agree), so a file that fails, or a view that fails a check, changes no
+/// view. The service records the views `create` builds while it runs, so a view built before hot
+/// reload started, or started again, isn't swapped.
 ///
 /// It holds nothing and isn't built: the service lives on the UI thread from
 /// [`start`](HotReload::start).

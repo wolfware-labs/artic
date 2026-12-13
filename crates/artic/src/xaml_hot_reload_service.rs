@@ -408,13 +408,8 @@ impl Service {
                 Vec::new()
             });
         };
-        if let Some(&refused) = views
-            .iter()
-            .find(|view| tree.shared_children(**view).is_err())
-        {
-            return Err(checked
-                .build_into(tree, refused)
-                .expect_err("a view whose children differ refuses a build into it"));
+        for view in &views {
+            checked.check_into(tree, *view)?;
         }
         let mut checked = Some(checked);
         let mut swapped = Vec::new();

@@ -15,9 +15,10 @@ use artic_view::testing::{
     Built, Faulty, Silent, Unreadable, at, attached, children, code_type, content, element, name,
     property, reported, text, unknown,
 };
-use artic_view_loader::{LoadedView, check, load};
+use artic_view_loader::{Checked, LoadedView, check, load};
 use pretty_assertions::assert_eq;
 use std::cell::Cell;
+use std::sync::LazyLock;
 
 /// Links `child` under `owner` in both trees, as a panel's children are, once `field` finds the
 /// collection on `owner`.
@@ -1458,18 +1459,42 @@ fn login_between_labels(tree: &mut UiTree) -> (NodeId, NodeId, [NodeId; 2]) {
     (parent, login, [first, last])
 }
 
-/// Builds the file `language` reads into `into` in `tree`, with the registry `load_file` uses: the
-/// loaded view, or every diagnostic.
+/// A code type of the login view described by hand without `with_rebind_view`: it builds as
+/// `Login` does, but can't point a node at new named nodes.
+static UNBOUND: LazyLock<TypeInfo> = LazyLock::new(|| {
+    TypeInfo::node("Unbound", "test_ui::Unbound", is_a::<Login>)
+        .with_from_view(
+            Login::TYPE_INFO
+                .from_view
+                .expect("the access feature is on"),
+        )
+        .with_content(Login::TYPE_INFO.content.expect("the login view's child"))
+        .with_groups(Login::TYPE_INFO.groups)
+});
+
+/// Hands `use_checked` the file `language` reads, checked with the registry `load_file` uses and
+/// `UNBOUND`, and returns what it returns.
+fn checked_with<R>(language: &dyn Language, use_checked: impl FnOnce(Checked<'_>) -> R) -> R {
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.view", "");
+    let registry = Registry::from_types(&[
+        Login::TYPE_INFO,
+        Badge::TYPE_INFO,
+        Label::TYPE_INFO,
+        &UNBOUND,
+    ])
+    .expect("no duplicates");
+    use_checked(check(&sources, file, language, &registry))
+}
+
+/// Builds the file `language` reads into `into` in `tree`, with the registry `checked_with` uses:
+/// the loaded view, or every diagnostic.
 fn build_into(
     tree: &mut UiTree,
     into: NodeId,
     language: &dyn Language,
 ) -> Result<LoadedView, Diagnostics> {
-    let mut sources = SourceMap::new();
-    let file = sources.add("view.view", "");
-    let registry = Registry::from_types(&[Login::TYPE_INFO, Badge::TYPE_INFO, Label::TYPE_INFO])
-        .expect("no duplicates");
-    check(&sources, file, language, &registry).build_into(tree, into)
+    checked_with(language, |checked| checked.build_into(tree, into))
 }
 
 /// What a failed build into the login view's node must leave as it was: the tree's size and
@@ -1650,18 +1675,37 @@ fn new_login(file: SourceId) -> Document {
     login_with(file, "12", "New", "3")
 }
 
+/// Leaves the tree as `login_between_labels` made it.
+fn unchanged(_tree: &mut UiTree, _login: NodeId) {}
+
+/// The login view's node.
+fn the_login(_tree: &mut UiTree, login: NodeId, _labels: [NodeId; 2]) -> NodeId {
+    login
+}
+
+/// A login view's node `tree` no longer holds.
+fn a_freed_login(tree: &mut UiTree, _login: NodeId, _labels: [NodeId; 2]) -> NodeId {
+    let freed = load_with(tree, login).expect("a valid view").root;
+    tree.free(freed);
+    freed
+}
+
+/// A label beside the login view's node.
+fn a_label(_tree: &mut UiTree, _login: NodeId, labels: [NodeId; 2]) -> NodeId {
+    labels[0]
+}
+
+/// Links a label under the login view's node in the logical tree only.
+fn a_logical_child_only(tree: &mut UiTree, login: NodeId) {
+    let stray = tree.alloc(Box::new(Label::default()));
+    tree.link(TreeKind::Logical, login, None, stray)
+        .expect("a logical child");
+}
+
 // A node the tree no longer holds changes nothing, and is reported at the view's code type.
 #[test]
 fn a_build_into_a_freed_node_changes_nothing() {
-    let reported = refused_into(
-        &Built(new_login),
-        |_, _| {},
-        |tree, _, _| {
-            let freed = load_with(tree, login).expect("a valid view").root;
-            tree.free(freed);
-            freed
-        },
-    );
+    let reported = refused_into(&Built(new_login), unchanged, a_freed_login);
 
     assert_eq!(
         reported,
@@ -1673,7 +1717,7 @@ fn a_build_into_a_freed_node_changes_nothing() {
 // type.
 #[test]
 fn a_build_into_a_node_of_another_type_changes_nothing() {
-    let reported = refused_into(&Built(new_login), |_, _| {}, |_, _, labels| labels[0]);
+    let reported = refused_into(&Built(new_login), unchanged, a_label);
 
     assert_eq!(
         reported,
@@ -1693,8 +1737,8 @@ fn a_build_into_a_node_of_another_type_changes_nothing() {
 fn a_view_without_a_code_type_is_built_into_no_node() {
     let reported = refused_into(
         &Built(|file| stack(file, "1", Vec::new())),
-        |_, _| {},
-        |_, login, _| login,
+        unchanged,
+        the_login,
     );
 
     assert_eq!(
@@ -1710,15 +1754,7 @@ fn a_view_without_a_code_type_is_built_into_no_node() {
 // only, changes nothing, and is reported at the code type.
 #[test]
 fn a_build_into_a_node_whose_children_differ_changes_nothing() {
-    let reported = refused_into(
-        &Built(new_login),
-        |tree, login| {
-            let stray = tree.alloc(Box::new(Label::default()));
-            tree.link(TreeKind::Logical, login, None, stray)
-                .expect("a logical child");
-        },
-        |_, login, _| login,
-    );
+    let reported = refused_into(&Built(new_login), a_logical_child_only, the_login);
 
     assert_eq!(
         reported,
@@ -1727,4 +1763,74 @@ fn a_build_into_a_node_whose_children_differ_changes_nothing() {
             1
         )]
     );
+}
+
+// A code type whose descriptor can't point a node at new named nodes, as one described by hand
+// without `with_rebind_view`, changes nothing, and is reported at the code type.
+#[test]
+fn a_code_type_without_rebind_view_is_built_into_no_node() {
+    let reported = refused_into(
+        &Built(|file| login_of(file, &UNBOUND)),
+        unchanged,
+        the_login,
+    );
+
+    assert_eq!(
+        reported,
+        [at("`test_ui::Unbound` can't be rebuilt in place", 1)]
+    );
+}
+
+/// What `check_into` says of the file `language` reads and the node `into` picks, set up as
+/// `refused_into` sets it up: nothing, or the problems reported.
+fn checked_into(
+    language: &dyn Language,
+    prepare: fn(&mut UiTree, NodeId),
+    into: fn(&mut UiTree, NodeId, [NodeId; 2]) -> NodeId,
+) -> Result<(), Vec<(String, usize)>> {
+    let mut tree = UiTree::new();
+    let (_, login, labels) = login_between_labels(&mut tree);
+    prepare(&mut tree, login);
+    let target = into(&mut tree, login, labels);
+    checked_with(language, |checked| checked.check_into(&tree, target))
+        .map_err(|diagnostics| reported(&diagnostics))
+}
+
+// `check_into` passes the login view's node, and refuses each node `build_into` refuses with the
+// problem `build_into` reports for it.
+#[test]
+fn check_into_refuses_what_build_into_refuses() {
+    let unbound = |file| login_of(file, &UNBOUND);
+    let no_code_type = |file| stack(file, "1", Vec::new());
+    type Prepare = fn(&mut UiTree, NodeId);
+    type Into = fn(&mut UiTree, NodeId, [NodeId; 2]) -> NodeId;
+    let refusals: [(&str, &dyn Language, Prepare, Into); 5] = [
+        ("a freed node", &Built(new_login), unchanged, a_freed_login),
+        (
+            "a node of another type",
+            &Built(new_login),
+            unchanged,
+            a_label,
+        ),
+        (
+            "children that differ",
+            &Built(new_login),
+            a_logical_child_only,
+            the_login,
+        ),
+        ("no code type", &Built(no_code_type), unchanged, the_login),
+        ("no rebind_view", &Built(unbound), unchanged, the_login),
+    ];
+
+    assert_eq!(
+        checked_into(&Built(new_login), unchanged, the_login),
+        Ok(())
+    );
+    for (case, language, prepare, into) in refusals {
+        assert_eq!(
+            checked_into(language, prepare, into),
+            Err(refused_into(language, prepare, into)),
+            "{case}"
+        );
+    }
 }

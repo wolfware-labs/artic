@@ -106,6 +106,27 @@ impl Checked<'_> {
         self.build_view(tree).map(|(loaded, _)| loaded)
     }
 
+    /// Checks, without building anything, whether the view can be built into `into` with
+    /// [`build_into`](Checked::build_into): the rules it checks before its first change.
+    ///
+    /// # Errors
+    ///
+    /// The problems [`code_type`](Checked::code_type) reports, and the one `build_into` reports
+    /// when `into` can't take the view: `tree` doesn't hold it, it isn't a node of the view's code
+    /// type, as when the view has none, its logical and visual children differ, or the code type
+    /// can't be rebuilt in place. A view that names its code type but has other problems passes:
+    /// `build_into` reports those.
+    pub fn check_into(&self, tree: &UiTree, into: NodeId) -> Result<(), Diagnostics> {
+        let code_type = self.code_type()?;
+        let view = self
+            .view
+            .as_ref()
+            .expect("a view that names its code type, or none, was read");
+        can_build_into(tree, view, code_type, into)
+            .map(|_| ())
+            .map_err(|problem| Diagnostics::from(*problem))
+    }
+
     /// Builds the view into `into`, a node of the view's code type that `tree` already holds, in
     /// place of what that node holds, and returns the loaded view, whose root is `into`.
     ///
@@ -119,9 +140,11 @@ impl Checked<'_> {
     ///
     /// # Errors
     ///
-    /// As [`build`](Checked::build), and, after the view builds, when `tree` no longer holds
-    /// `into`, when `into` isn't a node of the view's code type, as when the view has none, or when
-    /// its logical and visual children differ. `tree` then holds what it held before the call.
+    /// As [`build`](Checked::build), and, after the view builds, what
+    /// [`check_into`](Checked::check_into) refuses: `tree` no longer holds `into`, `into` isn't a
+    /// node of the view's code type, as when the view has none, its logical and visual children
+    /// differ, or the code type has no [`rebind_view`](TypeInfo::rebind_view). `tree` then holds
+    /// what it held before the call.
     pub fn build_into(self, tree: &mut UiTree, into: NodeId) -> Result<LoadedView, Diagnostics> {
         let (fresh, view) = self.build_view(tree)?;
         let info = match can_build_into(tree, &view, fresh.code_type, into) {
@@ -137,19 +160,21 @@ impl Checked<'_> {
         {
             tree.free(child);
         }
-        for child in tree
+        let children = tree
             .shared_children(fresh.root)
-            .expect("the view's root holds its content in both trees")
-        {
+            .expect("the view's root holds its content in both trees");
+        if !children.is_empty() {
             let Some(ContentInfo::Collection { add_child, .. }) = info.content else {
                 unreachable!("the fresh node's children came through the code type's collection");
             };
-            add_child(tree, into, child)
-                .expect("the code type's content takes back what it took on the fresh node");
+            for child in children {
+                add_child(tree, into, child)
+                    .expect("the code type's content takes back what it took on the fresh node");
+            }
         }
         let rebind_view = info
             .rebind_view
-            .expect("a code type built from its view is rebound from it");
+            .expect("the code type's rebind_view was checked");
         assert!(
             rebind_view(tree, fresh.root, into),
             "both nodes are of the code type"
@@ -235,9 +260,10 @@ impl Checked<'_> {
     }
 }
 
-/// The code type `code_type` of `view`, whose fresh build has it, when `tree` holds `into` as a
-/// node of it whose logical and visual children agree; otherwise the problem, at the code type, or
-/// at the root for a view without one.
+/// The code type `code_type` of `view`, when it can be rebuilt in place and `tree` holds `into` as
+/// a node of it whose logical and visual children agree; otherwise the problem, at the code type,
+/// or at the root for a view without one. The one statement of what
+/// [`Checked::build_into`] checks before its first change.
 fn can_build_into(
     tree: &UiTree,
     view: &CheckedView,
@@ -251,6 +277,17 @@ fn can_build_into(
             "a view without a code type can't be built into a node".to_owned(),
         ));
     };
+    if info.rebind_view.is_none() {
+        return Err(Box::new(
+            Diagnostic::error(
+                span,
+                format!("`{}` can't be rebuilt in place", info.rust_path),
+            )
+            .with_help(
+                "its descriptor has no `TypeInfo::rebind_view` to point a node at new named nodes",
+            ),
+        ));
+    }
     let Some(object) = tree.get(into) else {
         return Err(problem(
             "the node to build the view into isn't in the tree".to_owned(),
