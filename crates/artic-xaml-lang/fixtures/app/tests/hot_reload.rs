@@ -23,7 +23,7 @@ use artic::core::reactive::live_counts;
 use artic::core::testing::wake_turn;
 use artic::core::tree::{Handle, NodeId, TreeKind, UiTree};
 use artic::element::Application;
-use artic::render::TargetKind;
+use artic::render::{SurfaceId, TargetKind};
 use artic::xaml::testing::{
     DEADLINE, Debounce, QUIET, capture_logs, changed_views, logged, recorded, reload_due,
     report_due, reported_path, save, watched_folder, write_in_place, write_rapidly,
@@ -31,7 +31,7 @@ use artic::xaml::testing::{
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use artic::xaml::testing::{make_unseen_subfolder, report_rescan};
 use artic::xaml::{HotReload, Reload, namespaces};
-use artic_platform::{AppHandler, Host, Waker};
+use artic_platform::{AppHandler, Host, HostContext, Waker, WindowDesc, Windows};
 use artic_test::doubles::{Blank, Idle, WakeDriven, WakeLoop};
 use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
 use artic_xaml_compiler_fixture_app::views::login::LoginView;
@@ -1617,4 +1617,124 @@ fn on_reload_may_restart_with_a_new_callback() {
     let restarted = restarted.borrow();
     assert_eq!(restarted.len(), 1, "{restarted:?}");
     assert_eq!(restarted[0].result, Ok(vec!["2".to_owned()]));
+}
+
+/// A host context with windows that records each window opened and closed, and whether the app
+/// asked to exit.
+#[derive(Debug, Default)]
+struct Windowed {
+    opened: Vec<SurfaceId>,
+    closed: Vec<SurfaceId>,
+    exited: bool,
+}
+
+impl HostContext for Windowed {
+    fn request_frame(&mut self, _surface: SurfaceId) {}
+
+    fn exit(&mut self) {
+        self.exited = true;
+    }
+
+    fn windows(&mut self) -> Option<&mut dyn Windows> {
+        Some(self)
+    }
+}
+
+impl Windows for Windowed {
+    fn open(&mut self, _desc: &WindowDesc) -> SurfaceId {
+        let id = SurfaceId::new(self.opened.len() as u64 + 1);
+        self.opened.push(id);
+        id
+    }
+
+    fn update(&mut self, _surface: SurfaceId, _desc: &WindowDesc) {}
+
+    fn close(&mut self, surface: SurfaceId) {
+        self.closed.push(surface);
+    }
+}
+
+/// A host with windows that starts the app on a [`Windowed`] context, then hands `script` the app
+/// and that context.
+struct WithWindows<F> {
+    script: F,
+}
+
+impl<F: FnOnce(&mut dyn AppHandler, &mut Windowed)> Host for WithWindows<F> {
+    type Error = Infallible;
+
+    fn targets(&self) -> TargetKind {
+        TargetKind::Pixels
+    }
+
+    fn run(self, mut app: impl AppHandler + 'static) -> Result<(), Infallible> {
+        let mut cx = Windowed::default();
+        app.started(&mut cx, Waker::new(|| {}));
+        (self.script)(&mut app, &mut cx);
+        Ok(())
+    }
+}
+
+/// Runs an app whose root is the fixture's app, built from `views`' `app.xaml` under hot reload, on
+/// a host with windows; saves `saved` over `app.xaml`, reports it due and settles, then hands
+/// `check` the surface nodes the app held before and after the reload and the host's record.
+fn reload_the_running_app(
+    saved: String,
+    check: impl FnOnce(&[NodeId], &[NodeId], &Windowed) + 'static,
+) {
+    let _turn = wake_turn();
+    let (_root, views) = folder(&[("app.xaml", app("Hello"))]);
+    let before = Rc::new(RefCell::new(Vec::new()));
+    let after = Rc::new(RefCell::new(Vec::new()));
+    let (built, swapped) = (Rc::clone(&before), Rc::clone(&after));
+    let watched = views.clone();
+    let running = artic::App::new(move |tree| {
+        HotReload::start(namespaces(), Some(&watched), move |tree, reload| {
+            let roots = reload.result.as_ref().expect("the app's file loads");
+            for root in roots {
+                swapped
+                    .borrow_mut()
+                    .extend(tree.children(TreeKind::Logical, *root));
+            }
+        });
+        let fixture = FixtureApp::create(tree);
+        built
+            .borrow_mut()
+            .extend(tree.children(TreeKind::Logical, fixture.id()));
+        fixture
+    });
+    let script = move |app: &mut dyn AppHandler, cx: &mut Windowed| {
+        std::fs::write(views.join("app.xaml"), saved).expect("a view file");
+        report_due(reported_path(&views, "app.xaml"));
+        app.woken(cx);
+        check(&before.borrow(), &after.borrow(), cx);
+    };
+
+    artic::run(WithWindows { script }, Blank, running).expect("the run ends");
+}
+
+// The application at the root of a running app swaps too: the runner closes the window of the
+// surface the reload freed and opens one for the surface the file built.
+#[test]
+fn a_reload_of_the_running_application_opens_its_new_surface() {
+    reload_the_running_app(app("Reloaded"), |before, after, host| {
+        assert_eq!((before.len(), after.len()), (1, 1));
+        assert_ne!(before, after);
+        assert_eq!(host.opened, [SurfaceId::new(1), SurfaceId::new(2)]);
+        assert_eq!(host.closed, [SurfaceId::new(1)]);
+        assert!(!host.exited);
+    });
+}
+
+// A reload of the running application that leaves no open surface ends the app, as at start.
+#[test]
+fn a_reload_that_closes_every_surface_ends_the_app() {
+    let closed = app("Reloaded").replace(r#"Title="Fixture""#, r#"Title="Fixture" IsOpen="false""#);
+
+    reload_the_running_app(closed, |_, after, host| {
+        assert_eq!(after.len(), 1);
+        assert_eq!(host.opened, [SurfaceId::new(1)]);
+        assert_eq!(host.closed, [SurfaceId::new(1)]);
+        assert!(host.exited);
+    });
 }
