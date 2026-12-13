@@ -32,7 +32,8 @@ pub struct Reload {
     /// content was built from the file again ([`HotReload`] says what a swap keeps), so these are
     /// the app's hook to set again what its code set inside them. A file that names no code type,
     /// that another file also names, or whose code type has no live view swaps none: the service
-    /// builds it, to find its problems, and frees it. The service owns every node it built:
+    /// builds it, to find its problems, and frees it. A view inside another view of its type isn't
+    /// listed: the outer view's swap rebuilt it away. The service owns every node it built:
     /// `on_reload` frees none.
     pub result: Result<Vec<NodeId>, Diagnostics>,
 }
@@ -61,8 +62,10 @@ pub struct Reload {
 /// gone: [`Reload::result`] lists the views swapped, for the app to set them again. Every view is
 /// checked first (in the tree, of the code type, which can be rebuilt in place, with logical and
 /// visual children that agree), so a file that fails, or a view that fails a check, changes no
-/// view. The service records the views `create` builds while it runs, so a view built before hot
-/// reload started, or started again, isn't swapped.
+/// view. A view inside another view of its type, as code may put one, isn't swapped: the outer
+/// view's swap rebuilds its content, the inner view with it. The service records the views `create`
+/// builds while it runs, so a view built before hot reload started, or started again, isn't
+/// swapped.
 ///
 /// It holds nothing and isn't built: the service lives on the UI thread from
 /// [`start`](HotReload::start).

@@ -32,7 +32,7 @@ use crate::view::{Diagnostics, LoadedView, RegistryError, SourceId, SourceMap, T
 use crate::xaml::{Loader, NamespaceMap};
 use artic_core::dispatcher::Dispatcher;
 use artic_core::error::Chain;
-use artic_core::tree::{Handle, NodeId, UiTree};
+use artic_core::tree::{Handle, NodeId, TreeKind, UiTree};
 use artic_diagnostics::{Diagnostic, Span};
 use artic_element::ElementKind;
 use artic_platform::Runner;
@@ -360,9 +360,10 @@ impl Service {
     /// it, and swaps in `tree` every live view of that code type `create` built while the service
     /// ran, when `file` is the one file that names the type, logging how it went. A file that names
     /// no code type, or one another file also names, or whose code type has no live view, is built
-    /// to find its problems and freed. Before the first swap every view is checked, so a file or a
-    /// view that fails changes no view; a view freed by an earlier swap of the same file, as one
-    /// that code put inside another, is skipped.
+    /// to find its problems and freed. A view inside another view of its type, as code may put one,
+    /// is skipped and logged at debug level: the outer view's swap rebuilds its content, the inner
+    /// view with it. Before the first swap every other view is checked, so a file or a view that
+    /// fails changes no view.
     fn swap(&mut self, tree: &mut UiTree, file: PathBuf) -> Reload {
         let started = Instant::now();
         let mut sources = SourceMap::new();
@@ -408,20 +409,23 @@ impl Service {
                 Vec::new()
             });
         };
-        for view in &views {
+        let (inner, outer): (Vec<NodeId>, Vec<NodeId>) = views.iter().partition(|view| {
+            tree.ancestors(TreeKind::Logical, **view)
+                .any(|ancestor| views.contains(&ancestor))
+        });
+        for view in &outer {
             checked.check_into(tree, *view)?;
+        }
+        for _ in &inner {
+            log::debug!(
+                "skipped a view of `{}` inside another view of its type, which the swap of {} rebuilds",
+                info.rust_path,
+                file.display()
+            );
         }
         let mut checked = Some(checked);
         let mut swapped = Vec::new();
-        for view in views {
-            if !tree.contains(view) {
-                log::debug!(
-                    "skipped a view of `{}` that an earlier swap of {} freed",
-                    info.rust_path,
-                    file.display()
-                );
-                continue;
-            }
+        for view in outer {
             let checked = checked
                 .take()
                 .unwrap_or_else(|| self.loader.check(sources, source));

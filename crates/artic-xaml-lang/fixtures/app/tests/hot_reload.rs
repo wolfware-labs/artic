@@ -978,17 +978,28 @@ fn every_live_view_of_the_code_type_swaps() {
     );
 }
 
-// A view that code put inside another view of the same code type is freed with the outer view's old
-// content when the outer view swaps first, so it isn't swapped: the reload swaps the outer view
-// alone, and logs the one it skipped at debug level.
-#[test]
-fn a_view_freed_by_an_earlier_swap_is_skipped() {
+/// Creates two login views in `tree`, the outer one first: the outer view and the inner one.
+fn outer_then_inner(tree: &mut UiTree) -> [Handle<LoginView>; 2] {
+    let outer = LoginView::create(tree);
+    [outer, LoginView::create(tree)]
+}
+
+/// Creates two login views in `tree`, the inner one first: the outer view and the inner one.
+fn inner_then_outer(tree: &mut UiTree) -> [Handle<LoginView>; 2] {
+    let inner = LoginView::create(tree);
+    [LoginView::create(tree), inner]
+}
+
+/// Creates two login views with `create`, which returns the outer and the inner, puts the inner one
+/// in the outer one's panel, as code may, and reloads their file: checks that the reload swaps the
+/// outer view alone, which frees the inner one with its old content, and logs the inner one as
+/// skipped at debug level.
+fn assert_a_view_inside_another_is_skipped(create: fn(&mut UiTree) -> [Handle<LoginView>; 2]) {
     capture_logs();
     let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
     let swaps = start_swapping(&views);
     let mut tree = UiTree::new();
-    let outer = LoginView::create(&mut tree);
-    let inner = LoginView::create(&mut tree);
+    let [outer, inner] = create(&mut tree);
     let panel = tree
         .children(TreeKind::Logical, outer.id())
         .next()
@@ -1003,7 +1014,7 @@ fn a_view_freed_by_an_earlier_swap_is_skipped() {
     assert!(!tree.contains(inner.id()));
     assert_eq!(status(&tree, outer), "Reloaded");
     let skipped = format!(
-        "skipped a view of `{}` that an earlier swap of {} freed",
+        "skipped a view of `{}` inside another view of its type, which the swap of {} rebuilds",
         LoginView::TYPE_INFO.rust_path,
         reported_path(&views, "signin.xaml").display()
     );
@@ -1012,6 +1023,20 @@ fn a_view_freed_by_an_earlier_swap_is_skipped() {
         "{:?}",
         logged()
     );
+}
+
+// A view that code put inside another view of the same code type, created after it, isn't swapped:
+// the outer view's swap frees it with its old content.
+#[test]
+fn a_view_inside_another_of_its_type_is_skipped() {
+    assert_a_view_inside_another_is_skipped(outer_then_inner);
+}
+
+// The same for an inner view created before the outer one, which the reload would reach first: it
+// isn't built into and then freed, nor listed among the views swapped.
+#[test]
+fn a_view_inside_another_created_after_it_is_skipped() {
+    assert_a_view_inside_another_is_skipped(inner_then_outer);
 }
 
 // A file that is one of two naming a code type swaps nothing, as the code type builds compiled: its
