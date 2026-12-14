@@ -203,21 +203,122 @@ fn cycle_insert_is_rejected() {
     assert_eq!(children(&tree, TreeKind::Logical, leaf), []);
 }
 
-// The cycle check is per tree: a logical ancestor can be a visual child.
+// Every link method refuses a cycle across trees before changing either hierarchy.
 #[test]
-fn cycle_check_looks_at_one_tree_only() {
+fn a_cycle_through_both_trees_is_refused() {
+    use TreeKind::{Logical, Visual};
+    let paths: &[&[&[TreeKind]]] = &[
+        &[&[Logical]],
+        &[&[Visual], &[Logical]],
+        &[&[Logical, Visual], &[Logical]],
+        &[&[Logical], &[Visual], &[Logical]],
+    ];
+    for &path in paths {
+        let mut tree = UiTree::new();
+        let ids: Vec<_> = (0..=path.len()).map(|_| nodes::<1>(&mut tree)[0]).collect();
+        let child = ids[0];
+        let parent = *ids.last().unwrap();
+        for (edge, &kinds) in ids.windows(2).zip(path) {
+            for &kind in kinds {
+                tree.add_child(kind, edge[0], edge[1]);
+            }
+        }
+        let snapshot = |tree: &UiTree| {
+            ids.iter()
+                .map(|&id| {
+                    TreeKind::ALL.map(|kind| (tree.parent(kind, id), children(tree, kind, id)))
+                })
+                .collect::<Vec<_>>()
+        };
+        let before = snapshot(&tree);
+        let generation = tree.structure_generation();
+        assert_eq!(
+            tree.link(Visual, parent, None, child),
+            Err(LinkError::Cycle {
+                tree: Visual,
+                parent,
+                child
+            })
+        );
+        assert_eq!(
+            tree.link_both(parent, None, child),
+            Err(LinkError::Cycle {
+                tree: Logical,
+                parent,
+                child
+            })
+        );
+        for insert in [false, true] {
+            let panic = catch_unwind(AssertUnwindSafe(|| {
+                if insert {
+                    tree.insert_child(Visual, parent, 0, child);
+                } else {
+                    tree.add_child(Visual, parent, child);
+                }
+            }))
+            .expect_err("a link that closes a cycle must panic");
+            assert_eq!(
+                panic.downcast_ref::<String>().unwrap(),
+                &format!(
+                    "adding node {child:?} under {parent:?} in the Visual tree would create a \
+                    cycle through the logical and visual trees"
+                )
+            );
+        }
+        assert_eq!(snapshot(&tree), before);
+        assert_eq!(tree.structure_generation(), generation);
+    }
+}
+
+// A visual reparent can leave a logical parent in place when both paths join at the control.
+#[test]
+fn moving_content_between_presenters_preserves_its_logical_parent() {
     let mut tree = UiTree::new();
-    let [root, leaf] = nodes(&mut tree);
-    tree.add_child(TreeKind::Logical, root, leaf);
+    let [control, old, new, content] = nodes(&mut tree);
+    tree.add_child(TreeKind::Logical, control, content);
+    for presenter in [old, new] {
+        tree.add_child(TreeKind::Visual, control, presenter);
+        tree.link(TreeKind::Visual, presenter, None, content)
+            .unwrap();
+        assert_eq!(tree.parent(TreeKind::Logical, content), Some(control));
+        assert_eq!(tree.parent(TreeKind::Visual, content), Some(presenter));
+    }
+    assert!(children(&tree, TreeKind::Visual, old).is_empty());
+}
 
-    tree.add_child(TreeKind::Visual, leaf, root);
+// The upward walk follows a single chain even where the parent links change trees or agree.
+#[test]
+fn reaches_up_follows_one_chain() {
+    let mut tree = UiTree::new();
+    let [root, logical, visual, leaf, other] = nodes(&mut tree);
+    tree.add_child(TreeKind::Logical, root, logical);
+    tree.add_child(TreeKind::Visual, logical, visual);
+    tree.link_both(visual, None, leaf).unwrap();
+    assert!(tree.reaches_up(leaf, root));
+    assert!(tree.reaches_up(leaf, leaf));
+    assert!(!tree.reaches_up(leaf, other));
+}
 
-    assert_eq!(tree.parent(TreeKind::Visual, root), Some(leaf));
+// Both parents are reachable where paths diverge, and rejoining paths can be exhausted.
+#[test]
+fn reaches_up_follows_both_parents_of_a_diamond() {
+    let mut tree = UiTree::new();
+    let [root, left, right, leaf, other] = nodes(&mut tree);
+    tree.add_child(TreeKind::Logical, root, left);
+    tree.add_child(TreeKind::Visual, root, right);
+    tree.add_child(TreeKind::Logical, left, leaf);
+    tree.add_child(TreeKind::Visual, right, leaf);
+    for ancestor in [root, left, right] {
+        assert!(tree.reaches_up(leaf, ancestor));
+    }
+    assert!(!tree.reaches_up(leaf, other));
 }
 
 // The cycle panic names both nodes and the tree.
 #[test]
-#[should_panic(expected = "would create a cycle in the Visual tree")]
+#[should_panic(
+    expected = "in the Visual tree would create a cycle through the logical and visual trees"
+)]
 fn cycle_panic_names_the_tree() {
     let mut tree = UiTree::new();
     let [node] = nodes(&mut tree);

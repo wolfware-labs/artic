@@ -56,7 +56,7 @@ fn link_both_checks_both_trees_first() {
     assert_eq!(
         tree.link_both(panel, None, child),
         Err(LinkError::Cycle {
-            tree: TreeKind::Visual,
+            tree: TreeKind::Logical,
             parent: panel,
             child,
         })

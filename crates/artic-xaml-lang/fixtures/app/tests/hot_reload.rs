@@ -21,7 +21,7 @@ use artic::controls::{StackPanel, TextBlock};
 use artic::core::property::Affects;
 use artic::core::reactive::live_counts;
 use artic::core::testing::wake_turn;
-use artic::core::tree::{Handle, NodeId, TreeKind, UiTree};
+use artic::core::tree::{Handle, LinkError, NodeId, TreeKind, UiTree};
 use artic::element::Application;
 use artic::render::{SurfaceId, TargetKind};
 use artic::xaml::testing::{
@@ -1093,10 +1093,7 @@ fn assert_a_view_inside_another_is_skipped(
     let swaps = start_swapping(&views);
     let mut tree = UiTree::new();
     let [outer, inner] = create(&mut tree);
-    let panel = tree
-        .children(TreeKind::Logical, outer.id())
-        .next()
-        .expect("the view's panel");
+    let panel = login_panel(&tree, outer);
     nest(&mut tree, panel, inner.id());
     std::fs::write(views.join("signin.xaml"), login("Reloaded")).expect("a view file");
 
@@ -1131,57 +1128,70 @@ fn a_view_inside_another_created_after_it_is_skipped() {
     assert_a_view_inside_another_is_skipped(inner_then_outer, in_both_trees);
 }
 
-/// Reloads two views nested in each other through different trees and checks that both survive.
-fn reload_mutually_nested_views<T>(
-    content: String,
-    start: impl FnOnce(&Path) -> Noted<T>,
-) -> Noted<T> {
+/// The panel that holds a login view's content.
+fn login_panel(tree: &UiTree, view: Handle<LoginView>) -> NodeId {
+    tree.children(TreeKind::Logical, view.id())
+        .next()
+        .expect("the view's panel")
+}
+
+// Linking a view below its own logical content in the visual tree fails before its next swap.
+#[test]
+fn a_view_cannot_be_linked_into_its_own_content() {
     let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
-    let heard = start(&views);
+    let swaps = start_swapping(&views);
     let mut tree = UiTree::new();
-    let roots = outer_then_inner(&mut tree);
-    let [a, b] = roots;
-    let [a_panel, b_panel] = roots.map(|view| {
-        tree.children(TreeKind::Logical, view.id())
-            .next()
-            .expect("the view's panel")
-    });
-    tree.link(TreeKind::Logical, b_panel, None, a.id())
-        .expect("the first view in the second panel's logical tree");
-    in_the_visual_tree(&mut tree, a_panel, b.id());
-    assert!(tree.subtree(a.id()).contains(&b.id()));
-    assert!(tree.subtree(b.id()).contains(&a.id()));
-    let before = (tree.len(), live_counts());
-    std::fs::write(views.join("signin.xaml"), content).expect("a view file");
+    let view = LoginView::create(&mut tree);
+    let panel = login_panel(&tree, view);
+    let part = TextBlock::new().build(&mut tree).id();
+    tree.link(TreeKind::Logical, panel, None, part).unwrap();
+    let before = tree.structure_generation();
 
+    assert_eq!(
+        tree.link(TreeKind::Visual, part, None, view.id()),
+        Err(LinkError::Cycle {
+            tree: TreeKind::Visual,
+            parent: part,
+            child: view.id()
+        })
+    );
+    assert_eq!(tree.structure_generation(), before);
+    assert_eq!(tree.parent(TreeKind::Visual, view.id()), None);
+
+    std::fs::write(views.join("signin.xaml"), login("Reloaded")).expect("a view file");
     reload(&mut tree, &views, "signin.xaml");
-
-    assert_eq!(
-        roots.map(|view| status(&tree, view)),
-        ["From file", "From file"]
-    );
-    assert_eq!((tree.len(), live_counts()), before);
-    heard
+    assert_eq!(*swaps.borrow(), [Some(vec![view.id()])]);
+    assert_eq!(status(&tree, view), "Reloaded");
 }
 
-// A broken save reports the margin error even when each view sits inside the other.
+// Refusing the second link leaves the outer view free to swap its nested view with its content.
 #[test]
-fn a_broken_save_reports_its_problem_for_mutually_nested_views() {
-    let heard =
-        reload_mutually_nested_views(with_bad_margin(), |views| start_noting(views, problems));
-    let message =
-        r#"invalid Thickness 'wide': 'wide' is not a number; expected "4", "4,8" or "1,2,3,4""#;
-    assert_eq!(
-        *heard.borrow(),
-        [("signin.xaml".to_owned(), vec![message.to_owned()])]
-    );
-}
+fn two_views_cannot_be_linked_into_each_other() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let swaps = start_swapping(&views);
+    let mut tree = UiTree::new();
+    let [outer, inner] = inner_then_outer(&mut tree);
+    let inner_panel = login_panel(&tree, inner);
+    let outer_panel = login_panel(&tree, outer);
+    tree.link(TreeKind::Logical, outer_panel, None, inner.id())
+        .unwrap();
+    let before = tree.structure_generation();
 
-// A valid save reports an empty list of swapped roots when each view sits inside the other.
-#[test]
-fn a_valid_save_swaps_no_mutually_nested_views() {
-    let swaps = reload_mutually_nested_views(login("Reloaded"), start_swapping);
-    assert_eq!(*swaps.borrow(), [Some(vec![])]);
+    assert_eq!(
+        tree.link(TreeKind::Visual, inner_panel, None, outer.id()),
+        Err(LinkError::Cycle {
+            tree: TreeKind::Visual,
+            parent: inner_panel,
+            child: outer.id()
+        })
+    );
+    assert_eq!(tree.structure_generation(), before);
+
+    std::fs::write(views.join("signin.xaml"), login("Reloaded")).expect("a view file");
+    reload(&mut tree, &views, "signin.xaml");
+    assert_eq!(*swaps.borrow(), [Some(vec![outer.id()])]);
+    assert_eq!(status(&tree, outer), "Reloaded");
+    assert!(!tree.contains(inner.id()));
 }
 
 // The same for a view inside another in the visual tree only, which the outer view's swap frees

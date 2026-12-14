@@ -411,7 +411,7 @@ impl LoginVm {
 
 ## 7. Visual tree, layout, and controls
 
-Two trees, as in WPF/Avalonia: the **logical tree** (what the view declared; scope for `DataContext`, resources, names) and the **visual tree** (what is measured and drawn, including template expansions). Both live in the same tree; each node stores its logical parent and visual parent separately.
+Two trees, as in WPF/Avalonia: the **logical tree** (what the view declared; scope for `DataContext`, resources, names) and the **visual tree** (what is measured and drawn, including template expansions). Both live in the same tree; each node stores its logical parent and visual parent separately. The logical and visual links together never form a cycle.
 
 ### Element traits and composition
 
