@@ -131,14 +131,15 @@ impl Checked<'_> {
     /// place of what that node holds, and returns the loaded view, whose root is `into`.
     ///
     /// The view is built first as [`build`](Checked::build) builds it, on a fresh node of its code
-    /// type, so every problem it has is found before `into` changes. Then `into`'s children are
-    /// freed, the fresh node's children move under `into` through the code type's content, `into`
-    /// is pointed at the view's named nodes with the code type's
-    /// [`rebind_view`](TypeInfo::rebind_view), the root's property and attached values are set on
-    /// it, and the fresh node is freed. `into` keeps its id, its parent and its place there, the
-    /// code type's own fields, and the values set on it that the view doesn't write. A code type
-    /// whose content isn't a collection gets no children on the fresh node, which only that
-    /// collection adds, so it has none to move.
+    /// type, so every problem it has is found before `into` changes. Then [`UiTree::free`] frees
+    /// `into`'s children and every node they reach through child links of either tree, detaching
+    /// each freed node from any surviving parent outside the view. The fresh node's children move
+    /// under `into` through the code type's content. The code type's
+    /// [`rebind_view`](TypeInfo::rebind_view) points `into` at the view's named nodes, the root's
+    /// property and attached values are set on it, and the fresh node is freed. `into` keeps its
+    /// id, its parent and its place there, the code type's own fields, and the values set on it
+    /// that the view doesn't write. A code type whose content isn't a collection gets no children
+    /// on the fresh node, which only that collection adds, so it has none to move.
     ///
     /// # Errors
     ///

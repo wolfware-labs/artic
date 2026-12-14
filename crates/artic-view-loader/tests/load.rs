@@ -1640,6 +1640,34 @@ fn a_view_built_into_a_kept_node_takes_its_place() {
     );
 }
 
+// Replacing content frees a logical descendant and detaches it from its outside visual parent.
+#[test]
+fn building_into_a_view_frees_content_linked_to_an_outside_parent() {
+    let mut tree = UiTree::new();
+    let (parent, login, labels) = login_between_labels(&mut tree);
+    let stack = Kept::of(&tree, login).logical[0];
+    let content = tree.alloc(Box::new(Label::default()));
+    tree.link(TreeKind::Logical, stack, None, content).unwrap();
+    tree.link(TreeKind::Visual, labels[0], None, content)
+        .unwrap();
+
+    let loaded = build_into(&mut tree, login, &Built(new_login)).expect("a valid view");
+
+    assert_eq!(loaded.root, login);
+    assert!(!tree.contains(content));
+    assert!(tree.children(TreeKind::Visual, labels[0]).next().is_none());
+    assert_eq!(
+        tree.shared_children(parent).unwrap(),
+        [labels[0], login, labels[1]]
+    );
+    for kind in TreeKind::ALL {
+        assert_eq!(tree.parent(kind, parent), None);
+        for label in labels {
+            assert_eq!(tree.parent(kind, label), Some(parent));
+        }
+    }
+}
+
 // An attached value set on the kept node that the view doesn't write stays, as one its parent set
 // on it.
 #[test]
