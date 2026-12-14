@@ -372,7 +372,8 @@ impl Service {
     }
 
     /// Swaps the views of the code type the view `source` of `sources`, read from `file`, names,
-    /// as [`swap`](Service::swap) says: the roots swapped, or every problem.
+    /// as [`swap`](Service::swap) says. Returns the roots swapped or every problem the file has,
+    /// followed by the reason a live view cannot take it if its check fails.
     fn swap_views(
         &mut self,
         tree: &mut UiTree,
@@ -393,8 +394,7 @@ impl Service {
             live_views(&mut self.views, tree, info).clone()
         });
         let Some(info) = only_file.filter(|_| !views.is_empty()) else {
-            let view = checked.build(tree)?;
-            tree.free(view.root);
+            build_and_free(checked, tree)?;
             return Ok(Vec::new());
         };
         let freed: HashSet<NodeId> = views
@@ -404,7 +404,12 @@ impl Service {
         let (inner, outer): (Vec<NodeId>, Vec<NodeId>) =
             views.iter().partition(|view| freed.contains(view));
         for view in &outer {
-            checked.check_into(tree, *view)?;
+            if let Err(view_problems) = checked.check_into(tree, *view) {
+                let file = self.loader.check(sources, source);
+                let mut problems = build_and_free(file, tree).err().unwrap_or_default();
+                problems.extend(view_problems);
+                return Err(problems);
+            }
         }
         for _ in &inner {
             log::debug!(
@@ -472,6 +477,16 @@ fn log_load<T>(file: &Path, result: Result<T, &Diagnostics>, started: Instant) {
             started.elapsed()
         ),
     }
+}
+
+/// Builds the file for its diagnostics and frees the temporary view when it succeeds.
+fn build_and_free(
+    checked: artic_view_loader::Checked<'_>,
+    tree: &mut UiTree,
+) -> Result<(), Diagnostics> {
+    let view = checked.build(tree)?;
+    tree.free(view.root);
+    Ok(())
 }
 
 /// The nodes a swap of `view` frees: its content, every node [`UiTree::subtree`] reaches from it

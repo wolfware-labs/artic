@@ -1027,6 +1027,38 @@ fn a_view_that_fails_its_checks_fails_the_reload_and_changes_no_view() {
     );
 }
 
+// A failed reload reports the file's problems before the reason a live view cannot take it.
+#[test]
+fn a_bad_file_and_a_bad_view_report_both_problems_without_changing_either_view() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let heard = start_noting(&views, problems);
+    let mut tree = UiTree::new();
+    let [fine, stray_in] = outer_then_inner(&mut tree);
+    let stray = TextBlock::new().build(&mut tree).id();
+    tree.link(TreeKind::Logical, stray_in.id(), None, stray)
+        .unwrap();
+    let before = (tree.len(), live_counts());
+    std::fs::write(views.join("signin.xaml"), with_bad_margin()).expect("a view file");
+
+    reload(&mut tree, &views, "signin.xaml");
+
+    let margin =
+        r#"invalid Thickness 'wide': 'wide' is not a number; expected "4", "4,8" or "1,2,3,4""#;
+    let children = "the node to build the view into holds different logical and visual children";
+    assert_eq!(
+        *heard.borrow(),
+        [(
+            "signin.xaml".to_owned(),
+            vec![margin.to_owned(), children.to_owned()]
+        )]
+    );
+    assert_eq!(
+        [status(&tree, fine), status(&tree, stray_in)],
+        ["From file", "From file"]
+    );
+    assert_eq!((tree.len(), live_counts()), before);
+}
+
 // Every live view of the code type swaps, in the order `create` built them.
 #[test]
 fn every_live_view_of_the_code_type_swaps() {
