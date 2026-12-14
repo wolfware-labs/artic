@@ -1131,6 +1131,59 @@ fn a_view_inside_another_created_after_it_is_skipped() {
     assert_a_view_inside_another_is_skipped(inner_then_outer, in_both_trees);
 }
 
+/// Reloads two views nested in each other through different trees and checks that both survive.
+fn reload_mutually_nested_views<T>(
+    content: String,
+    start: impl FnOnce(&Path) -> Noted<T>,
+) -> Noted<T> {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let heard = start(&views);
+    let mut tree = UiTree::new();
+    let roots = outer_then_inner(&mut tree);
+    let [a, b] = roots;
+    let [a_panel, b_panel] = roots.map(|view| {
+        tree.children(TreeKind::Logical, view.id())
+            .next()
+            .expect("the view's panel")
+    });
+    tree.link(TreeKind::Logical, b_panel, None, a.id())
+        .expect("the first view in the second panel's logical tree");
+    in_the_visual_tree(&mut tree, a_panel, b.id());
+    assert!(tree.subtree(a.id()).contains(&b.id()));
+    assert!(tree.subtree(b.id()).contains(&a.id()));
+    let before = (tree.len(), live_counts());
+    std::fs::write(views.join("signin.xaml"), content).expect("a view file");
+
+    reload(&mut tree, &views, "signin.xaml");
+
+    assert_eq!(
+        roots.map(|view| status(&tree, view)),
+        ["From file", "From file"]
+    );
+    assert_eq!((tree.len(), live_counts()), before);
+    heard
+}
+
+// A broken save reports the margin error even when each view sits inside the other.
+#[test]
+fn a_broken_save_reports_its_problem_for_mutually_nested_views() {
+    let heard =
+        reload_mutually_nested_views(with_bad_margin(), |views| start_noting(views, problems));
+    let message =
+        r#"invalid Thickness 'wide': 'wide' is not a number; expected "4", "4,8" or "1,2,3,4""#;
+    assert_eq!(
+        *heard.borrow(),
+        [("signin.xaml".to_owned(), vec![message.to_owned()])]
+    );
+}
+
+// A valid save reports an empty list of swapped roots when each view sits inside the other.
+#[test]
+fn a_valid_save_swaps_no_mutually_nested_views() {
+    let swaps = reload_mutually_nested_views(login("Reloaded"), start_swapping);
+    assert_eq!(*swaps.borrow(), [Some(vec![])]);
+}
+
 // The same for a view inside another in the visual tree only, which the outer view's swap frees
 // too, created after the outer view.
 #[test]

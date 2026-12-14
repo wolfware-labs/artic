@@ -31,8 +31,9 @@ pub struct Reload {
     /// Each root is a live view of the code type the file names, which kept its node while its
     /// content was built from the file again ([`HotReload`] says what a swap keeps), so these are
     /// the app's hook to set again what its code set inside them. A file that names no code type,
-    /// that another file also names, or whose code type has no live view swaps none: the service
-    /// builds it, to find its problems, and frees it. A view that the swap of another view of its
+    /// that another file also names, or whose code type has no live view swaps none. The same holds
+    /// when every live view sits inside another of its type. In each case the service builds the
+    /// file to find its problems and frees the root. A view that the swap of another view of its
     /// type freed with that view's content isn't listed. The service owns every node it built:
     /// `on_reload` frees none.
     pub result: Result<Vec<NodeId>, Diagnostics>,
