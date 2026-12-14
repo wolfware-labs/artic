@@ -197,6 +197,21 @@ fn the_service_records_only_the_views_the_tree_still_holds() {
     assert!(tree.contains(app.id()));
 }
 
+// A view created in each of many fresh trees, which all hand out the same first ids, is recorded
+// once: the service assumes the app's one tree, and holds each live id once.
+#[test]
+fn the_service_records_each_view_once() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    start(&views);
+
+    for _ in 0..100 {
+        let mut tree = UiTree::new();
+        let _ = LoginView::create(&mut tree);
+    }
+
+    assert_eq!(recorded::<LoginView>(), 1);
+}
+
 // A code type no file under the watched folder names builds through its compiled `build`, as does
 // one whose file names it with no folder to watch at all.
 #[test]

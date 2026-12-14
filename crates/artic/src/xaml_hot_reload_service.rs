@@ -433,10 +433,14 @@ impl Service {
     }
 
     /// Records `view`, the root of a view of the code type at `rust_path` that `create` built in
-    /// `tree`, first dropping that type's views `tree` no longer holds, so the record holds no more
-    /// than the live views and the one added.
+    /// `tree`, first dropping that type's views `tree` no longer holds, so the record holds each
+    /// live view once. The service assumes the app's one tree, as one app runs at a time: a node id
+    /// names no tree, so an id from another tree isn't told apart from the same id in this one.
     fn record(&mut self, tree: &UiTree, rust_path: &'static str, view: NodeId) {
-        live_views(&mut self.views, tree, rust_path).push(view);
+        let live = live_views(&mut self.views, tree, rust_path);
+        if !live.contains(&view) {
+            live.push(view);
+        }
     }
 
     /// Takes what the watcher thread sent: each due view under the folder into `due`, by the path
