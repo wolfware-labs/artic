@@ -117,55 +117,73 @@ mod tests {
     use artic_core::tree::UiTree;
     use artic_element::Application;
     use artic_platform::Runner;
+    use std::cell::Cell;
+    use std::rc::Rc;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
 
-    /// Runs, on `host`, a runner whose root is an application with no surface.
-    fn run_runner(host: WakeDriven) {
+    /// Runs, on `host`, a runner whose root is an application with no surface, counting in
+    /// `settles` each time the runner settles, through its after-drain hook.
+    fn run_runner(host: WakeDriven, settles: &Rc<Cell<u32>>) {
         let mut tree = UiTree::new();
         let application = Application::new().build(&mut tree).id();
-        let runner = Runner::new(tree, Blank, Box::new(crate::text::engine()), application);
+        let mut runner = Runner::new(tree, Blank, Box::new(crate::text::engine()), application);
+        let counted = Rc::clone(settles);
+        runner
+            .hooks()
+            .after_drain(move |_| counted.set(counted.get() + 1));
         host.run(runner).expect("the run ends");
     }
 
-    // A runner on the wake-driven host runs a task posted from another thread once the wake it
-    // sends arrives, and `run_until` returns once `done` holds; the host and its loop print their
-    // names alone.
+    // A runner on the wake-driven host settles once for the one wake a task posted from another
+    // thread 50 ms later sends, which runs the task, and not before it; `run_until` returns once
+    // `done` holds, and the host and its loop print their names alone.
     #[test]
     fn run_until_returns_once_a_wake_makes_done_hold() {
         let _turn = wake_turn();
         let ran = Arc::new(AtomicBool::new(false));
         let done = Arc::clone(&ran);
+        let settles = Rc::new(Cell::new(0));
+        let counted = Rc::clone(&settles);
         let started = Instant::now();
         let host = WakeDriven::new(move |main| {
             assert_eq!(format!("{main:?}"), "WakeLoop { .. }");
+            let before = counted.get();
             let posted = Arc::clone(&done);
-            thread::spawn(move || Dispatcher::post(move || posted.store(true, Ordering::SeqCst)));
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(50));
+                Dispatcher::post(move || posted.store(true, Ordering::SeqCst));
+            });
             main.run_until(Duration::from_secs(5), || done.load(Ordering::SeqCst));
+            assert_eq!(counted.get(), before + 1, "one settle for the one wake");
         });
         assert_eq!(format!("{host:?}"), "WakeDriven { .. }");
 
-        run_runner(host);
+        run_runner(host, &settles);
 
         assert!(ran.load(Ordering::SeqCst));
         assert!(started.elapsed() < Duration::from_secs(5));
     }
 
-    // With no wake, `run_until` runs nothing and returns once its limit has passed.
+    // With no wake, `run_until` settles the runner not once and returns once its limit has passed.
     #[test]
     fn run_until_times_out_with_no_wake() {
         let _turn = wake_turn();
-        let ran = Arc::new(AtomicBool::new(false));
-        let done = Arc::clone(&ran);
+        let settles = Rc::new(Cell::new(0));
+        let counted = Rc::clone(&settles);
         let limit = Duration::from_millis(50);
         let started = Instant::now();
 
-        run_runner(WakeDriven::new(move |main| {
-            main.run_until(limit, || done.load(Ordering::SeqCst));
-        }));
+        run_runner(
+            WakeDriven::new(move |main| {
+                let before = counted.get();
+                main.run_until(limit, || false);
+                assert_eq!(counted.get(), before, "no settle without a wake");
+            }),
+            &settles,
+        );
 
-        assert!(!ran.load(Ordering::SeqCst));
         assert!(started.elapsed() >= limit);
     }
 
