@@ -1257,9 +1257,7 @@ impl UiTree {
             }
         }
         let slots = self.objects.slot_count();
-        if self.walk_marks.len() < slots {
-            self.walk_marks.resize(slots, 0);
-        }
+        self.walk_marks.resize(slots, 0);
         self.walk_epoch = self.walk_epoch.wrapping_add(1);
         if self.walk_epoch == 0 {
             self.walk_marks.fill(0);
