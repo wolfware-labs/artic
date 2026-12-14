@@ -361,8 +361,10 @@ fn a_link_finishes_under_a_64_rung_ladder() {
 #[test]
 fn an_epoch_wrap_preserves_cycle_and_chain_checks() {
     let mut tree = UiTree::new();
-    let [root, parent, child, other] = nodes(&mut tree);
+    let [root, presenter, parent, child, other] = nodes(&mut tree);
     tree.add_child(TreeKind::Logical, root, parent);
+    tree.add_child(TreeKind::Visual, root, presenter);
+    tree.add_child(TreeKind::Visual, presenter, parent);
     let cycle = Err(LinkError::Cycle {
         tree: TreeKind::Visual,
         parent,
@@ -388,18 +390,70 @@ fn an_epoch_wrap_preserves_cycle_and_chain_checks() {
     );
 }
 
-// A reused slot already has a mark, while a new slot needs one more.
+// Linking under a root checks for a self-link without starting a marked walk.
 #[test]
-fn alloc_gives_each_slot_one_walk_mark() {
+fn a_parentless_link_keeps_the_epoch() {
     let mut tree = UiTree::new();
-    let [first, second] = nodes(&mut tree);
-    assert_eq!(tree.walk_marks.len(), 2);
-    tree.free(first);
-    let [reused] = nodes(&mut tree);
-    assert_eq!(reused.0.index(), first.0.index());
-    assert_eq!(tree.walk_marks.len(), 2);
-    tree.link_both(second, None, reused).unwrap();
-    assert!(tree.reaches_up(reused, second));
+    let [root, child] = nodes(&mut tree);
+    let before = tree.walk_epoch;
+    tree.link_both(root, None, child).unwrap();
+    assert_eq!(tree.walk_epoch, before);
+    assert_eq!(
+        tree.link(TreeKind::Visual, root, None, root),
+        Err(LinkError::Cycle {
+            tree: TreeKind::Visual,
+            parent: root,
+            child: root
+        })
+    );
+    assert_eq!(tree.walk_epoch, before);
+}
+
+// Shared and single parents are both steps on one chain.
+#[test]
+fn a_single_chain_link_keeps_the_epoch() {
+    let mut tree = UiTree::new();
+    let [root, middle, parent, child] = nodes(&mut tree);
+    tree.add_child(TreeKind::Logical, root, middle);
+    tree.link_both(middle, None, parent).unwrap();
+    let before = tree.walk_epoch;
+    tree.link_both(parent, None, child).unwrap();
+    assert_eq!(tree.walk_epoch, before);
+}
+
+// A link below templated content marks from the content's two parents onward.
+#[test]
+fn only_the_branch_and_its_ancestors_get_the_new_epoch() {
+    let mut tree = UiTree::new();
+    let [control, presenter, content, below, child] = nodes(&mut tree);
+    tree.add_child(TreeKind::Visual, control, presenter);
+    tree.add_child(TreeKind::Logical, control, content);
+    tree.add_child(TreeKind::Visual, presenter, content);
+    tree.link_both(content, None, below).unwrap();
+    let before = tree.walk_epoch;
+    tree.link_both(below, None, child).unwrap();
+    assert_eq!(tree.walk_epoch, before + 1);
+    for node in [content, presenter, control] {
+        assert_eq!(tree.walk_marks[node.0.index()], tree.walk_epoch);
+    }
+    for node in [below, child] {
+        assert_ne!(tree.walk_marks[node.0.index()], tree.walk_epoch);
+    }
+}
+
+// Holes below a live ancestor's slot still count when a branching walk sizes its marks.
+#[test]
+fn the_first_branch_sizes_marks_for_all_slots() {
+    let mut tree = UiTree::new();
+    let [unused, child, joint, left, newest] = nodes(&mut tree);
+    tree.add_child(TreeKind::Logical, left, joint);
+    tree.add_child(TreeKind::Visual, newest, joint);
+    tree.free(unused);
+    assert!(tree.walk_marks.is_empty());
+    assert!(tree.len() <= newest.0.index());
+    tree.link_both(joint, None, child).unwrap();
+    assert_eq!(tree.walk_marks.len(), newest.0.index() + 1);
+    assert_eq!(tree.walk_marks[newest.0.index()], tree.walk_epoch);
 }
 
 // The cycle panic names both nodes and the tree.

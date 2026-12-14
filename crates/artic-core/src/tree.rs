@@ -33,9 +33,8 @@
 //! share its dirty flags; a freed node leaves every part; a logical edit reconnects inheritance; a
 //! visual edit marks the parent for layout; a new attached value shares its node's dirty flags and,
 //! when its key inherits, joins inheritance. Before linking, `check_link` checks both trees
-//! together for a cycle. Each allocated slot has a mark for that walk. Every link edit goes
-//! through two private methods,
-//! `attach` and `unlink`, so those rules hold for each public one.
+//! together for a cycle. A walk that branches first sizes its marks to cover every slot. Every
+//! link edit goes through `attach` or `unlink`, so those rules hold for each public one.
 //!
 //! The tests in `tests` check `UiTree`'s behavior, one file per concern.
 
@@ -289,9 +288,6 @@ impl UiTree {
             );
         });
         let id = self.objects.alloc(value);
-        if id.0.index() == self.walk_marks.len() {
-            self.walk_marks.push(0);
-        }
         self.structure_generation += 1;
         self.logical.insert(id);
         self.visual.insert(id);
@@ -1248,7 +1244,22 @@ impl UiTree {
     }
 
     /// Whether `target` is `node` or one of its ancestors through any mix of parent links.
+    /// Follows a single chain, then marks from the first node whose parents differ.
     fn reaches_up(&mut self, mut node: NodeId, target: NodeId) -> bool {
+        loop {
+            if node == target {
+                return true;
+            }
+            match (self.logical.parent(node), self.visual.parent(node)) {
+                (Some(left), Some(right)) if left != right => break,
+                (Some(parent), _) | (_, Some(parent)) => node = parent,
+                (None, None) => return false,
+            }
+        }
+        let slots = self.objects.slot_count();
+        if self.walk_marks.len() < slots {
+            self.walk_marks.resize(slots, 0);
+        }
         self.walk_epoch = self.walk_epoch.wrapping_add(1);
         if self.walk_epoch == 0 {
             self.walk_marks.fill(0);

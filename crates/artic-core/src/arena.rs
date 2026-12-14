@@ -139,6 +139,11 @@ impl<TValue> Arena<TValue> {
         }
     }
 
+    /// The total number of slots, including freed slots available for reuse.
+    pub(crate) fn slot_count(&self) -> usize {
+        self.slots.len()
+    }
+
     pub fn len(&self) -> usize {
         self.occupied_slots
     }
