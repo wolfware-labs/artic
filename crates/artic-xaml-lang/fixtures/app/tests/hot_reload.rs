@@ -1194,6 +1194,34 @@ fn two_views_cannot_be_linked_into_each_other() {
     assert!(!tree.contains(inner.id()));
 }
 
+// Both views swap when their panels share a descendant through different trees.
+#[test]
+fn two_views_sharing_a_descendant_through_different_trees_both_swap() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let swaps = start_swapping(&views);
+    let mut tree = UiTree::new();
+    let [first, second] = outer_then_inner(&mut tree);
+    let [first_panel, second_panel] = [first, second].map(|view| login_panel(&tree, view));
+    let shared = TextBlock::new().build(&mut tree).id();
+    tree.link(TreeKind::Logical, first_panel, None, shared)
+        .unwrap();
+    tree.link(TreeKind::Visual, second_panel, None, shared)
+        .unwrap();
+    for (view, other) in [(first, second), (second, first)] {
+        let subtree = tree.subtree(view.id());
+        assert!(subtree.contains(&shared));
+        assert!(!subtree.contains(&other.id()));
+    }
+
+    std::fs::write(views.join("signin.xaml"), login("Reloaded")).expect("a view file");
+    reload(&mut tree, &views, "signin.xaml");
+
+    assert_eq!(*swaps.borrow(), [Some(vec![first.id(), second.id()])]);
+    assert_eq!(status(&tree, first), "Reloaded");
+    assert_eq!(status(&tree, second), "Reloaded");
+    assert!(!tree.contains(shared));
+}
+
 // The same for a view inside another in the visual tree only, which the outer view's swap frees
 // too, created after the outer view.
 #[test]
