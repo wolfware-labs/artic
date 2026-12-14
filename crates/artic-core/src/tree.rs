@@ -33,7 +33,8 @@
 //! share its dirty flags; a freed node leaves every part; a logical edit reconnects inheritance; a
 //! visual edit marks the parent for layout; a new attached value shares its node's dirty flags and,
 //! when its key inherits, joins inheritance. Before linking, `check_link` checks both trees
-//! together for a cycle. Every link edit goes through two private methods,
+//! together for a cycle. Each allocated slot has a mark for that walk. Every link edit goes
+//! through two private methods,
 //! `attach` and `unlink`, so those rules hold for each public one.
 //!
 //! The tests in `tests` check `UiTree`'s behavior, one file per concern.
@@ -107,6 +108,9 @@ pub struct UiTree {
     objects: Objects,
     logical: Tree,
     visual: Tree,
+    walk_marks: Vec<u32>,
+    walk_epoch: u32,
+    walk_stack: Vec<NodeId>,
     dirty_flags: DirtyFlags,
     attached_values: AttachedValues,
     /// The properties each node's fields hold, which `free` disposes; its attached values are kept
@@ -230,6 +234,9 @@ impl UiTree {
             objects: Objects::new(),
             logical: Tree::new(),
             visual: Tree::new(),
+            walk_marks: Vec::new(),
+            walk_epoch: 0,
+            walk_stack: Vec::new(),
             dirty_flags: DirtyFlags::new(),
             attached_values: AttachedValues::new(),
             listed: SlotMap::new(),
@@ -282,6 +289,9 @@ impl UiTree {
             );
         });
         let id = self.objects.alloc(value);
+        if id.0.index() == self.walk_marks.len() {
+            self.walk_marks.push(0);
+        }
         self.structure_generation += 1;
         self.logical.insert(id);
         self.visual.insert(id);
@@ -1200,7 +1210,13 @@ impl UiTree {
     }
 
     #[track_caller]
-    fn check_attach(&self, tree: TreeKind, parent: NodeId, index: Option<usize>, child: NodeId) {
+    fn check_attach(
+        &mut self,
+        tree: TreeKind,
+        parent: NodeId,
+        index: Option<usize>,
+        child: NodeId,
+    ) {
         if let Err(error) = self.check_link(tree, parent, index, child) {
             panic!("{error}");
         }
@@ -1208,9 +1224,9 @@ impl UiTree {
 
     /// Whether linking `child` under `parent` in `tree` would succeed, at `index` or at the end:
     /// both nodes in the tree, `index` in range once `child` has left its current parent, and no
-    /// cycle. Changes nothing.
+    /// cycle. Changes no link.
     fn check_link(
-        &self,
+        &mut self,
         tree: TreeKind,
         parent: NodeId,
         index: Option<usize>,
@@ -1232,29 +1248,38 @@ impl UiTree {
     }
 
     /// Whether `target` is `node` or one of its ancestors through any mix of parent links.
-    fn reaches_up(&self, mut node: NodeId, target: NodeId) -> bool {
-        let (left, right) = loop {
+    fn reaches_up(&mut self, mut node: NodeId, target: NodeId) -> bool {
+        self.walk_epoch = self.walk_epoch.wrapping_add(1);
+        if self.walk_epoch == 0 {
+            self.walk_marks.fill(0);
+            self.walk_epoch = 1;
+        }
+        self.walk_stack.clear();
+        loop {
             if node == target {
                 return true;
             }
-            match (self.logical.parent(node), self.visual.parent(node)) {
-                (Some(left), Some(right)) if left != right => break (left, right),
-                (Some(next), _) | (_, Some(next)) => node = next,
-                (None, None) => return false,
+            let mark = &mut self.walk_marks[node.0.index()];
+            if *mark != self.walk_epoch {
+                *mark = self.walk_epoch;
+                match (self.logical.parent(node), self.visual.parent(node)) {
+                    (Some(logical), Some(visual)) if logical != visual => {
+                        self.walk_stack.push(visual);
+                        node = logical;
+                        continue;
+                    }
+                    (Some(parent), _) | (_, Some(parent)) => {
+                        node = parent;
+                        continue;
+                    }
+                    (None, None) => {}
+                }
             }
-        };
-        let mut pending = vec![left, right];
-        let mut visited = HashSet::new();
-        while let Some(ancestor) = pending.pop() {
-            if ancestor == target {
-                return true;
-            }
-            if visited.insert(ancestor) {
-                pending.extend(self.logical.parent(ancestor));
-                pending.extend(self.visual.parent(ancestor));
-            }
+            let Some(next) = self.walk_stack.pop() else {
+                return false;
+            };
+            node = next;
         }
-        false
     }
 
     /// Checks the insertion index after the child leaves its old parent.

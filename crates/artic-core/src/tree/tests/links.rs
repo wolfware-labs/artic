@@ -314,6 +314,94 @@ fn reaches_up_follows_both_parents_of_a_diamond() {
     assert!(!tree.reaches_up(leaf, other));
 }
 
+/// Builds the ladder upward so construction only links nodes with no ancestors yet.
+fn ladder(tree: &mut UiTree, rungs: usize) -> (NodeId, Vec<NodeId>) {
+    let [deepest] = nodes(tree);
+    let mut joint = deepest;
+    let mut ancestors = vec![deepest];
+    for _ in 0..rungs {
+        let [logical, visual, above] = nodes(tree);
+        tree.add_child(TreeKind::Logical, logical, joint);
+        tree.add_child(TreeKind::Visual, visual, joint);
+        tree.add_child(TreeKind::Logical, above, logical);
+        tree.add_child(TreeKind::Visual, above, visual);
+        ancestors.extend([logical, visual, above]);
+        joint = above;
+    }
+    (deepest, ancestors)
+}
+
+// The marks for a finished check name exactly the ancestors of its proposed parent.
+#[test]
+fn a_link_marks_only_the_ladder_ancestors() {
+    let mut tree = UiTree::new();
+    let (parent, ancestors) = ladder(&mut tree, 3);
+    let [child, other] = nodes(&mut tree);
+    tree.check_link(TreeKind::Logical, parent, None, child)
+        .unwrap();
+    for node in ancestors {
+        assert_eq!(tree.walk_marks[node.0.index()], tree.walk_epoch);
+    }
+    for node in [child, other] {
+        assert_ne!(tree.walk_marks[node.0.index()], tree.walk_epoch);
+    }
+}
+
+// Each joint can be reached along both sides of every rung below it.
+#[test]
+fn a_link_finishes_under_a_64_rung_ladder() {
+    let mut tree = UiTree::new();
+    let (parent, _) = ladder(&mut tree, 64);
+    let [child] = nodes(&mut tree);
+    tree.link(TreeKind::Visual, parent, None, child).unwrap();
+    assert_eq!(tree.parent(TreeKind::Visual, child), Some(parent));
+}
+
+// Old marks must be cleared before their epoch can be used for another check.
+#[test]
+fn an_epoch_wrap_preserves_cycle_and_chain_checks() {
+    let mut tree = UiTree::new();
+    let [root, parent, child, other] = nodes(&mut tree);
+    tree.add_child(TreeKind::Logical, root, parent);
+    let cycle = Err(LinkError::Cycle {
+        tree: TreeKind::Visual,
+        parent,
+        child: root,
+    });
+    assert_eq!(tree.check_link(TreeKind::Visual, parent, None, root), cycle);
+    assert_eq!(
+        tree.check_link(TreeKind::Visual, parent, None, child),
+        Ok(())
+    );
+
+    tree.walk_epoch = 0;
+    tree.check_link(TreeKind::Logical, parent, None, other)
+        .unwrap();
+    tree.walk_epoch = u32::MAX;
+    assert_eq!(tree.check_link(TreeKind::Visual, parent, None, root), cycle);
+    assert_eq!(tree.walk_epoch, 1);
+    assert_eq!(tree.walk_marks[root.0.index()], 0);
+    assert_eq!(tree.walk_marks[parent.0.index()], 1);
+    assert_eq!(
+        tree.check_link(TreeKind::Visual, parent, None, child),
+        Ok(())
+    );
+}
+
+// A reused slot already has a mark, while a new slot needs one more.
+#[test]
+fn alloc_gives_each_slot_one_walk_mark() {
+    let mut tree = UiTree::new();
+    let [first, second] = nodes(&mut tree);
+    assert_eq!(tree.walk_marks.len(), 2);
+    tree.free(first);
+    let [reused] = nodes(&mut tree);
+    assert_eq!(reused.0.index(), first.0.index());
+    assert_eq!(tree.walk_marks.len(), 2);
+    tree.link_both(second, None, reused).unwrap();
+    assert!(tree.reaches_up(reused, second));
+}
+
 // The cycle panic names both nodes and the tree.
 #[test]
 #[should_panic(

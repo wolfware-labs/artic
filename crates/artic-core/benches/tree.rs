@@ -200,7 +200,7 @@ fn ladder(tree: &mut UiTree, depth: usize) -> NodeId {
     joint
 }
 
-// Moving one leaf under each of two siblings exercises a link on an already built shape.
+// Moving a built subtree under each of two siblings exercises a link on an already built shape.
 fn link(c: &mut Criterion) {
     let mut group = c.benchmark_group("tree/link");
     for (name, shape) in [
@@ -216,6 +216,8 @@ fn link(c: &mut Criterion) {
                 parent
             });
             let child = tree.alloc(Box::new(Part));
+            let leaf = tree.alloc(Box::new(Part));
+            tree.link_both(child, None, leaf).unwrap();
             for parent in parents {
                 tree.link(TreeKind::Visual, parent, None, child).unwrap();
                 assert_eq!(tree.parent(TreeKind::Visual, child), Some(parent));
