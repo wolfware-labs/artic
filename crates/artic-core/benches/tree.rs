@@ -161,5 +161,80 @@ fn free_subtree(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(tree, root_write, build_tree, handle, free_subtree);
+/// A node without properties, so a link measures tree bookkeeping alone.
+#[derive(Debug)]
+struct Part;
+
+impl Object for Part {
+    fn visit_properties(&self, _: &mut PropertyVisitor<'_>) {}
+}
+
+/// A chain ending in content whose visual parent is a presenter below its logical parent.
+fn templated(tree: &mut UiTree, depth: usize) -> NodeId {
+    let mut control = tree.alloc(Box::new(Part));
+    for _ in 2..depth {
+        let next = tree.alloc(Box::new(Part));
+        tree.link_both(control, None, next).unwrap();
+        control = next;
+    }
+    let presenter = tree.alloc(Box::new(Part));
+    let content = tree.alloc(Box::new(Part));
+    tree.add_child(TreeKind::Visual, control, presenter);
+    tree.add_child(TreeKind::Logical, control, content);
+    tree.add_child(TreeKind::Visual, presenter, content);
+    content
+}
+
+/// At every rung the two parents differ and their paths rejoin two links above the rung.
+fn ladder(tree: &mut UiTree, depth: usize) -> NodeId {
+    let mut joint = tree.alloc(Box::new(Part));
+    for _ in 0..depth / 2 {
+        let next = tree.alloc(Box::new(Part));
+        for kind in TreeKind::ALL {
+            let side = tree.alloc(Box::new(Part));
+            tree.add_child(kind, joint, side);
+            tree.add_child(kind, side, next);
+        }
+        joint = next;
+    }
+    joint
+}
+
+// Moving one leaf under each of two siblings exercises a link on an already built shape.
+fn link(c: &mut Criterion) {
+    let mut group = c.benchmark_group("tree/link");
+    for (name, shape) in [
+        ("templated", templated as fn(&mut UiTree, usize) -> NodeId),
+        ("ladder", ladder),
+    ] {
+        for depth in [100, 1000] {
+            let mut tree = UiTree::new();
+            let root = shape(&mut tree, depth);
+            let parents = [(); 2].map(|_| {
+                let parent = tree.alloc(Box::new(Part));
+                tree.link_both(root, None, parent).unwrap();
+                parent
+            });
+            let child = tree.alloc(Box::new(Part));
+            for parent in parents {
+                tree.link(TreeKind::Visual, parent, None, child).unwrap();
+                assert_eq!(tree.parent(TreeKind::Visual, child), Some(parent));
+            }
+            let mut destinations = parents.into_iter().cycle();
+            group.bench_function(BenchmarkId::new(name, depth), |b| {
+                b.iter_batched(
+                    || destinations.next().unwrap(),
+                    |parent| {
+                        tree.link(TreeKind::Visual, black_box(parent), None, child)
+                            .unwrap()
+                    },
+                    BatchSize::SmallInput,
+                );
+            });
+        }
+    }
+    group.finish();
+}
+
+criterion_group!(tree, root_write, build_tree, handle, free_subtree, link);
 criterion_main!(tree);
