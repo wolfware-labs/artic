@@ -390,7 +390,7 @@ impl Service {
                 .is_some_and(|only| canonical(&only) == canonical(file))
         });
         let views = only_file.map_or_else(Vec::new, |info| {
-            live_views(&mut self.views, tree, info.rust_path).clone()
+            live_views(&mut self.views, tree, info).clone()
         });
         let Some(info) = only_file.filter(|_| !views.is_empty()) else {
             return checked.build(tree).map(|view| {
@@ -432,12 +432,11 @@ impl Service {
         Ok(swapped)
     }
 
-    /// Records `view`, the root of a view of the code type at `rust_path` that `create` built in
-    /// `tree`, first dropping that type's views `tree` no longer holds, so the record holds each
-    /// live view once. The service assumes the app's one tree, as one app runs at a time: a node id
-    /// names no tree, so an id from another tree isn't told apart from the same id in this one.
-    fn record(&mut self, tree: &UiTree, rust_path: &'static str, view: NodeId) {
-        let live = live_views(&mut self.views, tree, rust_path);
+    /// Records the root of a view of type `info` built in `tree`. An id from another tree that
+    /// names a view of the same type here counts as that view, which is recorded once. An id that
+    /// is missing or names another type is dropped, so it cannot cause a reload to fail.
+    fn record(&mut self, tree: &UiTree, info: &'static TypeInfo, view: NodeId) {
+        let live = live_views(&mut self.views, tree, info);
         if !live.contains(&view) {
             live.push(view);
         }
@@ -484,15 +483,14 @@ fn freed_by_swap(tree: &UiTree, view: NodeId) -> HashSet<NodeId> {
     freed
 }
 
-/// The views of the code type at `rust_path` in `views` that `tree` still holds, once the others
-/// are dropped.
+/// Keeps only the recorded ids that name a view of the code type `info` in `tree`.
 fn live_views<'v>(
     views: &'v mut HashMap<&'static str, Vec<NodeId>>,
     tree: &UiTree,
-    rust_path: &'static str,
+    info: &'static TypeInfo,
 ) -> &'v mut Vec<NodeId> {
-    let live = views.entry(rust_path).or_default();
-    live.retain(|view| tree.contains(*view));
+    let live = views.entry(info.rust_path).or_default();
+    live.retain(|view| tree.get(*view).is_some_and(info.is));
     live
 }
 
@@ -707,11 +705,10 @@ pub(crate) fn create_view<T: ElementKind + UiType>(
     tree: &mut UiTree,
     build: fn(&mut UiTree) -> Handle<T>,
 ) -> Handle<T> {
-    let rust_path = T::TYPE_INFO.rust_path;
     let view = from_file::<T>(tree).unwrap_or_else(|| build(tree));
     SERVICE.with(|service| {
         if let Some(service) = service.borrow_mut().as_mut() {
-            service.record(tree, rust_path, view.id());
+            service.record(tree, T::TYPE_INFO, view.id());
         }
     });
     view
@@ -1022,8 +1019,8 @@ pub mod testing {
     }
 
     /// How many views of the code type `T` the current service has recorded: each view `create`
-    /// built while it ran, less those the tree no longer held when it last recorded one of the
-    /// type. None without a service.
+    /// built while it ran, less ids the tree no longer held or held as another type when the
+    /// service last pruned the record. Zero without a service.
     pub fn recorded<T: UiType>() -> usize {
         SERVICE.with(|service| {
             service.borrow().as_ref().map_or(0, |service| {

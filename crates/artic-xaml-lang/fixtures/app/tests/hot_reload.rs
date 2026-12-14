@@ -212,6 +212,34 @@ fn the_service_records_each_view_once() {
     assert_eq!(recorded::<LoginView>(), 1);
 }
 
+// A recorded id that names a text block in the app's tree leaves the real login view free to swap.
+#[test]
+fn a_recorded_id_of_another_type_does_not_block_reload() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let swaps = start_swapping(&views);
+    let (scratch_id, nodes) = {
+        let mut scratch = UiTree::new();
+        let view = LoginView::create(&mut scratch);
+        (view.id(), scratch.len())
+    };
+
+    let mut tree = UiTree::new();
+    for _ in 0..nodes {
+        let _ = TextBlock::new().build(&mut tree);
+    }
+    assert!(tree.contains(scratch_id));
+    assert!(tree.get_as::<LoginView>(scratch_id).is_none());
+    let view = LoginView::create(&mut tree);
+    let count = recorded::<LoginView>();
+
+    std::fs::write(views.join("signin.xaml"), login("Reloaded")).expect("a view file");
+    reload(&mut tree, &views, "signin.xaml");
+
+    assert_eq!(count, 1, "reloads: {:?}", swaps.borrow());
+    assert_eq!(*swaps.borrow(), [Some(vec![view.id()])]);
+    assert_eq!(status(&tree, view), "Reloaded");
+}
+
 // A code type no file under the watched folder names builds through its compiled `build`, as does
 // one whose file names it with no folder to watch at all.
 #[test]

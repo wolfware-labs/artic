@@ -65,9 +65,10 @@ pub struct Reload {
 /// view. A view that code put under another view of its type, through either tree, isn't swapped:
 /// the other view's swap frees it with its content, as [`UiTree::free`] frees every node under a
 /// node in either tree. The service records the views `create` builds while it runs, so a view
-/// built before hot reload started, or started again, isn't swapped. It assumes the app's one
-/// tree, as one app runs at a time: a node id names no tree, so views built in another tree aren't
-/// told apart from this one's.
+/// built before hot reload started, or started again, isn't swapped. A node id names no tree. If
+/// an id from another tree names a view of the same code type in the app's tree, it counts as
+/// that view, which is recorded once. The service drops ids that are missing or name another type
+/// in the app's tree, so those ids cannot cause a reload to fail.
 ///
 /// It holds nothing and isn't built: the service lives on the UI thread from
 /// [`start`](HotReload::start).
