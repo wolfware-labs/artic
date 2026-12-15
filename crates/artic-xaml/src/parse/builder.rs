@@ -3,6 +3,7 @@
 use super::text::{Decoded, Kind, decode, normalize_line_endings};
 use super::whitespace::{self, Space};
 use super::{Fatal, duplicate_of, markup, namespace, unresolved, unsupported};
+use crate::Limits;
 use crate::infoset::{
     Directive, Member, MemberKey, NamespaceDecl, TypeRef, XamlDocument, XamlNamespace, XamlNode,
 };
@@ -75,6 +76,7 @@ struct Attribute<'a> {
 pub(super) struct Builder<'a> {
     file: SourceId,
     source: &'a SourceFile,
+    limits: Limits,
     diagnostics: Diagnostics,
     stack: Vec<Open>,
     root: Option<XamlNode>,
@@ -85,10 +87,11 @@ pub(super) struct Builder<'a> {
 }
 
 impl<'a> Builder<'a> {
-    pub(super) fn new(file: SourceId, source: &'a SourceFile) -> Builder<'a> {
+    pub(super) fn new(file: SourceId, source: &'a SourceFile, limits: Limits) -> Builder<'a> {
         Builder {
             file,
             source,
+            limits,
             diagnostics: Diagnostics::new(),
             stack: Vec::new(),
             root: None,
@@ -100,6 +103,18 @@ impl<'a> Builder<'a> {
     /// Reads the whole file into its infoset, or returns every problem found.
     pub(super) fn run(mut self) -> Result<XamlDocument, Diagnostics> {
         let text: &'a str = self.source.text();
+        let max = self.limits.max_size();
+        if text.len() > max {
+            return Err(Diagnostic::error(
+                self.span(0, 0),
+                format!(
+                    "the file is {} bytes, more than the limit of {max}",
+                    text.len()
+                ),
+            )
+            .with_help("a caller that trusts the file raises `Limits::max_size`")
+            .into());
+        }
         for token in Tokenizer::from(text) {
             let step = match token {
                 Ok(token) => self.token(token),

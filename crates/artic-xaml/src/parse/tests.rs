@@ -478,6 +478,21 @@ fn dtd_is_an_error() {
     );
 }
 
+// Entity declarations stop at the DTD, and a custom entity by itself is unknown.
+#[test]
+fn entity_declarations_and_external_entities_are_refused() {
+    let declared = errors(
+        r#"<!DOCTYPE Root [<!ENTITY example SYSTEM "urn:example:unused">]><Root xmlns="urn:ui">&example;</Root>"#,
+    );
+    assert_eq!(declared.len(), 1);
+    assert_eq!(declared[0].0, "DTDs aren't supported in XAML");
+
+    let undeclared = errors(r#"<Root xmlns="urn:ui">&example;</Root>"#);
+    assert_eq!(undeclared.len(), 1);
+    assert!(undeclared[0].0.starts_with("unknown entity `&example;`"));
+    assert_eq!(undeclared[0].1, "&example;");
+}
+
 // A member set twice, by attribute or property element, is an error pointing at both.
 #[test]
 fn duplicate_members() {

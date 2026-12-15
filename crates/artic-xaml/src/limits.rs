@@ -1,0 +1,91 @@
+/// Limits for reading a XAML file. The defaults allow 1 MiB of text, 256 nested elements,
+/// 256 attributes per element, 32 nested markup extensions and 100 errors. These bounds leave
+/// room above the sizes of the bundled views. Element depth also bounds the recursive work of
+/// loading, laying out and drawing a view. A view added below other nodes adds to their depth.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    max_size: usize,
+    max_depth: usize,
+    max_attributes: usize,
+    max_markup_depth: usize,
+    max_errors: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_size: 1_048_576,
+            max_depth: 256,
+            max_attributes: 256,
+            max_markup_depth: 32,
+            max_errors: 100,
+        }
+    }
+}
+
+impl Limits {
+    /// The maximum file size in bytes.
+    #[must_use]
+    pub const fn max_size(&self) -> usize {
+        self.max_size
+    }
+
+    /// Sets the maximum file size in bytes.
+    #[must_use]
+    pub const fn with_max_size(mut self, max: usize) -> Self {
+        self.max_size = max;
+        self
+    }
+
+    /// The maximum element nesting depth, counting the root as one.
+    #[must_use]
+    pub const fn max_depth(&self) -> usize {
+        self.max_depth
+    }
+
+    /// Sets the maximum element nesting depth, counting the root as one.
+    #[must_use]
+    pub const fn with_max_depth(mut self, max: usize) -> Self {
+        self.max_depth = max;
+        self
+    }
+
+    /// The maximum number of attributes per element, including namespace declarations.
+    #[must_use]
+    pub const fn max_attributes(&self) -> usize {
+        self.max_attributes
+    }
+
+    /// Sets the maximum number of attributes per element, including namespace declarations.
+    #[must_use]
+    pub const fn with_max_attributes(mut self, max: usize) -> Self {
+        self.max_attributes = max;
+        self
+    }
+
+    /// The maximum markup extension nesting depth.
+    #[must_use]
+    pub const fn max_markup_depth(&self) -> usize {
+        self.max_markup_depth
+    }
+
+    /// Sets the maximum markup extension nesting depth.
+    #[must_use]
+    pub const fn with_max_markup_depth(mut self, max: usize) -> Self {
+        self.max_markup_depth = max;
+        self
+    }
+
+    /// The maximum number of errors to keep.
+    #[must_use]
+    pub const fn max_errors(&self) -> usize {
+        self.max_errors
+    }
+
+    /// Sets the maximum number of errors to keep.
+    #[must_use]
+    pub const fn with_max_errors(mut self, max: usize) -> Self {
+        self.max_errors = max;
+        self
+    }
+}
