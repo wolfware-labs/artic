@@ -274,6 +274,8 @@ pub struct PropertyInfo {
     pub field: &'static str,
     /// The Rust path of the property's value type, such as `artic_layout::Thickness`.
     pub value_type: &'static str,
+    /// Whether the property takes null: its type is an `Option`.
+    pub nullable: bool,
     /// The frame stages a change to the property has to redo.
     pub affects: Affects,
     /// Whether the property takes its value from a logical ancestor when it has none of its own.
@@ -299,11 +301,19 @@ impl PropertyInfo {
             name,
             field,
             value_type,
+            nullable: false,
             affects: Affects::NONE,
             inherits: false,
             literal: None,
             access: None,
         }
+    }
+
+    /// The property, allowing null as a value.
+    #[must_use]
+    pub const fn with_nullable(mut self) -> Self {
+        self.nullable = true;
+        self
     }
 
     /// The property, with a change to it redoing the stages `affects` names.
@@ -450,6 +460,8 @@ pub struct AttachedPropertyInfo {
     pub name: &'static str,
     /// The Rust path of the property's value type.
     pub value_type: &'static str,
+    /// Whether the property takes null: its type is an `Option`.
+    pub nullable: bool,
     /// Which elements it may be set on.
     pub target: AttachedTarget,
     /// Parses text for the property and writes the Rust expression that builds the value the
@@ -475,10 +487,18 @@ impl AttachedPropertyInfo {
         Self {
             name,
             value_type,
+            nullable: false,
             target,
             literal: None,
             access: None,
         }
+    }
+
+    /// The property, allowing null as a value.
+    #[must_use]
+    pub const fn with_nullable(mut self) -> Self {
+        self.nullable = true;
+        self
     }
 
     /// The attached property, with `literal` writing the Rust expression for its text.
