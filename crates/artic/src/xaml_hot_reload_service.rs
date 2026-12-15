@@ -296,10 +296,10 @@ struct Failure {
 }
 
 /// The UI thread's hot reload: its id, the watched folder, its loader, the view file of each code
-/// type, the roots of the views `create` built while it ran, by code type, the files due, what its
-/// watcher thread sent, the app's `on_reload` (none while it's lent out) and the reports made
-/// meanwhile, and the watcher, which a rescan watches the folder with again, and whose drop ends
-/// its thread.
+/// type, the roots of the views `create` built while it ran, by code type, the last reload
+/// failures by file and their revision, the files due, what its watcher thread sent, the app's
+/// `on_reload` (none while it's lent out) and the reports made meanwhile, and the watcher, which
+/// a rescan watches the folder with again, and whose drop ends its thread.
 struct Service {
     id: u64,
     dir: PathBuf,
