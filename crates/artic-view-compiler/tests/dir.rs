@@ -5,7 +5,9 @@ mod common;
 
 use artic_core::testing::{rerun, run_child};
 use artic_view::testing::Silent;
-use artic_view_compiler::{CompileError, CratePaths, Extension, compile_dir, compile_into};
+use artic_view_compiler::{
+    CompileError, CratePaths, Extension, compile_dir, compile_into, find_views,
+};
 use common::{Named, VIEW, registry};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -35,6 +37,25 @@ fn run(root: &Path, dir: &Path, extension: Extension) -> Result<Vec<PathBuf>, Co
         &registry(),
         &CratePaths::new(),
     )
+}
+
+// The public walk returns matching files in order and checks its directory before reading it.
+#[test]
+fn view_walk_finds_nested_files() {
+    let root = setup(
+        "view_walk",
+        &[("z.view", PANEL), ("a/b.view", PANEL), ("a/notes.txt", "")],
+    );
+    let dir = root.join("views");
+    assert_eq!(
+        find_views(&dir, VIEW).expect("read the views"),
+        [dir.join("a/b.view"), dir.join("z.view")]
+    );
+    let invalid = root.join("bad\nfolder");
+    assert!(matches!(
+        find_views(&invalid, VIEW),
+        Err(CompileError::ControlCharacter { path }) if path == invalid
+    ));
 }
 
 // Views in subdirectories are written to the same layout under the output, other files are
