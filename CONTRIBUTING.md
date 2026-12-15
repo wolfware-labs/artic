@@ -86,7 +86,7 @@ Issues carry these labels:
 
 Reports from the issue forms also get `needs-triage` until a maintainer reviews them. Questions and ideas belong in [Discussions](https://github.com/wolfware-labs/artic/discussions).
 
-Issues are grouped into milestones. Each milestone has one tracking issue, titled like the milestone, with the milestone's issues as its sub-issues and their suggested order; its `release/` label sets the milestone's stage ([the spec's Milestones section](docs/spec/technical_spec.md#milestones)). The "Depends on" line in an issue lists what has to land first.
+Issues are grouped into milestones. Each milestone has one tracking issue, titled like the milestone, with the milestone's issues as its sub-issues and their suggested order. Its `release/` label names the milestone's stage. The roadmap on artic.rs keeps its own stage list that matches the table in [the spec's Milestones section](docs/spec/technical_spec.md#milestones). The "Depends on" line in an issue lists what has to land first.
 
 Closing an issue as completed asks [artic-docs](https://github.com/wolfware-labs/artic-docs) to file a docs issue for it, unless it is `kind/bug`, `kind/infra`, `kind/test` or `kind/tracking`. Add `docs-workaround` to an issue whose workaround or changed behavior users have to read about, before or after it closes. It then files a docs issue for a bug too, and for an issue closed as not planned, but never for `kind/infra`, `kind/test` or `kind/tracking`, or for an issue closed as a duplicate. An issue closed by its own author files nothing unless the author is on the team (a `wolfware-labs` member or a collaborator on artic) or the issue has `docs-workaround`. GitHub reports a member as on the team only when their membership is public.
 
