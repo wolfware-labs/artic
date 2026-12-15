@@ -1,7 +1,7 @@
 //! Checking a document's members against its types: [`check`] and the [`CheckedView`] it
 //! returns.
 
-use crate::document::{Content, Element, Member, Problem, Text, TypeUse};
+use crate::document::{Content, Element, Member, Problem, Text, TypeUse, Value};
 use crate::{Document, field_name, unsupported};
 use artic_diagnostics::{Diagnostic, Diagnostics, Span};
 use artic_registry::{
@@ -53,23 +53,23 @@ pub enum FieldVisibility {
 pub struct CheckedElement {
     /// The element's type.
     pub ty: TypeUse,
-    /// Each property with the text it's set to, in member order.
-    pub properties: Vec<(PropertyRef, Text)>,
+    /// Each property with the value it's set to, in member order.
+    pub properties: Vec<(PropertyRef, Value)>,
     /// Each attached property set on it, in member order.
     pub attached: Vec<CheckedAttached>,
     /// The children its content method takes.
     pub content: CheckedContent,
 }
 
-/// An attached property set on an element: its owner, the property and the text it's set to.
+/// An attached property set on an element: its owner, the property and the value it's set to.
 #[derive(Debug, Clone)]
 pub struct CheckedAttached {
     /// The type that owns the property, as the document names it.
     pub owner: TypeUse,
     /// The property.
     pub info: &'static AttachedPropertyInfo,
-    /// The text it's set to.
-    pub value: Text,
+    /// The value it's set to.
+    pub value: Value,
 }
 
 impl CheckedAttached {
@@ -143,7 +143,7 @@ struct Check {
 /// What checking one element's members gathers.
 #[derive(Default)]
 struct Members {
-    properties: Vec<(PropertyRef, Text)>,
+    properties: Vec<(PropertyRef, Value)>,
     /// Where each property was set, by field, to report one set twice.
     set: HashMap<&'static str, Span>,
     attached: Vec<CheckedAttached>,
@@ -318,7 +318,7 @@ impl Check {
         info: &'static TypeInfo,
         name: &str,
         span: Span,
-        value: &Result<Text, Problem>,
+        value: &Result<Value, Problem>,
         members: &mut Members,
     ) {
         let Some(property) = info.property(name) else {
@@ -332,7 +332,7 @@ impl Check {
             return;
         };
         match value {
-            Ok(text) => self.set(property, text.clone(), members),
+            Ok(value) => self.set(property, value.clone(), members),
             Err(problem) => self.report(problem),
         }
     }
@@ -345,7 +345,7 @@ impl Check {
         owner: &Result<TypeUse, Problem>,
         name: &str,
         span: Span,
-        value: &Result<Text, Problem>,
+        value: &Result<Value, Problem>,
         parent: Parent,
         members: &mut Members,
     ) {
@@ -400,11 +400,11 @@ impl Check {
         {
             self.diagnostics.push(
                 Diagnostic::error(
-                    value.span,
+                    value.span(),
                     format!("`{}.{name}` is set twice", owner.info.name),
                 )
                 .with_label("set again here")
-                .with_secondary(first.value.span, "first set here"),
+                .with_secondary(first.value.span(), "first set here"),
             );
             return;
         }
@@ -415,19 +415,22 @@ impl Check {
         });
     }
 
-    /// Sets `property` to `text`, reporting a property set twice.
-    fn set(&mut self, property: PropertyRef, text: Text, members: &mut Members) {
+    /// Sets `property` to `value`, reporting a property set twice.
+    fn set(&mut self, property: PropertyRef, value: Value, members: &mut Members) {
         match members.set.entry(property.info.field) {
             Entry::Occupied(first) => {
                 self.diagnostics.push(
-                    Diagnostic::error(text.span, format!("`{}` is set twice", property.info.name))
-                        .with_label("set again here")
-                        .with_secondary(*first.get(), "first set here"),
+                    Diagnostic::error(
+                        value.span(),
+                        format!("`{}` is set twice", property.info.name),
+                    )
+                    .with_label("set again here")
+                    .with_secondary(*first.get(), "first set here"),
                 );
             }
             Entry::Vacant(slot) => {
-                slot.insert(text.span);
-                members.properties.push((property, text));
+                slot.insert(value.span());
+                members.properties.push((property, value));
             }
         }
     }
@@ -637,7 +640,7 @@ impl Check {
             }
         }
         if !value.is_empty() {
-            self.set(property, Text { text: value, span }, members);
+            self.set(property, Value::Text(Text { text: value, span }), members);
         }
     }
 
@@ -730,7 +733,7 @@ impl Check {
         };
         self.elements.push(CheckedElement {
             ty,
-            properties: vec![(property, text)],
+            properties: vec![(property, Value::Text(text))],
             attached: Vec::new(),
             content: CheckedContent::None,
         });

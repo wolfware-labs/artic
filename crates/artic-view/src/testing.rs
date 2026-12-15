@@ -2,7 +2,7 @@
 //! node backs, and members written at given byte offsets of a file.
 
 use crate::Language;
-use crate::document::{Content, Document, Element, Member, Text, TypeUse};
+use crate::document::{Content, Document, Element, Member, Text, TypeUse, Value};
 use artic_core::Object;
 use artic_core::tree::{NodeId, UiTree};
 use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap, Span};
@@ -149,10 +149,10 @@ pub fn property(file: SourceId, name: &str, at: usize, value: &str) -> Member {
     Member::Property {
         name: name.to_owned(),
         span: span(file, at, at + 1),
-        value: Ok(Text {
+        value: Ok(Value::Text(Text {
             text: value.to_owned(),
             span: span(file, at + 1, at + 2),
-        }),
+        })),
     }
 }
 
@@ -196,10 +196,10 @@ pub fn attached(
         }),
         name: name.to_owned(),
         span: span(file, at, at + 1),
-        value: Ok(Text {
+        value: Ok(Value::Text(Text {
             text: value.to_owned(),
             span: span(file, at + 1, at + 2),
-        }),
+        })),
     }
 }
 
@@ -445,10 +445,10 @@ mod tests {
         assert_eq!(span, Span::new(file, 10, 11));
         assert_eq!(
             value.expect("a value"),
-            Text {
+            Value::Text(Text {
                 text: "4".to_owned(),
                 span: Span::new(file, 11, 12),
-            }
+            })
         );
     }
 
@@ -472,7 +472,7 @@ mod tests {
             (owner.span, name.as_str(), span),
             (Span::new(file, 10, 11), "Dock", Span::new(file, 10, 11))
         );
-        assert_eq!(value.expect("a value").span, Span::new(file, 11, 12));
+        assert_eq!(value.expect("a value").span(), Span::new(file, 11, 12));
     }
 
     // Children written at 10 are content starting at byte 10 that holds each element, in order.

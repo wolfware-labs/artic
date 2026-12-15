@@ -6,7 +6,7 @@ use crate::unsupported;
 use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap};
 use artic_registry::Registry;
 use artic_view::Language;
-use artic_view::document::{Content, Document, Element, Member, Problem, Text, TypeUse};
+use artic_view::document::{Content, Document, Element, Member, Problem, Text, TypeUse, Value};
 use artic_xaml::infoset::{Directive, Member as XamlMember, MemberKey, TypeRef, XamlNode};
 use artic_xaml::namespaces::NamespaceMap;
 
@@ -186,7 +186,7 @@ impl Reader<'_> {
 
 /// The text a property member holds, or the problem with its first node that isn't text. The
 /// span is the only node's, or the member's for several nodes or none.
-fn value(member: &XamlMember) -> Result<Text, Problem> {
+fn value(member: &XamlMember) -> Result<Value, Problem> {
     let mut text = String::new();
     for node in &member.value {
         match node {
@@ -203,7 +203,7 @@ fn value(member: &XamlMember) -> Result<Text, Problem> {
         [only] => only.span(),
         _ => member.span,
     };
-    Ok(Text { text, span })
+    Ok(Value::Text(Text { text, span }))
 }
 
 /// The text a directive holds, or `problem` when it isn't written as text.
