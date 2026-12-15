@@ -400,7 +400,7 @@ pub fn set_attached<T>(
     value: T,
 ) -> std::result::Result<(), ValueError>
 where
-    T: PartialEq + 'static,
+    T: PartialEq + std::fmt::Debug + 'static,
 {
     crate::access::live(tree, node)?;
     tree.attached_property(node, key).set_at(level, value);

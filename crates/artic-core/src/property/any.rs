@@ -1,4 +1,4 @@
-use crate::property::{Affects, Property, PropertyKey};
+use crate::property::{Affects, Precedence, Property, PropertyKey};
 use crate::reactive::{SignalId, has_sink, sink};
 use std::any::Any;
 use std::fmt::{self, Debug, Formatter};
@@ -28,7 +28,8 @@ impl<'a> PropertyVisitor<'a> {
         PropertyVisitor(action)
     }
 
-    /// Lists `property`, one of the node's own.
+    /// Lists `property`, one of the node's own. Its value implements [`Debug`] so a read-only
+    /// visitor can inspect it without knowing its type.
     ///
     /// # Panics
     ///
@@ -36,7 +37,7 @@ impl<'a> PropertyVisitor<'a> {
     /// belongs to one node, which disposes it when it's freed.
     pub fn visit<T>(&mut self, property: &Property<T>)
     where
-        T: PartialEq + 'static,
+        T: PartialEq + Debug + 'static,
     {
         (self.0)(AnyProperty(property));
     }
@@ -47,6 +48,52 @@ impl Debug for PropertyVisitor<'_> {
         formatter
             .debug_struct("PropertyVisitor")
             .finish_non_exhaustive()
+    }
+}
+
+/// Read-only access to one property listed by
+/// [`UiTree::visit_properties`](crate::tree::UiTree::visit_properties).
+/// Reading its value or source does not subscribe the running observer.
+#[derive(Debug, Clone, Copy)]
+pub struct PropertyView<'a> {
+    property: AnyProperty<'a>,
+    attached: bool,
+}
+
+impl<'a> PropertyView<'a> {
+    pub(crate) fn new(property: AnyProperty<'a>, attached: bool) -> Self {
+        Self { property, attached }
+    }
+
+    /// The name declared by the property's key.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        self.property.0.name()
+    }
+
+    /// The level supplying the effective value.
+    #[must_use]
+    pub fn source(&self) -> Precedence {
+        self.property.0.source()
+    }
+
+    /// Whether the node stores this property as an attached value.
+    #[must_use]
+    pub fn is_attached(&self) -> bool {
+        self.attached
+    }
+
+    /// Calls `read` with the effective value for debug formatting.
+    pub fn with_value(&self, mut read: impl FnMut(&dyn Debug)) {
+        self.property.0.with_value(&mut read);
+    }
+
+    /// Clones the effective value if the property holds a `T`.
+    #[must_use]
+    pub fn value<T: Clone + 'static>(&self) -> Option<T> {
+        self.property
+            .downcast::<T>()
+            .map(|p| p.with_untracked(T::clone))
     }
 }
 
@@ -135,6 +182,9 @@ impl Debug for dyn Erased + '_ {
 /// `Property<T>` is its only implementor and `as_any` returns the property itself, which is what
 /// [`AnyProperty::downcast`] relies on.
 pub(crate) trait Erased {
+    fn name(&self) -> &'static str;
+    fn source(&self) -> Precedence;
+    fn with_value(&self, read: &mut dyn FnMut(&dyn Debug));
     fn key_id(&self) -> KeyId;
     fn as_any(&self) -> &dyn Any;
     fn inherits(&self) -> bool;
@@ -148,8 +198,21 @@ pub(crate) trait Erased {
 
 impl<T> Erased for Property<T>
 where
-    T: PartialEq + 'static,
+    T: PartialEq + Debug + 'static,
 {
+    fn name(&self) -> &'static str {
+        self.key().name()
+    }
+
+    fn source(&self) -> Precedence {
+        self.0
+            .with_untracked(|state| state.levels.effective_source())
+    }
+
+    fn with_value(&self, read: &mut dyn FnMut(&dyn Debug)) {
+        self.with_untracked(|value| read(value));
+    }
+
     fn key_id(&self) -> KeyId {
         KeyId::of(self.key())
     }

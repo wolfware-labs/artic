@@ -119,3 +119,123 @@ fn a_stale_node_panics() {
 
     let _ = tree.property(panel, &WIDTH);
 }
+
+static SIZE: AttachedKey<f32> =
+    AttachedKey::new("Size", Affects::LAYOUT, Inheritance::Replace, || 12.0);
+
+#[derive(Debug)]
+struct SizedPanel {
+    width: Property<f32>,
+    height: Property<f32>,
+    size: Property<f32>,
+}
+
+impl Object for SizedPanel {
+    fn visit_properties(&self, visitor: &mut PropertyVisitor<'_>) {
+        visitor.visit(&self.width);
+        visitor.visit(&self.height);
+        visitor.visit(&self.size);
+    }
+}
+
+fn sized_panel(tree: &mut UiTree) -> crate::tree::NodeId {
+    tree.alloc(Box::new(SizedPanel {
+        width: Property::new(&WIDTH, 0.0),
+        height: Property::new(&HEIGHT, 5.0),
+        size: Property::new(SIZE.key(), 12.0),
+    }))
+}
+
+// Fields keep their order, followed by attached values, and each view exposes its effective value.
+#[test]
+fn visit_properties_lists_fields_then_attached_values() {
+    let mut tree = UiTree::new();
+    let [parent] = super::nodes(&mut tree);
+    let child = sized_panel(&mut tree);
+    tree.add_child(crate::tree::TreeKind::Logical, parent, child);
+    tree.attached_property(parent, &SIZE).set(16.0);
+    tree.property(child, &WIDTH).unwrap().set(40.0);
+    tree.attached_property(child, &ROW).set(3);
+
+    let mut seen = Vec::new();
+    tree.visit_properties(child, |view| {
+        assert_eq!(view.value::<bool>(), None);
+        view.with_value(|value| {
+            seen.push((
+                view.name(),
+                view.source(),
+                view.is_attached(),
+                format!("{value:?}"),
+                view.value::<f32>(),
+            ));
+        });
+    });
+    assert_eq!(
+        seen,
+        [
+            ("Width", Precedence::Local, false, "40.0".into(), Some(40.0)),
+            (
+                "Height",
+                Precedence::Default,
+                false,
+                "5.0".into(),
+                Some(5.0)
+            ),
+            (
+                "Size",
+                Precedence::Inherited,
+                false,
+                "16.0".into(),
+                Some(16.0)
+            ),
+            ("Row", Precedence::Local, true, "3".into(), None),
+        ]
+    );
+}
+
+// Inspecting an inherited value leaves the effect unsubscribed all the way to its source.
+#[test]
+fn visit_properties_reads_the_whole_chain_untracked() {
+    use crate::reactive::{Scope, effect, flush_effects};
+    use std::{cell::Cell, rc::Rc};
+
+    let mut tree = UiTree::new();
+    let [root, middle] = super::nodes(&mut tree);
+    let leaf = sized_panel(&mut tree);
+    tree.add_child(crate::tree::TreeKind::Logical, root, middle);
+    tree.add_child(crate::tree::TreeKind::Logical, middle, leaf);
+    let size = tree.attached_property(root, &SIZE);
+    let _ = tree.attached_property(middle, &SIZE);
+    let runs = Rc::new(Cell::new(0));
+    let count = Rc::clone(&runs);
+    let scope = Scope::new_root();
+    scope.run(|| {
+        effect(move || {
+            tree.visit_properties(leaf, |view| {
+                if view.name() == "Size" {
+                    assert_eq!(view.source(), Precedence::Inherited);
+                    assert!(view.value::<f32>().is_some());
+                    view.with_value(|value| {
+                        let _ = format!("{value:?}");
+                    });
+                    count.set(count.get() + 1);
+                }
+            });
+        })
+    });
+    flush_effects();
+    size.set(20.0);
+    flush_effects();
+    scope.dispose();
+    assert_eq!(runs.get(), 1);
+}
+
+// Listing the properties of a freed node rejects its stale id.
+#[test]
+#[should_panic(expected = "is not in the arena")]
+fn visit_properties_rejects_a_stale_node() {
+    let mut tree = UiTree::new();
+    let [node] = super::nodes(&mut tree);
+    tree.free(node);
+    tree.visit_properties(node, |_| {});
+}
