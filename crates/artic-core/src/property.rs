@@ -69,8 +69,8 @@ mod state;
 
 use crate::reactive::{Change, Signal, link_signal};
 pub use affects::Affects;
-pub use any::PropertyVisitor;
 pub(crate) use any::{AnyProperty, Erased, KeyId};
+pub use any::{PropertyView, PropertyVisitor};
 pub use attached::AttachedKey;
 pub use key::{Inheritance, PropertyKey};
 use levels::Levels;
@@ -165,6 +165,14 @@ impl<T> PartialEq for Property<T> {
 }
 
 impl<T> Eq for Property<T> {}
+
+impl<T> Property<T> {
+    /// Reads the effective value without subscribing to this property or its ancestors.
+    pub(crate) fn with_untracked<TResult>(&self, read: impl FnOnce(&T) -> TResult) -> TResult {
+        self.0
+            .with_untracked(|state| state.levels.with_effective_untracked(read))
+    }
+}
 
 impl<T> Property<T>
 where
@@ -380,7 +388,7 @@ mod tests {
 
     /// Gives `property` a sink, as the tree gives each property it lists, and returns how often
     /// it's marked.
-    fn watch<T: PartialEq + 'static>(property: Property<T>) -> Rc<Cell<u32>> {
+    fn watch<T: PartialEq + std::fmt::Debug + 'static>(property: Property<T>) -> Rc<Cell<u32>> {
         let marks = Rc::new(Cell::new(0));
         let counted = Rc::clone(&marks);
         AnyProperty::new(&property).sink(move || counted.set(counted.get() + 1));

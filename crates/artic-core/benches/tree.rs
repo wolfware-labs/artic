@@ -11,10 +11,14 @@
 //
 // The write bench checks, inside its closure, that its writes reached every node: a run filtered
 // to other benches never runs the writes, so a check after `bench_function` would fail it. The
-// free bench checks once, before it's timed, that one free empties the tree.
+// free bench checks once, before it's timed, that one free empties the tree. The property visit
+// bench lists every field and attached value in a tree of inheriting nodes, reading and formatting
+// each value untracked, and checks the count once before timing.
 
 use artic_core::Object;
-use artic_core::property::{Affects, Inheritance, Property, PropertyKey, PropertyVisitor, inherit};
+use artic_core::property::{
+    Affects, AttachedKey, Inheritance, Property, PropertyKey, PropertyVisitor, inherit,
+};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
@@ -92,6 +96,41 @@ fn build_tree(c: &mut Criterion) {
                 }
             });
         });
+    }
+    group.finish();
+}
+
+// Read and format every field and attached value in a tree of inheriting nodes.
+fn visit_properties(c: &mut Criterion) {
+    static ROW: AttachedKey<usize> =
+        AttachedKey::new("Row", Affects::LAYOUT, Inheritance::None, || 0);
+    let mut group = c.benchmark_group("tree/visit_properties");
+    for count in [100, 1000] {
+        let mut tree = UiTree::new();
+        let (_, nodes) = build(&mut tree, count - 1);
+        for (index, &node) in nodes.iter().enumerate() {
+            tree.attached_property(node, &ROW).set(index);
+        }
+        let visit = || {
+            let mut seen = 0;
+            for &node in &nodes {
+                tree.visit_properties(node, |view| {
+                    black_box((
+                        view.name(),
+                        view.source(),
+                        view.is_attached(),
+                        view.value::<bool>(),
+                    ));
+                    view.with_value(|value| {
+                        black_box(format!("{value:?}"));
+                    });
+                    seen += 1;
+                });
+            }
+            seen
+        };
+        assert_eq!(visit(), count * 2);
+        group.bench_function(BenchmarkId::from_parameter(count), |b| b.iter(visit));
     }
     group.finish();
 }
@@ -238,5 +277,13 @@ fn link(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(tree, root_write, build_tree, handle, free_subtree, link);
+criterion_group!(
+    tree,
+    root_write,
+    build_tree,
+    handle,
+    visit_properties,
+    free_subtree,
+    link
+);
 criterion_main!(tree);

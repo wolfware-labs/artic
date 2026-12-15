@@ -51,7 +51,9 @@ use crate::Object;
 use crate::arena::SlotId;
 use crate::arena::SlotMap;
 use crate::object::for_each_property;
-use crate::property::{Affects, AnyProperty, AttachedKey, KeyId, Property, PropertyKey};
+use crate::property::{
+    Affects, AnyProperty, AttachedKey, KeyId, Property, PropertyKey, PropertyView,
+};
 use crate::reactive::SignalId;
 use attached::AttachedValues;
 use dirty::DirtyFlags;
@@ -1072,7 +1074,8 @@ impl UiTree {
     /// its attached value, created at the key's default the first time. A new property is connected
     /// to the node's dirty flags like any of its fields, and its levels let a style value and a
     /// local value compete as usual. An inheriting property follows its nearest logical ancestor
-    /// that holds the key, and the node's descendants that hold it follow the new one.
+    /// that holds the key, and the node's descendants that hold it follow the new one. The value
+    /// implements [`Debug`] so a property visitor can inspect it without knowing its type.
     ///
     /// # Panics
     ///
@@ -1109,7 +1112,7 @@ impl UiTree {
         key: &'static AttachedKey<T>,
     ) -> Property<T>
     where
-        T: PartialEq + 'static,
+        T: PartialEq + Debug + 'static,
     {
         if let Some(property) = self.held(node, key) {
             return property;
@@ -1121,6 +1124,22 @@ impl UiTree {
             inheritance::relink(&self.objects, &self.attached_values, &self.logical, node);
         }
         property
+    }
+
+    /// Visits the node's fields in the order its [`Object`] lists them, then its attached values
+    /// in insertion order. Reading a view leaves the running observer unsubscribed.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `node` is stale.
+    #[track_caller]
+    pub fn visit_properties(&self, node: NodeId, mut visit: impl FnMut(PropertyView<'_>)) {
+        for_each_property(self.objects.object(node), |property| {
+            visit(PropertyView::new(property, false))
+        });
+        for property in self.attached_values.of(node) {
+            visit(PropertyView::new(property, true));
+        }
     }
 
     /// Returns `node`'s property of the kind `key`: its field of that kind, else its attached

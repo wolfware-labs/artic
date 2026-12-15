@@ -13,6 +13,7 @@ accesskit.workspace = true
 artic-core = { workspace = true, features = ["testing"] }
 artic-element.workspace = true
 artic-layout.workspace = true
+artic-registry.workspace = true
 artic-render.workspace = true
 artic-platform.workspace = true
 artic-text.workspace = true

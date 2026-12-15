@@ -24,6 +24,7 @@ artic-test.workspace = true
 artic-view = { workspace = true, features = ["testing"] }
 artic-view-loader.workspace = true
 criterion.workspace = true
+insta.workspace = true
 proptest.workspace = true
 pretty_assertions.workspace = true
 

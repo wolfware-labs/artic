@@ -33,6 +33,34 @@ fn card_builds_its_tree() {
     assert_eq!(view.body.get(&tree).text.get(), "Signed in");
 }
 
+// A compiled card prints its named nodes identically across fresh and reused arenas.
+#[test]
+fn compiled_card_serialization_is_independent_of_the_arena() {
+    let serialize = |tree: &mut UiTree| {
+        let view = card::build(tree);
+        let names = [
+            ("list", view.list.id()),
+            ("title", view.title.id()),
+            ("body", view.body.id()),
+        ];
+        artic_test::serialize_tree(tree, view.root.id(), names)
+    };
+
+    let expected = serialize(&mut UiTree::new());
+    assert_eq!(serialize(&mut UiTree::new()), expected);
+    for name in [" #list", " #title", " #body"] {
+        assert!(expected.lines().any(|line| line.ends_with(name)), "{name}");
+    }
+    assert!(!expected.contains("NodeId"));
+
+    let mut reused = UiTree::new();
+    let unrelated = [(); 4].map(|_| StackPanel::new().build(&mut reused));
+    for node in unrelated {
+        reused.free(node.id());
+    }
+    assert_eq!(serialize(&mut reused), expected);
+}
+
 // The handles are the root's child and that child's children, in document order.
 #[test]
 fn handles_are_the_named_nodes() {
