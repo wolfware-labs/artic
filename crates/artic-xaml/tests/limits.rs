@@ -241,3 +241,20 @@ fn the_depth_limit_fires_before_later_errors() {
         "elements are nested more than 8 deep"
     );
 }
+
+// Only the limit is reported when a later attribute would repeat the first.
+#[test]
+fn the_attribute_limit_fires_before_later_errors() {
+    let mut sources = SourceMap::new();
+    let file = sources.add(
+        "view.xaml",
+        r#"<R A="1" xmlns="urn:ui" B="2" C="3" D="4" A="5"/>"#,
+    );
+    let errors = parse_with(&sources, file, &Limits::default().with_max_attributes(4))
+        .expect_err("more than four attributes");
+    assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors.iter().next().unwrap().message,
+        "this element has more than 4 attributes"
+    );
+}
