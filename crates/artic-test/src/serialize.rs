@@ -17,9 +17,11 @@ use std::fmt::Write;
 /// for nodes outside the subtree appear together at the end.
 ///
 /// Fields print in visitor order when their effective source is above
-/// [`Precedence::Default`]. A field that inherits from an ancestor prints as `(Inherited)`
-/// even when the ancestor holds the default value. Attached values print at every source,
-/// sorted by the whole line. Attached keys with the same name do not identify their owner.
+/// [`Precedence::Default`]. A field whose key replaces its value with an ancestor's prints
+/// `(Inherited)` even when the ancestor holds the default. A field whose key combines values
+/// prints only when the node holds a level of its own. It shows the combined value with that
+/// level as its source. Attached values print at every source, sorted by the whole line.
+/// Attached keys with the same name do not identify their owner.
 ///
 /// A [`NodeId`] value prints the target's path, such as `/Panel/Label[1]` or
 /// `/Panel/~Part[0]`, or `outside` for a target outside the subtree. An `Option<NodeId>`

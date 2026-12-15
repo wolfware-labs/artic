@@ -1,7 +1,7 @@
 use super::serialize_with;
 use artic_core::Object;
 use artic_core::property::{
-    Affects, AttachedKey, Inheritance, Property, PropertyKey, PropertyVisitor,
+    Affects, AttachedKey, Inheritance, Property, PropertyKey, PropertyVisitor, inherit,
 };
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_registry::{TypeInfo, is_a};
@@ -161,6 +161,41 @@ fn prints_field_sources_and_sorts_attached_values() {
         tree.attached_property(root, &ZOOM).set(2.5);
         assert!(render(&tree).contains("    Zoom = 2.5 (Inherited)\n"));
     }
+}
+
+#[derive(Debug)]
+struct Toggle(Property<bool>);
+
+impl Object for Toggle {
+    fn visit_properties(&self, visitor: &mut PropertyVisitor<'_>) {
+        visitor.visit(&self.0);
+    }
+}
+
+// A combining field prints the combined value only when the node supplies a level of its own.
+#[test]
+fn prints_combining_fields_with_their_own_source() {
+    static ENABLED: PropertyKey<bool> = PropertyKey::new(
+        "Enabled",
+        Affects::RENDER,
+        Inheritance::Combine(inherit::and),
+    );
+    let mut tree = UiTree::new();
+    let parent = Property::new(&ENABLED, true);
+    let child = Property::new(&ENABLED, true);
+    let root = tree.alloc(Box::new(Toggle(parent)));
+    let leaf = tree.alloc(Box::new(Toggle(child)));
+    tree.link_both(root, None, leaf).unwrap();
+    parent.set(false);
+    assert_eq!(
+        serialize_with(&[], &tree, root, []),
+        "? ?\n  Enabled = false (Local)\n  ? ?\n"
+    );
+    child.set(true);
+    assert_eq!(
+        serialize_with(&[], &tree, root, []),
+        "? ?\n  Enabled = false (Local)\n  ? ?\n    Enabled = false (Local)\n"
+    );
 }
 
 static TARGET: PropertyKey<NodeId> = PropertyKey::new("Target", Affects::LAYOUT, Inheritance::None);
