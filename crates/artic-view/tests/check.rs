@@ -626,17 +626,17 @@ fn two_elements_with_one_name() {
     );
 }
 
-// Two names with one snake_case field name two elements, and the help names both spellings.
+// Two names with one snake_case field name two elements, and the help names the shared field.
 #[test]
 fn two_spellings_of_one_field() {
-    let child = element(file(), &IMAGE, 21, vec![name(file(), "Email", 30)]);
+    let child = element(file(), &IMAGE, 21, vec![name(file(), "FirstName", 30)]);
     let document = Document {
         root: element(
             file(),
             &PANEL,
             0,
             vec![
-                name(file(), "email", 10),
+                name(file(), "First____Name", 10),
                 content(file(), 20, vec![Content::Element(child)]),
             ],
         ),
@@ -646,12 +646,13 @@ fn two_spellings_of_one_field() {
 
     assert_eq!(
         reported(&diagnostics),
-        [at("`Email` names two elements", 30)]
+        [at("`FirstName` names two elements", 30)]
     );
     let diagnostic = diagnostics.iter().next().expect("one diagnostic");
+    assert_eq!(diagnostic.labels[0].span, span(file(), 10, 11));
     assert_eq!(
         diagnostic.help.as_deref(),
-        Some("`email` and `Email` both give the field `email`")
+        Some("both names give the field `first_name`")
     );
     assert_eq!(view.names.len(), 1);
 }

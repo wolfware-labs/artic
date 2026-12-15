@@ -42,6 +42,10 @@ const PROPERTY_ELEMENTS: &str = r#"<Border xmlns="https://artic.rs/ui">
 const NAMED_ARGUMENTS: &str = r#"<TextBlock xmlns="https://artic.rs/ui"
     Text="{Binding Path=Title, Mode=OneWay, FallbackValue='Untitled'}"/>"#;
 
+const COLLIDING_NAMES: &str = r#"<StackPanel xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup">
+    <Border x:Name="FirstName"/><Border x:Name="first_name"/>
+</StackPanel>"#;
+
 const PREFIXED_VIEW: &str = r#"<Border xmlns="https://artic.rs/ui" xmlns:ui="https://artic.rs/ui">
     <ui:Border><ui:StackPanel>
         <ui:TextBlock Text="One"/><ui:TextBlock Text="Two"/><ui:TextBlock Text="Three"/>
@@ -57,6 +61,7 @@ fn xaml_load(c: &mut Criterion) {
     let properties = sources.add("properties.xaml", PROPERTY_ELEMENTS);
     let binding = sources.add("binding.xaml", NAMED_ARGUMENTS);
     let prefixed = sources.add("prefixed.xaml", PREFIXED_VIEW);
+    let colliding_names = sources.add("names.xaml", COLLIDING_NAMES);
     let module = "a".repeat(256 - "using:".len());
     let namespace_at_limit = sources.add(
         "module.xaml",
@@ -141,6 +146,15 @@ fn xaml_load(c: &mut Criterion) {
         ["One", "Two", "Three"].map(|name| format!("no type `{name}` in `using:{module}`"))
     );
 
+    let errors = loader
+        .load(&mut UiTree::new(), &sources, colliding_names)
+        .expect_err("the names share a field");
+    assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors.iter().next().unwrap().help.as_deref(),
+        Some("both names give the field `first_name`")
+    );
+
     let mut group = c.benchmark_group("xaml_load");
     for (name, file) in [
         ("border", border),
@@ -162,6 +176,7 @@ fn xaml_load(c: &mut Criterion) {
         });
     }
     for (name, file) in [
+        ("colliding_names", colliding_names),
         ("named_arguments", binding),
         ("namespace_at_limit", namespace_at_limit),
         ("provider_as_element", provider),

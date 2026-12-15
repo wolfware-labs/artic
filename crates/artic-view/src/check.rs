@@ -481,12 +481,8 @@ impl Check {
                         .with_label("named again here")
                         .with_secondary(first.get().span, "first named here");
                 if first.get().text != name.text {
-                    diagnostic = diagnostic.with_help(format!(
-                        "`{}` and `{}` both give the field `{}`",
-                        first.get().text,
-                        name.text,
-                        first.key()
-                    ));
+                    diagnostic = diagnostic
+                        .with_help(format!("both names give the field `{}`", first.key()));
                 }
                 self.diagnostics.push(diagnostic);
                 None
