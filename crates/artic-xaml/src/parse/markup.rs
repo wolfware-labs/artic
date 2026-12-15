@@ -11,9 +11,10 @@ use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, Span};
 pub(super) fn parse(
     value: &Decoded,
     file: SourceId,
+    max_depth: usize,
     diagnostics: &mut Diagnostics,
 ) -> Option<XamlNode> {
-    Parser::new(value, file, diagnostics).run()
+    Parser::new(value, file, max_depth, diagnostics).run()
 }
 
 struct Parser<'a> {
@@ -21,16 +22,25 @@ struct Parser<'a> {
     text: &'a str,
     /// The byte of `text` read next.
     position: usize,
+    depth: usize,
+    max_depth: usize,
     offsets: &'a OffsetMap,
     file: SourceId,
     diagnostics: &'a mut Diagnostics,
 }
 
 impl<'a> Parser<'a> {
-    fn new(value: &'a Decoded, file: SourceId, diagnostics: &'a mut Diagnostics) -> Parser<'a> {
+    fn new(
+        value: &'a Decoded,
+        file: SourceId,
+        max_depth: usize,
+        diagnostics: &'a mut Diagnostics,
+    ) -> Parser<'a> {
         Parser {
             text: &value.text,
             position: 0,
+            depth: 0,
+            max_depth,
             offsets: &value.offsets,
             file,
             diagnostics,
@@ -72,12 +82,23 @@ impl<'a> Parser<'a> {
         {
             self.bump();
         }
+        let opened = self.span(open, self.position);
+        let max = self.max_depth;
+        if self.depth >= max {
+            return Err(self.fatal(
+                Diagnostic::error(
+                    opened,
+                    format!("markup extensions are nested more than {max} deep"),
+                )
+                .with_help("a caller that trusts the file raises `Limits::max_markup_depth`"),
+            ));
+        }
+        self.depth += 1;
         let name = &text[name_start..self.position];
         if name.is_empty() {
             let span = self.span(name_start, name_start);
             return Err(self.fatal(Diagnostic::error(span, "expected a markup extension name")));
         }
-        let opened = self.span(open, self.position);
         let (prefix, local) = match name.split_once(':') {
             Some((prefix, local)) => (Some(prefix.to_owned()), local),
             None => (None, name),
@@ -114,6 +135,7 @@ impl<'a> Parser<'a> {
             }
         }
         self.bump();
+        self.depth -= 1;
         Ok(XamlNode::MarkupExtension {
             ty,
             positional,
@@ -337,7 +359,12 @@ mod tests {
         let file = SourceMap::new().add("test.xaml", value);
         let decoded = decode(value, 0, Kind::Attribute).expect("valid attribute text");
         let mut diagnostics = Diagnostics::new();
-        let node = parse(&decoded, file, &mut diagnostics);
+        let node = parse(
+            &decoded,
+            file,
+            crate::Limits::default().max_markup_depth(),
+            &mut diagnostics,
+        );
         (node, diagnostics)
     }
 
@@ -387,6 +414,47 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    // Each extension counts once, including the innermost extension with no arguments.
+    #[test]
+    fn extensions_nested_past_the_limit_are_refused() {
+        let value = format!("{}{{Leaf}}{}", "{Outer ".repeat(32), "}".repeat(32));
+        let (node, diagnostics) = parse_value(&value);
+        assert!(node.is_none());
+        assert_eq!(diagnostics.len(), 1);
+        let error = diagnostics.iter().next().unwrap();
+        assert_eq!(
+            error.message,
+            "markup extensions are nested more than 32 deep"
+        );
+        assert_eq!(&value[error.span.start..error.span.end], "{Leaf");
+    }
+
+    // The innermost extensions may be siblings at the exact limit.
+    #[test]
+    fn extensions_at_the_limit_parse() {
+        let value = format!(
+            "{}{{First}}, {{Second}}{}",
+            "{Outer ".repeat(31),
+            "}".repeat(31)
+        );
+        let (node, diagnostics) = parse_value(&value);
+        assert!(node.is_some());
+        assert!(diagnostics.is_empty());
+    }
+
+    // Quoted and escaped braces remain text inside the last permitted extension.
+    #[test]
+    fn escapes_and_quotes_add_no_depth() {
+        let value = format!(
+            "{}{{Leaf '{{word}}', {{}}{{literal}}}}{}",
+            "{Outer ".repeat(31),
+            "}".repeat(31)
+        );
+        let (node, diagnostics) = parse_value(&value);
+        assert!(node.is_some());
+        assert!(diagnostics.is_empty());
     }
 
     // Arguments given only by position, including none at all.

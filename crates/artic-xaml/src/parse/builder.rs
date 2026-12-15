@@ -439,7 +439,12 @@ impl<'a> Builder<'a> {
         let name_span = self.span(name_start(&attribute), local.end());
         let decoded = self.decode_value(value)?;
         let value_node = if decoded.text.starts_with('{') {
-            let mut node = markup::parse(&decoded, self.file, &mut self.diagnostics)?;
+            let mut node = markup::parse(
+                &decoded,
+                self.file,
+                self.limits.max_markup_depth(),
+                &mut self.diagnostics,
+            )?;
             self.resolve_node(scope, &mut node);
             node
         } else {

@@ -173,3 +173,38 @@ fn with_max_attributes_sets_the_limit() {
         "this element has more than 4 attributes"
     );
 }
+
+// A rejected nested extension leaves later attribute diagnostics intact.
+#[test]
+fn with_max_markup_depth_sets_the_limit() {
+    let limits = Limits::default().with_max_markup_depth(4);
+    let mut sources = SourceMap::new();
+    let at = sources.add("at.xaml", r#"<R xmlns="urn:ui" A="{A {B {C {D}}}}"/>"#);
+    let over = sources.add(
+        "over.xaml",
+        r#"<R xmlns="urn:ui" A="{A {B {C {D {E}}}}}" B="&unknown;"/>"#,
+    );
+    parse_with(&sources, at, &limits).expect("four extensions");
+    let errors = parse_with(&sources, over, &limits).expect_err("five extensions");
+    let messages: Vec<_> = errors.iter().map(|error| error.message.as_str()).collect();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0], "markup extensions are nested more than 4 deep");
+    assert!(messages[1].starts_with("unknown entity"));
+}
+
+// A duplicate deeper in a refused extension produces only the nesting diagnostic.
+#[test]
+fn the_markup_depth_limit_fires_before_later_errors() {
+    let mut sources = SourceMap::new();
+    let file = sources.add(
+        "view.xaml",
+        r#"<R xmlns="urn:ui" A="{A {B {C {D {E {F {G M=1, M=2}}}}}}}"/>"#,
+    );
+    let limits = Limits::default().with_max_markup_depth(4);
+    let errors = parse_with(&sources, file, &limits).expect_err("too many nested extensions");
+    assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors.iter().next().unwrap().message,
+        "markup extensions are nested more than 4 deep"
+    );
+}
