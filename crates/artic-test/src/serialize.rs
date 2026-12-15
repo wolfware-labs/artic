@@ -9,8 +9,9 @@ use std::fmt::Write;
 /// in any release.
 ///
 /// Each header shows the registered type name, Rust path and sorted, escaped names supplied for
-/// that node. An unregistered type prints `?`; several matching registrations print their names
-/// and paths sorted and joined with `|`. Logical children print first, in order, then visual
+/// that node. An unregistered type prints `?`. Several matching registrations print their names
+/// sorted, with their Rust paths in the same order. Each list uses `|` between entries.
+/// Logical children print first, in order, then visual
 /// children with no logical parent, marked with `~`. Indentation is two spaces per level.
 /// A `visual:` line lists visual children when their order or membership differs. Names supplied
 /// for nodes outside the subtree appear together at the end.
@@ -85,17 +86,16 @@ impl Walk {
 }
 
 fn type_names(types: &[&TypeInfo], object: &dyn Object) -> (String, String) {
-    let mut names = Vec::new();
-    let mut paths = Vec::new();
-    for ty in types.iter().filter(|ty| (ty.is)(object)) {
-        names.push(ty.name);
-        paths.push(ty.rust_path);
-    }
-    if names.is_empty() {
+    let mut matches: Vec<_> = types
+        .iter()
+        .filter(|ty| (ty.is)(object))
+        .map(|ty| (ty.name, ty.rust_path))
+        .collect();
+    if matches.is_empty() {
         return ("?".into(), "?".into());
     }
-    names.sort_unstable();
-    paths.sort_unstable();
+    matches.sort_unstable();
+    let (names, paths): (Vec<_>, Vec<_>) = matches.into_iter().unzip();
     (names.join("|"), paths.join("|"))
 }
 

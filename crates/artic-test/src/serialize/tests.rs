@@ -63,7 +63,7 @@ fn prints_unclaimed_and_ambiguous_types() {
     for types in [[&A, &OTHER], [&OTHER, &A]] {
         assert_eq!(
             serialize_with(&types, &tree, root, []),
-            "A|Z another::Z|widgets::A\n"
+            "A|Z widgets::A|another::Z\n"
         );
     }
 }
