@@ -11,7 +11,9 @@
 //
 // The write bench checks, inside its closure, that its writes reached every node: a run filtered
 // to other benches never runs the writes, so a check after `bench_function` would fail it. The
-// free bench checks once, before it's timed, that one free empties the tree.
+// free bench checks once, before it's timed, that one free empties the tree. The property visit
+// bench lists every field and attached value in a tree of inheriting nodes, reading and formatting
+// each value untracked, and checks the count once before timing.
 
 use artic_core::Object;
 use artic_core::property::{
