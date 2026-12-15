@@ -845,7 +845,7 @@ Build order follows the dependency graph in §2: nothing above a layer starts un
 
 ### Milestones
 
-The milestones form three stages: the MVP, a desktop app built and styled in XAML and Rust; Feature complete; and 1.0, which also freezes the public API. Each milestone has one tracking issue, labeled `kind/tracking`, with the milestone's issues as its sub-issues. Its `release/mvp`, `release/feature-complete` or `release/1.0` label names the milestone's stage. The roadmap on artic.rs keeps its own stage list that matches the table below. Milestones carry no dates and no version numbers (D16, amended by D30 and D31): the release workflow decides each version, 0.x until the public API freezes at 1.0.
+The milestones form three stages: the MVP, a desktop app built and styled in XAML and Rust; Feature complete; and 1.0, which also freezes the public API. Each milestone has one tracking issue, labeled `kind/tracking`, with the milestone's issues as its sub-issues. Its `release/mvp`, `release/feature-complete` or `release/1.0` label names the milestone's stage. The roadmap on artic.rs keeps its own stage list. Moving a milestone to another stage changes its tracker's label, the table below and that list. Milestones carry no dates and no version numbers (D16, amended by D30 and D31): the release workflow decides each version, 0.x until the public API freezes at 1.0.
 
 | # | Milestone | Stage | Exit criteria |
 | --- | --- | --- | --- |
