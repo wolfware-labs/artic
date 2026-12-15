@@ -1,10 +1,10 @@
 name: Roadmap refresh
 
-# The roadmap on artic.rs shows each milestone's open and closed issue counts,
-# grouped into stages. Each milestone has one tracking issue, labeled
-# kind/tracking, whose release/ label names the milestone's stage. This asks
-# artic-docs to build again whenever a milestone, its issue counts or its
-# tracking issue's labels change.
+# The roadmap on artic.rs shows open and closed issue counts for each milestone.
+# It currently groups milestones using src/data/stages.ts in artic-docs.
+# Each milestone has one tracking issue labeled kind/tracking. Its release/
+# label names the milestone's stage.
+# A tracking or stage label change asks artic-docs to rebuild so the roadmap can follow the labels.
 #
 # GitHub counts pull requests that have a milestone in the milestone numbers too.
 # Pull requests here don't get milestones, so pull_request events aren't watched;
