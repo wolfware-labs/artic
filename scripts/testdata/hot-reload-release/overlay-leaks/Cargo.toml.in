@@ -1,0 +1,9 @@
+[package]
+name = "artic"
+version = "0.0.0"
+edition = "2021"
+
+[features]
+xaml-runtime = []
+xaml-hot-reload = ["xaml-runtime"]
+testing = []
