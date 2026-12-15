@@ -1,5 +1,7 @@
 use crate::{Diagnostic, Diagnostics, SourceMap, Span};
+use std::borrow::Cow;
 use std::fmt::Write;
+use std::ops::Range;
 
 impl Diagnostic {
     /// Renders the diagnostic as plain text, with positions and source lines from `sources`.
@@ -8,7 +10,7 @@ impl Diagnostic {
     /// recognize. Then come the source line with the main place underlined by `^`, each secondary
     /// place underlined by `-` after a `:::` line naming its position, and the help text. A span
     /// that covers no bytes gets one `^`, and a span over several lines is underlined to the end of
-    /// its first line.
+    /// its first line. Lines over 240 characters show a window around each label.
     ///
     /// # Examples
     ///
@@ -113,23 +115,51 @@ fn snippet(
     let end = file.line_col(span.end);
     let text = file.line_text(start.line);
     let end_column = if end.line == start.line {
-        end.column
+        end.column - 1
     } else {
-        text.chars().count() + 1
+        usize::MAX
     };
-    let indent: String = text
+    let (shown, marked) = window(text, start.column - 1, end_column);
+    let indent: String = shown
         .chars()
-        .take(start.column - 1)
+        .take(marked.start)
         .map(|character| if character == '\t' { '\t' } else { ' ' })
         .collect();
-    let marks = mark
-        .to_string()
-        .repeat(end_column.saturating_sub(start.column).max(1));
-    let _ = write!(output, "\n{:>width$} | {text}", start.line);
+    let marks = mark.to_string().repeat(marked.len().max(1));
+    let _ = write!(output, "\n{:>width$} | {shown}", start.line);
     let _ = write!(output, "\n{:>width$} | {indent}{marks}", "");
     if let Some(label) = label {
         let _ = write!(output, " {label}");
     }
+}
+
+/// Returns a line window and the range to underline within it, in characters.
+fn window(text: &str, start: usize, end: usize) -> (Cow<'_, str>, Range<usize>) {
+    const WIDTH: usize = 240;
+    let len = text.chars().count();
+    let start = start.min(len);
+    let end = end.clamp(start, len);
+    if len <= WIDTH {
+        return (Cow::Borrowed(text), start..end);
+    }
+
+    let marked_len = (end - start).clamp(1, WIDTH - 2);
+    let context = (WIDTH - 2 - marked_len) / 2;
+    let first = start.saturating_sub(context).min(len - (WIDTH - 1));
+    let leading = usize::from(first > 0);
+    let trailing = len - first > WIDTH - leading;
+    let count = WIDTH - leading - usize::from(trailing);
+
+    let mut shown = String::new();
+    if first > 0 {
+        shown.push('…');
+    }
+    shown.extend(text.chars().skip(first).take(count));
+    if trailing {
+        shown.push('…');
+    }
+    let marked = (start - first + leading)..((end - first).min(count) + leading);
+    (Cow::Owned(shown), marked)
 }
 
 #[cfg(test)]
