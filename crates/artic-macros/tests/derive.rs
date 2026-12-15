@@ -310,6 +310,31 @@ fn attached_helpers_set_and_read_with_precedence() {
     assert_eq!(Grid::row(&tree, border), 2);
 }
 
+/// An owner of an optional attached width.
+#[derive(Debug, UiType)]
+#[ui(attached(name = "Width", ty = Option<f32>, target = any))]
+struct Sizing;
+
+// Properties, value fields, and attached properties report whether their type takes null.
+#[test]
+fn derived_descriptors_mark_only_optional_values_nullable() {
+    let property = |info: &TypeInfo, name| info.property(name).expect("a property").info.nullable;
+    let registry = Registry::from_link_time().expect("no duplicates");
+    let attached = |info, name| {
+        registry
+            .attached_property(info, name)
+            .expect("attached")
+            .nullable
+    };
+
+    assert!(property(Localize::TYPE_INFO, "Fallback"));
+    assert!(!property(Gauge::TYPE_INFO, "Low"));
+    assert!(property(Stop::TYPE_INFO, "Label"));
+    assert!(!property(Stop::TYPE_INFO, "Offset"));
+    assert!(attached(Sizing::TYPE_INFO, "Width"));
+    assert!(!attached(Grid::TYPE_INFO, "Row"));
+}
+
 /// An owner of an attached property whose name is a keyword in snake_case.
 #[derive(Debug, UiType)]
 #[ui(attached(name = "TYPE", ty = usize, target = any))]
