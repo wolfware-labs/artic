@@ -20,7 +20,9 @@ pub use artic_xaml_lang::Xaml;
 
 /// Compiles every `.xaml` file under `dir` from a build script, with artic's paths: the short
 /// form of [`crate::view::compile_dir`] for XAML. It reads `CARGO_PKG_NAME` for
-/// [`Xaml::with_app_crate`]; the long form passes `env!("CARGO_PKG_NAME")` itself.
+/// [`Xaml::with_app_crate`] and uses the default [`Limits`]. For a trusted view that needs a
+/// higher limit, pass a language configured with [`Xaml::with_limits`] to
+/// [`crate::view::compile_dir`]. The long form passes `env!("CARGO_PKG_NAME")` itself.
 ///
 /// An app's `build.rs`, with `artic` as a build-dependency and its `xaml-compiler` feature on. It
 /// ends with [`CompileError::exit`](crate::view::CompileError::exit) when a view has errors, so
@@ -75,9 +77,18 @@ pub fn compile_dir(
 /// it writes with `x:Name`, and the code type built at the root for a typed load.
 ///
 /// It finds types in the crates linked into the app, through the URIs of the map it's made with,
-/// and keeps that registry for every load. Parsing uses [`Limits::default`] until the caller
-/// sets [`Loader::with_limits`]. By default, each failed load shows up to 100 diagnostics and
-/// one note counting any additional problems.
+/// and keeps that registry for every load. [`Loader::load`] refuses a view with an `x:Class`.
+/// Use [`Loader::load_as`] to name the one code type that this load can build.
+///
+/// The default [`Limits`] allow 1 MiB of source text, 64 nested elements (including the root),
+/// 256 attributes per element (including namespace declarations), 32 nested markup extensions,
+/// and 256 UTF-8 bytes per decoded namespace URI (including any `using:` prefix).
+/// By default, each failed load shows up to 100 diagnostics and one note counting any
+/// additional problems. Set different bounds with [`Loader::with_limits`].
+///
+/// [`SourceMap`] already holds the text when the loader checks its size. When reading an
+/// untrusted file, read at most `max_size + 1` bytes, for example with [`std::io::Read::take`],
+/// and reject it if the extra byte exists before adding the text to the source map.
 ///
 /// ```
 /// use artic::UiTree;
@@ -137,6 +148,7 @@ impl Loader {
     }
 
     /// Loads a XAML view without a code type. Returns its root and its named nodes.
+    /// To build a view that declares `x:Class`, call [`Loader::load_as`] with the expected type.
     ///
     /// # Errors
     ///
