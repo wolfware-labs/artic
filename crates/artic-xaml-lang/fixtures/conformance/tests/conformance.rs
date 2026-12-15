@@ -71,6 +71,9 @@ const RESOLVES: &[&str] = &[
     "artic-xaml-lang/tests/fixtures/stack_panel.xaml",
 ];
 
+/// The loader diagnostic that identifies an unlinked code type.
+const UNREGISTERED_TYPE: &str = "isn't a registered type";
+
 const FOREIGN_CODE_TYPE: &str = concat!(
     "names a code type no linked crate declares; ",
     "code types are compared through the fixture app's rows"
@@ -188,6 +191,33 @@ fn tree_problems(loader: &Loader, cases: &[Case]) -> Vec<String> {
     problems
 }
 
+/// Reports skips that no longer need an exception for an unregistered code type.
+fn skip_problems(loader: &Loader, cases: &[Case], skips: &[(&str, &str)]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for &(path, _) in skips {
+        let Some(case) = cases.iter().find(|case| case.path == path) else {
+            continue;
+        };
+        let (sources, outcome) = load(loader, case, &mut UiTree::new());
+        let Err(errors) = outcome else {
+            problems.push(format!("{path}: builds now; remove its SKIPS entry"));
+            continue;
+        };
+        let rendered = errors.render(&sources);
+        if !rendered.contains(UNREGISTERED_TYPE) {
+            problems.push(format!(
+                "{path}: no longer fails for its SKIPS reason; remove the entry"
+            ));
+        }
+        if matches!(case.compiled, Compiled::Refused(text) if text == rendered) {
+            problems.push(format!(
+                "{path}: both back ends agree now; remove its SKIPS entry"
+            ));
+        }
+    }
+    problems
+}
+
 /// Checks fixture expectations and the rows for views built by the fixture app.
 fn list_problems(
     cases: &[Case],
@@ -259,7 +289,9 @@ fn fixtures_build_the_same_tree_both_ways() {
 // The lists cover the app's views, name each exception once, and pin which fixtures must build.
 #[test]
 fn the_lists_match_the_fixtures() {
-    assert_matches(list_problems(CASES, APP, RESOLVES, SKIPS));
+    let mut problems = list_problems(CASES, APP, RESOLVES, SKIPS);
+    problems.extend(skip_problems(&loader(), CASES, SKIPS));
+    assert_matches(problems);
 }
 
 /// A view whose loaded text differs from the compiled sample.
@@ -409,5 +441,44 @@ fn app_rules_name_the_entry_to_fix() {
     assert_eq!(
         list_problems(&[], &APP[1..], &[], &[]),
         [format!("{}: add an APP row", missing.display())]
+    );
+}
+
+// A skipped row that builds calls for removal from the skip list.
+#[test]
+fn a_skip_that_builds_is_stale() {
+    let row = sample("sample.xaml", TEXT, Compiled::CodeType);
+    assert_eq!(
+        skip_problems(&loader(), &[row], &[("sample.xaml", FOREIGN_CODE_TYPE)]),
+        ["sample.xaml: builds now; remove its SKIPS entry"]
+    );
+}
+
+// An unrelated loader error no longer justifies the skip.
+#[test]
+fn a_skip_with_another_error_is_stale() {
+    let row = sample("sample.xaml", UNKNOWN, Compiled::CodeType);
+    assert_eq!(
+        skip_problems(&loader(), &[row], &[("sample.xaml", FOREIGN_CODE_TYPE)]),
+        ["sample.xaml: no longer fails for its SKIPS reason; remove the entry"]
+    );
+}
+
+// Even an unregistered type no longer needs a skip when both diagnostics agree.
+#[test]
+fn a_skip_with_matching_diagnostics_is_stale() {
+    let text = concat!(
+        "<UserControl xmlns=\"https://artic.rs/ui\" xmlns:x=\"https://artic.rs/markup\"\n",
+        "x:Class=\"app::Missing\"/>"
+    );
+    let error = concat!(
+        "sample.xaml:2:10: error: `app::Missing` isn't a registered type\n",
+        "2 | x:Class=\"app::Missing\"/>\n  |          ^^^^^^^^^^^^\n",
+        "help: the code type's crate must be linked into the app"
+    );
+    let row = sample("sample.xaml", text, Compiled::Refused(error));
+    assert_eq!(
+        skip_problems(&loader(), &[row], &[("sample.xaml", FOREIGN_CODE_TYPE)]),
+        ["sample.xaml: both back ends agree now; remove its SKIPS entry"]
     );
 }
