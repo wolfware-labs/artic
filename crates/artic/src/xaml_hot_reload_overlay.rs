@@ -53,6 +53,8 @@ pub struct Overlay {
 
 impl Overlay {
     /// Brings the application's surfaces up to date with the text for this revision.
+    /// Calls `text` on the first sync and when the revision or the tree's structure generation
+    /// changes.
     pub fn sync(
         &mut self,
         tree: &mut UiTree,
