@@ -4,12 +4,14 @@
 //! it up, and an app's `build.rs` passes the same map to the compiler, so both resolve the same
 //! names. An app adds its own URIs with [`NamespaceMap::alias`].
 
+pub use artic_xaml::Limits;
 pub use artic_xaml::namespaces::NamespaceMap;
 #[cfg(feature = "xaml-runtime")]
 use {
     crate::view::{Diagnostics, LoadedView, RegistryError, SourceId, SourceMap},
     artic_core::tree::UiTree,
-    artic_registry::Registry,
+    artic_diagnostics::Diagnostic,
+    artic_registry::{Registry, TypeInfo, UiType},
 };
 
 /// XAML as a UI language, which [`compile_dir`] compiles with.
@@ -70,11 +72,12 @@ pub fn compile_dir(
 /// Loads XAML views into a tree at run time, as a compiled view builds them: each element created
 /// from its type's descriptor, each property set from its text through the registry, and every
 /// problem reported in the compiler's words. A load returns the view's root, the node of each name
-/// it writes with `x:Name`, and its code type (`x:Class`), built in the root element's place.
+/// it writes with `x:Name`, and the code type built at the root for a typed load.
 ///
 /// It finds types in the crates linked into the app, through the URIs of the map it's made with,
-/// and keeps the registry it builds for every load. Load only files from a trusted source: limits
-/// on the size and depth of untrusted input come with #72.
+/// and keeps that registry for every load. Parsing uses [`Limits::default`] until the caller
+/// sets [`Loader::with_limits`]. By default, each failed load shows up to 100 diagnostics and
+/// one note counting any additional problems.
 ///
 /// ```
 /// use artic::UiTree;
@@ -104,6 +107,7 @@ pub fn compile_dir(
 #[derive(Debug)]
 pub struct Loader {
     registry: Registry,
+    max_errors: usize,
     xaml: artic_xaml_lang::Xaml,
 }
 
@@ -119,32 +123,71 @@ impl Loader {
     pub fn new(namespaces: NamespaceMap) -> Result<Loader, RegistryError> {
         Ok(Loader {
             registry: Registry::from_link_time()?,
+            max_errors: Limits::default().max_errors(),
             xaml: artic_xaml_lang::Xaml::new(namespaces),
         })
     }
 
-    /// Loads the XAML file `file` of `sources` into `tree` and returns the loaded view: its root,
-    /// the node of each name it writes with `x:Name`, and its code type. A view with a code type
-    /// (`x:Class`) builds it at the root in the root element's place, from the named nodes, as its
-    /// compiled `create` does; the code type's crate must be linked into the app.
+    /// Sets the parsing limits and how many problems each load reports before its summary.
+    #[must_use]
+    pub fn with_limits(mut self, limits: Limits) -> Loader {
+        self.xaml = self.xaml.with_limits(limits);
+        self.max_errors = limits.max_errors();
+        self
+    }
+
+    /// Loads a XAML view without a code type. Returns its root and its named nodes.
     ///
     /// # Errors
     ///
-    /// Returns every problem the view has, in source order, which render against `sources` as
-    /// `file:line:col`, a code type that isn't linked into the app and an `x:Class` naming a type
-    /// that isn't a view's code type among them, and each `x:Name` the code type's compiled view
-    /// has that this file no longer writes, or writes on another type. When the code type isn't
-    /// built, after its own error or an earlier one, the root element's attributes are still
-    /// checked against its own type. `tree` then holds no node this call created.
+    /// Returns the view's problems in source order, including a declared `x:Class`. A failed
+    /// load leaves no new node in `tree`. After the error limit, a note counts omitted problems.
     pub fn load(
         &self,
         tree: &mut UiTree,
         sources: &SourceMap,
         file: SourceId,
     ) -> Result<LoadedView, Diagnostics> {
-        let checked = self.check(sources, file);
-        let code_type = checked.code_type()?;
-        checked.build(tree, code_type)
+        self.load_with_type(tree, sources, file, None)
+    }
+
+    /// Loads a XAML view that declares `T` as its code type. Its named nodes supply the fields
+    /// of the code type built in place of the root element.
+    ///
+    /// # Errors
+    ///
+    /// Returns the view's problems as [`Loader::load`] does. An absent or different `x:Class`
+    /// is reported before any node is built.
+    pub fn load_as<T: UiType>(
+        &self,
+        tree: &mut UiTree,
+        sources: &SourceMap,
+        file: SourceId,
+    ) -> Result<LoadedView, Diagnostics> {
+        self.load_with_type(tree, sources, file, Some(T::TYPE_INFO))
+    }
+
+    fn load_with_type(
+        &self,
+        tree: &mut UiTree,
+        sources: &SourceMap,
+        file: SourceId,
+        expected: Option<&'static TypeInfo>,
+    ) -> Result<LoadedView, Diagnostics> {
+        self.check(sources, file)
+            .build(tree, expected)
+            .map_err(|mut errors| {
+                if let Some(span) = errors.iter().nth(self.max_errors).map(|error| error.span) {
+                    let omitted = errors.len() - self.max_errors;
+                    let noun = if omitted == 1 { "problem" } else { "problems" };
+                    errors.truncate(self.max_errors);
+                    errors.push(Diagnostic::note(
+                        span,
+                        format!("{omitted} more {noun} not shown"),
+                    ));
+                }
+                errors
+            })
     }
 
     /// Reads and checks the XAML file `file` of `sources` once, for its code type and then its

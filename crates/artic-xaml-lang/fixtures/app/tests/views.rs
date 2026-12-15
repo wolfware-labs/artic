@@ -287,6 +287,48 @@ fn code_type_builds_from_its_view() {
     assert_eq!(login.attempts, 0);
 }
 
+#[test]
+fn load_refuses_a_view_with_a_code_type() {
+    let loader = Loader::new(namespaces()).unwrap();
+    let source = include_str!("../src/views/login.xaml");
+    let mut sources = SourceMap::new();
+    let file = sources.add("login.xaml", source);
+    let mut tree = UiTree::new();
+
+    let errors = loader
+        .load(&mut tree, &sources, file)
+        .expect_err("no code type requested");
+    assert_eq!(errors.len(), 1);
+    let error = errors.iter().next().unwrap();
+    let path = LoginView::TYPE_INFO.rust_path;
+    assert_eq!(
+        error.message,
+        format!("this view names the code type `{path}`, which this load doesn't build")
+    );
+    assert_eq!(&source[error.span.start..error.span.end], path);
+    assert!(tree.is_empty());
+}
+
+#[test]
+fn load_as_with_zero_errors_reports_only_the_count_and_location() {
+    let loader = Loader::new(namespaces())
+        .unwrap()
+        .with_limits(artic::xaml::Limits::default().with_max_errors(0));
+    let mut sources = SourceMap::new();
+    let source = r#"<Border xmlns="https://artic.rs/ui"/>"#;
+    let file = sources.add("border.xaml", source);
+    let mut tree = UiTree::new();
+    let errors = loader
+        .load_as::<LoginView>(&mut tree, &sources, file)
+        .unwrap_err();
+    assert_eq!(errors.len(), 1);
+    let note = errors.iter().next().unwrap();
+    assert_eq!(note.message, "1 more problem not shown");
+    assert_eq!(note.span.start, source.find("Border").unwrap());
+    assert!(!errors.has_errors());
+    assert!(tree.is_empty());
+}
+
 // The loader sets the root code type, its values, and the named handles of the login view.
 #[test]
 fn loaded_login_builds_its_code_type() {
@@ -296,7 +338,7 @@ fn loaded_login_builds_its_code_type() {
     let mut tree = UiTree::new();
 
     let loaded = loader
-        .load(&mut tree, &sources, file)
+        .load_as::<LoginView>(&mut tree, &sources, file)
         .unwrap_or_else(|diagnostics| {
             panic!("login.xaml loads:\n{}", diagnostics.render(&sources))
         });

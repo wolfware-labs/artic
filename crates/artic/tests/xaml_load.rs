@@ -297,7 +297,7 @@ fn unregistered_code_type_is_reported() {
         let rendered = diagnostics.render(&sources);
         assert_eq!(
             rendered.lines().next(),
-            Some(format!("{name}:{at}: error: `{path}` isn't a registered type").as_str()),
+            Some(format!("{name}:{at}: error: this view names the code type `{path}`, which this load doesn't build").as_str()),
             "{rendered}"
         );
         assert_eq!(diagnostics.len(), 1, "{rendered}");
