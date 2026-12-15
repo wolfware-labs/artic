@@ -82,6 +82,20 @@ pub struct Checked<'r> {
 }
 
 impl Checked<'_> {
+    /// Keeps the checked view if the language read a document, even one with problems.
+    ///
+    /// # Errors
+    ///
+    /// If the language could not read a document, returns its diagnostics in the order it
+    /// reported them, preserving any final summary.
+    pub fn require_document(self) -> Result<Self, Diagnostics> {
+        if self.view.is_some() {
+            Ok(self)
+        } else {
+            Err(self.diagnostics)
+        }
+    }
+
     /// The code type the view names, found in the registry without building the view, and no node
     /// is created. `Ok(None)` for a view without a code type; a view that has other problems still
     /// names its code type.

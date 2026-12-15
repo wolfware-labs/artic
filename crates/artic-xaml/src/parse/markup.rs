@@ -3,6 +3,7 @@
 
 use super::text::{Decoded, OffsetMap};
 use super::{Fatal, FirstSet, unresolved};
+use crate::Limits;
 use crate::infoset::{Member, MemberKey, TypeRef, XamlNode};
 use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, Span};
 
@@ -11,10 +12,10 @@ use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, Span};
 pub(super) fn parse(
     value: &Decoded,
     file: SourceId,
-    max_depth: usize,
+    limits: Limits,
     diagnostics: &mut Diagnostics,
 ) -> Option<XamlNode> {
-    Parser::new(value, file, max_depth, diagnostics).run()
+    Parser::new(value, file, limits, diagnostics).run()
 }
 
 struct Parser<'a> {
@@ -23,7 +24,7 @@ struct Parser<'a> {
     /// The byte of `text` read next.
     position: usize,
     depth: usize,
-    max_depth: usize,
+    limits: Limits,
     offsets: &'a OffsetMap,
     file: SourceId,
     diagnostics: &'a mut Diagnostics,
@@ -33,14 +34,14 @@ impl<'a> Parser<'a> {
     fn new(
         value: &'a Decoded,
         file: SourceId,
-        max_depth: usize,
+        limits: Limits,
         diagnostics: &'a mut Diagnostics,
     ) -> Parser<'a> {
         Parser {
             text: &value.text,
             position: 0,
             depth: 0,
-            max_depth,
+            limits,
             offsets: &value.offsets,
             file,
             diagnostics,
@@ -83,7 +84,7 @@ impl<'a> Parser<'a> {
             self.bump();
         }
         let opened = self.span(open, self.position);
-        let max = self.max_depth;
+        let max = self.limits.max_markup_depth();
         if self.depth >= max {
             return Err(self.fatal(
                 Diagnostic::error(
@@ -194,6 +195,9 @@ impl<'a> Parser<'a> {
             span: name_span,
         };
         named.insert(member, self.diagnostics);
+        if self.diagnostics.len() > self.limits.max_errors() {
+            return Err(Fatal);
+        }
         Ok(())
     }
 
@@ -356,12 +360,7 @@ mod tests {
         let file = SourceMap::new().add("test.xaml", value);
         let decoded = decode(value, 0, Kind::Attribute).expect("valid attribute text");
         let mut diagnostics = Diagnostics::new();
-        let node = parse(
-            &decoded,
-            file,
-            crate::Limits::default().max_markup_depth(),
-            &mut diagnostics,
-        );
+        let node = parse(&decoded, file, Limits::default(), &mut diagnostics);
         (node, diagnostics)
     }
 

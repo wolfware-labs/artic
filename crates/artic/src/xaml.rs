@@ -152,8 +152,10 @@ impl Loader {
     ///
     /// # Errors
     ///
-    /// Returns the view's problems in source order, including a declared `x:Class`. A failed
-    /// load leaves no new node in `tree`. After the error limit, a note counts omitted problems.
+    /// Returns parsing problems in the order the parser reports them, with its summary last.
+    /// If parsing succeeds, returns the view's problems in source order, including a declared
+    /// `x:Class`. A summary counts problems beyond the limit. A failed load leaves no new node
+    /// in `tree`.
     pub fn load(
         &self,
         tree: &mut UiTree,
@@ -186,20 +188,21 @@ impl Loader {
         file: SourceId,
         expected: Option<&'static TypeInfo>,
     ) -> Result<LoadedView, Diagnostics> {
-        self.check(sources, file)
-            .build(tree, expected)
-            .map_err(|mut errors| {
-                if let Some(span) = errors.iter().nth(self.max_errors).map(|error| error.span) {
-                    let omitted = errors.len() - self.max_errors;
-                    let noun = if omitted == 1 { "problem" } else { "problems" };
-                    errors.truncate(self.max_errors);
-                    errors.push(Diagnostic::note(
-                        span,
-                        format!("{omitted} more {noun} not shown"),
-                    ));
-                }
-                errors
-            })
+        let checked = self.check(sources, file).require_document()?;
+        checked.build(tree, expected).map_err(|mut errors| {
+            if let Some(span) = errors.iter().nth(self.max_errors).map(|error| error.span) {
+                let omitted = errors.len() - self.max_errors;
+                let noun = if omitted == 1 { "problem" } else { "problems" };
+                errors.truncate(self.max_errors);
+                let message = format!("{omitted} more {noun} not shown");
+                errors.push(if errors.has_errors() {
+                    Diagnostic::note(span, message)
+                } else {
+                    Diagnostic::error(span, message)
+                });
+            }
+            errors
+        })
     }
 
     /// Reads and checks the XAML file `file` of `sources` once, for its code type and then its

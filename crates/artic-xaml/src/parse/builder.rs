@@ -119,12 +119,14 @@ impl<'a> Builder<'a> {
                 Ok(token) => self.token(token),
                 Err(error) => Err(self.tokenizer_error(&error)),
             };
-            if step.is_err() || self.diagnostics.len() >= max_errors.max(1) {
+            if step.is_err() {
+                return Err(self.diagnostics);
+            }
+            if self.diagnostics.len() > max_errors {
                 return Err(capped_errors(self.diagnostics, max_errors));
             }
         }
         self.finish()
-            .map_err(|errors| capped_errors(errors, max_errors))
     }
 
     /// Records a tokenizer error, at the position the tokenizer reports.
@@ -311,6 +313,9 @@ impl<'a> Builder<'a> {
             self.resolve_type(&mut ty);
             let mut members = FirstSet::default();
             for attribute in attributes {
+                if self.diagnostics.len() > self.limits.max_errors() {
+                    break;
+                }
                 if (attribute.prefix.as_str(), attribute.local.as_str()) == ("xml", "space") {
                     if let Some(own) = self.xml_space(attribute.value) {
                         space = own;
@@ -366,6 +371,9 @@ impl<'a> Builder<'a> {
         let mut first_spans = HashMap::new();
         let mut others = Vec::new();
         for attribute in attributes {
+            if self.diagnostics.len() > self.limits.max_errors() {
+                break;
+            }
             let prefix = match (attribute.prefix.as_str(), attribute.local.as_str()) {
                 ("", "xmlns") => None,
                 ("xmlns", prefix) => Some(prefix),
@@ -429,12 +437,7 @@ impl<'a> Builder<'a> {
         let name_span = self.span(name_start(&attribute), local.end());
         let decoded = self.decode_value(value)?;
         let value_node = if decoded.text.starts_with('{') {
-            let mut node = markup::parse(
-                &decoded,
-                self.file,
-                self.limits.max_markup_depth(),
-                &mut self.diagnostics,
-            )?;
+            let mut node = markup::parse(&decoded, self.file, self.limits, &mut self.diagnostics)?;
             self.resolve_node(&mut node);
             node
         } else {
@@ -708,11 +711,11 @@ impl<'a> Builder<'a> {
                 format!("`<{}>` is never closed", open.tag),
             )
             .with_secondary(open.tag_span, "opened here");
-            self.diagnostics.push(diagnostic);
+            let _ = self.fatal(diagnostic);
             return Err(self.diagnostics);
         }
         let Some(root) = self.root else {
-            self.diagnostics.push(Diagnostic::error(
+            let _ = self.fatal(Diagnostic::error(
                 self.span(0, end),
                 "expected one root element",
             ));
@@ -735,6 +738,8 @@ impl<'a> Builder<'a> {
     }
 
     fn fatal(&mut self, diagnostic: Diagnostic) -> Fatal {
+        self.diagnostics
+            .truncate(self.limits.max_errors().saturating_sub(1));
         self.diagnostics.push(diagnostic);
         Fatal
     }
@@ -750,17 +755,16 @@ impl<'a> Builder<'a> {
 
 /// Keeps the first errors and locates the summary at the last one kept, or the first for zero.
 fn capped_errors(mut errors: Diagnostics, max: usize) -> Diagnostics {
-    if let Some(span) = errors
+    let span = errors
         .iter()
         .nth(max.saturating_sub(1))
-        .map(|error| error.span)
-    {
-        errors.truncate(max);
-        errors.push(Diagnostic::error(
-            span,
-            format!("too many errors; parsing stopped after {max}"),
-        ));
-    }
+        .expect("the error cap was exceeded")
+        .span;
+    errors.truncate(max);
+    errors.push(Diagnostic::error(
+        span,
+        format!("too many errors; parsing stopped after {max}"),
+    ));
     errors
 }
 
