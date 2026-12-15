@@ -5,7 +5,7 @@ use crate::{LoadedView, Names};
 use artic_core::error::Chain;
 use artic_core::property::Precedence;
 use artic_core::tree::{NodeId, UiTree};
-use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap};
+use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap, Span};
 use artic_registry::{ContentInfo, FromView, PropertyAccess, Registry, TypeInfo, ViewError};
 use artic_view::document::{Text, Value};
 use artic_view::{
@@ -56,9 +56,14 @@ pub fn check<'r>(
 ) -> Checked<'r> {
     let (document, mut diagnostics) = language.read(sources, file, registry);
     let view = document.map(|document| {
+        let root_name = document
+            .root
+            .ty
+            .as_ref()
+            .map_or_else(|problem| problem.diagnostic.span, |ty| ty.span);
         let (view, checked) = artic_view::check(&document);
         diagnostics.extend(checked);
-        view
+        (view, root_name)
     });
     Checked {
         registry,
@@ -72,7 +77,7 @@ pub fn check<'r>(
 #[derive(Debug)]
 pub struct Checked<'r> {
     registry: &'r Registry,
-    view: Option<CheckedView>,
+    view: Option<(CheckedView, Span)>,
     diagnostics: Diagnostics,
 }
 
@@ -88,7 +93,7 @@ impl Checked<'_> {
     /// doesn't hold or can't build from a view, the problem [`build`](Checked::build) reports for
     /// it.
     pub fn code_type(&self) -> Result<Option<&'static TypeInfo>, Diagnostics> {
-        let Some(view) = &self.view else {
+        let Some((view, _)) = &self.view else {
             return Err(self.diagnostics.clone());
         };
         let Some(path) = &view.code_type else {
@@ -129,8 +134,8 @@ impl Checked<'_> {
         into: NodeId,
         expected: &'static TypeInfo,
     ) -> Result<(), Diagnostics> {
-        let view = self.view.as_ref().ok_or_else(|| self.diagnostics.clone())?;
-        expected_code_type(view, Some(expected))?;
+        let (view, root_name) = self.view.as_ref().ok_or_else(|| self.diagnostics.clone())?;
+        expected_code_type(view, *root_name, Some(expected))?;
         let code_type = self.code_type()?;
         can_build_into(tree, view, code_type, into)
             .map(|_| ())
@@ -222,11 +227,11 @@ impl Checked<'_> {
             view,
             mut diagnostics,
         } = self;
-        let Some(mut view) = view else {
+        let Some((mut view, root_name)) = view else {
             diagnostics.sort_by_start();
             return Err(diagnostics);
         };
-        expected_code_type(&view, expected)?;
+        expected_code_type(&view, root_name, expected)?;
         let mut build = Build {
             tree,
             nodes: Vec::with_capacity(view.elements.len()),
@@ -281,7 +286,11 @@ impl Checked<'_> {
 }
 
 /// Checks the declared code type before looking it up or creating any part of the view.
-fn expected_code_type(view: &CheckedView, expected: Option<&TypeInfo>) -> Result<(), Diagnostics> {
+fn expected_code_type(
+    view: &CheckedView,
+    root_name: Span,
+    expected: Option<&TypeInfo>,
+) -> Result<(), Diagnostics> {
     let help = "load the view as its code type, so the caller names the code type it builds";
     let problem = match (&view.code_type, expected) {
         (None, None) => return Ok(()),
@@ -303,7 +312,7 @@ fn expected_code_type(view: &CheckedView, expected: Option<&TypeInfo>) -> Result
         )
         .with_help(help),
         (None, Some(info)) => Diagnostic::error(
-            view.span,
+            root_name,
             format!(
                 "this view has no code type; the caller loads it as `{}`",
                 info.rust_path

@@ -15,8 +15,7 @@
 // values are checked on a `UserControl` the loader frees.
 //
 // `not_a_code_type` loads the view with `x:Class` naming `TextBlock`, a registered element type:
-// the registry finds it without `from_view`, the loader reports it isn't a view's code type, and
-// the root's values are checked on a `UserControl` the loader frees.
+// the loader reports that the view names a different code type from the requested `LoginView`.
 //
 // `create/compiled` builds the same view through its code type's generated `create`, which calls
 // the `create_view` of `artic::__private` and builds through the compiled `build`, as an app does
@@ -60,7 +59,7 @@ fn load(c: &mut Criterion) {
 
     let mut tree = UiTree::new();
     let loaded = loader
-        .load(&mut tree, &sources, login)
+        .load_as::<LoginView>(&mut tree, &sources, login)
         .expect("the login view loads");
     assert!(tree.get_as::<LoginView>(loaded.root).is_some());
     assert_eq!(loaded.names.iter().count(), 3);
@@ -74,19 +73,20 @@ fn load(c: &mut Criterion) {
     check_values(tree.get_as::<Border>(loaded.root).expect("a border"));
 
     let mut group = c.benchmark_group("load");
-    for (name, file) in [("code_type", login), ("values", values)] {
-        group.bench_function(name, |b| {
-            b.iter_batched(
-                UiTree::new,
-                |mut tree| {
-                    black_box(loader.load(&mut tree, &sources, black_box(file)))
-                        .expect("the view loads");
-                    tree
-                },
-                BatchSize::SmallInput,
-            );
+    group.bench_function("code_type", |b| {
+        bench_build(b, |tree| {
+            loader
+                .load_as::<LoginView>(tree, &sources, black_box(login))
+                .expect("the login view loads")
         });
-    }
+    });
+    group.bench_function("values", |b| {
+        bench_build(b, |tree| {
+            loader
+                .load(tree, &sources, black_box(values))
+                .expect("the values view loads")
+        });
+    });
     let refused = sources.add(
         "refused.xaml",
         LOGIN
@@ -95,7 +95,7 @@ fn load(c: &mut Criterion) {
     );
     let mut tree = UiTree::new();
     let diagnostics = loader
-        .load(&mut tree, &sources, refused)
+        .load_as::<LoginView>(&mut tree, &sources, refused)
         .expect_err("the edited view fails");
     let reported: Vec<(&str, Option<&str>)> = diagnostics
         .iter()
@@ -117,13 +117,19 @@ fn load(c: &mut Criterion) {
     );
     let mut tree = UiTree::new();
     let diagnostics = loader
-        .load(&mut tree, &sources, not_a_code_type)
+        .load_as::<LoginView>(&mut tree, &sources, not_a_code_type)
         .expect_err("an element type isn't a code type");
     let reported: Vec<&str> = diagnostics
         .iter()
         .map(|diagnostic| diagnostic.message.as_str())
         .collect();
-    assert_eq!(reported, [format!("`{element}` isn't a view's code type")]);
+    assert_eq!(
+        reported,
+        [format!(
+            "this view names the code type `{element}`, not `{}`",
+            LoginView::TYPE_INFO.rust_path
+        )]
+    );
     assert!(tree.is_empty());
     for (name, file) in [
         ("code_type_refused", refused),
@@ -133,7 +139,7 @@ fn load(c: &mut Criterion) {
             b.iter_batched(
                 UiTree::new,
                 |mut tree| {
-                    black_box(loader.load(&mut tree, &sources, black_box(file)))
+                    black_box(loader.load_as::<LoginView>(&mut tree, &sources, black_box(file)))
                         .expect_err("the view fails");
                     tree
                 },
@@ -144,7 +150,7 @@ fn load(c: &mut Criterion) {
     group.finish();
 }
 
-/// Times a compiled builder with a fresh tree for each view.
+/// Times a loaded or compiled view with a fresh tree for each build.
 fn bench_build<T>(b: &mut Bencher<'_>, build: impl Fn(&mut UiTree) -> T) {
     b.iter_batched(
         UiTree::new,

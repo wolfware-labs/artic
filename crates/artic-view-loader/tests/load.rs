@@ -1068,7 +1068,7 @@ fn check_into_and_build_into_agree_on_the_expected_type() {
                 "this view has no code type; the caller loads it as `{}`",
                 expected.rust_path
             ),
-            0,
+            1,
         ),
         (
             &other,
@@ -2086,7 +2086,7 @@ fn a_view_without_a_code_type_is_built_into_no_node() {
                 "this view has no code type; the caller loads it as `{}`",
                 Login::TYPE_INFO.rust_path
             ),
-            0
+            1
         )]
     );
 }

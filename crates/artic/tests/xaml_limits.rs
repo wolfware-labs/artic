@@ -6,9 +6,8 @@ use artic::core::property::Affects;
 use artic::core::tree::{TreeKind, UiTree};
 use artic::layout::geometry::Size;
 use artic::view::SourceMap;
-use artic::xaml::{Loader, namespaces};
+use artic::xaml::{Limits, Loader, namespaces};
 use artic_test::layout::Headless;
-use artic_xaml::Limits;
 use std::thread;
 
 fn nested_view(depth: usize) -> String {
@@ -90,6 +89,59 @@ fn a_namespace_of_257_bytes_is_refused_by_default() {
     assert_eq!(
         errors.iter().next().unwrap().message,
         "this namespace is 257 bytes, more than the limit of 256"
+    );
+    assert!(tree.is_empty());
+}
+
+#[test]
+fn with_limits_reaches_the_parser() {
+    let loader = Loader::new(namespaces())
+        .unwrap()
+        .with_limits(Limits::default().with_max_depth(2));
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.xaml", nested_view(3));
+    let mut tree = UiTree::new();
+    let errors = loader.load(&mut tree, &sources, file).unwrap_err();
+    assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors.iter().next().unwrap().message,
+        "elements are nested more than 2 deep"
+    );
+    assert!(tree.is_empty());
+}
+
+#[test]
+fn load_returns_at_most_max_errors_problems() {
+    let source = r#"<Border xmlns="https://artic.rs/ui" One="1" Two="2" Three="3" Four="4"/>"#;
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.xaml", source);
+    let loader = Loader::new(namespaces())
+        .unwrap()
+        .with_limits(Limits::default().with_max_errors(2));
+    let mut tree = UiTree::new();
+
+    let errors = loader.load(&mut tree, &sources, file).unwrap_err();
+    let messages: Vec<_> = errors
+        .iter()
+        .map(|error| (error.message.as_str(), error.span.start))
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            (
+                "`Border` has no property `One`",
+                source.find("One").unwrap()
+            ),
+            (
+                "`Border` has no property `Two`",
+                source.find("Two").unwrap()
+            ),
+            ("2 more problems not shown", source.find("Three").unwrap()),
+        ]
+    );
+    assert_eq!(
+        errors.iter().last().unwrap().severity,
+        artic_diagnostics::Severity::Note
     );
     assert!(tree.is_empty());
 }
