@@ -145,6 +145,8 @@ The variable is ours rather than the `CI` most CI services set, because a CI mac
 
 The scenes belong to `artic-test` and the goldens to each renderer: `artic-vello/tests/goldens.rs` has one test per scene, sharing one renderer as `pixels.rs` does, with its PNGs in `artic-vello/tests/goldens/`. A second renderer (#171) adds its own test file over the same scenes and its own PNGs, because two rasterizers don't agree to the pixel.
 
+The fixture app keeps the golden for the facade's hot-reload overlay in `crates/artic-xaml-lang/fixtures/app/tests/goldens/`.
+
 The exact pixel tests in `artic-vello/tests/pixels.rs` stay. They check rules a picture with a tolerance would let through, such as where a blur's edge falls to the half pixel, and when one fails it names the pixel and the rule.
 
 ## 5. What waits

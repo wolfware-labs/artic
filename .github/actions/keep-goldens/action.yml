@@ -10,4 +10,6 @@ runs:
         path: |
           crates/*/tests/goldens/*.actual.png
           crates/*/tests/goldens/*.diff.png
+          crates/artic-xaml-lang/fixtures/app/tests/goldens/*.actual.png
+          crates/artic-xaml-lang/fixtures/app/tests/goldens/*.diff.png
         if-no-files-found: ignore

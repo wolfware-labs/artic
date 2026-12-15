@@ -33,6 +33,7 @@ artic-diagnostics.workspace = true
 artic-platform.workspace = true
 artic-registry.workspace = true
 artic-test.workspace = true
+artic-vello = { workspace = true, features = ["testing"] }
 criterion.workspace = true
 log.workspace = true
 notify.workspace = true
