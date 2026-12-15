@@ -21,8 +21,9 @@ use artic::core::property::Precedence;
 use artic::core::tree::{TreeKind, UiTree};
 use artic::layout::geometry::Thickness;
 use artic::view::SourceMap;
-use artic::xaml::{Loader, namespaces};
-use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
+use artic::xaml::{Limits, Loader, namespaces};
+use criterion::measurement::WallTime;
+use criterion::{BatchSize, BenchmarkGroup, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 
 const BORDER: &str = include_str!("../../artic-xaml-lang/tests/fixtures/border.xaml");
@@ -194,7 +195,121 @@ fn xaml_load(c: &mut Criterion) {
     group.bench_function("new_loader", |b| {
         b.iter(|| black_box(Loader::new(black_box(namespaces()))).expect("no duplicate types"));
     });
+    refusal_cases(&mut group);
+    boundary_cases(&mut group, &loader);
     group.finish();
+}
+
+fn refusal_cases(group: &mut BenchmarkGroup<'_, WallTime>) {
+    let defaults = Limits::default();
+    let plain = r#"<Border xmlns="https://artic.rs/ui"/>"#;
+    let size_limit = plain.len() - 1;
+    let size_error = format!(
+        "the file is {} bytes, more than the limit of {size_limit}",
+        plain.len()
+    );
+    let space_error = "`xml:space` must be `default` or `preserve`";
+    let cases: [(&str, &str, Limits, &[&str]); 5] = [
+        (
+            "refused/too_large",
+            plain,
+            defaults.with_max_size(size_limit),
+            &[&size_error],
+        ),
+        (
+            "refused/too_deep",
+            r#"<Border xmlns="https://artic.rs/ui"><Border/></Border>"#,
+            defaults.with_max_depth(1),
+            &["elements are nested more than 1 deep"],
+        ),
+        (
+            "refused/too_many_attributes",
+            r#"<Border xmlns="https://artic.rs/ui" Padding="4" Margin="2"/>"#,
+            defaults.with_max_attributes(2),
+            &["this element has more than 2 attributes"],
+        ),
+        (
+            "refused/markup_too_deep",
+            r#"<TextBlock xmlns="https://artic.rs/ui" Text="{A {B}}"/>"#,
+            defaults.with_max_markup_depth(1),
+            &["markup extensions are nested more than 1 deep"],
+        ),
+        (
+            "refused/too_many_errors",
+            r#"<Border xmlns="https://artic.rs/ui" xml:space="bad"><Border xml:space="bad"/></Border>"#,
+            defaults.with_max_errors(2),
+            &[space_error, space_error, "1 more problem not shown"],
+        ),
+    ];
+    let mut sources = SourceMap::new();
+    for (name, source, limits, expected) in cases {
+        let file = sources.add("view.xaml", source);
+        let loader = Loader::new(namespaces()).unwrap().with_limits(limits);
+        let errors = loader
+            .load(&mut UiTree::new(), &sources, file)
+            .expect_err("configured limit");
+        let messages: Vec<_> = errors.iter().map(|error| error.message.as_str()).collect();
+        assert_eq!(messages, expected, "{name}");
+        group.bench_function(name, |b| {
+            b.iter_batched(
+                UiTree::new,
+                |mut tree| {
+                    black_box(loader.load(&mut tree, &sources, black_box(file))).unwrap_err()
+                },
+                BatchSize::SmallInput,
+            );
+        });
+    }
+}
+
+fn boundary_cases(group: &mut BenchmarkGroup<'_, WallTime>, loader: &Loader) {
+    let depth = Limits::default().max_depth();
+    let mut sources = SourceMap::new();
+    let nested = sources.add(
+        "nested.xaml",
+        format!(
+            r#"<Border xmlns="https://artic.rs/ui">{}<TextBlock Text="Ready"/>{}</Border>"#,
+            "<Border>".repeat(depth - 2),
+            "</Border>".repeat(depth - 2)
+        ),
+    );
+    let mut tree = UiTree::new();
+    loader
+        .load(&mut tree, &sources, nested)
+        .expect("supported depth");
+    assert_eq!(tree.len(), depth);
+    group.bench_function("at_depth_limit", |b| {
+        b.iter_batched(
+            UiTree::new,
+            |mut tree| {
+                loader.load(&mut tree, &sources, black_box(nested)).unwrap();
+                tree
+            },
+            BatchSize::SmallInput,
+        );
+    });
+
+    let space = " ".repeat(140);
+    let long = sources.add(
+        "line.xaml",
+        format!(r#"<Border xmlns="https://artic.rs/ui"{space}Other="2"{space}/>"#),
+    );
+    let errors = loader
+        .load(&mut UiTree::new(), &sources, long)
+        .expect_err("unknown property");
+    assert_eq!(errors.len(), 1);
+    let rendered = errors.render(&sources);
+    let shown = rendered
+        .lines()
+        .nth(1)
+        .unwrap()
+        .strip_prefix("1 | ")
+        .unwrap();
+    assert!(shown.starts_with('…') && shown.ends_with('…') && shown.contains("Other"));
+    assert_eq!(shown.chars().count(), 240);
+    group.bench_function("render_long_line", |b| {
+        b.iter(|| black_box(&errors).render(black_box(&sources)));
+    });
 }
 
 criterion_group!(benches, xaml_load);
