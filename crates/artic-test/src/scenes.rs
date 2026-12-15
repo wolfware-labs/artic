@@ -190,7 +190,33 @@ fn star() -> Path {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use artic_layout::geometry::PathElement::{Close, LineTo, MoveTo};
     use artic_render::{Command, SceneItem};
+
+    // The pentagram starts at the top and runs to the lower right before crossing to the left.
+    #[test]
+    fn star_is_an_upright_pentagram() {
+        let star = star();
+        let expected = [
+            MoveTo(Point::new(32.0, 4.0)),
+            LineTo(Point::new(48.4580, 54.6525)),
+            LineTo(Point::new(5.3704, 23.3475)),
+            LineTo(Point::new(58.6296, 23.3475)),
+            LineTo(Point::new(15.5420, 54.6525)),
+            Close,
+        ];
+        assert_eq!(star.elements().len(), expected.len());
+        for (index, (actual, wanted)) in star.elements().iter().zip(expected).enumerate() {
+            let near = match (actual, wanted) {
+                (MoveTo(a), MoveTo(b)) | (LineTo(a), LineTo(b)) => {
+                    (a.x - b.x).abs() < 1e-3 && (a.y - b.y).abs() < 1e-3
+                }
+                _ => *actual == wanted,
+            };
+            assert!(near, "element {index}: {actual:?}, expected {wanted:?}");
+        }
+        assert_eq!(star.fill_rule(), FillRule::EvenOdd);
+    }
 
     // Every scene records at least one drawing command.
     #[test]
