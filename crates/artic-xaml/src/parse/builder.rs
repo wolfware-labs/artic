@@ -63,7 +63,8 @@ enum OpenKind {
 struct StartTag<'a> {
     prefix: StrSpan<'a>,
     local: StrSpan<'a>,
-    span: StrSpan<'a>,
+    start: usize,
+    tag_span: Span,
     attributes: Vec<Attribute<'a>>,
 }
 
@@ -166,6 +167,17 @@ impl<'a> Builder<'a> {
                     .start_tag
                     .as_mut()
                     .expect("the tokenizer reads attributes only in a start tag");
+                let max = self.limits.max_attributes();
+                if start_tag.attributes.len() >= max {
+                    let span = start_tag.tag_span;
+                    return Err(self.fatal(
+                        Diagnostic::error(
+                            span,
+                            format!("this element has more than {max} attributes"),
+                        )
+                        .with_help("a caller that trusts the file raises `Limits::max_attributes`"),
+                    ));
+                }
                 start_tag.attributes.push(Attribute {
                     prefix,
                     local,
@@ -215,8 +227,8 @@ impl<'a> Builder<'a> {
         span: StrSpan<'a>,
     ) -> Result<(), Fatal> {
         self.flush_text();
+        let tag_span = self.span(span.start() + 1, local.end());
         if local.as_str().contains('.') {
-            let tag_span = self.span(span.start() + 1, local.end());
             let Some(parent) = self.stack.last() else {
                 return Err(self.fatal(Diagnostic::error(
                     tag_span,
@@ -236,7 +248,8 @@ impl<'a> Builder<'a> {
         self.start_tag = Some(StartTag {
             prefix,
             local,
-            span,
+            start: span.start(),
+            tag_span,
             attributes: Vec::new(),
         });
         Ok(())
@@ -248,13 +261,13 @@ impl<'a> Builder<'a> {
         let StartTag {
             prefix,
             local,
-            span,
+            start,
+            tag_span,
             attributes,
         } = self
             .start_tag
             .take()
             .expect("an element starts before its start tag ends");
-        let tag_span = self.span(span.start() + 1, local.end());
         let max = self.limits.max_depth();
         if self.stack.len() >= max {
             return Err(self.fatal(
@@ -331,7 +344,7 @@ impl<'a> Builder<'a> {
         };
         self.stack.push(Open {
             tag: qualified(prefix, local),
-            start: span.start(),
+            start,
             tag_span,
             scope,
             space,
