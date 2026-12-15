@@ -69,7 +69,8 @@ use syn::{DeriveInput, parse_macro_input};
 /// - `#[ui(flatten)]` on a field whose type derives `UiProperties`: its properties are
 ///   listed and visited as the type's own, and the type gets the group's builder methods through
 ///   the group's `Methods` trait. It takes no other settings. An own property named like a field
-///   of a flattened group, or two groups sharing a field name, is an error.
+///   of a flattened group, or two groups sharing a field name, is an error. A compiled view that
+///   sets a group's property to null needs access to the flattened field from the view's crate.
 /// - Any other `#[ui]` field is a collection of child elements: it must implement
 ///   `UiCollection` and be the content, since children reach a type only through its content.
 /// - `#[ui(content)]` on one `Property` or collection field: it receives content written inside

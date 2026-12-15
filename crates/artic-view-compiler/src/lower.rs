@@ -65,8 +65,20 @@ pub(crate) struct Element {
     pub setters: Vec<Setter>,
     /// The call that takes its children, for a type whose content is a collection.
     pub content: Option<ContentCall>,
+    /// Whole property values assigned after the builder returns its handle.
+    pub property_sets: Vec<PropertySet>,
     /// The attached properties set on it, each a call once it's built.
     pub attached: Vec<AttachedCall>,
+}
+
+/// A whole value assigned directly to a property after the element is built.
+pub(crate) struct PropertySet {
+    /// The flattened group's field, if the property belongs to one.
+    pub group: Option<Ident>,
+    /// The property's field.
+    pub field: Ident,
+    /// The expression for the whole property value.
+    pub value: Expr,
 }
 
 /// A call that sets an attached property on an element once it's built:
@@ -257,9 +269,9 @@ fn content_call(element: &CheckedElement) -> Option<ContentCall> {
     })
 }
 
-/// A content field's name, as the registry writes it (`r#` kept), as an identifier.
+/// A field's name, as the registry writes it (`r#` kept), as an identifier.
 fn field_ident(field: &str) -> Ident {
-    syn::parse_str(field).expect("a content field is an identifier")
+    syn::parse_str(field).expect("a registry field is an identifier")
 }
 
 /// Parses `text`, built from the crates' paths, as the path of an item, or records that
@@ -290,11 +302,18 @@ impl Lower<'_> {
     /// Lowers one element, or `None` when its type's path isn't a Rust path.
     fn element(&mut self, element: &CheckedElement) -> Option<Element> {
         let ty = self.type_path(&element.ty);
-        let setters = element
-            .properties
-            .iter()
-            .filter_map(|(property, value)| self.setter(element.ty.info, *property, value))
-            .collect();
+        let mut setters = Vec::new();
+        let mut property_sets = Vec::new();
+        for (property, value) in &element.properties {
+            match value {
+                Value::Text(text) => setters.extend(self.setter(element.ty.info, *property, text)),
+                Value::Null { .. } => property_sets.push(PropertySet {
+                    group: property.group.map(field_ident),
+                    field: field_ident(property.info.field),
+                    value: parse_quote!(::core::option::Option::None),
+                }),
+            }
+        }
         let attached = element
             .attached
             .iter()
@@ -304,6 +323,7 @@ impl Lower<'_> {
             ty: ty?,
             span: element.ty.span,
             setters,
+            property_sets,
             content: content_call(element),
             attached,
         })
@@ -321,8 +341,7 @@ impl Lower<'_> {
 
     /// The setter for `property` of `info`, set to `value`, or `None` after reporting a value that
     /// can't be written.
-    fn setter(&mut self, info: &TypeInfo, property: PropertyRef, value: &Value) -> Option<Setter> {
-        let Value::Text(value) = value;
+    fn setter(&mut self, info: &TypeInfo, property: PropertyRef, value: &Text) -> Option<Setter> {
         if let Some(group) = property.group {
             self.import_group(info, group, value.span);
         }
@@ -396,13 +415,15 @@ impl Lower<'_> {
     fn attached(&mut self, attached: &CheckedAttached) -> Option<AttachedCall> {
         let info = attached.info;
         let owner = self.type_path(&attached.owner);
-        let Value::Text(text) = &attached.value;
-        let value = self.literal(
-            &attached.qualified_name(),
-            info.value_type,
-            info.literal,
-            text,
-        )?;
+        let value = match &attached.value {
+            Value::Text(text) => self.literal(
+                &attached.qualified_name(),
+                info.value_type,
+                info.literal,
+                text,
+            )?,
+            Value::Null { .. } => parse_quote!(::core::option::Option::None),
+        };
         let setter = syn::parse_str(&attached_setter(info.name))
             .expect("an attached property's setter is an identifier");
         Some(AttachedCall {

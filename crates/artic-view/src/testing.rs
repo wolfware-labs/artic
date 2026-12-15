@@ -7,8 +7,8 @@ use artic_core::Object;
 use artic_core::tree::{NodeId, UiTree};
 use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap, Span};
 use artic_registry::{
-    ContentInfo, ContentMethod, EventInfo, PropertyGroupInfo, PropertyInfo, PropertyRef, Registry,
-    RustExpr, TypeInfo, ValueError, ViewError,
+    AttachedPropertyInfo, AttachedTarget, ContentInfo, ContentMethod, EventInfo, PropertyGroupInfo,
+    PropertyInfo, PropertyRef, Registry, RustExpr, TypeInfo, ValueError, ViewError,
 };
 
 /// Reads no node: these tests never build a tree.
@@ -86,6 +86,22 @@ pub static PANEL: TypeInfo = info("Panel", "test_ui::panel::Panel")
     .with_groups(&LAYOUT)
     .with_events(&PANEL_EVENTS);
 
+/// Accepts null for an own, group, and attached property and can host a view's code type.
+pub static OPTIONS: TypeInfo = info("Options", "test_ui::Options")
+    .with_properties(&[PropertyInfo::new("Width", "width", "Option<f32>").with_nullable()])
+    .with_groups(&[PropertyGroupInfo {
+        field: "layout",
+        properties: &[PropertyInfo::new("Margin", "margin", "Option<f32>").with_nullable()],
+        methods: "test_ui::layout::LayoutMethods",
+    }])
+    .with_attached_properties(&[AttachedPropertyInfo::new(
+        "Limit",
+        "Option<f32>",
+        AttachedTarget::Any,
+    )
+    .with_nullable()])
+    .with_code_type_root(true);
+
 /// Takes one child; has the group `layout` with `Margin`; a view's code type can take its place
 /// at the root.
 pub static HOST: TypeInfo = info("Host", "test_ui::host::Host")
@@ -146,14 +162,7 @@ pub fn unknown(file: SourceId, at: usize, members: Vec<Member>) -> Element {
 
 /// The property `name` named at `at`, set to `value` at `at + 1`.
 pub fn property(file: SourceId, name: &str, at: usize, value: &str) -> Member {
-    Member::Property {
-        name: name.to_owned(),
-        span: span(file, at, at + 1),
-        value: Ok(Value::Text(Text {
-            text: value.to_owned(),
-            span: span(file, at + 1, at + 2),
-        })),
-    }
+    assignment(file, None, name, at, Some(value))
 }
 
 /// The name `text` at `at`.
@@ -188,18 +197,44 @@ pub fn attached(
     at: usize,
     value: &str,
 ) -> Member {
-    Member::Attached {
-        owner: Ok(TypeUse {
-            info: owner,
-            module: None,
-            span: span(file, at, at + 1),
+    assignment(file, Some(owner), name, at, Some(value))
+}
+
+/// An ordinary or attached property named at `at`, set to null at `at + 1`.
+pub fn null(file: SourceId, owner: Option<&'static TypeInfo>, name: &str, at: usize) -> Member {
+    assignment(file, owner, name, at, None)
+}
+
+/// A property assignment with its name and value at consecutive bytes.
+fn assignment(
+    file: SourceId,
+    owner: Option<&'static TypeInfo>,
+    name: &str,
+    at: usize,
+    text: Option<&str>,
+) -> Member {
+    let name = name.to_owned();
+    let value_span = span(file, at + 1, at + 2);
+    let value = Ok(match text {
+        Some(text) => Value::Text(Text {
+            text: text.to_owned(),
+            span: value_span,
         }),
-        name: name.to_owned(),
-        span: span(file, at, at + 1),
-        value: Ok(Value::Text(Text {
-            text: value.to_owned(),
-            span: span(file, at + 1, at + 2),
-        })),
+        None => Value::Null { span: value_span },
+    });
+    let span = span(file, at, at + 1);
+    match owner {
+        Some(info) => Member::Attached {
+            owner: Ok(TypeUse {
+                info,
+                module: None,
+                span,
+            }),
+            name,
+            span,
+            value,
+        },
+        None => Member::Property { name, span, value },
     }
 }
 

@@ -24,6 +24,8 @@ A language interprets its source when the app runs, or generates Rust when the a
 - **At run time** the language reads the registry: it looks types and properties up by name and calls the function pointers in their descriptors. XAML's runtime loader works this way, `artic::xaml::Loader` with the `xaml-runtime` feature, and so does hot reload, which loads each saved view through it.
 - **At build time** the language reads the registry while it generates code, and the code calls the types directly, such as `Border::default()` and `border.padding.set(...)`. Nothing is looked up when the app runs. XAML's compiler works this way, from the app's `build.rs`.
 
+Compiled code sets a whole group property through the element's `#[ui(flatten)]` field. The field must be visible from the view's crate. Types declared with `#[element]` expose their group fields.
+
 `build.rs` is a separate program, and its registry holds only the crates it links. A build-time language lists the crates it reaches as build-dependencies and names each one, as [Finding types](#2-finding-types) explains.
 
 ## 2. Finding types

@@ -103,6 +103,11 @@ pub enum Content {
 pub enum Value {
     /// Text converted according to the property's declared type.
     Text(Text),
+    /// An explicit null at its source span.
+    Null {
+        /// Where the null was written.
+        span: Span,
+    },
 }
 
 impl Value {
@@ -111,6 +116,7 @@ impl Value {
     pub fn span(&self) -> Span {
         match self {
             Self::Text(text) => text.span,
+            Self::Null { span } => *span,
         }
     }
 }

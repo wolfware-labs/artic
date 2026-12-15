@@ -13,7 +13,7 @@ use artic_view::Language;
 use artic_view::document::{Content, Document, Member};
 use artic_view::testing::{
     Built, Faulty, Silent, Unreadable, at, attached, children, code_type, content, element, name,
-    property, reported, text, unknown,
+    null, property, reported, text, unknown,
 };
 use artic_view_loader::{Checked, LoadedView, check, load};
 use pretty_assertions::assert_eq;
@@ -279,6 +279,78 @@ static PLAIN_TEXT: [PropertyInfo; 1] = [PropertyInfo::new("Text", "text", "Strin
 static PLAIN: TypeInfo = TypeInfo::node("Plain", "test_ui::Plain", is_a::<Label>)
     .with_new(|tree| tree.alloc(Box::new(Label::default())))
     .with_properties(&PLAIN_TEXT);
+
+/// Starts with non-null values for an ordinary property and an attached one.
+#[derive(Debug, UiType)]
+#[ui(attached(name = "Width", ty = Option<f32>, default = Some(8.0), target = any))]
+struct Optional {
+    #[ui(default = Some(1.0))]
+    height: Property<Option<f32>>,
+}
+
+// A null replaces both ordinary and attached defaults with a local None.
+#[test]
+fn null_replaces_non_null_defaults_at_local_precedence() {
+    assert_eq!(Optional::default().height.get(), Some(1.0));
+    assert_eq!(Optional::WIDTH.default_value(), Some(8.0));
+    let mut tree = UiTree::new();
+    let loaded = load_with(&mut tree, |file| Document {
+        root: element(
+            file,
+            Optional::TYPE_INFO,
+            0,
+            vec![
+                null(file, None, "Height", 10),
+                null(file, Some(Optional::TYPE_INFO), "Width", 20),
+            ],
+        ),
+    })
+    .expect("nullable properties");
+
+    let node = tree.get_as::<Optional>(loaded.root).expect("the root");
+    assert_eq!(node.height.get(), None);
+    assert_eq!(node.height.effective_source(), Precedence::Local);
+    assert_eq!(Optional::width(&tree, loaded.root), None);
+    assert_eq!(
+        tree.attached_property(loaded.root, Optional::WIDTH)
+            .effective_source(),
+        Precedence::Local
+    );
+}
+
+// A descriptor that advertises null but delegates to a nonoptional setter returns its refusal.
+#[test]
+fn a_null_refused_by_the_setter_keeps_its_span_and_label() {
+    static WIDTH: [PropertyInfo; 1] = [PropertyInfo::new("Width", "width", "f32")
+        .with_nullable()
+        .with_access(
+            Stack::TYPE_INFO.properties[0]
+                .access
+                .expect("Stack.Width access"),
+        )];
+    static MISDECLARED: TypeInfo =
+        TypeInfo::node("Misdeclared", "test_ui::Misdeclared", is_a::<Stack>)
+            .with_new(|tree| tree.alloc(Box::new(Stack::default())))
+            .with_properties(&WIDTH);
+    let diagnostics = load_with(&mut UiTree::new(), |file| Document {
+        root: element(file, &MISDECLARED, 0, vec![null(file, None, "Width", 10)]),
+    })
+    .expect_err("the setter refuses null");
+    let errors: Vec<_> = diagnostics.iter().collect();
+    let [error] = &errors[..] else {
+        panic!("expected one error: {diagnostics}")
+    };
+    assert_eq!((error.span.start, error.span.end), (11, 12));
+    assert_eq!(
+        error.message,
+        ValueError::NotNullable { property: "Width" }.to_string()
+    );
+    assert_eq!(error.label.as_deref(), Some("for `Width`"));
+    assert_eq!(
+        error.help.as_deref(),
+        Some("only a property whose type is an `Option` takes null")
+    );
+}
 
 /// A type markup can't create.
 static LOGIN: TypeInfo = TypeInfo::node("Login", "test_ui::Login", is_a::<Label>);
