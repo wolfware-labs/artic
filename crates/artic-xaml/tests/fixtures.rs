@@ -162,7 +162,7 @@ fn type_ref(ty: &TypeRef) -> String {
 fn namespace(namespace: &XamlNamespace) -> String {
     match namespace {
         XamlNamespace::Markup => "markup".to_owned(),
-        XamlNamespace::Uri(uri) => uri.clone(),
+        XamlNamespace::Uri(uri) => uri.to_string(),
         XamlNamespace::Using(path) => format!("using:{path}"),
     }
 }

@@ -17,6 +17,7 @@ fn defaults_are_documented_values() {
     assert_eq!(limits.max_attributes(), 256);
     assert_eq!(limits.max_markup_depth(), 32);
     assert_eq!(limits.max_errors(), 100);
+    assert_eq!(limits.max_namespace_len(), 256);
 }
 
 // One byte over the default size returns one diagnostic at the start of the file.
@@ -58,6 +59,97 @@ fn with_max_size_sets_the_limit() {
         errors.iter().next().unwrap().message,
         "the file is 11 bytes, more than the limit of 10"
     );
+}
+
+// The namespace limit reports the original value span and decoded length before binding it.
+#[test]
+fn a_namespace_over_the_limit_is_refused() {
+    let value = "a".repeat(17);
+    let source = format!(r#"<R xmlns="{value}"/>"#);
+    let start = source.find(&value).unwrap();
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.xaml", source);
+    let errors = parse_with(
+        &sources,
+        file,
+        &Limits::default().with_max_namespace_len(16),
+    )
+    .expect_err("seventeen bytes");
+    assert_eq!(errors.len(), 1);
+    let error = errors.iter().next().unwrap();
+    assert_eq!(error.span, Span::new(file, start, start + value.len()));
+    assert_eq!(
+        error.message,
+        "this namespace is 17 bytes, more than the limit of 16"
+    );
+    assert_eq!(
+        error.help.as_deref(),
+        Some("a caller that trusts the file raises `Limits::max_namespace_len`")
+    );
+}
+
+fn namespace_at_limit(
+    declaration: &str,
+    size: usize,
+) -> Result<(), artic_diagnostics::Diagnostics> {
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.xaml", declaration);
+    parse_with(
+        &sources,
+        file,
+        &Limits::default().with_max_namespace_len(size),
+    )
+    .map(|_| ())
+}
+
+// The last byte permitted by a configured limit is usable.
+#[test]
+fn a_namespace_at_the_limit_parses() {
+    namespace_at_limit(r#"<R xmlns="abcdefghijklmnop"/>"#, 16).expect("sixteen bytes");
+}
+
+// Character references count the length of their decoded value.
+#[test]
+fn a_character_reference_counts_one_byte() {
+    namespace_at_limit(r#"<R xmlns="abcdefghijklmno&#97;"/>"#, 16).expect("sixteen decoded bytes");
+}
+
+// Prefix declarations observe the same byte boundary as the default declaration.
+#[test]
+fn the_default_and_a_prefixed_namespace_count_the_same() {
+    for (tag, attribute) in [("R", "xmlns"), ("p:R", "xmlns:p")] {
+        let xml = format!(r#"<{tag} {attribute}="abcdefghijklmnoé"/>"#);
+        let errors = namespace_at_limit(&xml, 16).expect_err("seventeen UTF-8 bytes");
+        assert_eq!(
+            errors.iter().next().unwrap().message,
+            "this namespace is 17 bytes, more than the limit of 16"
+        );
+    }
+}
+
+// The full using declaration and a vocabulary URI are both measured before classification.
+#[test]
+fn using_and_uri_count_the_same() {
+    for uri in ["using:module_name", "urn:thirteenchars"] {
+        let xml = format!(r#"<R xmlns="{uri}"/>"#);
+        let errors = namespace_at_limit(&xml, 16).expect_err("seventeen bytes");
+        assert_eq!(
+            errors.iter().next().unwrap().message,
+            "this namespace is 17 bytes, more than the limit of 16"
+        );
+    }
+}
+
+// A caller can raise the namespace limit for a trusted vocabulary.
+#[test]
+fn with_max_namespace_len_sets_the_limit() {
+    assert_eq!(
+        Limits::default()
+            .with_max_namespace_len(17)
+            .max_namespace_len(),
+        17
+    );
+    namespace_at_limit(r#"<R xmlns="abcdefghijklmnopq"/>"#, 17).expect("the raised limit");
 }
 
 fn nested_elements(depth: usize) -> String {

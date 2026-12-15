@@ -357,3 +357,81 @@ fn unparseable_type_path_still_checks_members() {
         "{errors}"
     );
 }
+
+fn namespace_errors(source: &str) -> Vec<String> {
+    compile(source)
+        .expect_err("the view has errors")
+        .lines()
+        .filter_map(|line| {
+            line.split_once(": error: ")
+                .map(|(_, message)| message.to_owned())
+        })
+        .collect()
+}
+
+const OVER_NAMESPACE_LIMIT: &str = "this namespace is 257 bytes, more than the limit of 256";
+
+// Only one unknown-URI lookup is reported at the cap, and an oversized declaration stops earlier.
+#[test]
+fn an_unknown_uri_over_the_limit_reaches_no_lookup() {
+    let view = |size| {
+        format!(
+            r#"<p:One xmlns:p="{}"><p:Two/><p:Three/></p:One>"#,
+            "u".repeat(size)
+        )
+    };
+    assert_eq!(
+        namespace_errors(&view(256)),
+        [format!("no namespace `{}`", "u".repeat(256))]
+    );
+    assert_eq!(namespace_errors(&view(257)), [OVER_NAMESPACE_LIMIT]);
+}
+
+// Each unresolved module type names its bounded using declaration.
+#[test]
+fn a_using_path_over_the_limit_reaches_no_lookup() {
+    let view = |path: &str| format!(r#"<p:One xmlns:p="using:{path}"><p:Two/><p:Three/></p:One>"#);
+    let path = "a".repeat(250);
+    assert_eq!(
+        namespace_errors(&view(&path)),
+        ["One", "Two", "Three"].map(|name| format!("no type `{name}` in `using:{path}`"))
+    );
+    assert_eq!(
+        namespace_errors(&view(&"a".repeat(251))),
+        [OVER_NAMESPACE_LIMIT]
+    );
+}
+
+// The declaration is checked before the duplicate lookup for an attached member's owner.
+#[test]
+fn an_attached_owner_over_the_limit_is_refused_first() {
+    let view = |size| {
+        format!(
+            r#"<StackPanel xmlns="https://artic.rs/ui" xmlns:p="{}">
+        <TextBlock p:A.B="1" p:A.B="2"/><TextBlock/></StackPanel>"#,
+            "u".repeat(size)
+        )
+    };
+    assert_eq!(
+        namespace_errors(&view(256)),
+        ["this member is set twice on the same element"]
+    );
+    assert_eq!(namespace_errors(&view(257)), [OVER_NAMESPACE_LIMIT]);
+}
+
+// The markup provider is checked only after its namespace fits the limit.
+#[test]
+fn a_markup_type_over_the_limit_is_refused_first() {
+    let view = |size| {
+        format!(
+            r#"<StackPanel xmlns="https://artic.rs/ui" xmlns:p="{}">
+        <TextBlock Text="{{p:a}}"/><TextBlock/></StackPanel>"#,
+            "u".repeat(size)
+        )
+    };
+    assert_eq!(
+        namespace_errors(&view(256)),
+        ["unknown value provider `p:a`"]
+    );
+    assert_eq!(namespace_errors(&view(257)), [OVER_NAMESPACE_LIMIT]);
+}

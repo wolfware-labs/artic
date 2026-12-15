@@ -1,7 +1,8 @@
 /// Limits for reading a XAML file. The defaults allow 1 MiB of text, 64 nested elements,
-/// 256 attributes per element, 32 nested markup extensions and 100 errors. These bounds leave
-/// room above the sizes of the bundled views. The element limit accounts for the stack each
-/// level needs to load, lay out and draw a view on a 512 KiB thread in a debug build. A view
+/// 256 attributes per element, 32 nested markup extensions, 256 bytes per namespace and 100
+/// errors. These bounds leave room above the sizes of the bundled views. The element limit
+/// accounts for the stack each level needs to load, lay out and draw a view on a 512 KiB
+/// thread in a debug build. A view
 /// added below other nodes adds to their depth. A caller with a deeper trusted file can raise
 /// the limit with [`Limits::with_max_depth`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -11,6 +12,7 @@ pub struct Limits {
     max_attributes: usize,
     max_markup_depth: usize,
     max_errors: usize,
+    max_namespace_len: usize,
 }
 
 impl Default for Limits {
@@ -21,6 +23,7 @@ impl Default for Limits {
             max_attributes: 256,
             max_markup_depth: 32,
             max_errors: 100,
+            max_namespace_len: 256,
         }
     }
 }
@@ -75,6 +78,19 @@ impl Limits {
     #[must_use]
     pub const fn with_max_markup_depth(mut self, max: usize) -> Self {
         self.max_markup_depth = max;
+        self
+    }
+
+    /// The maximum byte length of a decoded namespace declaration, including any `using:` prefix.
+    #[must_use]
+    pub const fn max_namespace_len(&self) -> usize {
+        self.max_namespace_len
+    }
+
+    /// Sets the maximum byte length of a decoded namespace declaration.
+    #[must_use]
+    pub const fn with_max_namespace_len(mut self, max: usize) -> Self {
+        self.max_namespace_len = max;
         self
     }
 

@@ -304,7 +304,7 @@ impl<'a> Builder<'a> {
                 value: Vec::new(),
             }
         } else {
-            let (namespaces, attributes) = self.declarations(attributes);
+            let (namespaces, attributes) = self.declarations(attributes)?;
             let mut ty = TypeRef {
                 prefix: type_prefix,
                 name: local.as_str().to_owned(),
@@ -364,7 +364,7 @@ impl<'a> Builder<'a> {
     fn declarations(
         &mut self,
         attributes: Vec<Attribute<'a>>,
-    ) -> (Vec<NamespaceDecl>, Vec<Attribute<'a>>) {
+    ) -> Result<(Vec<NamespaceDecl>, Vec<Attribute<'a>>), Fatal> {
         let mut namespaces = Vec::new();
         let mut first_spans = HashMap::new();
         let mut others = Vec::new();
@@ -398,6 +398,17 @@ impl<'a> Builder<'a> {
             let Some(uri) = self.decode_value(attribute.value) else {
                 continue;
             };
+            let len = uri.text.len();
+            let max = self.limits.max_namespace_len();
+            if len > max {
+                return Err(self.fatal(
+                    Diagnostic::error(
+                        self.span_of(attribute.value),
+                        format!("this namespace is {len} bytes, more than the limit of {max}"),
+                    )
+                    .with_help("a caller that trusts the file raises `Limits::max_namespace_len`"),
+                ));
+            }
             let namespace =
                 namespace::classify(prefix, &uri, self.file, span, &mut self.diagnostics);
             first_spans.insert(prefix, span);
@@ -408,7 +419,7 @@ impl<'a> Builder<'a> {
                 span,
             });
         }
-        (namespaces, others)
+        Ok((namespaces, others))
     }
 
     /// Reads one member from an object's attribute, or records why it can't be a member.
