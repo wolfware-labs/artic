@@ -4,7 +4,7 @@
 
 use artic::controls::{Border, TextBlock};
 use artic::core::tree::{NodeId, TreeKind};
-use artic::element::{Application, ElementNodes, ElementTypes, Surface};
+use artic::element::{Application, Child, ElementNodes, ElementTypes, Surface};
 use artic::layout::geometry::Size;
 use artic::layout::{LayoutManager, PixelGrid};
 use artic::prelude::*;
@@ -192,6 +192,111 @@ fn updating_text_refreshes_the_alert_name() {
         .find(|(_, node)| node.role() == accesskit::Role::Alert)
         .expect("updated alert");
     assert_eq!(alert.label(), Some("other"));
+}
+
+struct Window {
+    tree: UiTree,
+    overlay: Overlay,
+    app: NodeId,
+    surface: NodeId,
+}
+
+impl Window {
+    fn showing_alert() -> Self {
+        let mut tree = UiTree::new();
+        let surface = Surface::new().build(&mut tree).id();
+        let app = Application::new().surfaces([surface]).build(&mut tree).id();
+        let mut window = Self {
+            tree,
+            overlay: Overlay::default(),
+            app,
+            surface,
+        };
+        window.sync(1, "first");
+        window
+    }
+
+    fn sync(&mut self, version: u64, text: &str) {
+        self.overlay.sync(
+            &mut self.tree,
+            self.app,
+            Some(Revision::new(1, version)),
+            || text.to_owned(),
+        );
+    }
+
+    fn root(&self) -> NodeId {
+        self.tree
+            .children(TreeKind::Visual, self.surface)
+            .next()
+            .expect("an alert")
+    }
+}
+
+// Detaching a logical surface frees the alert even while the surface is still allocated.
+#[test]
+fn detached_surface_loses_its_alert() {
+    let mut window = Window::showing_alert();
+    let root = window.root();
+    window.tree.detach(TreeKind::Logical, window.surface);
+    window.sync(2, "second");
+    assert!(!window.tree.contains(root));
+    assert!(window.tree.contains(window.surface));
+}
+
+// Moving an alert beneath another node replaces it on the surface and frees the moved root.
+#[test]
+fn moved_alert_is_replaced_on_its_surface() {
+    let mut window = Window::showing_alert();
+    let root = window.root();
+    let other = Border::new().build(&mut window.tree).id();
+    window.tree.add_child(TreeKind::Visual, other, root);
+    window.sync(2, "second");
+    assert!(!window.tree.contains(root));
+    assert_ne!(window.root(), root);
+    assert_eq!(
+        overlay_text(&window.tree, window.surface).as_deref(),
+        Some("second")
+    );
+}
+
+// A cleared failure frees the previous alert on a surface that still belongs to the app.
+#[test]
+fn clearing_the_text_frees_the_alert() {
+    let mut window = Window::showing_alert();
+    let root = window.root();
+    window.sync(2, "");
+    assert!(!window.tree.contains(root));
+    assert!(overlay_text(&window.tree, window.surface).is_none());
+}
+
+// Removing the alert outside the hook lets the next drain make a new one.
+#[test]
+fn freed_alert_is_replaced_once() {
+    let mut window = Window::showing_alert();
+    let root = window.root();
+    window.tree.free(root);
+    window.sync(2, "second");
+    assert_ne!(window.root(), root);
+    assert_eq!(
+        overlay_text(&window.tree, window.surface).as_deref(),
+        Some("second")
+    );
+}
+
+// An alert whose content was removed gets a complete replacement.
+#[test]
+fn alert_without_its_text_is_rebuilt() {
+    let mut window = Window::showing_alert();
+    let root = window.root();
+    let border = Child::get(&window.tree, root).expect("the alert's content");
+    window.tree.free(border);
+    window.sync(2, "second");
+    assert!(!window.tree.contains(root));
+    assert_eq!(
+        overlay_text(&window.tree, window.surface).as_deref(),
+        Some("second")
+    );
 }
 
 // The alert is a runtime element that views cannot create by name or Rust path.
