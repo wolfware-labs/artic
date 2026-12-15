@@ -77,9 +77,8 @@ Commit the updated `.snap` files with the change that caused them. Never commit 
 The lists and app rows live in `crates/artic-xaml-lang/fixtures/conformance/tests/conformance.rs`.
 Add the path of a resolving parser or compiler fixture to `RESOLVES`, starting with the crate
 name. The suite compares its serialized trees. Leave a failing fixture off that list to compare
-its full rendered diagnostics. Keep each failing fixture within 100 problems so its expected
-output fits a loader capped at 100 diagnostics. If the fixture names a code type that no linked
-crate declares, add its path to `SKIPS` with the reason.
+its full rendered diagnostics. If the fixture names a code type that no linked crate declares,
+add its path to `SKIPS` with the reason.
 
 Run `cargo test -p artic-xaml-conformance`. A mismatch shows the fixture path and either a unified
 tree diff or both diagnostic texts. Review any parser and compiler snapshots the fixture changes.
