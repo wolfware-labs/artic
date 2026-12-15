@@ -316,7 +316,7 @@ fn failing_links_refer_to_one_file() {
     assert_eq!(failing().len(), count);
 
     std::fs::write(views.join("real.xaml"), login("fixed")).unwrap();
-    reload(&mut tree, &views, "real.xaml");
+    reload(&mut tree, &views, "alias.xaml");
     assert!(failing().is_empty());
 }
 
