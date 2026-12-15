@@ -14,6 +14,7 @@ use artic_platform::AccessTree;
 
 const LINES: &str = "app.xaml:2:3: error: unknown element\ncard.xaml:1:1: error: missing root";
 
+/// Lays out the surface at the test window's size and returns its layout manager.
 fn layout_surface(tree: &mut UiTree, surface: NodeId, types: &ElementTypes) -> LayoutManager {
     let mut layout = LayoutManager::default();
     layout.run(
@@ -194,6 +195,7 @@ fn updating_text_refreshes_the_alert_name() {
     assert_eq!(alert.label(), Some("other"));
 }
 
+/// A window with a surface and a diagnostic overlay for testing changes to the tree.
 struct Window {
     tree: UiTree,
     overlay: Overlay,
@@ -202,6 +204,7 @@ struct Window {
 }
 
 impl Window {
+    /// Builds a window with a visible alert.
     fn showing_alert() -> Self {
         let mut tree = UiTree::new();
         let surface = Surface::new().build(&mut tree).id();
@@ -216,6 +219,7 @@ impl Window {
         window
     }
 
+    /// Updates the overlay with the given version and text.
     fn sync(&mut self, version: u64, text: &str) {
         self.overlay.sync(
             &mut self.tree,
@@ -225,6 +229,7 @@ impl Window {
         );
     }
 
+    /// Returns the root of the alert on the surface.
     fn root(&self) -> NodeId {
         self.tree
             .children(TreeKind::Visual, self.surface)

@@ -320,11 +320,13 @@ fn failing_links_refer_to_one_file() {
     assert!(failing().is_empty());
 }
 
+/// Builds a view with one unknown attribute per requested diagnostic.
 fn invalid_attributes(count: usize) -> String {
     let attributes: String = (0..count).map(|i| format!(" Unknown{i}=\"1\"")).collect();
     format!("<Border xmlns=\"https://artic.rs/ui\"{attributes}/>")
 }
 
+/// Returns the overlay lines followed by the diagnostic headlines delivered to the callback.
 fn failure_lines_for(count: usize) -> (Vec<String>, Vec<String>) {
     let (_root, views) = folder(&[("bad.xaml", invalid_attributes(count))]);
     let reports = start_noting(&views, headlines);
@@ -1782,6 +1784,7 @@ impl<F: FnOnce(Box<dyn AppHandler>)> Host for Scripted<F> {
 /// A check made in the runner's hook after hot reload has handled the host call.
 type Visit = Box<dyn FnOnce(&mut UiTree, Handle<FixtureApp>)>;
 
+/// A windowless fixture app with editable views and a hook for inspecting reloads.
 struct OverlayApp {
     app: Box<dyn AppHandler>,
     visit: Rc<RefCell<Option<Visit>>>,
@@ -1789,11 +1792,13 @@ struct OverlayApp {
 }
 
 impl OverlayApp {
+    /// Writes the view and marks it due for reload.
     fn save(&self, name: &str, content: &str) {
         std::fs::write(self.views.join(name), content).expect("a fixture view");
         report_due(reported_path(&self.views, name));
     }
 
+    /// Runs the check after the next drain and returns its result.
     fn inspect<T: 'static>(
         &mut self,
         check: impl FnOnce(&mut UiTree, Handle<FixtureApp>) -> T + 'static,
@@ -1844,6 +1849,7 @@ fn run_overlay_app(script: impl FnOnce(&mut OverlayApp) + 'static) {
     host.run(runner).unwrap();
 }
 
+/// Pairs each surface with its overlay text, in logical child order.
 fn surface_alerts(tree: &UiTree, app: Handle<FixtureApp>) -> Vec<(NodeId, Option<String>)> {
     tree.children(TreeKind::Logical, app.id())
         .map(|id| (id, artic::xaml::testing::overlay_text(tree, id)))
