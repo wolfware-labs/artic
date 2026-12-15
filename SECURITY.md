@@ -6,7 +6,7 @@ artic has no stable release yet. Security fixes land on `main` and in the latest
 
 ## Reporting a vulnerability
 
-Report vulnerabilities privately through GitHub: open the repository's **Security** tab and choose **Report a vulnerability**. Do not open a public issue or discussion for a security problem.
+Report vulnerabilities privately through GitHub: open the repository's **Security** tab and choose **Report a vulnerability**. Use this private channel for a crash in the XAML parser as well. Do not open a public issue or discussion for a security problem.
 
 A useful report includes:
 
@@ -19,4 +19,6 @@ You can expect a first reply within 7 days. Once a fix is ready, the advisory is
 
 ## Scope
 
-Loading untrusted XAML with the `xaml-runtime` feature is in scope from #72 on, which bounds the loader's input: from then on it is meant to reject hostile input without panicking, hanging or exhausting memory. Until then, load only files from a trusted source. Bugs in third-party dependencies should be reported upstream, but let us know if artic is affected.
+Loading untrusted XAML with the `xaml-runtime` feature is in scope. By default the loader limits each file to 1 MiB, 64 nested elements, 256 attributes per element, 32 nested markup extensions, 256 bytes per decoded namespace URI, and 100 diagnostics before a summary. An app reading an untrusted file should bound its own read before allocating the source text. A file may build a code type only when the caller explicitly requests it for that load.
+
+Bugs in third-party dependencies should be reported upstream, but let us know if artic is affected.

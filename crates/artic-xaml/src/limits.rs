@@ -2,9 +2,10 @@
 /// 256 attributes per element, 32 nested markup extensions, 256 bytes per namespace and 100
 /// errors. These bounds leave room above the sizes of the bundled views. The element limit
 /// accounts for the stack each level needs to load, lay out and draw a view on a 512 KiB
-/// thread in a debug build. A view
-/// added below other nodes adds to their depth. A caller with a deeper trusted file can raise
-/// the limit with [`Limits::with_max_depth`].
+/// thread in a debug build. A view added below other nodes adds to their depth. A caller with
+/// a deeper trusted file can raise the limit with [`Limits::with_max_depth`] and must allow
+/// enough stack for the resulting tree. These limits apply to the view's source text. Resource
+/// dictionaries and images referenced by a view will have their own limits when supported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     max_size: usize,
