@@ -22,8 +22,10 @@ artic-view-compiler.workspace = true
 artic-xaml-compiler-fixture-app = { path = "../app", default-features = false }
 
 [dev-dependencies]
+artic-test.workspace = true
 artic-view-compiler.workspace = true
 artic-xaml-compiler-fixture-app = { path = "../app", default-features = false }
+similar.workspace = true
 
 [lints]
 workspace = true

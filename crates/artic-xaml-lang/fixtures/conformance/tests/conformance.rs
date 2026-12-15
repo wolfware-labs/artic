@@ -1,10 +1,12 @@
 use artic::UiTree;
 use artic::view::SourceMap;
 use artic::xaml::Loader;
+use artic_test::serialize_tree;
 use artic_view_compiler::{Extension, find_views};
 use artic_xaml_compiler_fixture_app::views::{app::FixtureApp, card, docking, login::LoginView};
 use artic_xaml_compiler_fixture_app::{email, namespaces};
 use artic_xaml_conformance::{Built, CASES, Case, Compiled};
+use similar::TextDiff;
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
@@ -129,6 +131,48 @@ fn fixtures_fail_the_same_way_both_ways() {
             "{}\ncompiled:\n{compiled}\nloaded:\n{loaded}",
             case.path
         ));
+    }
+    assert_matches(problems);
+}
+
+// Every resolving fixture builds the same tree, including named nodes, through both back ends.
+#[test]
+fn fixtures_build_the_same_tree_both_ways() {
+    let loader = Loader::new(namespaces()).expect("unique linked types");
+    let mut problems = Vec::new();
+    for case in CASES.iter().chain(APP) {
+        let Compiled::Built(build) = case.compiled else {
+            continue;
+        };
+        let mut compiled_tree = UiTree::new();
+        let built = build(&mut compiled_tree);
+        let compiled = serialize_tree(&compiled_tree, built.root, built.names);
+
+        let mut loaded_tree = UiTree::new();
+        let mut sources = SourceMap::new();
+        let file = sources.add(case.path, case.source);
+        let view = match (case.load)(&loader, &mut loaded_tree, &sources, file) {
+            Ok(view) => view,
+            Err(errors) => {
+                let loaded = errors.render(&sources);
+                problems.push(format!(
+                    "{}\ncompiled:\n{compiled}\nloaded:\n{loaded}",
+                    case.path
+                ));
+                continue;
+            }
+        };
+        let loaded = serialize_tree(&loaded_tree, view.root, view.names.iter());
+        if compiled != loaded {
+            let diff = TextDiff::from_lines(&compiled, &loaded);
+            problems.push(format!(
+                "{}\n{}",
+                case.path,
+                diff.unified_diff()
+                    .context_radius(3)
+                    .header("compiled", "loaded")
+            ));
+        }
     }
     assert_matches(problems);
 }
