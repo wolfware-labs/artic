@@ -158,12 +158,11 @@ impl<'a> Builder<'a> {
                 prefix,
                 local,
                 value,
-                ..
+                span,
             } => {
-                let start_tag = self
-                    .start_tag
-                    .as_mut()
-                    .expect("the tokenizer reads attributes only in a start tag");
+                let Some(start_tag) = self.start_tag.as_mut() else {
+                    return Err(self.out_of_order(self.span_of(span), "an attribute"));
+                };
                 let max = self.limits.max_attributes();
                 if start_tag.attributes.len() >= max {
                     let span = start_tag.tag_span;
@@ -183,17 +182,14 @@ impl<'a> Builder<'a> {
                 Ok(())
             }
             Token::ElementEnd { end, span } => match end {
-                ElementEnd::Open => self.end_start_tag(),
+                ElementEnd::Open => self.end_start_tag(span),
                 ElementEnd::Empty => {
-                    self.end_start_tag()?;
-                    self.close(span.end())
+                    self.end_start_tag(span)?;
+                    self.close(span)
                 }
                 ElementEnd::Close(prefix, local) => self.end_tag(prefix, local, span),
             },
-            Token::Text { text } => {
-                self.text(text);
-                Ok(())
-            }
+            Token::Text { text } => self.text(text),
             Token::Cdata { text, span } => {
                 let visible =
                     whitespace::first_visible(text.as_str()).map(|index| text.start() + index);
@@ -202,8 +198,7 @@ impl<'a> Builder<'a> {
                     span.start(),
                     span.end(),
                     visible,
-                );
-                Ok(())
+                )
             }
             Token::DtdStart { span, .. } | Token::EmptyDtd { span, .. } => Err(self.fatal(
                 Diagnostic::error(self.span_of(span), "DTDs aren't supported in XAML")
@@ -254,17 +249,17 @@ impl<'a> Builder<'a> {
 
     /// Opens the element whose start tag just ended: binds its `xmlns` declarations, then resolves
     /// its type and attributes against them.
-    fn end_start_tag(&mut self) -> Result<(), Fatal> {
-        let StartTag {
+    fn end_start_tag(&mut self, end: StrSpan) -> Result<(), Fatal> {
+        let Some(StartTag {
             prefix,
             local,
             start,
             tag_span,
             attributes,
-        } = self
-            .start_tag
-            .take()
-            .expect("an element starts before its start tag ends");
+        }) = self.start_tag.take()
+        else {
+            return Err(self.out_of_order(self.span_of(end), "a start-tag terminator"));
+        };
         let max = self.limits.max_depth();
         if self.stack.len() >= max {
             return Err(self.fatal(
@@ -443,9 +438,9 @@ impl<'a> Builder<'a> {
         } else {
             XamlNode::value(decoded.text, self.span_of(value))
         };
-        let key = match (prefix.as_str(), local.as_str()) {
-            (prefix, name) if name.contains('.') => {
-                let (owner, property) = name.split_once('.').expect("contains a dot");
+        let name = local.as_str();
+        let key = match (prefix.as_str(), name.split_once('.')) {
+            (prefix, Some((owner, property))) => {
                 let mut owner_type = TypeRef {
                     prefix: (!prefix.is_empty()).then(|| prefix.to_owned()),
                     name: owner.to_owned(),
@@ -461,8 +456,8 @@ impl<'a> Builder<'a> {
                     name: property.to_owned(),
                 }
             }
-            ("", name) => MemberKey::Property(name.to_owned()),
-            (prefix, name) => {
+            ("", None) => MemberKey::Property(name.to_owned()),
+            (prefix, None) => {
                 let prefix_span = self.span(name_span.start, name_span.start + prefix.len());
                 let is_markup = prefix != "xml"
                     && self.resolve_prefix(Some(prefix), prefix_span)? == XamlNamespace::Markup;
@@ -553,10 +548,9 @@ impl<'a> Builder<'a> {
 
     fn end_tag(&mut self, prefix: StrSpan, local: StrSpan, span: StrSpan) -> Result<(), Fatal> {
         let tag = qualified(prefix, local);
-        let open = self
-            .stack
-            .last()
-            .expect("the tokenizer reads end tags only inside an element");
+        let Some(open) = self.stack.last() else {
+            return Err(self.out_of_order(self.span_of(span), "an end tag"));
+        };
         if open.tag != tag {
             return Err(self.fatal(
                 Diagnostic::error(
@@ -566,17 +560,16 @@ impl<'a> Builder<'a> {
                 .with_secondary(open.tag_span, "opened here"),
             ));
         }
-        self.close(span.end())
+        self.close(span)
     }
 
-    /// Closes the innermost open element, which ends at byte `end`, and hands it to its parent.
-    fn close(&mut self, end: usize) -> Result<(), Fatal> {
+    /// Closes the innermost open element and hands it to its parent.
+    fn close(&mut self, end: StrSpan) -> Result<(), Fatal> {
         self.flush_text();
-        let open = self
-            .stack
-            .pop()
-            .expect("an element is open when one closes");
-        let span = self.span(open.start, end);
+        let Some(open) = self.stack.pop() else {
+            return Err(self.out_of_order(self.span_of(end), "an end tag"));
+        };
+        let span = self.span(open.start, end.end());
         match open.kind {
             OpenKind::Object {
                 ty,
@@ -628,7 +621,7 @@ impl<'a> Builder<'a> {
                     ..
                 }) = self.stack.last_mut()
                 else {
-                    unreachable!("a property element is always opened inside an object element");
+                    return Err(self.out_of_order(self.span_of(end), "a property element"));
                 };
                 members.insert(member, &mut self.diagnostics);
             }
@@ -636,17 +629,18 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
-    fn text(&mut self, text: StrSpan) {
+    fn text(&mut self, text: StrSpan) -> Result<(), Fatal> {
         match decode(text.as_str(), text.start(), Kind::Text) {
             Ok(decoded) => {
                 let visible = whitespace::first_visible(&decoded.text)
                     .map(|index| decoded.offsets.source_offset(index));
-                self.add_text(decoded.text, text.start(), text.end(), visible);
+                self.add_text(decoded.text, text.start(), text.end(), visible)
             }
             Err(error) => {
                 let span = self.span(error.start, error.end);
                 self.diagnostics
                     .push(Diagnostic::error(span, error.message));
+                Ok(())
             }
         }
     }
@@ -654,11 +648,16 @@ impl<'a> Builder<'a> {
     /// Adds decoded text, written at bytes `start..end`, to the innermost element's pending text,
     /// with `visible` where its first character that isn't XML whitespace was written, if it has
     /// one.
-    fn add_text(&mut self, text: String, start: usize, end: usize, visible: Option<usize>) {
-        let open = self
-            .stack
-            .last_mut()
-            .expect("the tokenizer reads text only inside an element");
+    fn add_text(
+        &mut self,
+        text: String,
+        start: usize,
+        end: usize,
+        visible: Option<usize>,
+    ) -> Result<(), Fatal> {
+        let Some(open) = self.stack.last_mut() else {
+            return Err(self.out_of_order(self.span(start, end), "text"));
+        };
         match &mut open.pending_text {
             Some(pending) => {
                 pending.text.push_str(&text);
@@ -674,6 +673,7 @@ impl<'a> Builder<'a> {
                 });
             }
         }
+        Ok(())
     }
 
     /// Moves the innermost element's pending text into its content or value.
@@ -723,6 +723,13 @@ impl<'a> Builder<'a> {
             source: self.file,
             root,
         })
+    }
+
+    pub(super) fn out_of_order(&mut self, span: Span, what: &str) -> Fatal {
+        self.fatal(Diagnostic::error(
+            span,
+            format!("malformed XML: {what} out of order"),
+        ))
     }
 
     fn fatal(&mut self, diagnostic: Diagnostic) -> Fatal {

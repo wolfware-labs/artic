@@ -403,6 +403,33 @@ fn malformed_xml_reports_span() {
     assert_eq!((span.start, span.end), (offset, offset));
 }
 
+#[test]
+fn out_of_order_diagnostic_keeps_the_token_kind_and_span() {
+    let mut sources = SourceMap::new();
+    let file = sources.add("test.xaml", r#"<Panel xmlns="urn:ui"/>"#);
+    let span = Span::new(file, 7, 12);
+    let mut builder = Builder::new(file, sources.get(file), Limits::default());
+
+    let _fatal = builder.out_of_order(span, "an attribute");
+    let diagnostics = builder.run().expect_err("a recorded error");
+    let errors: Vec<_> = diagnostics
+        .iter()
+        .map(|diagnostic| (diagnostic.message.as_str(), diagnostic.span))
+        .collect();
+    assert_eq!(errors, [("malformed XML: an attribute out of order", span)]);
+}
+
+#[test]
+fn malformed_xml_after_a_valid_root_has_one_diagnostic() {
+    let found = errors(r#"<Panel xmlns="urn:ui"/>extra"#);
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        found[0].0,
+        "expected one root element, found more content after it"
+    );
+}
+
 // A wrong end tag points at itself and at the start tag it should close.
 #[test]
 fn mismatched_end_tag() {
