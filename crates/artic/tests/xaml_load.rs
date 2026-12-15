@@ -346,3 +346,45 @@ fn parser_corpus_loads_or_fails_cleanly() {
         }
     });
 }
+
+// The facade preserves the parser's summary when the markup contains one error over the cap.
+#[test]
+fn load_keeps_the_parser_error_summary() {
+    let loader = loader().with_limits(artic::xaml::Limits::default().with_max_errors(1));
+    let mut sources = SourceMap::new();
+    let file = sources.add(
+        "border.xaml",
+        r#"<Border xmlns="https://artic.rs/ui" xml:space="bad"><Border xml:space="bad"/></Border>"#,
+    );
+    let mut tree = UiTree::new();
+    let errors = loader.load(&mut tree, &sources, file).unwrap_err();
+    let messages: Vec<_> = errors.iter().map(|error| error.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        [
+            "`xml:space` must be `default` or `preserve`",
+            "too many errors; parsing stopped after 1"
+        ]
+    );
+    assert!(tree.is_empty());
+}
+
+// The parser's summary stays last when a later namespace was checked before an earlier value.
+#[test]
+fn load_preserves_the_order_of_capped_parse_errors() {
+    let loader = loader().with_limits(artic::xaml::Limits::default().with_max_errors(2));
+    let source =
+        r#"<Border xmlns="https://artic.rs/ui" xml:space="bad" xmlns:xml="urn:sample" p:A="1"/>"#;
+    let mut sources = SourceMap::new();
+    let file = sources.add("order.xaml", source);
+    let errors = loader.load(&mut UiTree::new(), &sources, file).unwrap_err();
+    let messages: Vec<_> = errors.iter().map(|error| error.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        [
+            "the `xml` prefix is reserved",
+            "`xml:space` must be `default` or `preserve`",
+            "too many errors; parsing stopped after 2"
+        ]
+    );
+}

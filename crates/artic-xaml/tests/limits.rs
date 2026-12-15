@@ -138,10 +138,7 @@ fn a_zero_error_limit_reports_only_the_first_error_location() {
         .collect();
     assert_eq!(
         messages,
-        [(
-            "too many errors; parsing stopped after 0",
-            Span::new(empty, 0, 0)
-        )]
+        [("expected one root element", Span::new(empty, 0, 0))]
     );
 }
 
@@ -490,4 +487,66 @@ fn a_hundred_thousand_attributes_are_refused_in_time() {
     assert_eq!(errors.len(), 1);
     assert_eq!(errors[0].0, "this element has more than 256 attributes");
     assert_eq!((errors[0].1.start, errors[0].1.end), (1, 1 + name.len()));
+}
+
+// An exact number of recoverable errors fits without a truncation summary.
+#[test]
+fn exact_error_cap_keeps_every_error() {
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.xaml", r#"<R xmlns="u" xml:space="bad"/>"#);
+    let errors = parse_with(&sources, file, &Limits::default().with_max_errors(1)).unwrap_err();
+    assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors.iter().next().unwrap().message,
+        "`xml:space` must be `default` or `preserve`"
+    );
+}
+
+// A fatal limit occupies the last retained slot even when earlier diagnostics filled the cap.
+#[test]
+fn fatal_limit_at_error_cap_is_preserved() {
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.xaml", r#"<R xmlns="u" xml:space="bad"><S/></R>"#);
+    let limits = Limits::default().with_max_errors(1).with_max_depth(1);
+    let errors = parse_with(&sources, file, &limits).unwrap_err();
+    assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors.iter().next().unwrap().message,
+        "elements are nested more than 1 deep"
+    );
+}
+
+// Malformed XML that stops parsing at the exact cap gets its own diagnostic.
+#[test]
+fn fatal_xml_at_error_cap_has_no_summary() {
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.xaml", "<R></Mismatch>");
+    let errors = parse_with(&sources, file, &Limits::default().with_max_errors(1)).unwrap_err();
+    assert_eq!(errors.len(), 1);
+    assert!(
+        !errors
+            .iter()
+            .next()
+            .unwrap()
+            .message
+            .contains("too many errors")
+    );
+}
+
+// A single extension stops after it exhausts the error budget already spent on earlier nodes.
+#[test]
+fn markup_uses_remaining_error_budget() {
+    let mut sources = SourceMap::new();
+    let source = r#"<R xmlns="u" xml:space="bad" X="{M A=1,A=2,A=3,A=4}"/>"#;
+    let file = sources.add("view.xaml", source);
+    let errors = parse_with(&sources, file, &Limits::default().with_max_errors(2)).unwrap_err();
+    let messages: Vec<_> = errors.iter().map(|error| error.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        [
+            "`xml:space` must be `default` or `preserve`",
+            "this member is set twice on the same element",
+            "too many errors; parsing stopped after 2"
+        ]
+    );
 }

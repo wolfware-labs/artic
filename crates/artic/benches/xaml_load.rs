@@ -237,8 +237,8 @@ fn refusal_cases(group: &mut BenchmarkGroup<'_, WallTime>) {
         (
             "refused/too_many_errors",
             r#"<Border xmlns="https://artic.rs/ui" xml:space="bad"><Border xml:space="bad"/></Border>"#,
-            defaults.with_max_errors(2),
-            &[space_error, space_error, "1 more problem not shown"],
+            defaults.with_max_errors(1),
+            &[space_error, "too many errors; parsing stopped after 1"],
         ),
     ];
     let mut sources = SourceMap::new();

@@ -308,8 +308,9 @@ fn load_refuses_a_view_with_a_code_type() {
     assert!(tree.is_empty());
 }
 
+// A zero diagnostic cap still reports failure at the first omitted problem.
 #[test]
-fn load_as_with_zero_errors_reports_only_the_count_and_location() {
+fn load_as_with_zero_errors_reports_failure_at_the_first_location() {
     let loader = Loader::new(namespaces())
         .unwrap()
         .with_limits(artic::xaml::Limits::default().with_max_errors(0));
@@ -324,7 +325,7 @@ fn load_as_with_zero_errors_reports_only_the_count_and_location() {
     let note = errors.iter().next().unwrap();
     assert_eq!(note.message, "1 more problem not shown");
     assert_eq!(note.span.start, source.find("Border").unwrap());
-    assert!(!errors.has_errors());
+    assert!(errors.has_errors());
     assert!(tree.is_empty());
 }
 
