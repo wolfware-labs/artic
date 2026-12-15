@@ -1,9 +1,60 @@
 use artic::UiTree;
 use artic::view::SourceMap;
 use artic::xaml::Loader;
-use artic_xaml_compiler_fixture_app::namespaces;
-use artic_xaml_conformance::{CASES, Compiled};
-use std::collections::HashSet;
+use artic_view_compiler::{Extension, find_views};
+use artic_xaml_compiler_fixture_app::views::{app::FixtureApp, card, docking, login::LoginView};
+use artic_xaml_compiler_fixture_app::{email, namespaces};
+use artic_xaml_conformance::{Built, CASES, Case, Compiled};
+use std::collections::{BTreeSet, HashSet};
+use std::path::Path;
+
+macro_rules! app_view {
+    ($file:literal, $build:expr) => {
+        Case {
+            path: concat!("artic-xaml-lang/fixtures/app/src/views/", $file),
+            source: include_str!(concat!("../../app/src/views/", $file)),
+            compiled: Compiled::Built($build),
+            load: Loader::load,
+        }
+    };
+}
+
+const APP: &[Case] = &[
+    app_view!("app.xaml", |tree| Built {
+        root: FixtureApp::create(tree).id(),
+        names: vec![],
+    }),
+    app_view!("card.xaml", |tree| {
+        let view = card::build(tree);
+        Built {
+            root: view.root.id(),
+            names: vec![
+                ("list", view.list.id()),
+                ("title", view.title.id()),
+                ("body", view.body.id()),
+            ],
+        }
+    }),
+    app_view!("docking.xaml", |tree| {
+        let view = docking::build(tree);
+        Built {
+            root: view.root.id(),
+            names: vec![("top", view.top.id()), ("rest", view.rest.id())],
+        }
+    }),
+    app_view!("login.xaml", |tree| {
+        let root = LoginView::create(tree);
+        let view = root.get(tree);
+        Built {
+            root: root.id(),
+            names: vec![
+                ("email", email(view).id()),
+                ("status", view.status().id()),
+                ("type", view.ui.r#type.id()),
+            ],
+        }
+    }),
+];
 
 const RESOLVES: &[&str] = &[
     "artic-xaml/tests/fixtures/valid/attribute/normalized_value.xaml",
@@ -82,7 +133,7 @@ fn fixtures_fail_the_same_way_both_ways() {
     assert_matches(problems);
 }
 
-// The lists name each exception once and pin which fixtures the compiler must build.
+// The lists cover the app's views, name each exception once, and pin which fixtures must build.
 #[test]
 fn the_lists_match_the_fixtures() {
     let mut problems = Vec::new();
@@ -111,6 +162,22 @@ fn the_lists_match_the_fixtures() {
         } else if matches!(case.compiled, Compiled::CodeType) && !listed.contains(path) {
             problems.push(format!("{path}: add ({path:?}, reason) to SKIPS"));
         }
+    }
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(3)
+        .expect("a fixture under crates/artic-xaml-lang/fixtures");
+    let dir = crates.join("artic-xaml-lang/fixtures/app/src/views");
+    let views = find_views(&dir, Extension::new("xaml")).expect("read the fixture app's views");
+    let mut missing = BTreeSet::from_iter(views);
+    for case in APP {
+        if !missing.remove(&crates.join(case.path)) {
+            problems.push(format!("{}: stale or duplicate APP row", case.path));
+        }
+    }
+    for path in missing {
+        let path = path.strip_prefix(crates).expect("an app view under crates");
+        problems.push(format!("{}: add an APP row", path.display()));
     }
     assert_matches(problems);
 }
