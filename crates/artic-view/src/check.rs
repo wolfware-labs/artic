@@ -2,11 +2,11 @@
 //! returns.
 
 use crate::document::{Content, Element, Member, Problem, Text, TypeUse, Value};
-use crate::{Document, field_name, unsupported};
+use crate::{Document, field_name, null_error, unsupported};
 use artic_diagnostics::{Diagnostic, Diagnostics, Span};
 use artic_registry::{
     AttachedPropertyInfo, AttachedTarget, ContentInfo, ContentMethod, PropertyRef, TypeInfo,
-    TypeKind, Whitespace, type_names,
+    TypeKind, ValueError, Whitespace, type_names,
 };
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
@@ -408,6 +408,10 @@ impl Check {
             );
             return;
         }
+        if let Some(problem) = null(value, info.nullable, info.name, Some(owner.info.name)) {
+            self.diagnostics.push(problem);
+            return;
+        }
         members.attached.push(CheckedAttached {
             owner: owner.clone(),
             info,
@@ -429,6 +433,12 @@ impl Check {
                 );
             }
             Entry::Vacant(slot) => {
+                if let Some(problem) =
+                    null(&value, property.info.nullable, property.info.name, None)
+                {
+                    self.diagnostics.push(problem);
+                    return;
+                }
                 slot.insert(value.span());
                 members.properties.push((property, value));
             }
@@ -738,6 +748,30 @@ impl Check {
             content: CheckedContent::None,
         });
         self.elements.len() - 1
+    }
+}
+
+/// The refusal of a null by a nonoptional property, named with its owner for an attached property.
+fn null(
+    value: &Value,
+    nullable: bool,
+    property: &'static str,
+    owner: Option<&str>,
+) -> Option<Diagnostic> {
+    if let Value::Null { span } = value
+        && !nullable
+    {
+        let name = owner.map_or_else(
+            || property.to_owned(),
+            |owner| format!("{owner}.{property}"),
+        );
+        Some(null_error(
+            *span,
+            &name,
+            ValueError::NotNullable { property },
+        ))
+    } else {
+        None
     }
 }
 

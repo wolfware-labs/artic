@@ -1,6 +1,6 @@
 //! Writing a [`View`] as a formatted module body.
 
-use crate::lower::{AttachedCall, ContentCall, Element, Name, Setter, View};
+use crate::lower::{AttachedCall, ContentCall, Element, Name, PropertySet, Setter, View};
 use artic_diagnostics::SourceFile;
 use artic_view::CheckedContent;
 use proc_macro2::{Literal, TokenStream};
@@ -46,7 +46,9 @@ pub(crate) fn emit(view: &View, source: &SourceFile) -> String {
         .code_type
         .as_ref()
         .map(|code_type| built(root_element, &code_type.path, quote!(View { #(#names,)* })));
-    let root_is_tail = code_type_root.is_some() && root_element.attached.is_empty();
+    let root_is_tail = code_type_root.is_some()
+        && root_element.property_sets.is_empty()
+        && root_element.attached.is_empty();
     let let_order: Vec<usize> = (0..view.elements.len())
         .filter(|&index| !root_is_tail || index != root)
         .collect();
@@ -57,6 +59,16 @@ pub(crate) fn emit(view: &View, source: &SourceFile) -> String {
             Some(code_type_root) if index == root => code_type_root.clone(),
             _ => built(element, &element.ty, quote!()),
         };
+        let property_sets = element.property_sets.iter().map(
+            |PropertySet {
+                 group,
+                 field,
+                 value,
+             }| {
+                let group = group.as_ref().map(|group| quote!(.#group));
+                quote!(#local.get(tree)#group.#field.set(#value);)
+            },
+        );
         let attached = element.attached.iter().map(
             |AttachedCall {
                  owner,
@@ -68,6 +80,7 @@ pub(crate) fn emit(view: &View, source: &SourceFile) -> String {
         quote! {
             #marker
             let #local = #built;
+            #(#property_sets)*
             #(#attached)*
         }
     });

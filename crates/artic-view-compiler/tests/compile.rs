@@ -6,8 +6,8 @@ mod common;
 use artic_diagnostics::{SourceId, SourceMap};
 use artic_view::document::Document;
 use artic_view::testing::{
-    Built, HOST, LABEL, PANEL, Unreadable, at, children, code_type, element, name, property,
-    reported, unknown, visibility,
+    Built, HOST, LABEL, OPTIONS, PANEL, Unreadable, at, children, code_type, element, name, null,
+    property, reported, unknown, visibility,
 };
 use artic_view_compiler::{CratePaths, compile_str};
 use common::{BADGE, registry};
@@ -38,6 +38,65 @@ fn compile_named(
             .map(|diagnostic| (diagnostic.message.clone(), diagnostic.span.start))
             .collect()
     })
+}
+
+// Nulls set each whole value after the element is built, including an attached value.
+#[test]
+fn compiled_nulls_set_the_own_group_and_attached_values_after_building() {
+    let rust = compile(
+        |file| Document {
+            root: element(
+                file,
+                &OPTIONS,
+                0,
+                vec![
+                    null(file, None, "Width", 10),
+                    null(file, None, "Margin", 20),
+                    null(file, Some(&OPTIONS), "Limit", 30),
+                ],
+            ),
+        },
+        |_| {},
+    )
+    .expect("a valid view");
+    let rust = squashed(&rust);
+    assert!(
+        rust.contains(concat!(
+            "//view.view:1:1let__e0=::ui::Options::new().build(tree);",
+            "__e0.get(tree).width.set(::core::option::Option::None);",
+            "__e0.get(tree).layout.margin.set(::core::option::Option::None);",
+            "::ui::Options::set_limit(tree,__e0.id(),::core::option::Option::None);"
+        )),
+        "{rust}"
+    );
+}
+
+// A code-type root with a null needs a local handle for the assignment.
+#[test]
+fn a_code_type_root_with_a_null_property_is_bound_before_the_write() {
+    let rust = compile(
+        |file| Document {
+            root: element(
+                file,
+                &OPTIONS,
+                0,
+                vec![
+                    code_type(file, "app::OptionsView", 1),
+                    null(file, None, "Width", 2),
+                ],
+            ),
+        },
+        |_| {},
+    )
+    .expect("a valid code-type root");
+    let rust = squashed(&rust);
+    assert!(
+        rust.contains(concat!(
+            "//view.view:1:1let__e0=crate::OptionsView::new(View{}).build(tree);",
+            "__e0.get(tree).width.set(::core::option::Option::None);__e0}"
+        )),
+        "{rust}"
+    );
 }
 
 // The language's errors come back in source order when it reads no document, whatever order it

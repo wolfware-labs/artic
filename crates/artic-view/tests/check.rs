@@ -13,7 +13,71 @@ use pretty_assertions::assert_eq;
 fn written(value: &Value) -> &str {
     match value {
         Value::Text(text) => &text.text,
+        Value::Null { .. } => panic!("expected text, got null"),
     }
+}
+
+// A null is kept with its source span when the property's descriptor accepts it.
+#[test]
+fn an_optional_property_keeps_its_null() {
+    let file = file();
+    let (view, diagnostics) = check(&Document {
+        root: element(file, &OPTIONS, 0, vec![null(file, None, "Width", 10)]),
+    });
+
+    assert!(diagnostics.is_empty(), "{diagnostics}");
+    assert_eq!(
+        view.elements[0].properties[0].1,
+        Value::Null {
+            span: span(file, 11, 12)
+        }
+    );
+}
+
+// A null on an ordinary or attached nonoptional property reports one error at the value.
+#[test]
+fn a_nonoptional_property_refuses_null_at_its_value() {
+    let file = file();
+    for (owner, property, qualified) in [(None, "Width", "Width"), (Some(&RACK), "Tag", "Rack.Tag")]
+    {
+        let (_, diagnostics) = check(&Document {
+            root: element(file, &PANEL, 0, vec![null(file, owner, property, 10)]),
+        });
+        let errors: Vec<_> = diagnostics.iter().collect();
+        let [error] = &errors[..] else {
+            panic!("expected one error: {diagnostics}")
+        };
+        assert_eq!(error.span, span(file, 11, 12));
+        assert_eq!(
+            error.message,
+            artic_registry::ValueError::NotNullable { property }.to_string()
+        );
+        assert_eq!(error.label, Some(format!("for `{qualified}`")));
+        assert_eq!(
+            error.help.as_deref(),
+            Some("only a property whose type is an `Option` takes null")
+        );
+    }
+}
+
+// Mixing a null and text still sets the same property twice.
+#[test]
+fn a_null_and_text_on_one_property_are_set_twice() {
+    let file = file();
+    let (_, diagnostics) = check(&Document {
+        root: element(
+            file,
+            &OPTIONS,
+            0,
+            vec![
+                null(file, None, "Width", 10),
+                property(file, "Width", 20, "8"),
+            ],
+        ),
+    });
+    assert_eq!(reported(&diagnostics), [at("`Width` is set twice", 21)]);
+    let error = diagnostics.iter().next().unwrap();
+    assert_eq!(error.labels[0].span, span(file, 11, 12));
 }
 
 // An unknown property is reported at its name, and its value is never read.

@@ -428,13 +428,13 @@ impl Build<'_> {
         children: &[usize],
     ) {
         for (property, value) in &element.properties {
-            self.set(node, property.info.name, property.info.access, value);
+            self.set_value(node, property.info.name, property.info.access, value);
         }
         for &child in children {
             self.add_child(view, owner, node, child);
         }
         for attached in &element.attached {
-            self.set(
+            self.set_value(
                 node,
                 &attached.qualified_name(),
                 attached.info.access,
@@ -445,24 +445,28 @@ impl Build<'_> {
 
     /// Sets the property `name` of `node` from `value` through `access`, reporting a value its type
     /// refuses.
-    fn set(
+    fn set_value(
         &mut self,
         node: NodeId,
         name: &str,
         access: Option<&'static PropertyAccess>,
         value: &Value,
     ) {
-        let Value::Text(text) = value;
         let Some(access) = access else {
             self.diagnostics.push(
-                Diagnostic::error(text.span, format!("`{name}` can't be set at run time"))
+                Diagnostic::error(value.span(), format!("`{name}` can't be set at run time"))
                     .with_help("its type was registered without property access"),
             );
             return;
         };
-        if let Err(error) = (access.set_text)(self.tree, node, &text.text, Precedence::Local) {
-            self.diagnostics
-                .push(conversion_error(text, name, error.literal_message()));
+        let result = match value {
+            Value::Text(text) => (access.set_text)(self.tree, node, &text.text, Precedence::Local)
+                .map_err(|error| conversion_error(text, name, error.literal_message())),
+            Value::Null { span } => (access.set_null)(self.tree, node, Precedence::Local)
+                .map_err(|error| artic_view::null_error(*span, name, error)),
+        };
+        if let Err(problem) = result {
+            self.diagnostics.push(problem);
         }
     }
 
