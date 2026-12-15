@@ -1,0 +1,2 @@
+<!-- The parser keeps the padding text. Both back ends report the refused value. -->
+<Border xmlns="https://artic.rs/ui" Padding="wide"/>

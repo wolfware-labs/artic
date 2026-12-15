@@ -290,49 +290,6 @@ fn unregistered_code_type_is_reported() {
     }
 }
 
-// An unknown element and a refused value read the same through the loader as through the compiler.
-#[cfg(feature = "xaml-compiler")]
-#[test]
-fn unknown_type_matches_compiler_message() {
-    use artic::view::crate_paths;
-    use artic::xaml::Xaml;
-
-    let registry = artic_registry::Registry::from_link_time().expect("no duplicate types");
-    for (text, at) in [
-        (
-            r#"<Border xmlns="https://artic.rs/ui"><Gizmo/></Border>"#,
-            "1:38",
-        ),
-        (
-            r#"<Border xmlns="https://artic.rs/ui" Padding="wide"/>"#,
-            "1:46",
-        ),
-    ] {
-        let mut sources = SourceMap::new();
-        let file = sources.add("view.xaml", text);
-
-        let compiled = artic_view_compiler::compile_str(
-            &sources,
-            file,
-            &Xaml::new(namespaces()),
-            &registry,
-            &crate_paths(),
-        )
-        .expect_err(text)
-        .render(&sources);
-        let loaded = loader()
-            .load(&mut UiTree::new(), &sources, file)
-            .expect_err(text)
-            .render(&sources);
-
-        assert_eq!(loaded, compiled);
-        assert!(
-            loaded.starts_with(&format!("view.xaml:{at}: error:")),
-            "{loaded}"
-        );
-    }
-}
-
 // An unknown element, an unknown property and a refused value in one view come back together, in
 // source order.
 #[test]
