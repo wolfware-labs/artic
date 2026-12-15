@@ -1004,3 +1004,71 @@ fn trimmed_span_starts_at_the_visible_text() {
         ""
     );
 }
+
+// The repeated prefix is the main error and its first declaration supplies the secondary label.
+#[test]
+fn a_prefix_declared_twice_points_at_the_first() {
+    let source = r#"<p:R xmlns:p="urn:first" xmlns:p="urn:second"/>"#;
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.xaml", source);
+    let errors = parse(&sources, file).expect_err("repeated prefix");
+    assert_eq!(errors.len(), 1);
+    let error = errors.iter().next().unwrap();
+    assert_eq!(
+        error.message,
+        "prefix `p` is declared twice on this element"
+    );
+    assert_eq!(
+        &source[error.span.start..error.span.end],
+        r#"xmlns:p="urn:second""#
+    );
+    assert_eq!(error.labels.len(), 1);
+    let label = &error.labels[0];
+    assert_eq!(label.message, "first declared here");
+    assert_eq!(
+        &source[label.span.start..label.span.end],
+        r#"xmlns:p="urn:first""#
+    );
+}
+
+// The namespace and type of an attached owner determine its identity across prefixes.
+#[test]
+fn an_attached_member_through_two_prefixes_of_one_namespace_is_set_twice() {
+    let found = errors(r#"<R xmlns="urn:ui" xmlns:ui="urn:ui" Grid.Row="1" ui:Grid.Row="2"/>"#);
+    assert_eq!(
+        found,
+        [(
+            "this member is set twice on the same element".to_owned(),
+            "ui:Grid.Row"
+        )]
+    );
+}
+
+// Directives reached through aliases of the markup namespace share one identity.
+#[test]
+fn a_directive_through_two_markup_prefixes_is_set_twice() {
+    let found = errors(
+        r#"<R xmlns="urn:ui" xmlns:x="https://artic.rs/markup"
+        xmlns:y="https://artic.rs/markup" x:Name="first" y:Name="second"/>"#,
+    );
+    assert_eq!(
+        found,
+        [(
+            "this member is set twice on the same element".to_owned(),
+            "y:Name"
+        )]
+    );
+}
+
+// Attribute and property-element forms of the same attached member share one first site.
+#[test]
+fn an_attribute_then_a_property_element_of_one_member_is_set_twice() {
+    let found = errors(r#"<R xmlns="urn:ui" Grid.Row="1"><Grid.Row>2</Grid.Row></R>"#);
+    assert_eq!(
+        found,
+        [(
+            "this member is set twice on the same element".to_owned(),
+            "Grid.Row"
+        )]
+    );
+}

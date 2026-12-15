@@ -11,8 +11,9 @@ mod whitespace;
 
 use crate::Limits;
 use crate::infoset::{Member, MemberKey, XamlDocument, XamlNamespace};
-use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap};
+use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap, Span};
 use builder::Builder;
+use std::collections::{HashMap, hash_map::Entry};
 
 /// Parses the XAML file `file` of `sources` into its infoset.
 ///
@@ -61,32 +62,44 @@ pub fn parse_with(
 #[must_use]
 struct Fatal;
 
-/// An error if `members` already sets `member`'s key, pointing at both.
-fn duplicate_of(members: &[Member], member: &Member) -> Option<Diagnostic> {
-    let first = members
-        .iter()
-        .find(|existing| same_member(&existing.key, &member.key))?;
-    Some(
-        Diagnostic::error(member.span, "this member is set twice on the same element")
-            .with_label("set again here")
-            .with_secondary(first.span, "first set here"),
-    )
+/// Members in source order, with the location of the first use of each name.
+#[derive(Default)]
+struct FirstSet {
+    members: Vec<Member>,
+    spans: HashMap<MemberName, Span>,
 }
 
-/// Whether two keys name the same member, whatever prefixes their owner types are written with.
-fn same_member(a: &MemberKey, b: &MemberKey) -> bool {
-    match (a, b) {
-        (
-            MemberKey::Attached {
-                owner: a_owner,
-                name: a_name,
-            },
-            MemberKey::Attached {
-                owner: b_owner,
-                name: b_name,
-            },
-        ) => a_owner.is_same_type(b_owner) && a_name == b_name,
-        _ => a == b,
+#[derive(PartialEq, Eq, Hash)]
+enum MemberName {
+    Property(String),
+    Attached(XamlNamespace, String, String),
+    Directive(&'static str),
+    Content,
+    Items,
+}
+
+impl FirstSet {
+    fn insert(&mut self, member: Member, diagnostics: &mut Diagnostics) {
+        let name = match &member.key {
+            MemberKey::Property(name) => MemberName::Property(name.clone()),
+            MemberKey::Attached { owner, name } => {
+                MemberName::Attached(owner.namespace.clone(), owner.name.clone(), name.clone())
+            }
+            MemberKey::Directive(directive) => MemberName::Directive(directive.name()),
+            MemberKey::Content => MemberName::Content,
+            MemberKey::Items => MemberName::Items,
+        };
+        match self.spans.entry(name) {
+            Entry::Occupied(first) => diagnostics.push(
+                Diagnostic::error(member.span, "this member is set twice on the same element")
+                    .with_label("set again here")
+                    .with_secondary(*first.get(), "first set here"),
+            ),
+            Entry::Vacant(first) => {
+                first.insert(member.span);
+                self.members.push(member);
+            }
+        }
     }
 }
 
