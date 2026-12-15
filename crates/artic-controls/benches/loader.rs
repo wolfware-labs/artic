@@ -585,7 +585,7 @@ fn load_view(c: &mut Criterion) {
     let refused = Built(|file| view(file, "wide", "big", false));
 
     let mut tree = UiTree::new();
-    let root = load(&mut tree, &sources, file, &valid, &registry)
+    let root = load(&mut tree, &sources, file, &valid, &registry, None)
         .expect("a valid view")
         .root;
     assert_eq!(
@@ -595,7 +595,7 @@ fn load_view(c: &mut Criterion) {
     );
     assert_eq!(tree.len(), 5);
     let mut tree = UiTree::new();
-    let loaded = load(&mut tree, &sources, file, &named, &registry).expect("a valid view");
+    let loaded = load(&mut tree, &sources, file, &named, &registry, None).expect("a valid view");
     let names: Vec<(&str, bool)> = loaded
         .names
         .iter()
@@ -611,11 +611,11 @@ fn load_view(c: &mut Criterion) {
     );
     let mut tree = UiTree::new();
     let diagnostics =
-        load(&mut tree, &sources, file, &refused, &registry).expect_err("two refused values");
+        load(&mut tree, &sources, file, &refused, &registry, None).expect_err("two refused values");
     assert_eq!(diagnostics.len(), 2);
     assert!(tree.is_empty());
     let diagnostics =
-        load(&mut tree, &sources, file, &Unreadable, &registry).expect_err("no document");
+        load(&mut tree, &sources, file, &Unreadable, &registry, None).expect_err("no document");
     let starts: Vec<usize> = diagnostics
         .iter()
         .map(|diagnostic| diagnostic.span.start)
@@ -634,6 +634,7 @@ fn load_view(c: &mut Criterion) {
                     file,
                     black_box(&valid),
                     &registry,
+                    None,
                 ))
                 .expect("a valid view");
                 tree
@@ -651,6 +652,7 @@ fn load_view(c: &mut Criterion) {
                     file,
                     black_box(&named),
                     &registry,
+                    None,
                 ))
                 .expect("a valid view");
                 tree
@@ -668,6 +670,7 @@ fn load_view(c: &mut Criterion) {
                     file,
                     black_box(&refused),
                     &registry,
+                    None,
                 ))
                 .expect_err("two refused values");
                 tree
@@ -685,6 +688,7 @@ fn load_view(c: &mut Criterion) {
                     file,
                     black_box(&Unreadable),
                     &registry,
+                    None,
                 ))
                 .expect_err("no document");
                 tree

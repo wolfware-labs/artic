@@ -179,6 +179,10 @@ struct Page {
     items: Children,
 }
 
+thread_local! {
+    static FROM_NODES_CALLS: Cell<usize> = const { Cell::new(0) };
+}
+
 /// What a back end writes for the login view: the nodes its names find.
 mod login_view {
     use super::Label;
@@ -199,6 +203,7 @@ mod login_view {
             tree: &UiTree,
             lookup: &dyn Fn(&str) -> Option<NodeId>,
         ) -> Result<View, Vec<ViewError>> {
+            super::FROM_NODES_CALLS.update(|calls| calls + 1);
             match (label(tree, lookup, "title"), label(tree, lookup, "r#type")) {
                 (Ok(title), Ok(r#type)) => Ok(View { title, r#type }),
                 (title, r#type) => Err([title.err(), r#type.err()].into_iter().flatten().collect()),
@@ -280,6 +285,9 @@ static PLAIN: TypeInfo = TypeInfo::node("Plain", "test_ui::Plain", is_a::<Label>
     .with_new(|tree| tree.alloc(Box::new(Label::default())))
     .with_properties(&PLAIN_TEXT);
 
+/// A descriptor the test registry does not include.
+static MISSING: TypeInfo = TypeInfo::node("Missing", "app::views::Missing", is_a::<Login>);
+
 /// Starts with non-null values for an ordinary property and an attached one.
 #[derive(Debug, UiType)]
 #[ui(attached(name = "Width", ty = Option<f32>, default = Some(8.0), target = any))]
@@ -356,12 +364,16 @@ fn a_null_refused_by_the_setter_keeps_its_span_and_label() {
 static LOGIN: TypeInfo = TypeInfo::node("Login", "test_ui::Login", is_a::<Label>);
 
 /// Loads one file of `language` into `tree`: the loaded view, or every diagnostic.
-fn load_file(tree: &mut UiTree, language: &dyn Language) -> Result<LoadedView, Diagnostics> {
+fn load_file(
+    tree: &mut UiTree,
+    expected: Option<&'static TypeInfo>,
+    language: &dyn Language,
+) -> Result<LoadedView, Diagnostics> {
     let mut sources = SourceMap::new();
     let file = sources.add("view.view", "");
     let registry = Registry::from_types(&[Login::TYPE_INFO, Badge::TYPE_INFO, Label::TYPE_INFO])
         .expect("no duplicates");
-    load(tree, &sources, file, language, &registry)
+    load(tree, &sources, file, language, &registry, expected)
 }
 
 /// Loads the document `build` makes into `tree`: the loaded view, or every diagnostic.
@@ -369,7 +381,15 @@ fn load_with(
     tree: &mut UiTree,
     build: impl Fn(SourceId) -> Document,
 ) -> Result<LoadedView, Diagnostics> {
-    load_file(tree, &Built(build))
+    load_file(tree, None, &Built(build))
+}
+
+fn load_as(
+    tree: &mut UiTree,
+    expected: &'static TypeInfo,
+    build: impl Fn(SourceId) -> Document,
+) -> Result<LoadedView, Diagnostics> {
+    load_file(tree, Some(expected), &Built(build))
 }
 
 /// Loads the document `build` makes into a tree of its own, expecting it to fail: each
@@ -624,7 +644,7 @@ fn view_without_names_has_none() {
 // reported them in.
 #[test]
 fn front_end_errors_come_back_without_a_document() {
-    let diagnostics = load_file(&mut UiTree::new(), &Unreadable).expect_err("no document");
+    let diagnostics = load_file(&mut UiTree::new(), None, &Unreadable).expect_err("no document");
 
     assert_eq!(
         reported(&diagnostics),
@@ -640,6 +660,7 @@ fn front_end_errors_fail_a_view_that_comes_with_them() {
 
     let diagnostics = load_file(
         &mut tree,
+        None,
         &Faulty(|file| {
             stack(
                 file,
@@ -671,7 +692,7 @@ fn front_end_errors_fail_a_view_that_comes_with_them() {
 fn no_document_without_an_error_still_fails() {
     let mut tree = UiTree::new();
 
-    let loaded = load_file(&mut tree, &Silent);
+    let loaded = load_file(&mut tree, None, &Silent);
 
     assert!(loaded.is_err(), "{loaded:?}");
     assert!(tree.is_empty());
@@ -970,13 +991,115 @@ fn login_of(file: SourceId, code_type: &'static TypeInfo) -> Document {
     )
 }
 
+#[test]
+fn the_caller_selects_the_code_type_before_building() {
+    let other = Badge::TYPE_INFO;
+    let named = Login::TYPE_INFO.rust_path;
+    let mut tree = UiTree::new();
+    for (expected, message) in [
+        (
+            None,
+            format!("this view names the code type `{named}`, which this load doesn't build"),
+        ),
+        (
+            Some(other),
+            format!(
+                "this view names the code type `{named}`, not `{}`",
+                other.rust_path
+            ),
+        ),
+    ] {
+        FROM_NODES_CALLS.set(0);
+        let errors =
+            checked_with(&Built(login), |checked| checked.build(&mut tree, expected)).unwrap_err();
+        assert_eq!(reported(&errors), [at(&message, 1)]);
+        assert_eq!(FROM_NODES_CALLS.get(), 0);
+        assert!(tree.is_empty());
+    }
+
+    FROM_NODES_CALLS.set(0);
+    let view = checked_with(&Built(login), |checked| {
+        assert!(std::ptr::eq(
+            checked.code_type().unwrap().unwrap(),
+            Login::TYPE_INFO
+        ));
+        checked.build(&mut tree, Some(Login::TYPE_INFO))
+    })
+    .unwrap();
+    assert!(tree.get_as::<Login>(view.root).is_some());
+    assert_eq!(FROM_NODES_CALLS.get(), 1);
+}
+
+#[test]
+fn an_unregistered_code_type_gets_the_same_refusal() {
+    let mut tree = UiTree::new();
+    let source = Built(|file| {
+        coded(
+            file,
+            Card::TYPE_INFO,
+            "app::views::Missing",
+            "8",
+            Vec::new(),
+        )
+    });
+    let errors = checked_with(&source, |checked| checked.build(&mut tree, None)).unwrap_err();
+    assert_eq!(
+        reported(&errors),
+        [at(
+            "this view names the code type `app::views::Missing`, which this load doesn't build",
+            1
+        )]
+    );
+    assert!(tree.is_empty());
+}
+
+#[test]
+fn check_into_and_build_into_agree_on_the_expected_type() {
+    let mut tree = UiTree::new();
+    let (_, into, _) = login_between_labels(&mut tree);
+    let before = Kept::of(&tree, into);
+    let expected = Login::TYPE_INFO;
+    let without = Built(|file| stack(file, "1", Vec::new()));
+    let other = Built(|file| login_of(file, Badge::TYPE_INFO));
+    let cases: [(&dyn Language, String, usize); 2] = [
+        (
+            &without,
+            format!(
+                "this view has no code type; the caller loads it as `{}`",
+                expected.rust_path
+            ),
+            0,
+        ),
+        (
+            &other,
+            format!(
+                "this view names the code type `{}`, not `{}`",
+                Badge::TYPE_INFO.rust_path,
+                expected.rust_path
+            ),
+            1,
+        ),
+    ];
+    for (source, message, start) in cases {
+        FROM_NODES_CALLS.set(0);
+        checked_with(source, |checked| {
+            let errors = checked.check_into(&tree, into, expected).unwrap_err();
+            assert_eq!(reported(&errors), [at(&message, start)]);
+            let build = checked.build_into(&mut tree, into, expected).unwrap_err();
+            assert_eq!(build, errors);
+        });
+        assert_eq!(Kept::of(&tree, into), before);
+        assert_eq!(FROM_NODES_CALLS.get(), 0);
+    }
+}
+
 // The code type takes the root's place: it's built from the named nodes, the root's property is set
 // on it, the root's child is linked under it in both trees, and its descriptor and names come back.
 #[test]
 fn code_type_takes_the_roots_place() {
     let mut tree = UiTree::new();
 
-    let loaded = load_with(&mut tree, login).expect("a valid view");
+    let loaded = load_as(&mut tree, Login::TYPE_INFO, login).expect("a valid view");
 
     let login = tree
         .get_as::<Login>(loaded.root)
@@ -1054,7 +1177,9 @@ fn a_checked_view_is_read_once_for_its_code_type_and_its_build() {
 
     let checked = check(&sources, file, &language, &registry);
     let found = checked.code_type().expect("a readable view");
-    let loaded = checked.build(&mut tree).expect("a valid view");
+    let loaded = checked
+        .build(&mut tree, Some(Login::TYPE_INFO))
+        .expect("a valid view");
 
     assert_eq!(language.reads.get(), 1);
     assert!(found.is_some_and(|info| std::ptr::eq(info, Login::TYPE_INFO)));
@@ -1133,7 +1258,7 @@ fn view_without_a_code_type_has_none() {
 fn unregistered_code_type_is_reported() {
     let mut tree = UiTree::new();
 
-    let diagnostics = load_with(&mut tree, |file| {
+    let diagnostics = load_as(&mut tree, &MISSING, |file| {
         coded(
             file,
             Card::TYPE_INFO,
@@ -1166,7 +1291,7 @@ fn element_type_as_code_type_is_reported() {
     let mut tree = UiTree::new();
     let path = Label::TYPE_INFO.rust_path;
 
-    let diagnostics = load_with(&mut tree, |file| {
+    let diagnostics = load_as(&mut tree, Label::TYPE_INFO, |file| {
         coded(
             file,
             Card::TYPE_INFO,
@@ -1198,7 +1323,7 @@ fn element_type_as_code_type_is_reported() {
 fn root_value_is_checked_when_the_code_type_is_unregistered() {
     let mut tree = UiTree::new();
 
-    let diagnostics = load_with(&mut tree, |file| {
+    let diagnostics = load_as(&mut tree, &MISSING, |file| {
         coded(
             file,
             Card::TYPE_INFO,
@@ -1225,7 +1350,7 @@ fn root_value_is_checked_when_the_code_type_is_unregistered() {
 fn root_value_is_checked_when_a_name_is_missing() {
     let mut tree = UiTree::new();
 
-    let diagnostics = load_with(&mut tree, |file| {
+    let diagnostics = load_as(&mut tree, Login::TYPE_INFO, |file| {
         coded(
             file,
             Card::TYPE_INFO,
@@ -1252,7 +1377,7 @@ fn root_value_is_checked_when_a_name_is_missing() {
 fn every_missing_name_is_reported_at_the_code_type() {
     let mut tree = UiTree::new();
 
-    let diagnostics = load_with(&mut tree, |file| {
+    let diagnostics = load_as(&mut tree, Login::TYPE_INFO, |file| {
         coded(
             file,
             Card::TYPE_INFO,
@@ -1290,7 +1415,7 @@ fn every_missing_name_is_reported_at_the_code_type() {
 fn missing_name_is_reported_at_the_code_type() {
     let mut tree = UiTree::new();
 
-    let diagnostics = load_with(&mut tree, |file| {
+    let diagnostics = load_as(&mut tree, Login::TYPE_INFO, |file| {
         coded(
             file,
             Card::TYPE_INFO,
@@ -1314,7 +1439,7 @@ fn missing_name_is_reported_at_the_code_type() {
 fn wrong_type_is_reported_at_the_name() {
     let mut tree = UiTree::new();
 
-    let diagnostics = load_with(&mut tree, |file| {
+    let diagnostics = load_as(&mut tree, Login::TYPE_INFO, |file| {
         coded(
             file,
             Page::TYPE_INFO,
@@ -1348,7 +1473,7 @@ fn wrong_type_is_reported_at_the_name() {
 fn unknown_named_element_reports_only_its_type() {
     let mut tree = UiTree::new();
 
-    let diagnostics = load_with(&mut tree, |file| {
+    let diagnostics = load_as(&mut tree, Login::TYPE_INFO, |file| {
         coded(
             file,
             Page::TYPE_INFO,
@@ -1372,7 +1497,7 @@ fn unknown_named_element_reports_only_its_type() {
 fn refused_value_skips_the_code_type() {
     let mut tree = UiTree::new();
 
-    let diagnostics = load_with(&mut tree, |file| {
+    let diagnostics = load_as(&mut tree, Login::TYPE_INFO, |file| {
         coded(
             file,
             Card::TYPE_INFO,
@@ -1398,7 +1523,7 @@ fn refused_value_skips_the_code_type() {
 fn root_value_is_checked_when_an_earlier_error_skips_the_code_type() {
     let mut tree = UiTree::new();
 
-    let diagnostics = load_with(&mut tree, |file| {
+    let diagnostics = load_as(&mut tree, Login::TYPE_INFO, |file| {
         coded(
             file,
             Card::TYPE_INFO,
@@ -1430,7 +1555,7 @@ fn root_value_is_checked_when_an_earlier_error_skips_the_code_type() {
 fn refused_root_value_frees_the_code_type() {
     let mut tree = UiTree::new();
 
-    let diagnostics = load_with(&mut tree, |file| {
+    let diagnostics = load_as(&mut tree, Login::TYPE_INFO, |file| {
         let mut view = login(file);
         view.root.members[1] = property(file, "Gap", 3, "wide");
         view
@@ -1447,7 +1572,7 @@ fn refused_root_value_frees_the_code_type() {
 fn child_the_code_type_refuses_is_reported() {
     let mut tree = UiTree::new();
 
-    let diagnostics = load_with(&mut tree, |file| {
+    let diagnostics = load_as(&mut tree, Login::TYPE_INFO, |file| {
         coded(
             file,
             Page::TYPE_INFO,
@@ -1485,8 +1610,10 @@ fn child_the_code_type_refuses_is_reported() {
 fn code_type_without_content_refuses_the_child() {
     let mut tree = UiTree::new();
 
-    let diagnostics =
-        load_with(&mut tree, |file| login_of(file, Badge::TYPE_INFO)).expect_err("a refused child");
+    let diagnostics = load_as(&mut tree, Badge::TYPE_INFO, |file| {
+        login_of(file, Badge::TYPE_INFO)
+    })
+    .expect_err("a refused child");
 
     let diagnostic = diagnostics.iter().next().expect("a diagnostic");
     assert_eq!(
@@ -1551,9 +1678,11 @@ fn login_with(file: SourceId, gap: &str, title: &str, order: &str) -> Document {
 fn login_between_labels(tree: &mut UiTree) -> (NodeId, NodeId, [NodeId; 2]) {
     let parent = tree.alloc(Box::new(Stack::default()));
     let first = tree.alloc(Box::new(Label::default()));
-    let login = load_with(tree, |file| login_with(file, "8", "Old", "1"))
-        .expect("a valid view")
-        .root;
+    let login = load_as(tree, Login::TYPE_INFO, |file| {
+        login_with(file, "8", "Old", "1")
+    })
+    .expect("a valid view")
+    .root;
     let last = tree.alloc(Box::new(Label::default()));
     for child in [first, login, last] {
         tree.link_both(parent, None, child)
@@ -1596,9 +1725,10 @@ fn checked_with<R>(language: &dyn Language, use_checked: impl FnOnce(Checked<'_>
 fn build_into(
     tree: &mut UiTree,
     into: NodeId,
+    expected: &'static TypeInfo,
     language: &dyn Language,
 ) -> Result<LoadedView, Diagnostics> {
-    checked_with(language, |checked| checked.build_into(tree, into))
+    checked_with(language, |checked| checked.build_into(tree, into, expected))
 }
 
 /// What a failed build into the login view's node must leave as it was: the tree's size and
@@ -1636,6 +1766,7 @@ impl Kept {
 /// fails leaving the tree, the login view's node and its siblings as they were: the problems
 /// reported.
 fn refused_into(
+    expected: &'static TypeInfo,
     language: &dyn Language,
     prepare: fn(&mut UiTree, NodeId),
     into: fn(&mut UiTree, NodeId, [NodeId; 2]) -> NodeId,
@@ -1646,7 +1777,8 @@ fn refused_into(
     let target = into(&mut tree, login, labels);
     let before = Kept::of(&tree, login);
 
-    let diagnostics = build_into(&mut tree, target, language).expect_err("the build fails");
+    let diagnostics =
+        build_into(&mut tree, target, expected, language).expect_err("the build fails");
 
     assert_eq!(Kept::of(&tree, login), before);
     assert_eq!(
@@ -1659,8 +1791,9 @@ fn refused_into(
 /// Builds the file `language` reads into the login view's node, expecting it to fail as it fails
 /// to load, with the tree as it was: the problems reported.
 fn refused_into_login(language: &dyn Language) -> Vec<(String, usize)> {
-    let reported = refused_into(language, |_, _| {}, |_, login, _| login);
-    let loaded = load_file(&mut UiTree::new(), language).expect_err("the load fails too");
+    let reported = refused_into(Login::TYPE_INFO, language, |_, _| {}, |_, login, _| login);
+    let loaded = load_file(&mut UiTree::new(), Some(Login::TYPE_INFO), language)
+        .expect_err("the load fails too");
     assert_eq!(reported, self::reported(&loaded));
     reported
 }
@@ -1678,6 +1811,7 @@ fn a_view_built_into_a_kept_node_takes_its_place() {
     let loaded = build_into(
         &mut tree,
         login,
+        Login::TYPE_INFO,
         &Built(|file| login_with(file, "12", "New", "3")),
     )
     .expect("a valid view");
@@ -1723,7 +1857,8 @@ fn building_into_a_view_frees_content_linked_to_an_outside_parent() {
     tree.link(TreeKind::Visual, labels[0], None, content)
         .unwrap();
 
-    let loaded = build_into(&mut tree, login, &Built(new_login)).expect("a valid view");
+    let loaded =
+        build_into(&mut tree, login, Login::TYPE_INFO, &Built(new_login)).expect("a valid view");
 
     assert_eq!(loaded.root, login);
     assert!(!tree.contains(content));
@@ -1751,6 +1886,7 @@ fn an_attached_value_the_view_does_not_write_stays_on_the_kept_node() {
     build_into(
         &mut tree,
         login,
+        Login::TYPE_INFO,
         &Built(|file| login_saying(file, "12", "New", named_label(file, "type", 50), None)),
     )
     .expect("a valid view");
@@ -1786,7 +1922,13 @@ fn a_property_the_view_does_not_write_stays_on_the_kept_node() {
         .gap
         .set(20.0);
 
-    build_into(&mut tree, login, &Built(login_without_gap)).expect("a valid view");
+    build_into(
+        &mut tree,
+        login,
+        Login::TYPE_INFO,
+        &Built(login_without_gap),
+    )
+    .expect("a valid view");
 
     assert_eq!(gap(&tree), 20.0);
 }
@@ -1809,7 +1951,7 @@ fn a_property_the_view_writes_takes_its_value_on_the_kept_node() {
         .gap
         .set(20.0);
 
-    build_into(&mut tree, login, &Built(new_login)).expect("a valid view");
+    build_into(&mut tree, login, Login::TYPE_INFO, &Built(new_login)).expect("a valid view");
 
     assert_eq!(gap(&tree), 12.0);
 }
@@ -1873,7 +2015,9 @@ fn the_login(_tree: &mut UiTree, login: NodeId, _labels: [NodeId; 2]) -> NodeId 
 
 /// A login view's node `tree` no longer holds.
 fn a_freed_login(tree: &mut UiTree, _login: NodeId, _labels: [NodeId; 2]) -> NodeId {
-    let freed = load_with(tree, login).expect("a valid view").root;
+    let freed = load_as(tree, Login::TYPE_INFO, login)
+        .expect("a valid view")
+        .root;
     tree.free(freed);
     freed
 }
@@ -1893,7 +2037,12 @@ fn a_logical_child_only(tree: &mut UiTree, login: NodeId) {
 // A node the tree no longer holds changes nothing, and is reported at the view's code type.
 #[test]
 fn a_build_into_a_freed_node_changes_nothing() {
-    let reported = refused_into(&Built(new_login), unchanged, a_freed_login);
+    let reported = refused_into(
+        Login::TYPE_INFO,
+        &Built(new_login),
+        unchanged,
+        a_freed_login,
+    );
 
     assert_eq!(
         reported,
@@ -1905,7 +2054,7 @@ fn a_build_into_a_freed_node_changes_nothing() {
 // type.
 #[test]
 fn a_build_into_a_node_of_another_type_changes_nothing() {
-    let reported = refused_into(&Built(new_login), unchanged, a_label);
+    let reported = refused_into(Login::TYPE_INFO, &Built(new_login), unchanged, a_label);
 
     assert_eq!(
         reported,
@@ -1924,6 +2073,7 @@ fn a_build_into_a_node_of_another_type_changes_nothing() {
 #[test]
 fn a_view_without_a_code_type_is_built_into_no_node() {
     let reported = refused_into(
+        Login::TYPE_INFO,
         &Built(|file| stack(file, "1", Vec::new())),
         unchanged,
         the_login,
@@ -1932,7 +2082,10 @@ fn a_view_without_a_code_type_is_built_into_no_node() {
     assert_eq!(
         reported,
         [at(
-            "a view without a code type can't be built into a node",
+            &format!(
+                "this view has no code type; the caller loads it as `{}`",
+                Login::TYPE_INFO.rust_path
+            ),
             0
         )]
     );
@@ -1942,7 +2095,12 @@ fn a_view_without_a_code_type_is_built_into_no_node() {
 // only, changes nothing, and is reported at the code type.
 #[test]
 fn a_build_into_a_node_whose_children_differ_changes_nothing() {
-    let reported = refused_into(&Built(new_login), a_logical_child_only, the_login);
+    let reported = refused_into(
+        Login::TYPE_INFO,
+        &Built(new_login),
+        a_logical_child_only,
+        the_login,
+    );
 
     assert_eq!(
         reported,
@@ -1958,6 +2116,7 @@ fn a_build_into_a_node_whose_children_differ_changes_nothing() {
 #[test]
 fn a_code_type_without_rebind_view_is_built_into_no_node() {
     let reported = refused_into(
+        &UNBOUND,
         &Built(|file| login_of(file, &UNBOUND)),
         unchanged,
         the_login,
@@ -1972,6 +2131,7 @@ fn a_code_type_without_rebind_view_is_built_into_no_node() {
 /// What `check_into` says of the file `language` reads and the node `into` picks, set up as
 /// `refused_into` sets it up: nothing, or the problems reported.
 fn checked_into(
+    expected: &'static TypeInfo,
     language: &dyn Language,
     prepare: fn(&mut UiTree, NodeId),
     into: fn(&mut UiTree, NodeId, [NodeId; 2]) -> NodeId,
@@ -1980,8 +2140,10 @@ fn checked_into(
     let (_, login, labels) = login_between_labels(&mut tree);
     prepare(&mut tree, login);
     let target = into(&mut tree, login, labels);
-    checked_with(language, |checked| checked.check_into(&tree, target))
-        .map_err(|diagnostics| reported(&diagnostics))
+    checked_with(language, |checked| {
+        checked.check_into(&tree, target, expected)
+    })
+    .map_err(|diagnostics| reported(&diagnostics))
 }
 
 // `check_into` passes the login view's node, and refuses each node `build_into` refuses with the
@@ -1992,32 +2154,52 @@ fn check_into_refuses_what_build_into_refuses() {
     let no_code_type = |file| stack(file, "1", Vec::new());
     type Prepare = fn(&mut UiTree, NodeId);
     type Into = fn(&mut UiTree, NodeId, [NodeId; 2]) -> NodeId;
-    let refusals: [(&str, &dyn Language, Prepare, Into); 5] = [
-        ("a freed node", &Built(new_login), unchanged, a_freed_login),
+    let refusals: [(&str, &'static TypeInfo, &dyn Language, Prepare, Into); 5] = [
+        (
+            "a freed node",
+            Login::TYPE_INFO,
+            &Built(new_login),
+            unchanged,
+            a_freed_login,
+        ),
         (
             "a node of another type",
+            Login::TYPE_INFO,
             &Built(new_login),
             unchanged,
             a_label,
         ),
         (
             "children that differ",
+            Login::TYPE_INFO,
             &Built(new_login),
             a_logical_child_only,
             the_login,
         ),
-        ("no code type", &Built(no_code_type), unchanged, the_login),
-        ("no rebind_view", &Built(unbound), unchanged, the_login),
+        (
+            "no code type",
+            Login::TYPE_INFO,
+            &Built(no_code_type),
+            unchanged,
+            the_login,
+        ),
+        (
+            "no rebind_view",
+            &UNBOUND,
+            &Built(unbound),
+            unchanged,
+            the_login,
+        ),
     ];
 
     assert_eq!(
-        checked_into(&Built(new_login), unchanged, the_login),
+        checked_into(Login::TYPE_INFO, &Built(new_login), unchanged, the_login),
         Ok(())
     );
-    for (case, language, prepare, into) in refusals {
+    for (case, expected, language, prepare, into) in refusals {
         assert_eq!(
-            checked_into(language, prepare, into),
-            Err(refused_into(language, prepare, into)),
+            checked_into(expected, language, prepare, into),
+            Err(refused_into(expected, language, prepare, into)),
             "{case}"
         );
     }
@@ -2041,14 +2223,19 @@ fn bare(file: SourceId, gap: &str) -> Document {
 fn a_view_without_content_is_built_into_a_kept_node() {
     let mut tree = UiTree::new();
     let kept = checked_with(&Built(|file| bare(file, "8")), |checked| {
-        checked.build(&mut tree)
+        checked.build(&mut tree, Some(Bare::TYPE_INFO))
     })
     .expect("a valid view")
     .root;
     let nodes = tree.len();
 
-    let loaded =
-        build_into(&mut tree, kept, &Built(|file| bare(file, "12"))).expect("a valid view");
+    let loaded = build_into(
+        &mut tree,
+        kept,
+        Bare::TYPE_INFO,
+        &Built(|file| bare(file, "12")),
+    )
+    .expect("a valid view");
 
     assert_eq!(loaded.root, kept);
     assert_eq!(tree.len(), nodes);

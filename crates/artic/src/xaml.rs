@@ -142,7 +142,9 @@ impl Loader {
         sources: &SourceMap,
         file: SourceId,
     ) -> Result<LoadedView, Diagnostics> {
-        self.check(sources, file).build(tree)
+        let checked = self.check(sources, file);
+        let code_type = checked.code_type()?;
+        checked.build(tree, code_type)
     }
 
     /// Reads and checks the XAML file `file` of `sources` once, for its code type and then its

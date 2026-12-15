@@ -327,17 +327,14 @@ impl Service {
     }
 
     /// Loads `file`, a view's path under the folder, into `tree` as the code type at `expected`,
-    /// which the caller is building, maps the code type it names to it, and logs how it went. A
-    /// view that builds another code type, or none, is freed and the mismatch is the problem.
-    fn load(&mut self, tree: &mut UiTree, file: PathBuf, expected: &str) -> Loaded {
+    /// which the caller is building, maps its declared code type to the file and logs the result.
+    fn load(&mut self, tree: &mut UiTree, file: PathBuf, expected: &'static TypeInfo) -> Loaded {
         let started = Instant::now();
         let mut sources = SourceMap::new();
         let result = read_view(&mut sources, &file).and_then(|source| {
             let checked = self.loader.check(&sources, source);
             self.code_types.map(&file, checked.code_type());
-            checked
-                .build(tree)
-                .and_then(|view| expecting(tree, view, source, expected))
+            checked.build(tree, Some(expected))
         });
         log_load(&file, result.as_ref().map(|_| ()), started);
         match result {
@@ -404,7 +401,7 @@ impl Service {
         let (inner, outer): (Vec<NodeId>, Vec<NodeId>) =
             views.iter().partition(|view| freed.contains(view));
         for view in &outer {
-            if let Err(view_problems) = checked.check_into(tree, *view) {
+            if let Err(view_problems) = checked.check_into(tree, *view, info) {
                 let file = self.loader.check(sources, source);
                 let mut problems = build_and_free(file, tree).err().unwrap_or_default();
                 problems.extend(view_problems);
@@ -424,7 +421,7 @@ impl Service {
             let checked = checked
                 .take()
                 .unwrap_or_else(|| self.loader.check(sources, source));
-            if let Err(problems) = checked.build_into(tree, view) {
+            if let Err(problems) = checked.build_into(tree, view, info) {
                 assert!(
                     swapped.is_empty(),
                     "the file built into an earlier view, and this one passed its checks"
@@ -484,7 +481,8 @@ fn build_and_free(
     checked: artic_view_loader::Checked<'_>,
     tree: &mut UiTree,
 ) -> Result<(), Diagnostics> {
-    let view = checked.build(tree)?;
+    let code_type = checked.code_type()?;
+    let view = checked.build(tree, code_type)?;
     tree.free(view.root);
     Ok(())
 }
@@ -691,27 +689,6 @@ fn problem(source: SourceId, message: impl Into<String>) -> Diagnostics {
     Diagnostic::error(Span::new(source, 0, 0), message).into()
 }
 
-/// `view`, when it was built as the code type at the path `expected`; otherwise its nodes are freed
-/// and the mismatch is the problem.
-fn expecting(
-    tree: &mut UiTree,
-    view: LoadedView,
-    source: SourceId,
-    expected: &str,
-) -> Result<LoadedView, Diagnostics> {
-    if view
-        .code_type
-        .is_some_and(|built| built.rust_path == expected)
-    {
-        return Ok(view);
-    }
-    tree.free(view.root);
-    Err(problem(
-        source,
-        format!("the view no longer names `{expected}` as its code type"),
-    ))
-}
-
 /// Builds the view of the code type `T` in `tree`: from the file that names `T` when the current
 /// thread's service maps one, or else, and whenever that load fails, with its compiled `build`. A
 /// failed load is handed to `on_reload` and leaves no node in the tree. The current service records
@@ -737,7 +714,7 @@ fn from_file<T: ElementKind + UiType>(tree: &mut UiTree) -> Option<Handle<T>> {
         let mut service = service.borrow_mut();
         let service = service.as_mut()?;
         let file = service.code_types.file_of(rust_path)?;
-        Some(service.load(tree, file, rust_path))
+        Some(service.load(tree, file, T::TYPE_INFO))
     })?;
     match loaded {
         Loaded::View(view) => Some(
