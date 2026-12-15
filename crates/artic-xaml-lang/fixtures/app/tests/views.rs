@@ -309,6 +309,48 @@ fn load_refuses_a_view_with_a_code_type() {
     assert!(tree.is_empty());
 }
 
+// A wrong code type comes back with the root and property problems in source order.
+#[test]
+fn code_type_refusal_includes_every_checker_problem() {
+    let loader = Loader::new(namespaces()).unwrap();
+    let mut sources = SourceMap::new();
+    let source = r#"<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup"
+        x:Class="app::Other" UnknownRoot="1"><TextBlock UnknownChild="2"/></Border>"#;
+    let file = sources.add("border.xaml", source);
+    let mut tree = UiTree::new();
+
+    let errors = loader
+        .load_as::<LoginView>(&mut tree, &sources, file)
+        .unwrap_err();
+
+    let mismatch = format!(
+        "this view names the code type `app::Other`, not `{}`",
+        LoginView::TYPE_INFO.rust_path
+    );
+    let problems: Vec<_> = errors
+        .iter()
+        .map(|error| {
+            (
+                error.message.as_str(),
+                &source[error.span.start..error.span.end],
+            )
+        })
+        .collect();
+    assert_eq!(
+        problems,
+        [
+            (
+                "`Border` can't be the root of a view with a code type",
+                source
+            ),
+            (mismatch.as_str(), "app::Other"),
+            ("`Border` has no property `UnknownRoot`", "UnknownRoot"),
+            ("`TextBlock` has no property `UnknownChild`", "UnknownChild"),
+        ]
+    );
+    assert!(tree.is_empty());
+}
+
 // A zero diagnostic cap still reports failure at the first omitted problem.
 #[test]
 fn load_as_with_zero_errors_reports_failure_at_the_first_location() {

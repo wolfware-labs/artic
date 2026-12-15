@@ -15,7 +15,8 @@ use artic_view::{
 
 /// Loads one document of `language` into `tree` and returns the loaded view: its root, the node of
 /// each name it writes, and its code type. Pass the code type the caller expects, or `None` for
-/// a view without one. A mismatch is reported before any node is built.
+/// a view without one. A mismatch comes back with the checker's problems in source order,
+/// before looking up the code type or building any node.
 ///
 /// The document is checked as the compiler checks it, then built: each element's node created by
 /// its type's descriptor, children before their parent, each property set from its text at
@@ -122,8 +123,8 @@ impl Checked<'_> {
     ///
     /// # Errors
     ///
-    /// As [`load()`]: every problem found, in source order. `tree` then holds no node this call
-    /// created.
+    /// As [`load()`], a code-type mismatch comes back with the checker's problems in source
+    /// order. No node this call created stays in `tree`.
     pub fn build(
         self,
         tree: &mut UiTree,
@@ -137,7 +138,8 @@ impl Checked<'_> {
     ///
     /// # Errors
     ///
-    /// The problems [`code_type`](Checked::code_type) reports, and the one `build_into` reports
+    /// A missing or different code type comes back with the checker's problems in source order.
+    /// Otherwise, reports the problems [`code_type`](Checked::code_type) and `build_into` find
     /// when `into` can't take the view: `tree` doesn't hold it, it isn't a node of the view's code
     /// type, as when the view has none, its logical and visual children differ, or the code type
     /// can't be rebuilt in place. A view that names its code type but has other problems passes:
@@ -149,7 +151,9 @@ impl Checked<'_> {
         expected: &'static TypeInfo,
     ) -> Result<(), Diagnostics> {
         let (view, root_name) = self.view.as_ref().ok_or_else(|| self.diagnostics.clone())?;
-        expected_code_type(view, *root_name, Some(expected))?;
+        if let Some(problem) = code_type_refusal(view, *root_name, Some(expected)) {
+            return Err(with_refusal(self.diagnostics.clone(), problem));
+        }
         let code_type = self.code_type()?;
         can_build_into(tree, view, code_type, into)
             .map(|_| ())
@@ -172,7 +176,8 @@ impl Checked<'_> {
     ///
     /// # Errors
     ///
-    /// As [`build`](Checked::build), and, after the view builds, what
+    /// As [`build`](Checked::build), including the checker's problems alongside a code-type
+    /// mismatch. After the view builds, this also reports what
     /// [`check_into`](Checked::check_into) refuses: `tree` no longer holds `into`, `into` isn't a
     /// node of the view's code type, as when the view has none, its logical and visual children
     /// differ, or the code type has no [`rebind_view`](TypeInfo::rebind_view). `tree` then holds
@@ -245,7 +250,9 @@ impl Checked<'_> {
             diagnostics.sort_by_start();
             return Err(diagnostics);
         };
-        expected_code_type(&view, root_name, expected)?;
+        if let Some(problem) = code_type_refusal(&view, root_name, expected) {
+            return Err(with_refusal(diagnostics, problem));
+        }
         let mut build = Build {
             tree,
             nodes: Vec::with_capacity(view.elements.len()),
@@ -300,15 +307,15 @@ impl Checked<'_> {
 }
 
 /// Checks the declared code type before looking it up or creating any part of the view.
-fn expected_code_type(
+fn code_type_refusal(
     view: &CheckedView,
     root_name: Span,
     expected: Option<&TypeInfo>,
-) -> Result<(), Diagnostics> {
+) -> Option<Diagnostic> {
     let help = "load the view as its code type, so the caller names the code type it builds";
     let problem = match (&view.code_type, expected) {
-        (None, None) => return Ok(()),
-        (Some(path), Some(info)) if path.text == info.rust_path => return Ok(()),
+        (None, None) => return None,
+        (Some(path), Some(info)) if path.text == info.rust_path => return None,
         (Some(path), None) => Diagnostic::error(
             path.span,
             format!(
@@ -333,7 +340,14 @@ fn expected_code_type(
             ),
         ),
     };
-    Err(problem.into())
+    Some(problem)
+}
+
+/// Reports the refusal alongside the problems found before looking up the code type.
+fn with_refusal(mut diagnostics: Diagnostics, problem: Diagnostic) -> Diagnostics {
+    diagnostics.push(problem);
+    diagnostics.sort_by_start();
+    diagnostics
 }
 
 /// The code type `code_type` of `view`, when it can be rebuilt in place and `tree` holds `into` as

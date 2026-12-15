@@ -154,8 +154,9 @@ impl Loader {
     ///
     /// Returns parsing problems in the order the parser reports them, with its summary last.
     /// If parsing succeeds, returns the view's problems in source order, including a declared
-    /// `x:Class`. A summary counts problems beyond the limit. A failed load leaves no new node
-    /// in `tree`.
+    /// `x:Class`. Its refusal comes with all checker problems before looking up the code type
+    /// or building any node. A summary counts problems beyond the limit. A failed load leaves
+    /// no new node in `tree`.
     pub fn load(
         &self,
         tree: &mut UiTree,
@@ -171,7 +172,8 @@ impl Loader {
     /// # Errors
     ///
     /// Returns the view's problems as [`Loader::load`] does. An absent or different `x:Class`
-    /// is reported before any node is built.
+    /// is reported with the checker's problems before looking up the code type or building
+    /// any node.
     pub fn load_as<T: UiType>(
         &self,
         tree: &mut UiTree,
