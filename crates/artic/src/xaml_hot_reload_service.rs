@@ -27,6 +27,9 @@
 //! folder again, which the hook answers before it loads, since a subfolder made meanwhile may be
 //! unwatched.
 
+#[path = "xaml_hot_reload_overlay.rs"]
+mod overlay;
+
 use super::Reload;
 use crate::view::{Diagnostics, LoadedView, RegistryError, SourceId, SourceMap, TypeInfo};
 use crate::xaml::{Loader, NamespaceMap};
@@ -919,6 +922,7 @@ impl Debounce {
 /// thread wrote. Not part of the stable API.
 #[cfg(feature = "testing")]
 pub mod testing {
+    pub use super::overlay::{Overlay, overlay_text, show_overlay};
     use super::{
         NamespaceMap, Outbox, Reload, Renderer, Runner, SERVICE, UiTree, UiType, start_service,
     };
