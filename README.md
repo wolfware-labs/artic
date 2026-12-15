@@ -110,7 +110,7 @@ flowchart BT
 ### How a view becomes pixels
 
 1. `artic-xaml` parses a `.xaml` file into an infoset.
-2. In a normal build, `artic-xaml-lang` reads the infoset into a view and `artic-view-compiler` turns it into Rust from `build.rs`. At run time, `artic-view-loader` builds the same tree from the same view, which the facade's `xaml-runtime` feature uses for XAML (`artic::xaml::Loader`) and its `xaml-hot-reload` feature uses to load saved views again (`artic::xaml::HotReload`), and a conformance test will keep the two paths identical.
+2. In a normal build, `artic-xaml-lang` reads the infoset into a view and `artic-view-compiler` turns it into Rust from `build.rs`. At run time, `artic-view-loader` builds the same tree from the same view, which the facade's `xaml-runtime` feature uses for XAML (`artic::xaml::Loader`) and its `xaml-hot-reload` feature uses to load saved views again (`artic::xaml::HotReload`). The conformance suite compares the trees that the compiler and loader build from the same fixtures.
 3. `artic-core` holds the tree and the signals. Bindings and styles write to properties through one invalidation path.
 4. Each frame runs only the dirty stages: layout (`artic-layout`), the accessibility update while a screen reader reads the window (`artic-platform`), then scene building and rendering (`artic-render`). The style stage (#110) is planned.
 
