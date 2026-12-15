@@ -108,21 +108,17 @@ Two environment variables, each on only when set to `1`:
 pub fn no_gpu(reason: impl Display);
 ```
 
-Each renderer's tests skip when the renderer reports no usable GPU, in the helper that hands the tests their renderer. For vello, `Renderer::new` returns `Error::Adapter` when there's no adapter, and `Error::UnsupportedAdapter` when the one it found is WARP, the software DX12 adapter of Windows, on which vello's compute shaders crash. It tells WARP by a CPU adapter on the DX12 backend, so Mesa's lavapipe, a CPU adapter on Vulkan, counts as usable on Windows too. On either error the helper calls `no_gpu` with the reason instead of running the test. Only those two cases skip: a renderer that finds a usable adapter and then fails, opening the device or building vello's pipelines, is a broken renderer, and the helper panics with its error:
+Each renderer's tests skip when the renderer reports no usable GPU, in the helper that hands the tests their renderer. For vello, `Renderer::new` returns `Error::Adapter` when there's no adapter, and `Error::UnsupportedAdapter` when the one it found is WARP, the software DX12 adapter of Windows, on which vello's compute shaders crash. It tells WARP by a CPU adapter on the DX12 backend, so Mesa's lavapipe, a CPU adapter on Vulkan, counts as usable on Windows too. On either error, `artic_vello::testing::with_renderer` returns the reason so the caller can apply its GPU requirement. A failure to open a usable adapter's device or build its pipelines panics.
 
 ```rust,ignore
-fn with_renderer(test: impl FnOnce(&mut Renderer)) {
-    match Renderer::new() {
-        Ok(mut renderer) => test(&mut renderer),
-        Err(error @ (Error::Adapter(_) | Error::UnsupportedAdapter(_))) => {
-            require::no_gpu(Chain(&error))
-        }
-        Err(error) => panic!("the renderer failed to start: {}", Chain(&error)),
-    }
+if let Err(reason) = artic_vello::testing::with_renderer(|renderer| {
+    check_scene(renderer);
+}) {
+    artic_test::require::no_gpu(reason);
 }
 ```
 
-The tests share one renderer, as `pixels.rs` does; the sample leaves that out.
+The helper shares one renderer across tests in the process and gives one test at a time access to it.
 
 `no_gpu` prints `skipped: <reason>` and returns, or panics when `ARTIC_REQUIRE_GPU=1` is set. A test can't mark itself skipped at run time, so a skipped golden test passes with that line in its output.
 

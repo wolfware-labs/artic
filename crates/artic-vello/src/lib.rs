@@ -13,6 +13,9 @@
 mod backend;
 mod error;
 mod renderer;
+#[cfg(feature = "testing")]
+#[doc(hidden)]
+pub mod testing;
 mod timing;
 mod translate;
 

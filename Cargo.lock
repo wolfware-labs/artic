@@ -531,6 +531,7 @@ dependencies = [
  "artic-test",
  "artic-test-fonts",
  "artic-text",
+ "artic-vello",
  "criterion",
  "pollster",
  "pretty_assertions",

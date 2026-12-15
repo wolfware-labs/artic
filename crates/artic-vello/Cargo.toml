@@ -9,6 +9,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+artic-core = { workspace = true, optional = true }
 artic-layout.workspace = true
 artic-render.workspace = true
 pollster.workspace = true
@@ -16,7 +17,12 @@ skrifa.workspace = true
 thiserror.workspace = true
 vello.workspace = true
 
+[features]
+# Shares a renderer for offscreen tests that need a usable GPU.
+testing = ["dep:artic-core"]
+
 [dev-dependencies]
+artic-vello = { workspace = true, features = ["testing"] }
 artic-controls.workspace = true
 artic-core.workspace = true
 artic-element.workspace = true
