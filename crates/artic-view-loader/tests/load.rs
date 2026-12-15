@@ -1053,6 +1053,66 @@ fn an_unregistered_code_type_gets_the_same_refusal() {
     assert!(tree.is_empty());
 }
 
+// A refusal and the other checker problems are identical whether the named type is linked or not.
+#[test]
+fn code_type_refusal_is_independent_of_registration() {
+    let mut sources = SourceMap::new();
+    let file = sources.add("login.view", "");
+    let path = Login::TYPE_INFO.rust_path;
+    let source = Built(|file| Document {
+        root: element(
+            file,
+            Card::TYPE_INFO,
+            0,
+            vec![
+                property(file, "First", 2, "1"),
+                code_type(file, path, 5),
+                property(file, "Last", 8, "2"),
+            ],
+        ),
+    });
+    let expected = Badge::TYPE_INFO;
+    let refuse = |types: &[&'static TypeInfo]| {
+        let registry = Registry::from_types(types).unwrap();
+        let mut tree = UiTree::new();
+        FROM_NODES_CALLS.set(0);
+        let checked = check(&sources, file, &source, &registry);
+        let errors = checked.build(&mut tree, Some(expected)).unwrap_err();
+        assert!(tree.is_empty());
+        assert_eq!(FROM_NODES_CALLS.get(), 0);
+        let (_, into, _) = login_between_labels(&mut tree);
+        let before = Kept::of(&tree, into);
+        let checked = check(&sources, file, &source, &registry);
+        assert_eq!(
+            checked.check_into(&tree, into, expected).unwrap_err(),
+            errors
+        );
+        assert_eq!(
+            checked.build_into(&mut tree, into, expected).unwrap_err(),
+            errors
+        );
+        assert_eq!(Kept::of(&tree, into), before);
+        errors
+    };
+
+    let errors = refuse(&[expected, Login::TYPE_INFO]);
+    assert_eq!(errors, refuse(&[expected]));
+    assert_eq!(
+        reported(&errors),
+        [
+            at("`Card` has no property `First`", 2),
+            at(
+                &format!(
+                    "this view names the code type `{path}`, not `{}`",
+                    expected.rust_path
+                ),
+                5,
+            ),
+            at("`Card` has no property `Last`", 8),
+        ]
+    );
+}
+
 #[test]
 fn check_into_and_build_into_agree_on_the_expected_type() {
     let mut tree = UiTree::new();
