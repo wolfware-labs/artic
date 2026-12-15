@@ -340,7 +340,8 @@ fn a_view_that_now_names_another_code_type_builds_compiled() {
     assert_eq!(status(&tree, login), COMPILED);
     assert_eq!(tree.len(), 5);
     let mismatch = format!(
-        "the view no longer names `{}` as its code type",
+        "this view names the code type `{}`, not `{}`",
+        FixtureApp::TYPE_INFO.rust_path,
         LoginView::TYPE_INFO.rust_path
     );
     assert_eq!(
@@ -349,6 +350,27 @@ fn a_view_that_now_names_another_code_type_builds_compiled() {
     );
     let app = FixtureApp::create(&mut tree);
     assert_eq!(greeting(&tree, app), "From file");
+}
+
+#[test]
+fn a_save_naming_an_unregistered_code_type_reports_it() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let heard = start_noting(&views, problems);
+    let unknown = "app::views::AnotherView";
+    let view = login("From file").replace(LoginView::TYPE_INFO.rust_path, unknown);
+    std::fs::write(views.join("signin.xaml"), view).expect("a view file");
+    let mut tree = UiTree::new();
+
+    reload(&mut tree, &views, "signin.xaml");
+
+    assert_eq!(
+        *heard.borrow(),
+        [(
+            "signin.xaml".to_owned(),
+            vec![format!("`{unknown}` isn't a registered type")]
+        )]
+    );
+    assert!(tree.is_empty());
 }
 
 // A mapped file saved with an `x:Class` that names a type the registry doesn't hold keeps its
