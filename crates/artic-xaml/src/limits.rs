@@ -1,7 +1,9 @@
-/// Limits for reading a XAML file. The defaults allow 1 MiB of text, 256 nested elements,
+/// Limits for reading a XAML file. The defaults allow 1 MiB of text, 64 nested elements,
 /// 256 attributes per element, 32 nested markup extensions and 100 errors. These bounds leave
-/// room above the sizes of the bundled views. Element depth also bounds the recursive work of
-/// loading, laying out and drawing a view. A view added below other nodes adds to their depth.
+/// room above the sizes of the bundled views. The element limit accounts for the stack each
+/// level needs to load, lay out and draw a view on a 512 KiB thread in a debug build. A view
+/// added below other nodes adds to their depth. A caller with a deeper trusted file can raise
+/// the limit with [`Limits::with_max_depth`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     max_size: usize,
@@ -15,7 +17,7 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             max_size: 1_048_576,
-            max_depth: 256,
+            max_depth: 64,
             max_attributes: 256,
             max_markup_depth: 32,
             max_errors: 100,
