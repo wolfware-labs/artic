@@ -106,5 +106,5 @@ impl FirstSet {
 /// The namespace of a [`TypeRef`](crate::infoset::TypeRef) until the builder resolves it. It stays
 /// only in documents with errors, which [`parse`] never returns.
 fn unresolved() -> XamlNamespace {
-    XamlNamespace::Uri(String::new())
+    XamlNamespace::Uri(Default::default())
 }

@@ -108,7 +108,7 @@ pub(super) fn type_problem(ty: &TypeRef) -> Option<Diagnostic> {
         XamlNamespace::Markup if ty.markup_type().is_none() => {
             Some(markup_problem(ty.prefix.as_deref(), &ty.name, ty.span))
         }
-        XamlNamespace::Uri(uri) if uri == ARTIC_UI => rejection(&ty.name, ty.span),
+        XamlNamespace::Uri(uri) if uri.as_ref() == ARTIC_UI => rejection(&ty.name, ty.span),
         _ => None,
     }
 }

@@ -92,7 +92,7 @@ pub(super) fn classify(
                 diagnostics.push(diagnostic);
                 unresolved()
             }
-            None => XamlNamespace::Using(path.path.to_owned()),
+            None => XamlNamespace::Using(path.path.into()),
         };
     }
     if let Some(namespace) = text.strip_prefix("clr-namespace:") {
@@ -126,7 +126,7 @@ fn bound(uri: &str) -> XamlNamespace {
     if uri == MARKUP {
         XamlNamespace::Markup
     } else {
-        XamlNamespace::Uri(uri.to_owned())
+        XamlNamespace::Uri(uri.into())
     }
 }
 

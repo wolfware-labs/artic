@@ -10,6 +10,7 @@ use artic_registry::{
 };
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 /// A view whose members are all found, ready for a back end.
 #[derive(Debug, Clone)]
@@ -135,7 +136,7 @@ struct Check {
     /// The name that first gave each field, where it's written.
     named: HashMap<String, Text>,
     /// The `once` keys already reported.
-    reported: HashSet<String>,
+    reported: HashSet<Arc<str>>,
     /// The code type the root names.
     code_type: Option<Text>,
 }

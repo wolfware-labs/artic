@@ -57,6 +57,11 @@ fn xaml_load(c: &mut Criterion) {
     let properties = sources.add("properties.xaml", PROPERTY_ELEMENTS);
     let binding = sources.add("binding.xaml", NAMED_ARGUMENTS);
     let prefixed = sources.add("prefixed.xaml", PREFIXED_VIEW);
+    let module = "a".repeat(256 - "using:".len());
+    let namespace_at_limit = sources.add(
+        "module.xaml",
+        format!(r#"<p:One xmlns:p="using:{module}"><p:Two/><p:Three/></p:One>"#),
+    );
 
     let mut tree = UiTree::new();
     let root = loader
@@ -127,6 +132,15 @@ fn xaml_load(c: &mut Criterion) {
         .expect("the inherited prefix resolves");
     assert_eq!(tree.len(), 6);
 
+    let errors = loader
+        .load(&mut UiTree::new(), &sources, namespace_at_limit)
+        .expect_err("unknown types in the module");
+    let messages: Vec<_> = errors.iter().map(|error| error.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        ["One", "Two", "Three"].map(|name| format!("no type `{name}` in `using:{module}`"))
+    );
+
     let mut group = c.benchmark_group("xaml_load");
     for (name, file) in [
         ("border", border),
@@ -147,23 +161,21 @@ fn xaml_load(c: &mut Criterion) {
             );
         });
     }
-    group.bench_function("provider_as_element", |b| {
-        b.iter_batched(
-            UiTree::new,
-            |mut tree| {
-                black_box(loader.load(&mut tree, &sources, black_box(provider)))
-                    .expect_err("a provider written as an element")
-            },
-            BatchSize::SmallInput,
-        );
-    });
-    group.bench_function("named_arguments", |b| {
-        b.iter_batched(
-            UiTree::new,
-            |mut tree| black_box(loader.load(&mut tree, &sources, black_box(binding))).unwrap_err(),
-            BatchSize::SmallInput,
-        );
-    });
+    for (name, file) in [
+        ("named_arguments", binding),
+        ("namespace_at_limit", namespace_at_limit),
+        ("provider_as_element", provider),
+    ] {
+        group.bench_function(name, |b| {
+            b.iter_batched(
+                UiTree::new,
+                |mut tree| {
+                    black_box(loader.load(&mut tree, &sources, black_box(file))).unwrap_err()
+                },
+                BatchSize::SmallInput,
+            );
+        });
+    }
     group.bench_function("new_loader", |b| {
         b.iter(|| black_box(Loader::new(black_box(namespaces()))).expect("no duplicate types"));
     });

@@ -73,7 +73,7 @@ fn property(name: &str) -> MemberKey {
 
 /// The vocabulary most tests declare as their default namespace.
 fn ui() -> XamlNamespace {
-    XamlNamespace::Uri("urn:ui".to_owned())
+    XamlNamespace::Uri("urn:ui".into())
 }
 
 /// The namespace of an object node's type.
@@ -177,7 +177,7 @@ fn dotted_attributes_are_attached_properties() {
             attached(
                 Some("d"),
                 "Dock",
-                XamlNamespace::Uri("urn:dock".to_owned()),
+                XamlNamespace::Uri("urn:dock".into()),
                 "Side",
                 span("d:Dock")
             ),
@@ -569,7 +569,7 @@ fn using_prefix_resolves_to_path() {
 
     assert_eq!(
         namespace(&root),
-        &XamlNamespace::Using("my_app::views".to_owned())
+        &XamlNamespace::Using("my_app::views".into())
     );
 }
 
@@ -583,8 +583,8 @@ fn nested_xmlns_shadows_outer() {
     let panel = &members(&root)[0].value[0];
     let card = &members(panel)[0].value[0];
     let header = &members(&root)[0].value[1];
-    let views = XamlNamespace::Using("app::views".to_owned());
-    let widgets = XamlNamespace::Using("app::widgets".to_owned());
+    let views = XamlNamespace::Using("app::views".into());
+    let widgets = XamlNamespace::Using("app::widgets".into());
     assert_eq!(
         [
             namespace(&root),
@@ -601,7 +601,7 @@ fn nested_xmlns_shadows_outer() {
 fn declarations_apply_to_their_whole_element() {
     let root = root(r#"<a:Card a:Dock.Side="Left" xmlns:a="using:app::widgets"/>"#);
 
-    let widgets = XamlNamespace::Using("app::widgets".to_owned());
+    let widgets = XamlNamespace::Using("app::widgets".into());
     assert_eq!(namespace(&root), &widgets);
     assert!(
         matches!(&keys(&root)[0], MemberKey::Attached { owner, .. } if owner.namespace == widgets)
@@ -1071,4 +1071,43 @@ fn an_attribute_then_a_property_element_of_one_member_is_set_twice() {
             "Grid.Row"
         )]
     );
+}
+
+// Every type and owner reached through a prefix shares the declaration's namespace text.
+#[test]
+fn elements_share_their_prefix_namespace() {
+    use std::sync::Arc;
+
+    fn shared(namespace: &XamlNamespace) -> &Arc<str> {
+        match namespace {
+            XamlNamespace::Uri(uri) | XamlNamespace::Using(uri) => uri,
+            XamlNamespace::Markup => panic!("a declared vocabulary or module"),
+        }
+    }
+
+    for declared in ["urn:widgets", "using:widgets"] {
+        let source = format!(
+            r#"<p:Root xmlns:p="{declared}" p:Owner.Property="x" Value="{{p:Binding}}">
+            <p:Owner.Other>text</p:Owner.Other><p:Child/></p:Root>"#
+        );
+        let root = root(&source);
+        let first = shared(namespace(&root));
+        let [attached, extension, property, content] = members(&root) else {
+            panic!("two attributes, a property element and content");
+        };
+        for member in [attached, property] {
+            let MemberKey::Attached { owner, .. } = &member.key else {
+                panic!("an attached owner");
+            };
+            assert!(Arc::ptr_eq(first, shared(&owner.namespace)));
+        }
+        let child = content
+            .value
+            .iter()
+            .find(|node| matches!(node, XamlNode::Object { .. }))
+            .expect("the child element");
+        for node in [&extension.value[0], child] {
+            assert!(Arc::ptr_eq(first, shared(namespace(node))));
+        }
+    }
 }

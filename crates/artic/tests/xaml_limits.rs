@@ -72,3 +72,24 @@ fn a_view_one_level_deeper_is_refused() {
     );
     assert!(tree.is_empty());
 }
+
+// The default loader refuses an oversized namespace before building a node.
+#[test]
+fn a_namespace_of_257_bytes_is_refused_by_default() {
+    let mut sources = SourceMap::new();
+    let file = sources.add(
+        "view.xaml",
+        format!(r#"<p:Root xmlns:p="{}"/>"#, "u".repeat(257)),
+    );
+    let loader = Loader::new(namespaces()).expect("registered types");
+    let mut tree = UiTree::new();
+    let errors = loader
+        .load(&mut tree, &sources, file)
+        .expect_err("namespace over the default");
+    assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors.iter().next().unwrap().message,
+        "this namespace is 257 bytes, more than the limit of 256"
+    );
+    assert!(tree.is_empty());
+}
