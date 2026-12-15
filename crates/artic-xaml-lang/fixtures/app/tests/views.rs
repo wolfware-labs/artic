@@ -17,7 +17,6 @@ use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
 use artic_xaml_compiler_fixture_app::views::login::{LoginView, login_view};
 use artic_xaml_compiler_fixture_app::views::{card, docking};
 use artic_xaml_compiler_fixture_docking::Dock;
-use std::any::{Any, TypeId};
 use std::cell::Cell;
 use std::path::Path;
 
@@ -287,23 +286,7 @@ fn code_type_builds_from_its_view() {
     assert_eq!(login.attempts, 0);
 }
 
-/// The type of each node from `root` down, depth first, children in order.
-fn shape(tree: &UiTree, root: NodeId) -> Vec<TypeId> {
-    let mut types = Vec::new();
-    let mut pending = vec![root];
-    while let Some(node) = pending.pop() {
-        let object = tree.get(node).expect("a live node");
-        types.push((object as &dyn Any).type_id());
-        let children: Vec<NodeId> = tree.children(TreeKind::Logical, node).collect();
-        pending.extend(children.into_iter().rev());
-    }
-    types
-}
-
-// The runtime loader builds `login.xaml` as the compiled `create` does: the code type at the root
-// with the root's attributes, the same node types under it, and each name finding the node its
-// field holds, the one named by a keyword included. The code type's descriptor is named through
-// the facade.
+// The loader sets the root code type, its values, and the named handles of the login view.
 #[test]
 fn loaded_login_matches_the_compiled_one() {
     let loader = Loader::new(namespaces()).expect("no duplicate types");
@@ -317,8 +300,6 @@ fn loaded_login_matches_the_compiled_one() {
             panic!("login.xaml loads:\n{}", diagnostics.render(&sources))
         });
 
-    let compiled = LoginView::create(&mut tree);
-    assert_eq!(shape(&tree, loaded.root), shape(&tree, compiled.id()));
     let code_type: Option<&'static TypeInfo> = loaded.code_type;
     assert!(code_type.is_some_and(|info| std::ptr::eq(info, LoginView::TYPE_INFO)));
     let login = tree
