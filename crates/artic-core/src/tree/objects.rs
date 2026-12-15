@@ -51,6 +51,10 @@ impl Objects {
         self.arena.ids().map(NodeId)
     }
 
+    pub(super) fn slot_count(&self) -> usize {
+        self.arena.slot_count()
+    }
+
     pub(super) fn len(&self) -> usize {
         self.arena.len()
     }

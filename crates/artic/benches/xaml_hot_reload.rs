@@ -5,8 +5,8 @@
 //   no file to load, as a wake a stopped service's watcher thread posted finds it.
 // - `reload`: one reload: the card sent through the service's channel as its watcher thread sends
 //   it, which posts a wake, through the `testing` feature's `report_due`, then a settle that runs
-//   the wake, and whose after-drain hook takes the card from the channel, loads it and hands it to
-//   an `on_reload` that frees its nodes, as an app that doesn't keep it does.
+//   the wake, and whose after-drain hook takes the card from the channel, loads it, frees it, since
+//   a card names no code type and swaps no view, and hands the result to `on_reload`.
 // - `reload_reported_twice`: the same with the card sent twice before the settle, as two saves the
 //   watcher thread sends before the UI thread drains, so the second posts no wake and the hook
 //   loads the card once and maps the second path to it.
@@ -125,8 +125,8 @@ impl Host for Timing<'_> {
     }
 }
 
-/// Runs an app that runs hot reload on `views`, freeing each reloaded view, and times `step` and a
-/// settle as `name`, checking first that one round reloads `reloads` views.
+/// Runs an app that runs hot reload on `views` and times `step` and a settle as `name`, checking
+/// first that one round reloads `reloads` views.
 fn time_settles(
     c: &mut Criterion,
     views: &Path,
@@ -137,8 +137,8 @@ fn time_settles(
     time_checked(c, views, name, step, reloading(name, reloads));
 }
 
-/// Runs an app that runs hot reload on `views`, freeing each reloaded view, and times `step` and a
-/// settle as `name`, after `check`.
+/// Runs an app that runs hot reload on `views` and times `step` and a settle as `name`, after
+/// `check`.
 fn time_checked(
     c: &mut Criterion,
     views: &Path,
@@ -164,13 +164,10 @@ fn time_checked(
 }
 
 /// Starts hot reload on `views` as an app does, with an `on_reload` that counts in `heard` the
-/// views it hears of and frees each.
+/// views it hears of that loaded.
 fn start_counting(views: &Path, heard: Rc<Cell<u32>>) {
-    testing::start(namespaces(), Some(views), move |tree, reload| {
-        heard.set(heard.get() + 1);
-        if let Ok(view) = reload.result {
-            tree.free(view.root);
-        }
+    testing::start(namespaces(), Some(views), move |_, reload| {
+        heard.set(heard.get() + u32::from(reload.result.is_ok()));
     });
 }
 

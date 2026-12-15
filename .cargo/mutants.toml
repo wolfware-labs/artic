@@ -55,4 +55,7 @@ exclude_re = [
     'artic/src/xaml_hot_reload\.rs:\d+:\d+: replace service::(start with \(\)|create_view -> Handle<T> with .*)$',
     # log's macros never ask a logger's `enabled`, only `log_enabled!`, which nothing here calls.
     'artic/src/xaml_hot_reload_service\.rs:\d+:\d+: replace testing::<impl Log for Capture>::enabled -> bool with false$',
+    # Pushing an equal visual parent visits it once more before its mark skips it. tree/link
+    # measures that cost.
+    'artic-core/src/tree\.rs:\d+:\d+: replace match guard logical != visual with true in UiTree::reaches_up$',
 ]

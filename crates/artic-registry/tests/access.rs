@@ -1,13 +1,14 @@
 // `PropertyInfo::access` and `AttachedPropertyInfo::access`: with the `access` feature, each
 // derived property and attached property carries the thunks a runtime loader writes it through;
 // without it, none carries any, so an app without a loader keeps none. The same holds for the
-// `TypeInfo::from_view` a code type's thunk fills. CI runs this file both ways.
+// `TypeInfo::from_view` and `TypeInfo::rebind_view` a code type's thunks fill. CI runs this file
+// both ways.
 
 use artic_core::Object;
 use artic_core::property::{Property, PropertyVisitor};
 use artic_core::tree::{Handle, NodeId, UiTree};
 use artic_macros::UiType;
-use artic_registry::{FromView, UiType, ViewError};
+use artic_registry::{FromView, RebindView, UiType, ViewError};
 
 #[derive(Debug, Clone, PartialEq, Default, UiType)]
 #[ui(value)]
@@ -72,7 +73,7 @@ mod shelf {
     use super::*;
 
     /// The named nodes of a code type's view, filled as a compiled view fills them.
-    #[derive(Debug)]
+    #[derive(Debug, Clone, Copy)]
     pub(super) struct ShelfView {
         pub(super) gauge: Handle<Gauge>,
     }
@@ -147,4 +148,74 @@ fn from_view_returns_the_views_errors() {
 
     assert_eq!(errors, [ViewError::Missing { field: "gauge" }]);
     assert!(tree.is_empty());
+}
+
+static SHELF_REBIND_VIEW: Option<RebindView> =
+    artic_registry::__private::rebind_view!(shelf::ShelfView, shelf::Shelf);
+
+// Without the feature, a code type keeps no thunk that points one of its nodes at another's named
+// nodes.
+#[cfg(not(feature = "access"))]
+#[test]
+fn no_code_type_has_rebind_view_without_the_feature() {
+    assert!(SHELF_REBIND_VIEW.is_none());
+}
+
+/// A gauge and a shelf built from it by the access feature's thunk, in `tree`: the gauge's id and
+/// the shelf's.
+#[cfg(feature = "access")]
+fn shelf_of_a_gauge(tree: &mut UiTree) -> (NodeId, NodeId) {
+    let gauge = (Gauge::TYPE_INFO.new.expect("created from defaults"))(tree);
+    let from_view = SHELF_FROM_VIEW.expect("the access feature is on");
+    let shelf =
+        from_view(tree, &|field| (field == "gauge").then_some(gauge)).expect("every name is found");
+    (gauge, shelf)
+}
+
+/// The gauge the shelf `shelf` names.
+#[cfg(feature = "access")]
+fn gauge_of(tree: &UiTree, shelf: NodeId) -> NodeId {
+    tree.get_as::<shelf::Shelf>(shelf)
+        .expect("a shelf")
+        .ui
+        .gauge
+        .id()
+}
+
+// With the feature, a code type's thunk points one node of the type at the named nodes of another,
+// which it leaves as it was.
+#[cfg(feature = "access")]
+#[test]
+fn rebind_view_points_the_kept_node_at_the_fresh_ones_named_nodes() {
+    let mut tree = UiTree::new();
+    let (_, kept) = shelf_of_a_gauge(&mut tree);
+    let (gauge, fresh) = shelf_of_a_gauge(&mut tree);
+    let rebind_view = SHELF_REBIND_VIEW.expect("the access feature is on");
+
+    assert!(rebind_view(&mut tree, fresh, kept));
+
+    assert_eq!(gauge_of(&tree, kept), gauge);
+    assert_eq!(gauge_of(&tree, fresh), gauge);
+}
+
+// With the feature, a code type's thunk refuses a node of another type, or one the tree no longer
+// holds, on either side, and changes nothing.
+#[cfg(feature = "access")]
+#[test]
+fn rebind_view_refuses_a_node_of_another_type_or_a_stale_one() {
+    let mut tree = UiTree::new();
+    let (gauge, kept) = shelf_of_a_gauge(&mut tree);
+    let (_, fresh) = shelf_of_a_gauge(&mut tree);
+    let (_, stale) = shelf_of_a_gauge(&mut tree);
+    tree.free(stale);
+    let rebind_view = SHELF_REBIND_VIEW.expect("the access feature is on");
+
+    for (from, into) in [(gauge, kept), (fresh, gauge), (stale, kept), (fresh, stale)] {
+        assert!(
+            !rebind_view(&mut tree, from, into),
+            "{from:?} into {into:?}"
+        );
+    }
+
+    assert_eq!(gauge_of(&tree, kept), gauge);
 }

@@ -1,6 +1,8 @@
 // How a property change reaches the nodes that inherit it: a write to a root's property that a
 // whole tree of followers inherits, and building such a tree. Also the checked typed handle a
-// loaded view takes to each named node.
+// loaded view takes to each named node, and freeing a whole subtree in one call, whose walk
+// (`UiTree::subtree`) follows child links of both trees, as a hot reload's swap frees a view's
+// content.
 //
 // Compare against main as the reactive benches do:
 //
@@ -8,12 +10,13 @@
 //   cargo bench -p artic-core --bench tree -- --baseline main
 //
 // The write bench checks, inside its closure, that its writes reached every node: a run filtered
-// to other benches never runs the writes, so a check after `bench_function` would fail it.
+// to other benches never runs the writes, so a check after `bench_function` would fail it. The
+// free bench checks once, before it's timed, that one free empties the tree.
 
 use artic_core::Object;
 use artic_core::property::{Affects, Inheritance, Property, PropertyKey, PropertyVisitor, inherit};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
-use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 
 static ENABLED: PropertyKey<bool> = PropertyKey::new(
@@ -116,5 +119,124 @@ fn handle(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(tree, root_write, build_tree, handle);
+/// The tree [`build`] makes, with parts linked under three of its nodes in the visual tree only,
+/// one of which has a logical child of its own, so a walk of both trees, in a mix, reaches every
+/// node. Returns the tree and its root.
+fn mixed(count: usize) -> (UiTree, NodeId) {
+    let mut tree = UiTree::new();
+    let (_, nodes) = build(&mut tree, count);
+    let mut part = || {
+        tree.alloc(Box::new(Toggle {
+            enabled: Property::new(&ENABLED, true),
+        }))
+    };
+    let parts = [part(), part(), part(), part()];
+    tree.add_child(TreeKind::Visual, nodes[1], parts[0]);
+    tree.add_child(TreeKind::Visual, nodes[count / 2], parts[1]);
+    tree.add_child(TreeKind::Visual, nodes[count], parts[2]);
+    tree.add_child(TreeKind::Logical, parts[2], parts[3]);
+    (tree, nodes[0])
+}
+
+// Freeing the root of a tree of `count` nodes, some linked in the visual tree only: one walk of
+// both trees, then each node unlinked and freed.
+fn free_subtree(c: &mut Criterion) {
+    let mut group = c.benchmark_group("tree/free_subtree");
+    for count in [100, 1000] {
+        let (mut tree, root) = mixed(count);
+        assert_eq!(tree.subtree(root).len(), tree.len());
+        tree.free(root);
+        assert!(tree.is_empty(), "the free left {} nodes", tree.len());
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter_batched(
+                || mixed(count),
+                |(mut tree, root)| {
+                    tree.free(black_box(root));
+                    tree
+                },
+                BatchSize::SmallInput,
+            );
+        });
+    }
+    group.finish();
+}
+
+/// A node without properties, so a link measures tree bookkeeping alone.
+#[derive(Debug)]
+struct Part;
+
+impl Object for Part {
+    fn visit_properties(&self, _: &mut PropertyVisitor<'_>) {}
+}
+
+/// A chain ending in content whose visual parent is a presenter below its logical parent.
+fn templated(tree: &mut UiTree, depth: usize) -> NodeId {
+    let mut control = tree.alloc(Box::new(Part));
+    for _ in 2..depth {
+        let next = tree.alloc(Box::new(Part));
+        tree.link_both(control, None, next).unwrap();
+        control = next;
+    }
+    let presenter = tree.alloc(Box::new(Part));
+    let content = tree.alloc(Box::new(Part));
+    tree.add_child(TreeKind::Visual, control, presenter);
+    tree.add_child(TreeKind::Logical, control, content);
+    tree.add_child(TreeKind::Visual, presenter, content);
+    content
+}
+
+/// At every rung the two parents differ and their paths rejoin two links above the rung.
+fn ladder(tree: &mut UiTree, depth: usize) -> NodeId {
+    let mut joint = tree.alloc(Box::new(Part));
+    for _ in 0..depth / 2 {
+        let next = tree.alloc(Box::new(Part));
+        for kind in TreeKind::ALL {
+            let side = tree.alloc(Box::new(Part));
+            tree.add_child(kind, joint, side);
+            tree.add_child(kind, side, next);
+        }
+        joint = next;
+    }
+    joint
+}
+
+// Moving a built subtree under each of two siblings exercises a link on an already built shape.
+fn link(c: &mut Criterion) {
+    let mut group = c.benchmark_group("tree/link");
+    for (name, shape) in [
+        ("templated", templated as fn(&mut UiTree, usize) -> NodeId),
+        ("ladder", ladder),
+    ] {
+        for depth in [100, 1000] {
+            let mut tree = UiTree::new();
+            let root = shape(&mut tree, depth);
+            let parents = [(); 2].map(|_| {
+                let parent = tree.alloc(Box::new(Part));
+                tree.link_both(root, None, parent).unwrap();
+                parent
+            });
+            let child = tree.alloc(Box::new(Part));
+            let leaf = tree.alloc(Box::new(Part));
+            tree.link_both(child, None, leaf).unwrap();
+            for parent in parents {
+                tree.link(TreeKind::Visual, parent, None, child).unwrap();
+                assert_eq!(tree.parent(TreeKind::Visual, child), Some(parent));
+            }
+            let mut destinations = parents.into_iter().cycle();
+            group.bench_function(BenchmarkId::new(name, depth), |b| {
+                b.iter_batched(
+                    || destinations.next().unwrap(),
+                    |parent| {
+                        tree.link(TreeKind::Visual, black_box(parent), None, child)
+                            .unwrap()
+                    },
+                    BatchSize::SmallInput,
+                );
+            });
+        }
+    }
+    group.finish();
+}
+
+criterion_group!(tree, root_write, build_tree, handle, free_subtree, link);
 criterion_main!(tree);

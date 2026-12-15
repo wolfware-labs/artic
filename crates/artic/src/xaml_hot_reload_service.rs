@@ -11,7 +11,8 @@
 //! [`INTERVAL`] to its service, through a channel the service owns, and posts a task with
 //! [`Dispatcher::post`] that only wakes the UI thread, when nothing it sent waits there yet, so a
 //! burst of files wakes it once. The runner's after-drain hook, [`reload_due`], takes what the
-//! channel holds, then loads each due file into the tree and hands the result to the app's
+//! channel holds, then loads each due file, swaps the live views of the code type it names in
+//! place, which the service records as `create` builds them, and hands the result to the app's
 //! `on_reload`. A service that stops takes its channel with it, and whatever its thread sent: a
 //! wake that reaches the service that replaced it finds that service's channel empty, so a save
 //! sent before a restart doesn't load in the new service. A folder that appears under the folder,
@@ -31,7 +32,7 @@ use crate::view::{Diagnostics, LoadedView, RegistryError, SourceId, SourceMap, T
 use crate::xaml::{Loader, NamespaceMap};
 use artic_core::dispatcher::Dispatcher;
 use artic_core::error::Chain;
-use artic_core::tree::{Handle, UiTree};
+use artic_core::tree::{Handle, NodeId, UiTree};
 use artic_diagnostics::{Diagnostic, Span};
 use artic_element::ElementKind;
 use artic_platform::Runner;
@@ -256,14 +257,16 @@ impl Inbox {
 }
 
 /// The UI thread's hot reload: its id, the watched folder, its loader, the view file of each code
-/// type, the files due, what its watcher thread sent, the app's `on_reload` (none while it's lent
-/// out) and the reports made meanwhile, and the watcher, which a rescan watches the folder with
-/// again, and whose drop ends its thread.
+/// type, the roots of the views `create` built while it ran, by code type, the files due, what its
+/// watcher thread sent, the app's `on_reload` (none while it's lent out) and the reports made
+/// meanwhile, and the watcher, which a rescan watches the folder with again, and whose drop ends
+/// its thread.
 struct Service {
     id: u64,
     dir: PathBuf,
     loader: Loader,
     code_types: CodeTypes,
+    views: HashMap<&'static str, Vec<NodeId>>,
     due: Vec<PathBuf>,
     inbox: Inbox,
     on_reload: Option<OnReload>,
@@ -314,6 +317,7 @@ impl Service {
             dir,
             loader,
             code_types,
+            views: HashMap::new(),
             due: Vec::new(),
             inbox,
             on_reload: Some(on_reload),
@@ -322,38 +326,123 @@ impl Service {
         })
     }
 
-    /// Loads `file`, a view's path under the folder, into `tree`, maps the code type it names to
-    /// it, and logs how it went. With `expected`, the path of the code type the caller is building,
-    /// a view that builds another one, or none, is freed and the mismatch is the problem.
-    fn load(&mut self, tree: &mut UiTree, file: PathBuf, expected: Option<&str>) -> Reload {
+    /// Loads `file`, a view's path under the folder, into `tree` as the code type at `expected`,
+    /// which the caller is building, maps the code type it names to it, and logs how it went. A
+    /// view that builds another code type, or none, is freed and the mismatch is the problem.
+    fn load(&mut self, tree: &mut UiTree, file: PathBuf, expected: &str) -> Loaded {
         let started = Instant::now();
         let mut sources = SourceMap::new();
-        let result = match read(&mut sources, &file) {
-            Ok(source) => {
-                let checked = self.loader.check(&sources, source);
-                self.code_types.map(&file, checked.code_type());
-                checked
-                    .build(tree)
-                    .and_then(|view| expecting(tree, view, source, expected))
-            }
-            Err(error) => {
-                let source = sources.add(&file, "");
-                Err(problem(source, format!("the view can't be read: {error}")))
-            }
-        };
-        match &result {
-            Ok(_) => log::debug!("loaded {} in {:?}", file.display(), started.elapsed()),
-            Err(diagnostics) => log::debug!(
-                "{} has {} problems, found in {:?}",
-                file.display(),
-                diagnostics.len(),
-                started.elapsed()
-            ),
+        let result = read_view(&mut sources, &file).and_then(|source| {
+            let checked = self.loader.check(&sources, source);
+            self.code_types.map(&file, checked.code_type());
+            checked
+                .build(tree)
+                .and_then(|view| expecting(tree, view, source, expected))
+        });
+        log_load(&file, result.as_ref().map(|_| ()), started);
+        match result {
+            Ok(view) => Loaded::View(view),
+            Err(problems) => Loaded::Failed(Reload {
+                file,
+                sources,
+                result: Err(problems),
+            }),
         }
+    }
+
+    /// Loads `file`, a view's path under the folder that changed, maps the code type it names to
+    /// it, and swaps in `tree` every live view of that code type `create` built while the service
+    /// ran, when `file` is the one file that names the type, logging how it went. If the file
+    /// names no code type, shares its type with another file, or has no live view of its type,
+    /// the service builds it to find its problems and frees the root. A view the swap of another
+    /// view of its type frees with that view's content, one code put anywhere under it in either
+    /// tree, is skipped and logged at debug level. Before the first swap every other view is
+    /// checked, so a file or a view that fails changes no view.
+    fn swap(&mut self, tree: &mut UiTree, file: PathBuf) -> Reload {
+        let started = Instant::now();
+        let mut sources = SourceMap::new();
+        let result = read_view(&mut sources, &file)
+            .and_then(|source| self.swap_views(tree, &sources, source, &file));
+        log_load(&file, result.as_ref(), started);
         Reload {
             file,
             sources,
             result,
+        }
+    }
+
+    /// Swaps the views of the code type the view `source` of `sources`, read from `file`, names,
+    /// as [`swap`](Service::swap) says. Returns the roots swapped or every problem the file has,
+    /// followed by the reason a live view cannot take it if its check fails.
+    fn swap_views(
+        &mut self,
+        tree: &mut UiTree,
+        sources: &SourceMap,
+        source: SourceId,
+        file: &Path,
+    ) -> Result<Vec<NodeId>, Diagnostics> {
+        let checked = self.loader.check(sources, source);
+        let read = checked.code_type();
+        let code_type = read.as_ref().ok().copied().flatten();
+        self.code_types.map(file, read);
+        let only_file = code_type.filter(|info| {
+            self.code_types
+                .file_of(info.rust_path)
+                .is_some_and(|only| canonical(&only) == canonical(file))
+        });
+        let views = only_file.map_or_else(Vec::new, |info| {
+            live_views(&mut self.views, tree, info).clone()
+        });
+        let Some(info) = only_file.filter(|_| !views.is_empty()) else {
+            build_and_free(checked, tree)?;
+            return Ok(Vec::new());
+        };
+        let freed: HashSet<NodeId> = views
+            .iter()
+            .flat_map(|view| freed_by_swap(tree, *view))
+            .collect();
+        let (inner, outer): (Vec<NodeId>, Vec<NodeId>) =
+            views.iter().partition(|view| freed.contains(view));
+        for view in &outer {
+            if let Err(view_problems) = checked.check_into(tree, *view) {
+                let file = self.loader.check(sources, source);
+                let mut problems = build_and_free(file, tree).err().unwrap_or_default();
+                problems.extend(view_problems);
+                return Err(problems);
+            }
+        }
+        for _ in &inner {
+            log::debug!(
+                "skipped a view of `{}` that the swap of {} frees with another view's content",
+                info.rust_path,
+                file.display()
+            );
+        }
+        let mut checked = Some(checked);
+        let mut swapped = Vec::new();
+        for view in outer {
+            let checked = checked
+                .take()
+                .unwrap_or_else(|| self.loader.check(sources, source));
+            if let Err(problems) = checked.build_into(tree, view) {
+                assert!(
+                    swapped.is_empty(),
+                    "the file built into an earlier view, and this one passed its checks"
+                );
+                return Err(problems);
+            }
+            swapped.push(view);
+        }
+        Ok(swapped)
+    }
+
+    /// Records the root of a view of type `info` built in `tree`. An id from another tree that
+    /// names a view of the same type here counts as that view, which is recorded once. An id that
+    /// is missing or names another type is dropped, so it cannot cause a reload to fail.
+    fn record(&mut self, tree: &UiTree, info: &'static TypeInfo, view: NodeId) {
+        let live = live_views(&mut self.views, tree, info);
+        if !live.contains(&view) {
+            live.push(view);
         }
     }
 
@@ -368,6 +457,56 @@ impl Service {
             }
         }
     }
+}
+
+/// What [`Service::load`] built for `create`: the view, or the failed load to hand to `on_reload`.
+enum Loaded {
+    View(LoadedView),
+    Failed(Reload),
+}
+
+/// Logs a load of `file` started at `started` at debug level: its time when it built, `Ok`, or how
+/// many problems it has.
+fn log_load<T>(file: &Path, result: Result<T, &Diagnostics>, started: Instant) {
+    match result {
+        Ok(_) => log::debug!("loaded {} in {:?}", file.display(), started.elapsed()),
+        Err(diagnostics) => log::debug!(
+            "{} has {} problems, found in {:?}",
+            file.display(),
+            diagnostics.len(),
+            started.elapsed()
+        ),
+    }
+}
+
+/// Builds the file for its diagnostics and frees the temporary view when it succeeds.
+fn build_and_free(
+    checked: artic_view_loader::Checked<'_>,
+    tree: &mut UiTree,
+) -> Result<(), Diagnostics> {
+    let view = checked.build(tree)?;
+    tree.free(view.root);
+    Ok(())
+}
+
+/// The nodes a swap of `view` frees: its content, every node [`UiTree::subtree`] reaches from it
+/// but `view` itself, which the swap keeps. The two trees together have no cycle, so among live
+/// views at least one is outside every other view's freed set.
+fn freed_by_swap(tree: &UiTree, view: NodeId) -> HashSet<NodeId> {
+    let mut freed = tree.subtree(view);
+    freed.remove(&view);
+    freed
+}
+
+/// Keeps only the recorded ids that name a view of the code type `info` in `tree`.
+fn live_views<'v>(
+    views: &'v mut HashMap<&'static str, Vec<NodeId>>,
+    tree: &UiTree,
+    info: &'static TypeInfo,
+) -> &'v mut Vec<NodeId> {
+    let live = views.entry(info.rust_path).or_default();
+    live.retain(|view| tree.get(*view).is_some_and(info.is));
+    live
 }
 
 /// Watches `dir` again with `watcher`, as a rescan asks on Linux and Android: their watcher watches
@@ -504,6 +643,15 @@ fn read(sources: &mut SourceMap, file: &Path) -> io::Result<SourceId> {
     fs::read_to_string(file).map(|text| sources.add(file, text))
 }
 
+/// Reads the view `file` into `sources`, returning its id, or the one problem that it can't be
+/// read, at the start of an empty source for the file.
+fn read_view(sources: &mut SourceMap, file: &Path) -> Result<SourceId, Diagnostics> {
+    read(sources, file).map_err(|error| {
+        let source = sources.add(file, "");
+        problem(source, format!("the view can't be read: {error}"))
+    })
+}
+
 /// Whether `file` is a view: a `.xaml` file.
 fn is_view(file: &Path) -> bool {
     file.extension()
@@ -543,50 +691,64 @@ fn problem(source: SourceId, message: impl Into<String>) -> Diagnostics {
     Diagnostic::error(Span::new(source, 0, 0), message).into()
 }
 
-/// `view`, when it was built as the code type at the path `expected`, or whatever it is built as
-/// when none is expected; otherwise its nodes are freed and the mismatch is the problem.
+/// `view`, when it was built as the code type at the path `expected`; otherwise its nodes are freed
+/// and the mismatch is the problem.
 fn expecting(
     tree: &mut UiTree,
     view: LoadedView,
     source: SourceId,
-    expected: Option<&str>,
+    expected: &str,
 ) -> Result<LoadedView, Diagnostics> {
-    match expected {
-        Some(path) if view.code_type.is_none_or(|built| built.rust_path != path) => {
-            tree.free(view.root);
-            Err(problem(
-                source,
-                format!("the view no longer names `{path}` as its code type"),
-            ))
-        }
-        _ => Ok(view),
+    if view
+        .code_type
+        .is_some_and(|built| built.rust_path == expected)
+    {
+        return Ok(view);
     }
+    tree.free(view.root);
+    Err(problem(
+        source,
+        format!("the view no longer names `{expected}` as its code type"),
+    ))
 }
 
 /// Builds the view of the code type `T` in `tree`: from the file that names `T` when the current
 /// thread's service maps one, or else, and whenever that load fails, with its compiled `build`. A
-/// failed load is handed to `on_reload` and leaves no node in the tree.
+/// failed load is handed to `on_reload` and leaves no node in the tree. The current service records
+/// the view, so a reload of its file swaps it.
 pub(crate) fn create_view<T: ElementKind + UiType>(
     tree: &mut UiTree,
     build: fn(&mut UiTree) -> Handle<T>,
 ) -> Handle<T> {
+    let view = from_file::<T>(tree).unwrap_or_else(|| build(tree));
+    SERVICE.with(|service| {
+        if let Some(service) = service.borrow_mut().as_mut() {
+            service.record(tree, T::TYPE_INFO, view.id());
+        }
+    });
+    view
+}
+
+/// Builds the view of the code type `T` in `tree` from the file that names `T`, when the current
+/// thread's service maps one and it loads; a failed load is handed to `on_reload`.
+fn from_file<T: ElementKind + UiType>(tree: &mut UiTree) -> Option<Handle<T>> {
     let rust_path = T::TYPE_INFO.rust_path;
-    let reload = SERVICE.with(|service| {
+    let loaded = SERVICE.with(|service| {
         let mut service = service.borrow_mut();
         let service = service.as_mut()?;
         let file = service.code_types.file_of(rust_path)?;
-        Some(service.load(tree, file, Some(rust_path)))
-    });
-    let Some(reload) = reload else {
-        return build(tree);
-    };
-    if let Ok(view) = &reload.result {
-        return tree
-            .handle::<T>(view.root)
-            .expect("`load` keeps only a view built as the code type it was asked for");
+        Some(service.load(tree, file, rust_path))
+    })?;
+    match loaded {
+        Loaded::View(view) => Some(
+            tree.handle::<T>(view.root)
+                .expect("`load` keeps only a view built as the code type it was asked for"),
+        ),
+        Loaded::Failed(reload) => {
+            report(tree, reload);
+            None
+        }
     }
-    report(tree, reload);
-    build(tree)
 }
 
 /// Hands `reload` to the service's `on_reload`, or, while the service has lent it out, queues it
@@ -638,9 +800,10 @@ fn with_service<R>(id: u64, f: impl FnOnce(&mut Service) -> R) -> Option<R> {
 
 /// The runner's after-drain hook: takes what the watcher thread sent the current service, then
 /// loads each file due, once however many of its paths were reported, by the first reported,
-/// mapping the others to it, and hands it to `on_reload`, which may create views itself, since the
-/// service lends it out meanwhile. Once `on_reload` stops hot reload or starts it again, the files
-/// still due load no more: they belong to the service the batch came from.
+/// mapping the others to it, swaps the live views of the code type it names (`Service::swap`),
+/// and hands the result to `on_reload`, which may create views itself, since the service lends it
+/// out meanwhile. Once `on_reload` stops hot reload or starts it again, the files still due load no
+/// more: they belong to the service the batch came from.
 pub fn reload_due(tree: &mut UiTree) {
     let taken = SERVICE.with(|service| {
         let mut service = service.borrow_mut();
@@ -666,7 +829,7 @@ pub fn reload_due(tree: &mut UiTree) {
             continue;
         }
         loaded.insert(resolved);
-        let Some(reload) = with_service(id, |service| service.load(tree, file, None)) else {
+        let Some(reload) = with_service(id, |service| service.swap(tree, file)) else {
             break;
         };
         deliver(tree, id, &mut on_reload, reload);
@@ -809,19 +972,30 @@ impl Debounce {
 
 /// The service's parts, for the facade's own tests and benches and an app's: the watcher thread's,
 /// with its debounce interval, what it sends the current service, the folder it watches, the path
-/// it reports for a view, the after-drain hook, how many watcher threads run, and the log lines a
+/// it reports for a view, the ways an editor saves one, how long a test waits for a reload, the
+/// after-drain hook, the views it recorded, how many watcher threads run, and the log lines a
 /// thread wrote. Not part of the stable API.
 #[cfg(feature = "testing")]
 pub mod testing {
-    use super::{NamespaceMap, Outbox, Reload, Renderer, Runner, SERVICE, UiTree, start_service};
+    use super::{
+        NamespaceMap, Outbox, Reload, Renderer, Runner, SERVICE, UiTree, UiType, start_service,
+    };
     use log::{Level, LevelFilter, Log, Metadata, Record};
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Mutex, Once, PoisonError};
     use std::thread::{self, ThreadId};
+    use std::time::Duration;
 
     pub use super::{Debounce, INTERVAL, changed_views, reload_due, watch};
+
+    /// How long a test waits for a reload before it gives up.
+    pub const DEADLINE: Duration = Duration::from_secs(2);
+
+    /// How long a test waits after a reload for one it doesn't expect, three times the debounce
+    /// interval.
+    pub const QUIET: Duration = INTERVAL.saturating_mul(3);
 
     /// Starts hot reload as [`HotReload::start`](crate::xaml::HotReload::start) does, in every
     /// build: the benches run in the `bench` profile, which has no debug assertions.
@@ -857,6 +1031,20 @@ pub mod testing {
         if let Some(outbox) = outbox() {
             outbox.rescan();
         }
+    }
+
+    /// How many views of the code type `T` the current service has recorded: each view `create`
+    /// built while it ran, less ids the tree no longer held or held as another type when the
+    /// service last pruned the record. Zero without a service.
+    pub fn recorded<T: UiType>() -> usize {
+        SERVICE.with(|service| {
+            service.borrow().as_ref().map_or(0, |service| {
+                service
+                    .views
+                    .get(T::TYPE_INFO.rust_path)
+                    .map_or(0, Vec::len)
+            })
+        })
     }
 
     /// The way to the current service that its watcher thread has, if a service runs.
@@ -908,6 +1096,38 @@ pub mod testing {
         }
         thread::sleep(INTERVAL.saturating_mul(3));
         readable();
+    }
+
+    /// Saves `file` as `text` the way editors do: writes a file beside it that isn't a view, then
+    /// renames it over `file`. A plain write truncates the file first, which the watcher can report
+    /// apart from the write, and the view then loads empty.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the file beside it can't be written, or renamed over `file`.
+    pub fn save(file: &Path, text: &str) {
+        let mut saving = file.as_os_str().to_owned();
+        saving.push(".saving");
+        fs::write(&saving, text).expect("the view's new text");
+        fs::rename(&saving, file).expect("the view saved");
+    }
+
+    /// Writes `file` as `text` in place, as some editors save: truncates it, then writes the text.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `file` can't be written.
+    pub fn write_in_place(file: &Path, text: &str) {
+        fs::write(file, text).expect("the view's new text");
+    }
+
+    /// Writes `file` as `text` with `write`, such as [`save`] or [`write_in_place`], `times` times,
+    /// 10 ms apart.
+    pub fn write_rapidly(file: &Path, text: &str, times: usize, write: fn(&Path, &str)) {
+        for _ in 0..times {
+            write(file, text);
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// The path the watcher reports for the view `name` under `views`, as [`report_due`] takes it:
