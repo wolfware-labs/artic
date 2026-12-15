@@ -7,6 +7,10 @@ mutants.out*/
 # Coverage profiles an instrumented program writes when LLVM_PROFILE_FILE is not set
 *.profraw
 
+# cargo-llvm-cov reports written to the repository root
+lcov.info
+cobertura.xml
+
 # IDE settings
 .idea/
 .vscode/
