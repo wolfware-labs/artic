@@ -12,7 +12,7 @@ fn padded_root(size: usize) -> String {
 fn defaults_are_documented_values() {
     let limits = Limits::default();
     assert_eq!(limits.max_size(), 1_048_576);
-    assert_eq!(limits.max_depth(), 256);
+    assert_eq!(limits.max_depth(), 64);
     assert_eq!(limits.max_attributes(), 256);
     assert_eq!(limits.max_markup_depth(), 32);
     assert_eq!(limits.max_errors(), 100);
@@ -76,7 +76,8 @@ fn nested_elements(depth: usize) -> String {
 #[test]
 fn elements_nested_past_the_limit_are_refused() {
     let mut sources = SourceMap::new();
-    let source = nested_elements(257);
+    let max = Limits::default().max_depth();
+    let source = nested_elements(max + 1);
     let start = source.find("<Leaf/>").unwrap() + 1;
     let file = sources.add("view.xaml", source);
     let errors = parse(&sources, file)
@@ -85,14 +86,17 @@ fn elements_nested_past_the_limit_are_refused() {
     let error = errors.iter().next().unwrap();
     assert_eq!(errors.len(), 1);
     assert_eq!(error.span, Span::new(file, start, start + "Leaf".len()));
-    assert_eq!(error.message, "elements are nested more than 256 deep");
+    assert_eq!(
+        error.message,
+        format!("elements are nested more than {max} deep")
+    );
 }
 
 // The element at the default depth is accepted.
 #[test]
 fn elements_at_the_depth_limit_parse() {
     let mut sources = SourceMap::new();
-    let file = sources.add("view.xaml", nested_elements(256));
+    let file = sources.add("view.xaml", nested_elements(Limits::default().max_depth()));
     parse(&sources, file).expect("exactly the depth limit");
 }
 
