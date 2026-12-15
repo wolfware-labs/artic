@@ -604,6 +604,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "artic-xaml-conformance"
+version = "0.1.0"
+dependencies = [
+ "artic",
+ "artic-registry",
+ "artic-view",
+ "artic-view-compiler",
+ "artic-xaml-compiler-fixture-app",
+ "artic-xaml-compiler-fixture-controls",
+ "artic-xaml-compiler-fixture-docking",
+]
+
+[[package]]
 name = "artic-xaml-lang"
 version = "0.1.0"
 dependencies = [
