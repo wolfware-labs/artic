@@ -14,7 +14,7 @@
 //   cargo bench -p artic --bench xaml_load -- --save-baseline main
 //   cargo bench -p artic --bench xaml_load -- --baseline main
 //
-// Each bench checks the loaded values or the expected error before timing the view.
+// Each bench checks the expected view or diagnostic before timing the loader.
 
 use artic::controls::{Border, StackPanel};
 use artic::core::property::Precedence;
@@ -34,12 +34,22 @@ const PROVIDER_AS_ELEMENT: &str = r#"
   <Border.ToolTip><x:Null/></Border.ToolTip>
 </Border>"#;
 
-/// The compiler fixtures and a misplaced provider loaded into fresh trees.
+const PROPERTY_ELEMENTS: &str = r#"<Border xmlns="https://artic.rs/ui">
+    <Border.Padding>12,8</Border.Padding>
+    <Border.Margin>16</Border.Margin>
+    <Border.CornerRadius>6</Border.CornerRadius>
+</Border>"#;
+const NAMED_ARGUMENTS: &str = r#"<TextBlock xmlns="https://artic.rs/ui"
+    Text="{Binding Path=Title, Mode=OneWay, FallbackValue='Untitled'}"/>"#;
+
+/// Loads each view into a fresh tree.
 fn xaml_load(c: &mut Criterion) {
     let loader = Loader::new(namespaces()).expect("no duplicate types");
     let mut sources = SourceMap::new();
     let border = sources.add("border.xaml", BORDER);
     let stack_panel = sources.add("stack_panel.xaml", STACK_PANEL);
+    let properties = sources.add("properties.xaml", PROPERTY_ELEMENTS);
+    let binding = sources.add("binding.xaml", NAMED_ARGUMENTS);
 
     let mut tree = UiTree::new();
     let root = loader
@@ -86,11 +96,30 @@ fn xaml_load(c: &mut Criterion) {
     let messages: Vec<_> = errors.iter().map(|error| error.message.as_str()).collect();
     assert_eq!(messages, ["`x:Null` is a value provider, not an element"]);
 
+    let mut tree = UiTree::new();
+    let root = loader
+        .load(&mut tree, &sources, properties)
+        .expect("the border loads")
+        .root;
+    assert_eq!(
+        tree.get_as::<Border>(root).unwrap().padding.get(),
+        Thickness::new(12.0, 8.0, 12.0, 8.0)
+    );
+    let errors = loader
+        .load(&mut UiTree::new(), &sources, binding)
+        .expect_err("Binding is unsupported");
+    assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors.iter().next().unwrap().message,
+        "`{Binding}` comes with #94"
+    );
+
     let mut group = c.benchmark_group("xaml_load");
     for (name, file) in [
         ("border", border),
         ("stack_panel", stack_panel),
         ("loader_values", loader_values),
+        ("property_elements", properties),
     ] {
         group.bench_function(name, |b| {
             b.iter_batched(
@@ -111,6 +140,13 @@ fn xaml_load(c: &mut Criterion) {
                 black_box(loader.load(&mut tree, &sources, black_box(provider)))
                     .expect_err("a provider written as an element")
             },
+            BatchSize::SmallInput,
+        );
+    });
+    group.bench_function("named_arguments", |b| {
+        b.iter_batched(
+            UiTree::new,
+            |mut tree| black_box(loader.load(&mut tree, &sources, black_box(binding))).unwrap_err(),
             BatchSize::SmallInput,
         );
     });

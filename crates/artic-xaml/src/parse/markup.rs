@@ -2,7 +2,7 @@
 //! `{Binding Email, Mode=TwoWay}`.
 
 use super::text::{Decoded, OffsetMap};
-use super::{Fatal, duplicate_of, unresolved};
+use super::{Fatal, FirstSet, unresolved};
 use crate::infoset::{Member, MemberKey, TypeRef, XamlNode};
 use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, Span};
 
@@ -110,7 +110,7 @@ impl<'a> Parser<'a> {
             span: self.span(name_start, self.position),
         };
         let mut positional = Vec::new();
-        let mut named = Vec::new();
+        let mut named = FirstSet::default();
         self.skip_whitespace();
         if self.peek() != Some('}') {
             loop {
@@ -139,7 +139,7 @@ impl<'a> Parser<'a> {
         Ok(XamlNode::MarkupExtension {
             ty,
             positional,
-            named,
+            named: named.members,
             span: self.span(open, self.position),
         })
     }
@@ -148,7 +148,7 @@ impl<'a> Parser<'a> {
     fn argument(
         &mut self,
         positional: &mut Vec<XamlNode>,
-        named: &mut Vec<Member>,
+        named: &mut FirstSet,
     ) -> Result<(), Fatal> {
         let start = self.position;
         match self.peek() {
@@ -166,7 +166,7 @@ impl<'a> Parser<'a> {
         let value = self.value()?;
         self.skip_whitespace();
         if self.peek() != Some('=') {
-            if let Some(first) = named.first() {
+            if let Some(first) = named.members.first() {
                 return Err(self.fatal(
                     Diagnostic::error(value.span(), "positional argument after a named one")
                         .with_secondary(first.span, "named argument here")
@@ -193,10 +193,7 @@ impl<'a> Parser<'a> {
             value: vec![self.value()?],
             span: name_span,
         };
-        match duplicate_of(named, &member) {
-            Some(duplicate) => self.diagnostics.push(duplicate),
-            None => named.push(member),
-        }
+        named.insert(member, self.diagnostics);
         Ok(())
     }
 

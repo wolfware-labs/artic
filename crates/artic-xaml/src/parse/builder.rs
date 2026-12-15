@@ -2,14 +2,14 @@
 
 use super::text::{Decoded, Kind, decode, normalize_line_endings};
 use super::whitespace::{self, Space};
-use super::{Fatal, duplicate_of, markup, namespace, unresolved, unsupported};
+use super::{Fatal, FirstSet, markup, namespace, unresolved, unsupported};
 use crate::Limits;
 use crate::infoset::{
     Directive, Member, MemberKey, NamespaceDecl, TypeRef, XamlDocument, XamlNamespace, XamlNode,
 };
 use crate::namespaces::ARTIC_UI;
 use artic_diagnostics::{Diagnostic, Diagnostics, LineCol, SourceFile, SourceId, Span};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use xmlparser::{ElementEnd, StrSpan, Token, Tokenizer};
 
 /// A prefix bound by an `xmlns` attribute, `None` for the default namespace, and what it stands
@@ -48,7 +48,7 @@ struct Open {
 enum OpenKind {
     Object {
         ty: TypeRef,
-        members: Vec<Member>,
+        members: FirstSet,
         namespaces: Vec<NamespaceDecl>,
         content: Vec<XamlNode>,
     },
@@ -318,7 +318,7 @@ impl<'a> Builder<'a> {
                 span: tag_span,
             };
             self.resolve_type(&scope, &mut ty);
-            let mut members = Vec::new();
+            let mut members = FirstSet::default();
             for attribute in attributes {
                 if (attribute.prefix.as_str(), attribute.local.as_str()) == ("xml", "space") {
                     if let Some(own) = self.xml_space(attribute.value) {
@@ -329,10 +329,7 @@ impl<'a> Builder<'a> {
                 let Some(member) = self.member(&scope, attribute) else {
                     continue;
                 };
-                match duplicate_of(&members, &member) {
-                    Some(duplicate) => self.diagnostics.push(duplicate),
-                    None => members.push(member),
-                }
+                members.insert(member, &mut self.diagnostics);
             }
             let kind = OpenKind::Object {
                 ty,
@@ -378,46 +375,43 @@ impl<'a> Builder<'a> {
         attributes: Vec<Attribute<'a>>,
     ) -> (Vec<Binding>, Vec<NamespaceDecl>, Vec<Attribute<'a>>) {
         let mut scope = Vec::new();
-        let mut namespaces: Vec<NamespaceDecl> = Vec::new();
+        let mut namespaces = Vec::new();
+        let mut first_spans = HashMap::new();
         let mut others = Vec::new();
         for attribute in attributes {
             let prefix = match (attribute.prefix.as_str(), attribute.local.as_str()) {
                 ("", "xmlns") => None,
-                ("xmlns", prefix) => Some(prefix.to_owned()),
+                ("xmlns", prefix) => Some(prefix),
                 _ => {
                     others.push(attribute);
                     continue;
                 }
             };
             let span = self.span(name_start(&attribute), attribute.value.end() + 1);
-            if let Some(reserved @ ("xml" | "xmlns")) = prefix.as_deref() {
+            if let Some(reserved @ ("xml" | "xmlns")) = prefix {
                 self.diagnostics.push(Diagnostic::error(
                     span,
                     format!("the `{reserved}` prefix is reserved"),
                 ));
                 continue;
             }
-            if let Some(first) = namespaces.iter().find(|declared| declared.prefix == prefix) {
+            if let Some(&first) = first_spans.get(&prefix) {
                 let message = match &prefix {
                     Some(prefix) => format!("prefix `{prefix}` is declared twice on this element"),
                     None => "the default namespace is declared twice on this element".to_owned(),
                 };
                 self.diagnostics.push(
-                    Diagnostic::error(span, message)
-                        .with_secondary(first.span, "first declared here"),
+                    Diagnostic::error(span, message).with_secondary(first, "first declared here"),
                 );
                 continue;
             }
             let Some(uri) = self.decode_value(attribute.value) else {
                 continue;
             };
-            let namespace = namespace::classify(
-                prefix.as_deref(),
-                &uri,
-                self.file,
-                span,
-                &mut self.diagnostics,
-            );
+            let namespace =
+                namespace::classify(prefix, &uri, self.file, span, &mut self.diagnostics);
+            first_spans.insert(prefix, span);
+            let prefix = prefix.map(str::to_owned);
             scope.push((prefix.clone(), namespace));
             namespaces.push(NamespaceDecl {
                 prefix,
@@ -598,7 +592,7 @@ impl<'a> Builder<'a> {
         match open.kind {
             OpenKind::Object {
                 ty,
-                mut members,
+                members: FirstSet { mut members, .. },
                 namespaces,
                 mut content,
             } => {
@@ -647,10 +641,7 @@ impl<'a> Builder<'a> {
                 else {
                     unreachable!("a property element is always opened inside an object element");
                 };
-                match duplicate_of(members, &member) {
-                    Some(duplicate) => self.diagnostics.push(duplicate),
-                    None => members.push(member),
-                }
+                members.insert(member, &mut self.diagnostics);
             }
         }
         Ok(())
