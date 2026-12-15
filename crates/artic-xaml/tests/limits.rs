@@ -208,3 +208,36 @@ fn the_markup_depth_limit_fires_before_later_errors() {
         "markup extensions are nested more than 4 deep"
     );
 }
+
+// The size check precedes tokenizing even when the file contains an unknown entity.
+#[test]
+fn the_size_limit_fires_before_tokenizing() {
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.xaml", "<a>&q;</a> ");
+    let errors = parse_with(&sources, file, &Limits::default().with_max_size(10))
+        .expect_err("eleven-byte input");
+    assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors.iter().next().unwrap().message,
+        "the file is 11 bytes, more than the limit of 10"
+    );
+}
+
+// An invalid property below the first refused element never reaches the parser.
+#[test]
+fn the_depth_limit_fires_before_later_errors() {
+    let source = format!(
+        r#"<R xmlns="urn:ui">{}<Panel xml:space="bad"><Leaf/></Panel>{}</R>"#,
+        "<Panel>".repeat(9),
+        "</Panel>".repeat(9)
+    );
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.xaml", source);
+    let errors = parse_with(&sources, file, &Limits::default().with_max_depth(8))
+        .expect_err("more than eight levels");
+    assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors.iter().next().unwrap().message,
+        "elements are nested more than 8 deep"
+    );
+}
