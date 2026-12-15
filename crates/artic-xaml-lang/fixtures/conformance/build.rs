@@ -10,6 +10,9 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
+/// The extension shared by every fixture directory walk.
+const XAML: Extension = Extension::new(Xaml::EXTENSION);
+
 fn main() {
     generate().unwrap_or_else(|error| error.exit());
 }
@@ -45,6 +48,22 @@ fn compiled_view(
     Ok(format!("Compiled::Built(case_{index}::built)"))
 }
 
+/// Lists the XAML files in a fixture folder and tracks the directory for Cargo.
+fn views(dir: &Path) -> Result<Vec<PathBuf>, CompileError> {
+    println!("cargo:rerun-if-changed={}", dir.display());
+    find_views(dir, XAML)
+}
+
+/// Names a fixture under the crates folder with the same separators on every platform.
+fn name(crates: &Path, path: &Path) -> String {
+    path.strip_prefix(crates)
+        .expect("a fixture under crates")
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 fn generate() -> Result<(), CompileError> {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
@@ -62,17 +81,8 @@ fn generate() -> Result<(), CompileError> {
         "artic-xaml/tests/fixtures",
         "artic-xaml-lang/tests/fixtures",
     ] {
-        let dir = crates.join(folder);
-        let files = find_views(&dir, Extension::new(Xaml::EXTENSION))?;
-        println!("cargo:rerun-if-changed={}", dir.display());
-        for path in files {
-            let name = path
-                .strip_prefix(crates)
-                .expect("a fixture under crates")
-                .components()
-                .map(|part| part.as_os_str().to_string_lossy())
-                .collect::<Vec<_>>()
-                .join("/");
+        for path in views(&crates.join(folder))? {
+            let name = name(crates, &path);
             let mut sources = SourceMap::new();
             let file = sources.add(&name, at(&path, fs::read_to_string(&path))?);
             let i = rows.len();
@@ -100,6 +110,12 @@ fn generate() -> Result<(), CompileError> {
         "pub static CASES: &[Case] = &[{}];",
         rows.join(",\n")
     );
+    modules.push_str("/// The fixture app's XAML views, in walk order.\n");
+    modules.push_str("pub static APP_VIEWS: &[&str] = &[\n");
+    for path in views(&crates.join("artic-xaml-lang/fixtures/app/src/views"))? {
+        let _ = writeln!(modules, "{:?},", name(crates, &path));
+    }
+    modules.push_str("];\n");
     let table = out.join("cases.rs");
     at(&table, fs::write(&table, modules))
 }

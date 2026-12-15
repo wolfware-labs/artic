@@ -2,13 +2,11 @@ use artic::UiTree;
 use artic::view::{Diagnostics, LoadedView, SourceMap};
 use artic::xaml::Loader;
 use artic_test::serialize_tree;
-use artic_view_compiler::{Extension, find_views};
 use artic_xaml_compiler_fixture_app::views::{app::FixtureApp, card, docking, login::LoginView};
 use artic_xaml_compiler_fixture_app::{email, namespaces};
-use artic_xaml_conformance::{Built, CASES, Case, Compiled};
+use artic_xaml_conformance::{APP_VIEWS, Built, CASES, Case, Compiled};
 use similar::TextDiff;
-use std::collections::{BTreeSet, HashSet};
-use std::path::Path;
+use std::collections::HashSet;
 
 macro_rules! app_view {
     ($file:literal, $build:expr) => {
@@ -224,6 +222,7 @@ fn list_problems(
     app: &[Case],
     resolves: &[&str],
     skips: &[(&str, &str)],
+    app_views: &[&str],
 ) -> Vec<String> {
     let mut problems = Vec::new();
     let mut listed = HashSet::new();
@@ -252,21 +251,16 @@ fn list_problems(
             problems.push(format!("{path}: add ({path:?}, reason) to SKIPS"));
         }
     }
-    let crates = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(3)
-        .expect("a fixture under crates/artic-xaml-lang/fixtures");
-    let dir = crates.join("artic-xaml-lang/fixtures/app/src/views");
-    let views = find_views(&dir, Extension::new("xaml")).expect("read the fixture app's views");
-    let mut missing = BTreeSet::from_iter(views);
+    let mut missing: HashSet<_> = app_views.iter().copied().collect();
     for case in app {
-        if !missing.remove(&crates.join(case.path)) {
+        if !missing.remove(case.path) {
             problems.push(format!("{}: stale or duplicate APP row", case.path));
         }
     }
-    for path in missing {
-        let path = path.strip_prefix(crates).expect("an app view under crates");
-        problems.push(format!("{}: add an APP row", path.display()));
+    for &path in app_views {
+        if missing.contains(path) {
+            problems.push(format!("{path}: add an APP row"));
+        }
     }
     problems
 }
@@ -289,7 +283,7 @@ fn fixtures_build_the_same_tree_both_ways() {
 // The lists cover the app's views, name each exception once, and pin which fixtures must build.
 #[test]
 fn the_lists_match_the_fixtures() {
-    let mut problems = list_problems(CASES, APP, RESOLVES, SKIPS);
+    let mut problems = list_problems(CASES, APP, RESOLVES, SKIPS, APP_VIEWS);
     problems.extend(skip_problems(&loader(), CASES, SKIPS));
     assert_matches(problems);
 }
@@ -390,7 +384,7 @@ fn matching_rows_have_no_problems() {
     )];
     assert!(tree_problems(&loader, &built).is_empty());
     assert!(diagnostic_problems(&loader, &refused).is_empty());
-    assert!(list_problems(&built, APP, &["sample.xaml"], &[]).is_empty());
+    assert!(list_problems(&built, &[], &["sample.xaml"], &[], &[]).is_empty());
 }
 
 // Each invalid expectation identifies the row and the exact change to its list entry.
@@ -400,27 +394,27 @@ fn list_rules_name_the_entry_to_fix() {
     let refused = [sample("a", UNKNOWN, Compiled::Refused("error"))];
     let code_type = [sample("a", UNKNOWN, Compiled::CodeType)];
     assert_eq!(
-        list_problems(&built, APP, &["a", "a"], &[]),
+        list_problems(&built, &[], &["a", "a"], &[], &[]),
         ["a: remove the duplicate list entry"]
     );
     assert_eq!(
-        list_problems(&[], APP, &["a"], &[]),
+        list_problems(&[], &[], &["a"], &[], &[]),
         ["a: remove the entry for the missing fixture"]
     );
     assert_eq!(
-        list_problems(&code_type, APP, &[], &[("a", " ")]),
+        list_problems(&code_type, &[], &[], &[("a", " ")], &[]),
         ["a: add a reason to its SKIPS entry"]
     );
     assert_eq!(
-        list_problems(&refused, APP, &["a"], &[]),
+        list_problems(&refused, &[], &["a"], &[], &[]),
         ["a: listed in RESOLVES but did not build"]
     );
     assert_eq!(
-        list_problems(&built, APP, &[], &[]),
+        list_problems(&built, &[], &[], &[], &[]),
         ["a: add \"a\" to RESOLVES"]
     );
     assert_eq!(
-        list_problems(&code_type, APP, &[], &[]),
+        list_problems(&code_type, &[], &[], &[], &[]),
         ["a: add (\"a\", reason) to SKIPS"]
     );
 }
@@ -428,20 +422,24 @@ fn list_rules_name_the_entry_to_fix() {
 // An extra row or a missing view identifies the path that needs an APP edit.
 #[test]
 fn app_rules_name_the_entry_to_fix() {
-    let mut rows: Vec<_> = APP
-        .iter()
-        .map(|row| sample(row.path, TEXT, Compiled::CodeType))
-        .collect();
-    rows.push(sample("stale.xaml", TEXT, Compiled::CodeType));
+    let row = [sample("views/a.xaml", TEXT, Compiled::CodeType)];
     assert_eq!(
-        list_problems(&[], &rows, &[], &[]),
-        ["stale.xaml: stale or duplicate APP row"]
+        list_problems(&[], &row, &[], &[], &[]),
+        ["views/a.xaml: stale or duplicate APP row"]
     );
-    let missing: std::path::PathBuf = Path::new(APP[0].path).components().collect();
     assert_eq!(
-        list_problems(&[], &APP[1..], &[], &[]),
-        [format!("{}: add an APP row", missing.display())]
+        list_problems(&[], &[], &[], &[], &["views/a.xaml"]),
+        ["views/a.xaml: add an APP row"]
     );
+    let duplicate = [
+        sample("views/a.xaml", TEXT, Compiled::CodeType),
+        sample("views/a.xaml", TEXT, Compiled::CodeType),
+    ];
+    assert_eq!(
+        list_problems(&[], &duplicate, &[], &[], &["views/a.xaml"]),
+        ["views/a.xaml: stale or duplicate APP row"]
+    );
+    assert!(list_problems(&[], &row, &[], &[], &["views/a.xaml"]).is_empty());
 }
 
 // A skipped row that builds calls for removal from the skip list.
