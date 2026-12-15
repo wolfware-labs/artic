@@ -3,7 +3,7 @@
 #![cfg(all(feature = "xaml-hot-reload", debug_assertions))]
 
 use artic::controls::{Border, TextBlock};
-use artic::core::tree::TreeKind;
+use artic::core::tree::{NodeId, TreeKind};
 use artic::element::{Application, ElementNodes, ElementTypes, Surface};
 use artic::layout::geometry::Size;
 use artic::layout::{LayoutManager, PixelGrid};
@@ -13,6 +13,22 @@ use artic::xaml::testing::{Overlay, overlay_text, show_overlay};
 use artic_platform::AccessTree;
 
 const LINES: &str = "app.xaml:2:3: error: unknown element\ncard.xaml:1:1: error: missing root";
+
+fn layout_surface(tree: &mut UiTree, surface: NodeId, types: &ElementTypes) -> LayoutManager {
+    let mut layout = LayoutManager::default();
+    layout.run(
+        tree,
+        types,
+        surface,
+        Size::new(400.0, 160.0),
+        PixelGrid {
+            scale: 1.0,
+            snap: false,
+        },
+        &mut artic_test::text::engine(),
+    );
+    layout
+}
 
 // The alert announces its visible lines and draws above content with a positive z-index.
 #[test]
@@ -55,19 +71,8 @@ fn alert_shows_its_text_above_the_content_without_taking_input() {
         .expect("the alert contains text");
     assert_eq!(text.text.get(), LINES);
 
-    let mut layout = LayoutManager::default();
     let types = ElementTypes::from_link_time();
-    layout.run(
-        &mut tree,
-        &types,
-        surface,
-        Size::new(400.0, 160.0),
-        PixelGrid {
-            scale: 1.0,
-            snap: false,
-        },
-        &mut artic_test::text::engine(),
-    );
+    let layout = layout_surface(&mut tree, surface, &types);
     let mut nodes = ElementNodes {
         types: &types,
         layout: &layout,
@@ -124,6 +129,42 @@ fn syncing_updates_text_in_place_once_per_revision() {
             .collect::<Vec<_>>(),
         nodes
     );
+}
+
+// Updating text in place refreshes the alert's accessible name on the next frame.
+#[test]
+fn updating_text_refreshes_the_alert_name() {
+    let mut tree = UiTree::new();
+    let surface = Surface::new().build(&mut tree).id();
+    let app = Application::new().surfaces([surface]).build(&mut tree).id();
+    let mut overlay = Overlay::default();
+    overlay.sync(&mut tree, app, "first", Some((1, 1)));
+    let types = ElementTypes::from_link_time();
+    let layout = layout_surface(&mut tree, surface, &types);
+    let nodes = ElementNodes {
+        types: &types,
+        layout: &layout,
+    };
+    let mut access = AccessTree::new();
+    access
+        .update(&tree, surface, &nodes, &Default::default(), 1.0)
+        .expect("full tree");
+    let frame: Vec<_> = tree.descendants(TreeKind::Visual, surface).collect();
+    for node in std::iter::once(surface).chain(frame) {
+        tree.clear_dirty(node, tree.dirty(node));
+    }
+
+    overlay.sync(&mut tree, app, "other", Some((1, 2)));
+
+    let delta = access
+        .update(&tree, surface, &nodes, &Default::default(), 1.0)
+        .expect("updated text");
+    let (_, alert) = delta
+        .nodes
+        .iter()
+        .find(|(_, node)| node.role() == accesskit::Role::Alert)
+        .expect("updated alert");
+    assert_eq!(alert.label(), Some("other"));
 }
 
 // The alert is a runtime element that views cannot create by name or Rust path.
