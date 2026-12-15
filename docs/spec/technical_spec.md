@@ -2,7 +2,7 @@
 
 Sep 23, 2026 · @Mariano
 
-This revision applies the v1 planning decisions D1 to D29 recorded in issue #1. Decision IDs appear next to the text they changed. Work is tracked in the milestones M0 to M10 (§13).
+This revision applies the v1 planning decisions D1 to D31 recorded in issue #1. Decision IDs appear next to the text they changed. Work is tracked in the milestones M0 to M10 (§13).
 
 ## 1. Overview and locked decisions
 
@@ -845,7 +845,7 @@ Build order follows the dependency graph in §2: nothing above a layer starts un
 
 ### Milestones
 
-Release 0.1 ships M0 to M4. After it, each milestone is a release of its own until 1.0: M5 is 0.2, M6 0.3, M7 0.4, M8 0.5, M9 0.6 and M10 0.7. Each issue's `release:0.N` label names its release. Milestones carry no dates (D16, amended by D30).
+The milestones form three stages: the MVP, a desktop app built and styled in XAML and Rust; Feature complete; and 1.0, which also freezes the public API. Each milestone has one tracking issue, labeled `kind/tracking`, with the milestone's issues as its sub-issues; its `release/mvp`, `release/feature-complete` or `release/1.0` label is the one place the milestone's stage is set. Milestones carry no dates and no version numbers (D16, amended by D30 and D31): the release workflow decides each version, 0.x until the public API freezes at 1.0.
 
 | # | Milestone | Exit criteria |
 | --- | --- | --- |
