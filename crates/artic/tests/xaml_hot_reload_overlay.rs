@@ -125,3 +125,16 @@ fn syncing_updates_text_in_place_once_per_revision() {
         nodes
     );
 }
+
+// The alert is a runtime element that views cannot create by name or Rust path.
+#[test]
+fn overlay_is_absent_from_the_registry() {
+    let registry = artic_registry::Registry::from_link_time().expect("a valid registry");
+    let path = "artic::xaml::reload::service::overlay::DiagnosticsOverlay";
+    assert!(registry.type_by_rust_path(path).is_none());
+    assert!(
+        !artic_registry::UI_TYPES
+            .iter()
+            .any(|ty| ty.name == "DiagnosticsOverlay")
+    );
+}

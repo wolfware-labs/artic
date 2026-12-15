@@ -12,7 +12,7 @@ use crate::prelude::*;
 use crate::render::Color;
 
 #[crate::element]
-#[ui(crate = "crate")]
+#[ui(crate = "crate", unregistered)]
 #[derive(Debug)]
 struct DiagnosticsOverlay {
     #[ui(content)]

@@ -346,6 +346,8 @@ fn type_info(analysis: &TypeAnalysis) -> TokenStream {
         Whitespace::Significant => quote!(__artic::Whitespace::Significant),
     };
     let code_type_root = analysis.attributes.code_type_root;
+    let register =
+        (!analysis.attributes.unregistered).then(|| quote!(__artic::register_type!(__TYPE_INFO);));
     let kind = if analysis.attributes.value.is_some() {
         quote!(__artic::TypeKind::Value)
     } else {
@@ -396,7 +398,7 @@ fn type_info(analysis: &TypeAnalysis) -> TokenStream {
             const TYPE_INFO: &'static __artic::TypeInfo = &__TYPE_INFO;
         }
 
-        __artic::register_type!(__TYPE_INFO);
+        #register
     }
 }
 

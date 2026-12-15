@@ -107,6 +107,10 @@ fn check_code_type_root(attributes: &TypeAttributes, members: &Members) -> syn::
 /// with `new` from the view's named nodes and nothing else.
 fn check_view(attributes: &TypeAttributes, members: &Members) -> syn::Result<()> {
     match (&attributes.view, &members.required[..]) {
+        (Some(view), _) if attributes.unregistered => Err(Error::new_spanned(
+            view,
+            "a view's code type must be registered",
+        )),
         (Some(view), required) if !matches!(required, [field] if field.ident == "ui") => {
             Err(Error::new_spanned(
                 view,

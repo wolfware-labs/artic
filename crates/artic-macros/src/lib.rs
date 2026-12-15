@@ -35,6 +35,8 @@ pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
 ///   space instead of nothing, as between a text's inlines.
 /// - `code_type_root`: a view's code type can take the type's place at the root of the view. A
 ///   collection content must then be a `Child` or `Children` field.
+/// - `unregistered`: the type keeps its `TYPE_INFO` descriptor and skips link-time registration.
+///   A view's code type must be registered, so this cannot be combined with `view`.
 /// - `view = module`: the type is the code type of the compiled view in `module`. With
 ///   artic-registry's `access` feature, its `TypeInfo::from_view` fills `module::View` with the
 ///   view's named nodes through `View::from_nodes` and creates the type with `new`, so its only
