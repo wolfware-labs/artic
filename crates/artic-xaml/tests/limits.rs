@@ -126,3 +126,50 @@ fn with_max_depth_sets_the_limit() {
         "elements are nested more than 8 deep"
     );
 }
+
+fn element_with_attributes(count: usize) -> String {
+    use std::fmt::Write;
+    let mut source = String::from(r#"<p:Root xmlns:p="urn:ui""#);
+    for i in 1..count {
+        write!(source, " Prop{i}=\"value\"").unwrap();
+    }
+    source.push_str("/>");
+    source
+}
+
+// A prefixed element over the default limit gets one error at its qualified name.
+#[test]
+fn attributes_past_the_limit_are_refused() {
+    let mut sources = SourceMap::new();
+    let file = sources.add("over.xaml", element_with_attributes(257));
+    let errors = parse(&sources, file)
+        .map(|_| ())
+        .expect_err("257 attributes");
+    assert_eq!(errors.len(), 1);
+    let error = errors.iter().next().unwrap();
+    assert_eq!(error.span, Span::new(file, 1, 7));
+    assert_eq!(error.message, "this element has more than 256 attributes");
+}
+
+// The namespace declaration and all regular attributes fit at the exact limit.
+#[test]
+fn attributes_at_the_limit_parse() {
+    let mut sources = SourceMap::new();
+    let file = sources.add("at.xaml", element_with_attributes(256));
+    parse(&sources, file).expect("256 attributes");
+}
+
+// The configured limit counts namespace declarations along with property values.
+#[test]
+fn with_max_attributes_sets_the_limit() {
+    let mut sources = SourceMap::new();
+    let at = sources.add("at.xaml", element_with_attributes(4));
+    let over = sources.add("over.xaml", element_with_attributes(5));
+    let limits = Limits::default().with_max_attributes(4);
+    parse_with(&sources, at, &limits).expect("four attributes");
+    let errors = parse_with(&sources, over, &limits).expect_err("five attributes");
+    assert_eq!(
+        errors.iter().next().unwrap().message,
+        "this element has more than 4 attributes"
+    );
+}
