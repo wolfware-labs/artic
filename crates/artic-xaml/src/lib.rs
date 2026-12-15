@@ -80,7 +80,9 @@
 //! ```
 
 pub mod infoset;
+mod limits;
 pub mod namespaces;
 mod parse;
 
-pub use parse::parse;
+pub use limits::Limits;
+pub use parse::{parse, parse_with};

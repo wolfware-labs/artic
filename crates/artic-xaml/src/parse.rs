@@ -9,6 +9,7 @@ mod text;
 mod unsupported;
 mod whitespace;
 
+use crate::Limits;
 use crate::infoset::{Member, MemberKey, XamlDocument, XamlNamespace};
 use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap};
 use builder::Builder;
@@ -39,7 +40,20 @@ use builder::Builder;
 /// assert_eq!(members[1].key, MemberKey::Content);
 /// ```
 pub fn parse(sources: &SourceMap, file: SourceId) -> Result<XamlDocument, Diagnostics> {
-    Builder::new(file, sources.get(file)).run()
+    parse_with(sources, file, &Limits::default())
+}
+
+/// Parses one file using the caller's limits.
+///
+/// # Errors
+///
+/// Returns diagnostics for a file that exceeds a limit or contains invalid XAML.
+pub fn parse_with(
+    sources: &SourceMap,
+    file: SourceId,
+    limits: &Limits,
+) -> Result<XamlDocument, Diagnostics> {
+    Builder::new(file, sources.get(file), *limits).run()
 }
 
 /// Marks an error that was already recorded and stops the work in progress: the whole parse in the
