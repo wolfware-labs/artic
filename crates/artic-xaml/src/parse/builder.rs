@@ -174,12 +174,9 @@ impl<'a> Builder<'a> {
                 Ok(())
             }
             Token::ElementEnd { end, span } => match end {
-                ElementEnd::Open => {
-                    self.end_start_tag();
-                    Ok(())
-                }
+                ElementEnd::Open => self.end_start_tag(),
                 ElementEnd::Empty => {
-                    self.end_start_tag();
+                    self.end_start_tag()?;
                     self.close(span.end())
                 }
                 ElementEnd::Close(prefix, local) => self.end_tag(prefix, local, span),
@@ -247,7 +244,7 @@ impl<'a> Builder<'a> {
 
     /// Opens the element whose start tag just ended: binds its `xmlns` declarations, then resolves
     /// its type and attributes against them.
-    fn end_start_tag(&mut self) {
+    fn end_start_tag(&mut self) -> Result<(), Fatal> {
         let StartTag {
             prefix,
             local,
@@ -258,6 +255,19 @@ impl<'a> Builder<'a> {
             .take()
             .expect("an element starts before its start tag ends");
         let tag_span = self.span(span.start() + 1, local.end());
+        let max = self.limits.max_depth();
+        if self.stack.len() >= max {
+            return Err(self.fatal(
+                Diagnostic::error(
+                    tag_span,
+                    format!("elements are nested more than {max} deep"),
+                )
+                .with_help(concat!(
+                    "each stage that walks a view recurses once per level; ",
+                    "a caller that trusts the file raises `Limits::max_depth`"
+                )),
+            ));
+        }
         let type_prefix = (!prefix.as_str().is_empty()).then(|| prefix.as_str().to_owned());
         let mut space = self.stack.last().map_or(Space::Default, |open| open.space);
         let (scope, kind) = if let Some((owner, name)) = local.as_str().split_once('.') {
@@ -328,6 +338,7 @@ impl<'a> Builder<'a> {
             pending_text: None,
             kind,
         });
+        Ok(())
     }
 
     /// The mode an `xml:space` value sets, or `None` after recording that it's neither `default`

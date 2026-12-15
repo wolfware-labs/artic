@@ -58,3 +58,71 @@ fn with_max_size_sets_the_limit() {
         "the file is 11 bytes, more than the limit of 10"
     );
 }
+
+fn nested_elements(depth: usize) -> String {
+    let mut source = String::from(r#"<Root xmlns="urn:ui">"#);
+    for _ in 2..depth {
+        source.push_str("<Panel>");
+    }
+    source.push_str("<Leaf/>");
+    for _ in 2..depth {
+        source.push_str("</Panel>");
+    }
+    source.push_str("</Root>");
+    source
+}
+
+// The first element past the default depth is reported at its tag name.
+#[test]
+fn elements_nested_past_the_limit_are_refused() {
+    let mut sources = SourceMap::new();
+    let source = nested_elements(257);
+    let start = source.find("<Leaf/>").unwrap() + 1;
+    let file = sources.add("view.xaml", source);
+    let errors = parse(&sources, file)
+        .map(|_| ())
+        .expect_err("nesting past the limit");
+    let error = errors.iter().next().unwrap();
+    assert_eq!(errors.len(), 1);
+    assert_eq!(error.span, Span::new(file, start, start + "Leaf".len()));
+    assert_eq!(error.message, "elements are nested more than 256 deep");
+}
+
+// The element at the default depth is accepted.
+#[test]
+fn elements_at_the_depth_limit_parse() {
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.xaml", nested_elements(256));
+    parse(&sources, file).expect("exactly the depth limit");
+}
+
+// A property element uses a level while it is open.
+#[test]
+fn property_elements_count_as_levels() {
+    let mut sources = SourceMap::new();
+    let file = sources.add(
+        "view.xaml",
+        r#"<Root xmlns="urn:ui"><Root.Value><Leaf/></Root.Value></Root>"#,
+    );
+    let errors = parse_with(&sources, file, &Limits::default().with_max_depth(2))
+        .expect_err("the property element occupies the second level");
+    assert_eq!(
+        errors.iter().next().unwrap().message,
+        "elements are nested more than 2 deep"
+    );
+}
+
+// A caller can choose a smaller depth and still use every allowed level.
+#[test]
+fn with_max_depth_sets_the_limit() {
+    let limits = Limits::default().with_max_depth(8);
+    let mut sources = SourceMap::new();
+    let at = sources.add("at.xaml", nested_elements(8));
+    let over = sources.add("over.xaml", nested_elements(9));
+    parse_with(&sources, at, &limits).expect("eight levels");
+    let errors = parse_with(&sources, over, &limits).expect_err("nine levels");
+    assert_eq!(
+        errors.iter().next().unwrap().message,
+        "elements are nested more than 8 deep"
+    );
+}
