@@ -42,6 +42,12 @@ const PROPERTY_ELEMENTS: &str = r#"<Border xmlns="https://artic.rs/ui">
 const NAMED_ARGUMENTS: &str = r#"<TextBlock xmlns="https://artic.rs/ui"
     Text="{Binding Path=Title, Mode=OneWay, FallbackValue='Untitled'}"/>"#;
 
+const PREFIXED_VIEW: &str = r#"<Border xmlns="https://artic.rs/ui" xmlns:ui="https://artic.rs/ui">
+    <ui:Border><ui:StackPanel>
+        <ui:TextBlock Text="One"/><ui:TextBlock Text="Two"/><ui:TextBlock Text="Three"/>
+    </ui:StackPanel></ui:Border>
+</Border>"#;
+
 /// Loads each view into a fresh tree.
 fn xaml_load(c: &mut Criterion) {
     let loader = Loader::new(namespaces()).expect("no duplicate types");
@@ -50,6 +56,7 @@ fn xaml_load(c: &mut Criterion) {
     let stack_panel = sources.add("stack_panel.xaml", STACK_PANEL);
     let properties = sources.add("properties.xaml", PROPERTY_ELEMENTS);
     let binding = sources.add("binding.xaml", NAMED_ARGUMENTS);
+    let prefixed = sources.add("prefixed.xaml", PREFIXED_VIEW);
 
     let mut tree = UiTree::new();
     let root = loader
@@ -114,12 +121,19 @@ fn xaml_load(c: &mut Criterion) {
         "`{Binding}` comes with #94"
     );
 
+    let mut tree = UiTree::new();
+    loader
+        .load(&mut tree, &sources, prefixed)
+        .expect("the inherited prefix resolves");
+    assert_eq!(tree.len(), 6);
+
     let mut group = c.benchmark_group("xaml_load");
     for (name, file) in [
         ("border", border),
         ("stack_panel", stack_panel),
         ("loader_values", loader_values),
         ("property_elements", properties),
+        ("inherited_prefix", prefixed),
     ] {
         group.bench_function(name, |b| {
             b.iter_batched(

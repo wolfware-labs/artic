@@ -6,7 +6,39 @@ use crate::infoset::{NamespaceDecl, XamlNamespace};
 use crate::namespaces::{ARTIC_UI, MARKUP};
 use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, Span};
 use artic_ident::{is_identifier, is_keyword, is_path_keyword, snake_case};
+use std::collections::HashMap;
 use std::ops::Range;
+
+/// The active bindings of each prefix. The empty key represents the default namespace.
+#[derive(Default)]
+pub(super) struct Scopes<'a> {
+    bindings: HashMap<&'a str, Vec<XamlNamespace>>,
+}
+
+impl<'a> Scopes<'a> {
+    pub(super) fn bind(&mut self, prefix: Option<&'a str>, namespace: XamlNamespace) {
+        self.bindings
+            .entry(prefix.unwrap_or_default())
+            .or_default()
+            .push(namespace);
+    }
+
+    pub(super) fn get(&self, prefix: Option<&str>) -> Option<&XamlNamespace> {
+        self.bindings.get(prefix.unwrap_or_default())?.last()
+    }
+
+    pub(super) fn close(&mut self, declarations: &[NamespaceDecl]) {
+        for declaration in declarations {
+            let prefix = declaration.prefix.as_deref().unwrap_or_default();
+            if let Some(stack) = self.bindings.get_mut(prefix) {
+                stack.pop();
+                if stack.is_empty() {
+                    self.bindings.remove(prefix);
+                }
+            }
+        }
+    }
+}
 
 /// A namespace URI artic rejects: why, and the artic URI it stands for, which its prefix binds so
 /// that its uses aren't reported again.

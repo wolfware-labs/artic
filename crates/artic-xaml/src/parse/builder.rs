@@ -1,5 +1,6 @@
 //! The builder that turns tokens into infoset nodes.
 
+use super::namespace::Scopes;
 use super::text::{Decoded, Kind, decode, normalize_line_endings};
 use super::whitespace::{self, Space};
 use super::{Fatal, FirstSet, markup, namespace, unresolved, unsupported};
@@ -11,10 +12,6 @@ use crate::namespaces::ARTIC_UI;
 use artic_diagnostics::{Diagnostic, Diagnostics, LineCol, SourceFile, SourceId, Span};
 use std::collections::{HashMap, HashSet};
 use xmlparser::{ElementEnd, StrSpan, Token, Tokenizer};
-
-/// A prefix bound by an `xmlns` attribute, `None` for the default namespace, and what it stands
-/// for.
-type Binding = (Option<String>, XamlNamespace);
 
 /// Text read inside an element and not yet added to it: CDATA and text chunks run together.
 struct PendingText {
@@ -36,8 +33,6 @@ struct Open {
     start: usize,
     /// The start tag's name, for "opened here" labels.
     tag_span: Span,
-    /// The prefixes this element's `xmlns` attributes bind.
-    scope: Vec<Binding>,
     /// How whitespace in its text is treated: its own `xml:space`, or its parent's.
     space: Space,
     /// Text and CDATA read since the last element boundary: the decoded text and its span.
@@ -80,6 +75,7 @@ pub(super) struct Builder<'a> {
     limits: Limits,
     diagnostics: Diagnostics,
     stack: Vec<Open>,
+    scopes: Scopes<'a>,
     root: Option<XamlNode>,
     start_tag: Option<StartTag<'a>>,
     /// The prefixes already reported as undeclared, `None` for the default namespace, so that each
@@ -95,6 +91,7 @@ impl<'a> Builder<'a> {
             limits,
             diagnostics: Diagnostics::new(),
             stack: Vec::new(),
+            scopes: Scopes::default(),
             root: None,
             start_tag: None,
             undeclared: HashSet::new(),
@@ -283,7 +280,7 @@ impl<'a> Builder<'a> {
         }
         let type_prefix = (!prefix.as_str().is_empty()).then(|| prefix.as_str().to_owned());
         let mut space = self.stack.last().map_or(Space::Default, |open| open.space);
-        let (scope, kind) = if let Some((owner, name)) = local.as_str().split_once('.') {
+        let kind = if let Some((owner, name)) = local.as_str().split_once('.') {
             for attribute in &attributes {
                 let name_span = self.span(name_start(attribute), attribute.local.end());
                 self.diagnostics.push(
@@ -297,27 +294,24 @@ impl<'a> Builder<'a> {
                 namespace: unresolved(),
                 span: self.span(tag_span.start, local.start() + owner.len()),
             };
-            self.resolve_type(&[], &mut owner_type);
+            self.resolve_type(&mut owner_type);
             let key = MemberKey::Attached {
                 owner: owner_type,
                 name: name.to_owned(),
             };
-            (
-                Vec::new(),
-                OpenKind::PropertyElement {
-                    key,
-                    value: Vec::new(),
-                },
-            )
+            OpenKind::PropertyElement {
+                key,
+                value: Vec::new(),
+            }
         } else {
-            let (scope, namespaces, attributes) = self.declarations(attributes);
+            let (namespaces, attributes) = self.declarations(attributes);
             let mut ty = TypeRef {
                 prefix: type_prefix,
                 name: local.as_str().to_owned(),
                 namespace: unresolved(),
                 span: tag_span,
             };
-            self.resolve_type(&scope, &mut ty);
+            self.resolve_type(&mut ty);
             let mut members = FirstSet::default();
             for attribute in attributes {
                 if (attribute.prefix.as_str(), attribute.local.as_str()) == ("xml", "space") {
@@ -326,24 +320,22 @@ impl<'a> Builder<'a> {
                     }
                     continue;
                 }
-                let Some(member) = self.member(&scope, attribute) else {
+                let Some(member) = self.member(attribute) else {
                     continue;
                 };
                 members.insert(member, &mut self.diagnostics);
             }
-            let kind = OpenKind::Object {
+            OpenKind::Object {
                 ty,
                 members,
                 namespaces,
                 content: Vec::new(),
-            };
-            (scope, kind)
+            }
         };
         self.stack.push(Open {
             tag: qualified(prefix, local),
             start,
             tag_span,
-            scope,
             space,
             pending_text: None,
             kind,
@@ -368,13 +360,11 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// Splits an object element's `xmlns` declarations from its other attributes, returning the
-    /// prefixes they bind, the declarations as written, and the other attributes.
+    /// Binds an object's namespace declarations and separates them from its other attributes.
     fn declarations(
         &mut self,
         attributes: Vec<Attribute<'a>>,
-    ) -> (Vec<Binding>, Vec<NamespaceDecl>, Vec<Attribute<'a>>) {
-        let mut scope = Vec::new();
+    ) -> (Vec<NamespaceDecl>, Vec<Attribute<'a>>) {
         let mut namespaces = Vec::new();
         let mut first_spans = HashMap::new();
         let mut others = Vec::new();
@@ -411,20 +401,18 @@ impl<'a> Builder<'a> {
             let namespace =
                 namespace::classify(prefix, &uri, self.file, span, &mut self.diagnostics);
             first_spans.insert(prefix, span);
-            let prefix = prefix.map(str::to_owned);
-            scope.push((prefix.clone(), namespace));
+            self.scopes.bind(prefix, namespace);
             namespaces.push(NamespaceDecl {
-                prefix,
+                prefix: prefix.map(str::to_owned),
                 uri: uri.text,
                 span,
             });
         }
-        (scope, namespaces, others)
+        (namespaces, others)
     }
 
-    /// Turns an attribute of an object element into a member, with `scope` the element's own
-    /// bindings. Returns `None` after recording why it can't be one.
-    fn member(&mut self, scope: &[Binding], attribute: Attribute<'a>) -> Option<Member> {
+    /// Reads one member from an object's attribute, or records why it can't be a member.
+    fn member(&mut self, attribute: Attribute<'a>) -> Option<Member> {
         let Attribute {
             prefix,
             local,
@@ -439,7 +427,7 @@ impl<'a> Builder<'a> {
                 self.limits.max_markup_depth(),
                 &mut self.diagnostics,
             )?;
-            self.resolve_node(scope, &mut node);
+            self.resolve_node(&mut node);
             node
         } else {
             XamlNode::value(decoded.text, self.span_of(value))
@@ -456,7 +444,7 @@ impl<'a> Builder<'a> {
                         name_span.start + prefix_len(prefix) + owner.len(),
                     ),
                 };
-                self.resolve_type(scope, &mut owner_type);
+                self.resolve_type(&mut owner_type);
                 MemberKey::Attached {
                     owner: owner_type,
                     name: property.to_owned(),
@@ -466,8 +454,7 @@ impl<'a> Builder<'a> {
             (prefix, name) => {
                 let prefix_span = self.span(name_span.start, name_span.start + prefix.len());
                 let is_markup = prefix != "xml"
-                    && self.resolve_prefix(scope, Some(prefix), prefix_span)?
-                        == XamlNamespace::Markup;
+                    && self.resolve_prefix(Some(prefix), prefix_span)? == XamlNamespace::Markup;
                 if !is_markup {
                     self.diagnostics.push(
                         Diagnostic::error(name_span, format!("`{prefix}:{name}` names no property")).with_help(format!(
@@ -505,7 +492,7 @@ impl<'a> Builder<'a> {
     }
 
     /// Resolves the namespaces of the markup extensions in `node`.
-    fn resolve_node(&mut self, scope: &[Binding], node: &mut XamlNode) {
+    fn resolve_node(&mut self, node: &mut XamlNode) {
         if let XamlNode::MarkupExtension {
             ty,
             positional,
@@ -513,24 +500,23 @@ impl<'a> Builder<'a> {
             ..
         } = node
         {
-            self.resolve_type(scope, ty);
+            self.resolve_type(ty);
             for argument in positional
                 .iter_mut()
                 .chain(named.iter_mut().flat_map(|member| member.value.iter_mut()))
             {
-                self.resolve_node(scope, argument);
+                self.resolve_node(argument);
             }
         }
     }
 
-    /// Sets the namespace of `ty` to what its prefix stands for, looking in `scope` first, then in
-    /// the open elements from the innermost out, and reports it if artic doesn't support that type.
-    fn resolve_type(&mut self, scope: &[Binding], ty: &mut TypeRef) {
+    /// Resolves the type in the current scope and reports it if artic doesn't support it.
+    fn resolve_type(&mut self, ty: &mut TypeRef) {
         let span = match &ty.prefix {
             Some(prefix) => self.span(ty.span.start, ty.span.start + prefix.len()),
             None => ty.span,
         };
-        if let Some(namespace) = self.resolve_prefix(scope, ty.prefix.as_deref(), span) {
+        if let Some(namespace) = self.resolve_prefix(ty.prefix.as_deref(), span) {
             ty.namespace = namespace;
         }
         if let Some(problem) = unsupported::type_problem(ty) {
@@ -539,17 +525,8 @@ impl<'a> Builder<'a> {
     }
 
     /// What `prefix` stands for, or `None` after reporting, once per prefix, that it's undeclared.
-    fn resolve_prefix(
-        &mut self,
-        scope: &[Binding],
-        prefix: Option<&str>,
-        span: Span,
-    ) -> Option<XamlNamespace> {
-        let bound = scope
-            .iter()
-            .chain(self.stack.iter().rev().flat_map(|open| open.scope.iter()))
-            .find(|(bound, _)| bound.as_deref() == prefix)
-            .map(|(_, namespace)| namespace.clone());
+    fn resolve_prefix(&mut self, prefix: Option<&str>, span: Span) -> Option<XamlNamespace> {
+        let bound = self.scopes.get(prefix).cloned();
         if bound.is_none() && self.undeclared.insert(prefix.map(str::to_owned)) {
             let diagnostic = match prefix {
                 Some(prefix) => Diagnostic::error(span, format!("prefix `{prefix}` is not declared")).with_help(format!(
@@ -596,6 +573,7 @@ impl<'a> Builder<'a> {
                 namespaces,
                 mut content,
             } => {
+                self.scopes.close(&namespaces);
                 if open.space == Space::Default {
                     whitespace::normalize(&mut content);
                 }
