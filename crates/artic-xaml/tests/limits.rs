@@ -1,5 +1,6 @@
 use artic_diagnostics::{SourceMap, Span};
 use artic_xaml::{Limits, parse, parse_with};
+use std::time::{Duration, Instant};
 
 fn padded_root(size: usize) -> String {
     let root = r#"<Root xmlns="urn:ui"/>"#;
@@ -261,4 +262,56 @@ fn the_attribute_limit_fires_before_later_errors() {
         errors.iter().next().unwrap().message,
         "this element has more than 4 attributes"
     );
+}
+
+fn refused_in_time(source: String) -> Vec<(String, Span)> {
+    let handle = std::thread::Builder::new()
+        .stack_size(1 << 20)
+        .spawn(move || {
+            let mut sources = SourceMap::new();
+            let file = sources.add("view.xaml", source);
+            let started = Instant::now();
+            let result = parse(&sources, file).map(|_| ());
+            let elapsed = started.elapsed();
+            assert!(elapsed < Duration::from_secs(2), "took {elapsed:?}");
+            let errors = result.expect_err("a limit refuses the file");
+            errors
+                .iter()
+                .map(|error| (error.message.clone(), error.span))
+                .collect()
+        })
+        .unwrap();
+    handle.join().unwrap()
+}
+
+// A file of 100,000 nested elements is refused at the 65th level within two seconds.
+#[test]
+fn a_hundred_thousand_nested_elements_are_refused_in_time() {
+    let source = format!(
+        r#"<A xmlns="urn:ui">{}{}</A>"#,
+        "<A>".repeat(99_999),
+        "</A>".repeat(99_999)
+    );
+    let (start, _) = source.match_indices("<A").nth(64).unwrap();
+    let errors = refused_in_time(source);
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].0, "elements are nested more than 64 deep");
+    assert_eq!((errors[0].1.start, errors[0].1.end), (start + 1, start + 2));
+}
+
+// A file of 100,000 attributes on one element is refused at the 257th within two seconds.
+#[test]
+fn a_hundred_thousand_attributes_are_refused_in_time() {
+    use std::fmt::Write;
+    let name = "ElementWithAllAttrs";
+    let mut source = format!(r#"<{name} xmlns="urn:ui""#);
+    for i in 0..100_000 {
+        write!(source, r#" a{i}="""#).unwrap();
+    }
+    source.push_str("/>");
+    assert_eq!(source.len(), 988_927);
+    let errors = refused_in_time(source);
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].0, "this element has more than 256 attributes");
+    assert_eq!((errors[0].1.start, errors[0].1.end), (1, 1 + name.len()));
 }
