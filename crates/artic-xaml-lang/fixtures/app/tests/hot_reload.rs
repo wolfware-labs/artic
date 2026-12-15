@@ -1751,6 +1751,152 @@ impl<F: FnOnce(Box<dyn AppHandler>)> Host for Scripted<F> {
     }
 }
 
+/// A check made in the runner's hook after hot reload has handled the host call.
+type Visit = Box<dyn FnOnce(&mut UiTree, Handle<FixtureApp>)>;
+
+struct OverlayApp {
+    app: Box<dyn AppHandler>,
+    visit: Rc<RefCell<Option<Visit>>>,
+    views: PathBuf,
+}
+
+impl OverlayApp {
+    fn save(&self, name: &str, content: &str) {
+        std::fs::write(self.views.join(name), content).expect("a fixture view");
+        report_due(reported_path(&self.views, name));
+    }
+
+    fn inspect<T: 'static>(
+        &mut self,
+        check: impl FnOnce(&mut UiTree, Handle<FixtureApp>) -> T + 'static,
+    ) -> T {
+        let result = Rc::new(RefCell::new(None));
+        let checked = Rc::clone(&result);
+        *self.visit.borrow_mut() = Some(Box::new(move |tree, app| {
+            checked.replace(Some(check(tree, app)));
+        }));
+        self.app.woken(&mut Idle);
+        result.take().expect("the hook checked the tree")
+    }
+}
+
+/// Drives the real reload hook through a windowless host. Saving restart.xaml restarts the service in its callback.
+fn run_overlay_app(script: impl FnOnce(&mut OverlayApp) + 'static) {
+    let _turn = wake_turn();
+    let (_root, views) = folder(&[
+        ("app.xaml", app("Hello")),
+        ("card.xaml", plain()),
+        ("restart.xaml", plain()),
+    ]);
+    let watched = views.clone();
+    HotReload::start(namespaces(), Some(&views), move |_, reload| {
+        if reload.file.ends_with("restart.xaml") {
+            start(&watched);
+        }
+    });
+    let mut tree = UiTree::new();
+    let fixture = FixtureApp::create(&mut tree);
+    let mut runner = artic_platform::Runner::new(
+        tree,
+        Blank,
+        Box::new(artic_test::text::engine()),
+        fixture.id(),
+    );
+    artic::xaml::testing::register(&mut runner);
+    let visit = Rc::new(RefCell::new(None::<Visit>));
+    let pending = Rc::clone(&visit);
+    runner.hooks().after_drain(move |tree| {
+        if let Some(check) = pending.take() {
+            check(tree, fixture);
+        }
+    });
+    let host = Scripted {
+        script: move |app| script(&mut OverlayApp { app, visit, views }),
+    };
+    host.run(runner).unwrap();
+}
+
+fn surface_alerts(tree: &UiTree, app: Handle<FixtureApp>) -> Vec<(NodeId, Option<String>)> {
+    tree.children(TreeKind::Logical, app.id())
+        .map(|id| (id, artic::xaml::testing::overlay_text(tree, id)))
+        .collect()
+}
+
+// A bad save keeps the displayed view and all of its nodes. The next good save removes the alert.
+#[test]
+fn overlay_keeps_the_view_until_the_next_good_save() {
+    run_overlay_app(|running| {
+        let before = running.inspect(|tree, app| tree.subtree(app.id()));
+        running.save("app.xaml", "<");
+        running.inspect(move |tree, app| {
+            assert!(before.iter().all(|id| tree.contains(*id)));
+            assert_eq!(greeting(tree, app), "Hello");
+            let alerts = surface_alerts(tree, app);
+            assert_eq!(alerts.len(), 1);
+            let text = alerts[0].1.as_deref().expect("the failure is visible");
+            assert_eq!(text, failing().join("\n"));
+            assert!(text.contains("app.xaml:") && text.contains("error:"));
+        });
+        running.save("app.xaml", &app("Fixed"));
+        running.inspect(|tree, app| {
+            assert_eq!(greeting(tree, app), "Fixed");
+            assert!(surface_alerts(tree, app)[0].1.is_none());
+        });
+    });
+}
+
+// A replacement application surface shows the other file's failure until that file is fixed.
+#[test]
+fn overlay_tracks_multiple_files_across_an_application_swap() {
+    run_overlay_app(|running| {
+        running.save("card.xaml", "<");
+        running.save("app.xaml", "<");
+        let old = running.inspect(|tree, app| {
+            let alerts = surface_alerts(tree, app);
+            let text = alerts[0].1.as_ref().expect("two failed files");
+            assert!(text.contains("app.xaml:") && text.contains("card.xaml:"));
+            alerts[0].0
+        });
+        running.save("app.xaml", &app("New"));
+        running.inspect(move |tree, app| {
+            let alerts = surface_alerts(tree, app);
+            assert_ne!(alerts[0].0, old);
+            let text = alerts[0].1.as_ref().expect("card is still broken");
+            assert!(text.contains("card.xaml:") && !text.contains("app.xaml:"));
+        });
+        running.save("card.xaml", &plain());
+        running.inspect(|tree, app| assert!(surface_alerts(tree, app)[0].1.is_none()));
+    });
+}
+
+// A new window gets the current alert, and a service restart in on_reload clears both windows.
+#[test]
+fn overlay_reaches_new_surfaces_and_clears_on_restart() {
+    run_overlay_app(|running| {
+        running.save("card.xaml", "<");
+        running.inspect(|tree, app| {
+            assert!(surface_alerts(tree, app)[0].1.is_some());
+            let extra = artic::element::Surface::new().build(tree).id();
+            artic::element::Children::add(tree, app.id(), extra);
+        });
+        running.inspect(|tree, app| {
+            let alerts = surface_alerts(tree, app);
+            assert_eq!(alerts.len(), 2);
+            assert!(alerts[0].1.is_some());
+            assert_eq!(alerts[0].1, alerts[1].1);
+        });
+        running.save("restart.xaml", &plain());
+        running.inspect(|tree, app| {
+            assert!(failing().is_empty());
+            assert!(
+                surface_alerts(tree, app)
+                    .iter()
+                    .all(|(_, text)| text.is_none())
+            );
+        });
+    });
+}
+
 /// An app whose build closure calls `build`, then makes an application its root.
 fn app_building(build: impl FnOnce(&mut UiTree) + 'static) -> artic::App {
     artic::App::new(move |tree| {

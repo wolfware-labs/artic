@@ -134,9 +134,25 @@ pub(super) fn start(
 /// or with none when none does, since every runner's hook clears the record of the start.
 pub(crate) fn register<R: Renderer>(runner: &mut Runner<R>, build: BuildGuard) {
     let owner = build.into_owner();
+    let application = runner.application();
+    let mut overlay = overlay::Overlay::default();
     runner.hooks().after_drain(move |tree| {
         let _ = &owner;
         reload_due(tree);
+        let update = SERVICE.with(|service| {
+            let service = service.borrow();
+            let revision = service.as_ref().map(|s| (s.id, s.revision));
+            if overlay.is_current(tree, revision) {
+                return None;
+            }
+            let lines = service
+                .as_ref()
+                .map_or_else(String::new, |s| s.overlay_lines().join("\n"));
+            Some((lines, revision))
+        });
+        if let Some((lines, revision)) = update {
+            overlay.sync(tree, application, &lines, revision);
+        }
         STARTED.set(false);
     });
 }

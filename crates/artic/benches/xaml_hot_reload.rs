@@ -235,6 +235,64 @@ fn reload(c: &mut Criterion) {
     });
 }
 
+/// Saves and settles the card with a failure record and a real surface to display it on.
+fn overlay(c: &mut Criterion) {
+    let (folder, card) = card_folder(BORDER);
+    testing::start(namespaces(), Some(folder.path()), |_, _| {});
+    let mut tree = UiTree::new();
+    let window = artic::element::Surface::new().build(&mut tree);
+    let app = Application::new().surfaces([window]).build(&mut tree);
+    let mut runner = Runner::new(
+        tree,
+        Blank,
+        Box::new(artic_text::Engine::without_fonts()),
+        app.id(),
+    );
+    testing::register(&mut runner);
+    runner.started(&mut Idle, Waker::new(|| {}));
+    let attributes: String = (0..24)
+        .map(|index| format!(" Unknown{index}=\"1\""))
+        .collect();
+    let bad = format!("<Border xmlns=\"https://artic.rs/ui\"{attributes}/>");
+    let save = |runner: &mut Runner<Blank>, content: &str| {
+        std::fs::write(&card, content).expect("the card was saved");
+        report_due(card.clone());
+        runner.woken(&mut Idle);
+    };
+    save(&mut runner, &bad);
+    assert_eq!(
+        testing::failing().last().map(String::as_str),
+        Some("and 4 more problems")
+    );
+    save(&mut runner, BORDER);
+    assert!(testing::failing().is_empty());
+
+    let mut group = c.benchmark_group("xaml_hot_reload");
+    group.bench_function("reload_failed", |b| {
+        b.iter_custom(|iterations| {
+            let mut duration = Duration::ZERO;
+            for _ in 0..iterations {
+                save(&mut runner, BORDER);
+                let start = Instant::now();
+                save(&mut runner, &bad);
+                duration += start.elapsed();
+            }
+            duration
+        });
+    });
+    group.bench_function("reload_fixed", |b| {
+        b.iter(|| {
+            save(&mut runner, &bad);
+            save(&mut runner, BORDER);
+        });
+    });
+    save(&mut runner, &bad);
+    group.bench_function("idle_settle_overlay", |b| {
+        b.iter(|| runner.woken(&mut Idle));
+    });
+    group.finish();
+}
+
 /// A reload of the card sent twice before the settle, which loads it once.
 fn reload_reported_twice(c: &mut Criterion) {
     let (root, card) = card_folder(BORDER);
@@ -524,6 +582,7 @@ criterion_group!(
     benches,
     idle_settle,
     reload,
+    overlay,
     reload_reported_twice,
     reload_rescanned,
     rewatch,
