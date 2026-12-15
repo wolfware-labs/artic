@@ -73,6 +73,24 @@ fn load(c: &mut Criterion) {
     check_values(tree.get_as::<Border>(loaded.root).expect("a border"));
 
     let mut group = c.benchmark_group("load");
+    let errors = loader
+        .load(&mut UiTree::new(), &sources, login)
+        .expect_err("a code type requires a typed load");
+    assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors.iter().next().unwrap().message,
+        format!(
+            "this view names the code type `{}`, which this load doesn't build",
+            LoginView::TYPE_INFO.rust_path
+        )
+    );
+    group.bench_function("code_type_not_expected", |b| {
+        b.iter_batched(
+            UiTree::new,
+            |mut tree| black_box(loader.load(&mut tree, &sources, black_box(login))).unwrap_err(),
+            BatchSize::SmallInput,
+        );
+    });
     group.bench_function("code_type", |b| {
         bench_build(b, |tree| {
             loader
