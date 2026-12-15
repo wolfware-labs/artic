@@ -1,7 +1,9 @@
 use super::serialize_with;
 use artic_core::Object;
-use artic_core::property::PropertyVisitor;
-use artic_core::tree::{TreeKind, UiTree};
+use artic_core::property::{
+    Affects, AttachedKey, Inheritance, Property, PropertyKey, PropertyVisitor,
+};
+use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_registry::{TypeInfo, is_a};
 use pretty_assertions::assert_eq;
 
@@ -103,4 +105,109 @@ fn rejects_stale_root() {
     let root = tree.alloc(Box::new(TestNode::<0>));
     tree.free(root);
     let _ = crate::serialize_tree(&tree, root, []);
+}
+
+static ZOOM: AttachedKey<f32> =
+    AttachedKey::new("Zoom", Affects::LAYOUT, Inheritance::Replace, || 1.0);
+static TITLE: PropertyKey<String> = PropertyKey::new("Title", Affects::LAYOUT, Inheritance::None);
+static ROW: AttachedKey<i32> = AttachedKey::new("Row", Affects::LAYOUT, Inheritance::None, || 0);
+
+#[derive(Debug)]
+struct Panel {
+    zoom: Property<f32>,
+    title: Property<String>,
+}
+
+impl Object for Panel {
+    fn visit_properties(&self, visitor: &mut PropertyVisitor<'_>) {
+        visitor.visit(&self.zoom);
+        visitor.visit(&self.title);
+    }
+}
+
+// Fields print above Default in declaration order, even when their values equal the default.
+#[test]
+fn prints_field_sources_and_sorts_attached_values() {
+    for reverse in [false, true] {
+        let mut tree = UiTree::new();
+        let root = tree.alloc(Box::new(TestNode::<0>));
+        let title = Property::new(&TITLE, String::new());
+        let leaf = tree.alloc(Box::new(Panel {
+            zoom: Property::new(ZOOM.key(), 1.0),
+            title,
+        }));
+        tree.link_both(root, None, leaf).unwrap();
+        let render = |tree: &UiTree| serialize_with(&[&A], tree, root, []);
+        assert_eq!(render(&tree), "A widgets::A\n  ? ?\n");
+        if reverse {
+            tree.attached_property(root, &ROW).set(4);
+            let _ = tree.attached_property(root, &ZOOM);
+        } else {
+            let _ = tree.attached_property(root, &ZOOM);
+            tree.attached_property(root, &ROW).set(4);
+        }
+        title.set(String::new());
+        assert_eq!(
+            render(&tree),
+            concat!(
+                "A widgets::A\n",
+                "  Row = 4 (Local, attached)\n",
+                "  Zoom = 1.0 (Default, attached)\n",
+                "  ? ?\n",
+                "    Zoom = 1.0 (Inherited)\n",
+                "    Title = \"\" (Local)\n",
+            )
+        );
+        tree.attached_property(root, &ZOOM).set(2.5);
+        assert!(render(&tree).contains("    Zoom = 2.5 (Inherited)\n"));
+    }
+}
+
+static TARGET: PropertyKey<NodeId> = PropertyKey::new("Target", Affects::LAYOUT, Inheritance::None);
+static OPTIONAL: PropertyKey<Option<NodeId>> =
+    PropertyKey::new("Optional", Affects::LAYOUT, Inheritance::None);
+
+#[derive(Debug)]
+struct Reference {
+    target: Property<NodeId>,
+    optional: Property<Option<NodeId>>,
+}
+
+impl Object for Reference {
+    fn visit_properties(&self, visitor: &mut PropertyVisitor<'_>) {
+        visitor.visit(&self.target);
+        visitor.visit(&self.optional);
+    }
+}
+
+// Node references distinguish paths inside the subtree, outside targets, and absent values.
+#[test]
+fn prints_node_references_by_label() {
+    let mut tree = UiTree::new();
+    let outside = tree.alloc(Box::new(TestNode::<0>));
+    let target = Property::new(&TARGET, outside);
+    let optional = Property::new(&OPTIONAL, None);
+    let root = tree.alloc(Box::new(Reference { target, optional }));
+    let visual = tree.alloc(Box::new(TestNode::<2>));
+    tree.add_child(TreeKind::Visual, root, visual);
+    for (node, expected) in [(root, "/?"), (visual, "/?/~C[0]"), (outside, "outside")] {
+        target.set(node);
+        optional.set(Some(node));
+        let text = serialize_with(&[&C], &tree, root, []);
+        assert_eq!(
+            text,
+            format!(
+                concat!(
+                    "? ?\n",
+                    "  Target = {0} (Local)\n",
+                    "  Optional = Some({0}) (Local)\n",
+                    "  visual: /?/~C[0]\n",
+                    "  ~C widgets::C\n"
+                ),
+                expected
+            )
+        );
+    }
+    optional.set(None);
+    assert!(serialize_with(&[&C], &tree, root, []).contains("  Optional = None (Local)\n"));
 }

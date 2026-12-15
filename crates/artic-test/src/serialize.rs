@@ -1,14 +1,58 @@
 use artic_core::Object;
+use artic_core::property::{Precedence, PropertyView};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_registry::{TypeInfo, UI_TYPES};
 use std::collections::HashMap;
 use std::fmt::Write;
 
-/// Prints a subtree in traversal order, with its registered types and the supplied node names.
+/// Prints a subtree for comparison with another tree from the same build. The format may change
+/// in any release.
+///
+/// Each header shows the registered type name, Rust path and sorted, escaped names supplied for
+/// that node. An unregistered type prints `?`; several matching registrations print their names
+/// and paths sorted and joined with `|`. Logical children print first, in order, then visual
+/// children with no logical parent, marked with `~`. Indentation is two spaces per level.
+/// A `visual:` line lists visual children when their order or membership differs. Names supplied
+/// for nodes outside the subtree appear together at the end.
+///
+/// Fields print in visitor order when their effective source is above
+/// [`Precedence::Default`]. A field that inherits from an ancestor prints as `(Inherited)`
+/// even when the ancestor holds the default value. Attached values print at every source,
+/// sorted by the whole line. Attached keys with the same name do not identify their owner.
+///
+/// A [`NodeId`] value prints the target's path, such as `/Panel/Label[1]` or
+/// `/Panel/~Part[0]`, or `outside` for a target outside the subtree. An `Option<NodeId>`
+/// keeps its `Some(...)` or `None`. Other values use their ordinary [`Debug`](std::fmt::Debug)
+/// output, including line breaks, nested node IDs and any ordering the type chooses.
+///
+/// The tree walk uses an explicit stack. Indentation and stored paths grow with depth, and
+/// reading an inherited value follows its chain of sources.
 ///
 /// # Panics
 ///
-/// Panics if `root` is stale.
+/// Panics if `root` is stale or a property read during the walk has been disposed.
+///
+/// # Examples
+///
+/// ```
+/// use artic_core::Object;
+/// use artic_core::property::PropertyVisitor;
+/// use artic_core::tree::UiTree;
+/// use artic_registry::{TypeInfo, is_a, register_type};
+/// use artic_test::serialize_tree;
+///
+/// #[derive(Debug)]
+/// struct Dial;
+/// impl Object for Dial {
+///     fn visit_properties(&self, _: &mut PropertyVisitor<'_>) {}
+/// }
+/// static DIAL: TypeInfo = TypeInfo::node("Dial", "widgets::Dial", is_a::<Dial>);
+/// register_type!(DIAL);
+///
+/// let mut tree = UiTree::new();
+/// let root = tree.alloc(Box::new(Dial));
+/// assert_eq!(serialize_tree(&tree, root, [("volume", root)]), "Dial widgets::Dial #volume\n");
+/// ```
 #[must_use]
 pub fn serialize_tree<'a>(
     tree: &UiTree,
@@ -103,6 +147,41 @@ fn labels(types: &[&TypeInfo], tree: &UiTree, root: NodeId) -> Walk {
     walk
 }
 
+fn write_properties(out: &mut String, tree: &UiTree, entry: &Entry, walk: &Walk, indent: &str) {
+    let mut attached = Vec::new();
+    tree.visit_properties(entry.id, |view| {
+        let source = view.source();
+        if view.is_attached() || source > Precedence::Default {
+            let mut line = format!("{indent}  {} = ", view.name());
+            write_value(&mut line, view, walk);
+            if view.is_attached() {
+                writeln!(line, " ({source:?}, attached)").unwrap();
+                attached.push(line);
+            } else {
+                writeln!(line, " ({source:?})").unwrap();
+                out.push_str(&line);
+            }
+        }
+    });
+    attached.sort_unstable();
+    for line in attached {
+        out.push_str(&line);
+    }
+}
+
+fn write_value(out: &mut String, view: PropertyView<'_>, walk: &Walk) {
+    if let Some(id) = view.value::<NodeId>() {
+        out.push_str(walk.label(id));
+    } else if let Some(optional) = view.value::<Option<NodeId>>() {
+        match optional {
+            Some(id) => write!(out, "Some({})", walk.label(id)).unwrap(),
+            None => out.push_str("None"),
+        }
+    } else {
+        view.with_value(|value| write!(out, "{value:?}").unwrap());
+    }
+}
+
 fn serialize_with<'a>(
     types: &[&TypeInfo],
     tree: &UiTree,
@@ -130,6 +209,7 @@ fn serialize_with<'a>(
             }
         }
         out.push('\n');
+        write_properties(&mut out, tree, entry, &walk, &indent);
         let visual = || tree.children(TreeKind::Visual, entry.id);
         if !visual().eq(tree.children(TreeKind::Logical, entry.id)) {
             write!(out, "{indent}  visual:").unwrap();
