@@ -8,6 +8,7 @@ use artic_xaml_conformance::{APP_VIEWS, Built, CASES, Case, Compiled};
 use similar::TextDiff;
 use std::collections::HashSet;
 
+/// Pairs a fixture app view's source with its compiled builder.
 macro_rules! app_view {
     ($file:literal, $build:expr) => {
         Case {
@@ -19,6 +20,7 @@ macro_rules! app_view {
     };
 }
 
+/// The views that the fixture app builds with its own code types and named handles.
 const APP: &[Case] = &[
     app_view!("app.xaml", |tree| Built {
         root: FixtureApp::create(tree).id(),
@@ -56,6 +58,7 @@ const APP: &[Case] = &[
     }),
 ];
 
+/// Lists each parser or compiler fixture that must build through both back ends.
 const RESOLVES: &[&str] = &[
     "artic-xaml/tests/fixtures/valid/attribute/normalized_value.xaml",
     "artic-xaml/tests/fixtures/valid/text/entities_and_cdata.xaml",
@@ -72,10 +75,12 @@ const RESOLVES: &[&str] = &[
 /// The loader diagnostic that identifies an unlinked code type.
 const UNREGISTERED_TYPE: &str = "isn't a registered type";
 
+/// The reason a fixture that names an unlinked code type needs an exception.
 const FOREIGN_CODE_TYPE: &str = concat!(
     "names a code type no linked crate declares; ",
     "code types are compared through the fixture app's rows"
 );
+/// Lists each fixture with an unlinked code type and the reason it needs an exception.
 const SKIPS: &[(&str, &str)] = &[
     (
         "artic-xaml/tests/fixtures/valid/directives/all.xaml",
@@ -95,6 +100,7 @@ const SKIPS: &[(&str, &str)] = &[
     ),
 ];
 
+/// Reports all fixture mismatches together with their count.
 fn assert_matches(problems: Vec<String>) {
     assert!(
         problems.is_empty(),

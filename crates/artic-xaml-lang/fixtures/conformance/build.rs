@@ -13,10 +13,12 @@ use std::{env, fs, io};
 /// The extension shared by every fixture directory walk.
 const XAML: Extension = Extension::new(Xaml::EXTENSION);
 
+/// Generates the fixture table or reports the compilation error.
 fn main() {
     generate().unwrap_or_else(|error| error.exit());
 }
 
+/// Attaches the path to an I/O error.
 fn at<T>(path: &Path, result: io::Result<T>) -> Result<T, CompileError> {
     result.map_err(|error| CompileError::Io {
         path: path.to_owned(),
@@ -38,6 +40,7 @@ fn compiled_view(
     let target = cases.join(format!("{index}.rs"));
     at(&target, fs::write(&target, rust))?;
     let _ = writeln!(modules, "mod case_{index} {{ include!({target:?});");
+    modules.push_str("/// Builds the compiled fixture and collects its named handles.\n");
     modules.push_str("pub fn built(tree: &mut UiTree) -> super::Built {\n");
     modules.push_str("let view = build(tree);\n");
     modules.push_str("super::Built { root: view.root.id(), names: vec![\n");
@@ -64,6 +67,7 @@ fn name(crates: &Path, path: &Path) -> String {
         .join("/")
 }
 
+/// Writes the generated comparison cases and fixture app view names.
 fn generate() -> Result<(), CompileError> {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()

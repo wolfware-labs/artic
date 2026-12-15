@@ -288,7 +288,7 @@ fn code_type_builds_from_its_view() {
 
 // The loader sets the root code type, its values, and the named handles of the login view.
 #[test]
-fn loaded_login_matches_the_compiled_one() {
+fn loaded_login_builds_its_code_type() {
     let loader = Loader::new(namespaces()).expect("no duplicate types");
     let mut sources = SourceMap::new();
     let file = sources.add("login.xaml", include_str!("../src/views/login.xaml"));

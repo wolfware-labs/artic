@@ -16,8 +16,11 @@ pub struct Built {
 /// What the compiler produced for a fixture.
 #[derive(Debug)]
 pub enum Compiled {
+    /// The included compiled view constructs its root and named handles.
     Built(fn(&mut UiTree) -> Built),
+    /// The view compiled with a code type whose Rust lives outside this crate.
     CodeType,
+    /// The compiler's rendered diagnostics for this input.
     Refused(&'static str),
 }
 
