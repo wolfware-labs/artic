@@ -218,12 +218,26 @@ jobs:
       # compiler output under instrumentation, still leaves a report. lavapipe lets the goldens run,
       # so the renderer's draw paths count as covered.
       - name: Measure
-        run: cargo llvm-cov --locked --workspace --ignore-run-fail --lcov --output-path lcov.info
+        run: cargo llvm-cov --locked --workspace --ignore-run-fail --no-report
         timeout-minutes: 30
+      - name: Report, lcov
+        run: cargo llvm-cov report --locked --lcov --output-path lcov.info
+      # Reuses the profile data the measure step already collected; the GitHub code coverage API
+      # wants Cobertura, which cargo-llvm-cov emits natively alongside lcov.
+      - name: Report, cobertura
+        run: cargo llvm-cov report --locked --cobertura --output-path cobertura.xml
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lcov
           path: lcov.info
+      # A pull request from a fork can't get the uploader's token (below), so its report is never
+      # read; skip the upload rather than leave an artifact nothing downloads.
+      - name: Upload coverage artifact
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-report-rust
+          path: cobertura.xml
 
   # Uploading takes the job's OIDC token, so there's no Codecov token to store. It's a job of its
   # own so that the token is never reachable while the workspace's build scripts and tests run, and
@@ -249,6 +263,28 @@ jobs:
           files: lcov.info
           use_oidc: true
           fail_ci_if_error: false
+
+  # Uploading takes the job's token, so it runs in a job of its own, separate from the workspace's
+  # build scripts and tests; every action it runs is pinned by commit. A pull request from a fork
+  # can't get a token with code-quality: write, so the artifact above is never produced for one.
+  upload-coverage-rust:
+    name: Upload coverage (Rust)
+    needs: coverage
+    if: ${{ !cancelled() && needs.coverage.result == 'success' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      code-quality: write
+    steps:
+      - name: Download coverage artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-report-rust
+      - uses: actions/upload-code-coverage@2b21a77928be8d5168c2b9581a67f2adbebacc52 # v1.4.4
+        with:
+          file: cobertura.xml
+          language: Rust
+          label: code-coverage-agent
 
   # Every bench target in the workspace (`--bench '*'`, so a new bench needs no edit here) runs
   # once, in criterion's test mode. It times nothing: the job fails on a bench's own check or a
