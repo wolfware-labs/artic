@@ -1,6 +1,6 @@
 name: Feature request
 description: Suggest a change or an addition to artic.
-labels: ["type:feature", "needs-triage"]
+labels: ["kind/feature", "needs-triage"]
 body:
   - type: textarea
     id: problem
