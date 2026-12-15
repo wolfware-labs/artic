@@ -1,0 +1,16 @@
+---
+source: crates/artic-controls/tests/serialize.rs
+expression: "card(&mut UiTree::new())"
+---
+Border artic_controls::border::Border
+  Padding = Thickness { left: 8.0, top: 8.0, right: 8.0, bottom: 8.0 } (Local)
+  Margin = Thickness { left: 4.0, top: 4.0, right: 4.0, bottom: 4.0 } (Local)
+  StackPanel artic_controls::stack_panel::StackPanel #list
+    Spacing = 6.0 (Local)
+    FontSize = 20.0 (Local, attached)
+    TextBlock artic_controls::text_block::TextBlock #title
+      Text = "Welcome" (Local)
+      FontSize = 18.0 (Local)
+    TextBlock artic_controls::text_block::TextBlock
+      Text = "Hello" (Local)
+      FontSize = 20.0 (Inherited)

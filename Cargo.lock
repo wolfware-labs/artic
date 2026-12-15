@@ -262,6 +262,7 @@ dependencies = [
  "artic-view",
  "artic-view-loader",
  "criterion",
+ "insta",
  "pretty_assertions",
  "proptest",
 ]
