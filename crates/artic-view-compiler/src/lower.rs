@@ -5,7 +5,7 @@ use crate::CratePaths;
 use artic_diagnostics::{Diagnostic, Diagnostics, Span};
 use artic_ident::{attached_setter, is_path_keyword};
 use artic_registry::{ContentInfo, ContentMethod, PropertyRef, RustExpr, TypeInfo, WriteLiteral};
-use artic_view::document::{Text, TypeUse};
+use artic_view::document::{Text, TypeUse, Value};
 use artic_view::{
     CheckedAttached, CheckedContent, CheckedElement, CheckedName, CheckedView, FieldVisibility,
     conversion_error,
@@ -321,7 +321,8 @@ impl Lower<'_> {
 
     /// The setter for `property` of `info`, set to `value`, or `None` after reporting a value that
     /// can't be written.
-    fn setter(&mut self, info: &TypeInfo, property: PropertyRef, value: &Text) -> Option<Setter> {
+    fn setter(&mut self, info: &TypeInfo, property: PropertyRef, value: &Value) -> Option<Setter> {
+        let Value::Text(value) = value;
         if let Some(group) = property.group {
             self.import_group(info, group, value.span);
         }
@@ -395,11 +396,12 @@ impl Lower<'_> {
     fn attached(&mut self, attached: &CheckedAttached) -> Option<AttachedCall> {
         let info = attached.info;
         let owner = self.type_path(&attached.owner);
+        let Value::Text(text) = &attached.value;
         let value = self.literal(
             &attached.qualified_name(),
             info.value_type,
             info.literal,
-            &attached.value,
+            text,
         )?;
         let setter = syn::parse_str(&attached_setter(info.name))
             .expect("an attached property's setter is an identifier");

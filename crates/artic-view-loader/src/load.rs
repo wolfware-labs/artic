@@ -7,7 +7,7 @@ use artic_core::property::Precedence;
 use artic_core::tree::{NodeId, UiTree};
 use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap};
 use artic_registry::{ContentInfo, FromView, PropertyAccess, Registry, TypeInfo, ViewError};
-use artic_view::document::Text;
+use artic_view::document::{Text, Value};
 use artic_view::{
     CheckedContent, CheckedElement, CheckedName, CheckedView, Language, conversion_error,
 };
@@ -427,8 +427,8 @@ impl Build<'_> {
         owner: &'static TypeInfo,
         children: &[usize],
     ) {
-        for (property, text) in &element.properties {
-            self.set(node, property.info.name, property.info.access, text);
+        for (property, value) in &element.properties {
+            self.set(node, property.info.name, property.info.access, value);
         }
         for &child in children {
             self.add_child(view, owner, node, child);
@@ -443,15 +443,16 @@ impl Build<'_> {
         }
     }
 
-    /// Sets the property `name` of `node` from `text` through `access`, reporting a value its type
+    /// Sets the property `name` of `node` from `value` through `access`, reporting a value its type
     /// refuses.
     fn set(
         &mut self,
         node: NodeId,
         name: &str,
         access: Option<&'static PropertyAccess>,
-        text: &Text,
+        value: &Value,
     ) {
+        let Value::Text(text) = value;
         let Some(access) = access else {
             self.diagnostics.push(
                 Diagnostic::error(text.span, format!("`{name}` can't be set at run time"))
