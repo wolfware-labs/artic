@@ -139,20 +139,18 @@ pub(crate) fn register<R: Renderer>(runner: &mut Runner<R>, build: BuildGuard) {
     runner.hooks().after_drain(move |tree| {
         let _ = &owner;
         reload_due(tree);
-        let update = SERVICE.with(|service| {
-            let service = service.borrow();
-            let revision = service.as_ref().map(|s| (s.id, s.revision));
-            if overlay.is_current(tree, revision) {
-                return None;
-            }
-            let lines = service
+        let revision = SERVICE.with_borrow(|service| {
+            service
                 .as_ref()
-                .map_or_else(String::new, |s| s.overlay_lines().join("\n"));
-            Some((lines, revision))
+                .map(|s| overlay::Revision::new(s.id, s.revision))
         });
-        if let Some((lines, revision)) = update {
-            overlay.sync(tree, application, &lines, revision);
-        }
+        overlay.sync(tree, application, revision, || {
+            SERVICE.with_borrow(|service| {
+                service
+                    .as_ref()
+                    .map_or_else(String::new, |s| s.overlay_lines().join("\n"))
+            })
+        });
         STARTED.set(false);
     });
 }
@@ -1000,7 +998,7 @@ impl Debounce {
 /// thread wrote. Not part of the stable API.
 #[cfg(feature = "testing")]
 pub mod testing {
-    pub use super::overlay::{Overlay, overlay_text, show_overlay};
+    pub use super::overlay::{Overlay, Revision, overlay_text, show_overlay};
     use super::{
         NamespaceMap, Outbox, Reload, Renderer, Runner, SERVICE, UiTree, UiType, start_service,
     };

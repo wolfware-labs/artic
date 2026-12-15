@@ -9,7 +9,7 @@ use artic::layout::geometry::Size;
 use artic::layout::{LayoutManager, PixelGrid};
 use artic::prelude::*;
 use artic::render::{Brush, Color, Command, Compositor, SceneItem};
-use artic::xaml::testing::{Overlay, overlay_text, show_overlay};
+use artic::xaml::testing::{Overlay, Revision, overlay_text, show_overlay};
 use artic_platform::AccessTree;
 
 const LINES: &str = "app.xaml:2:3: error: unknown element\ncard.xaml:1:1: error: missing root";
@@ -111,15 +111,21 @@ fn syncing_updates_text_in_place_once_per_revision() {
     let surface = Surface::new().build(&mut tree);
     let application = Application::new().surfaces([surface]).build(&mut tree).id();
     let mut overlay = Overlay::default();
-    overlay.sync(&mut tree, application, LINES, Some((1, 1)));
+    overlay.sync(&mut tree, application, Some(Revision::new(1, 1)), || {
+        LINES.to_owned()
+    });
     let nodes: Vec<_> = tree.descendants(TreeKind::Visual, surface.id()).collect();
 
-    overlay.sync(&mut tree, application, "a later error", Some((1, 2)));
+    overlay.sync(&mut tree, application, Some(Revision::new(1, 2)), || {
+        "a later error".to_owned()
+    });
     assert_eq!(
         overlay_text(&tree, surface.id()).as_deref(),
         Some("a later error")
     );
-    overlay.sync(&mut tree, application, "ignored", Some((1, 2)));
+    overlay.sync(&mut tree, application, Some(Revision::new(1, 2)), || {
+        "ignored".to_owned()
+    });
     assert_eq!(
         overlay_text(&tree, surface.id()).as_deref(),
         Some("a later error")
@@ -131,6 +137,23 @@ fn syncing_updates_text_in_place_once_per_revision() {
     );
 }
 
+// An idle drain skips calculating the diagnostic text after the same revision was applied.
+#[test]
+fn idle_sync_skips_the_text() {
+    let mut tree = UiTree::new();
+    let app = Application::new().build(&mut tree).id();
+    let revision = Some(Revision::new(1, 1));
+    let mut overlay = Overlay::default();
+    let mut calls = 0;
+    let mut text = || {
+        calls += 1;
+        String::new()
+    };
+    overlay.sync(&mut tree, app, revision, &mut text);
+    overlay.sync(&mut tree, app, revision, text);
+    assert_eq!(calls, 1);
+}
+
 // Updating text in place refreshes the alert's accessible name on the next frame.
 #[test]
 fn updating_text_refreshes_the_alert_name() {
@@ -138,7 +161,9 @@ fn updating_text_refreshes_the_alert_name() {
     let surface = Surface::new().build(&mut tree).id();
     let app = Application::new().surfaces([surface]).build(&mut tree).id();
     let mut overlay = Overlay::default();
-    overlay.sync(&mut tree, app, "first", Some((1, 1)));
+    overlay.sync(&mut tree, app, Some(Revision::new(1, 1)), || {
+        "first".to_owned()
+    });
     let types = ElementTypes::from_link_time();
     let layout = layout_surface(&mut tree, surface, &types);
     let nodes = ElementNodes {
@@ -154,7 +179,9 @@ fn updating_text_refreshes_the_alert_name() {
         tree.clear_dirty(node, tree.dirty(node));
     }
 
-    overlay.sync(&mut tree, app, "other", Some((1, 2)));
+    overlay.sync(&mut tree, app, Some(Revision::new(1, 2)), || {
+        "other".to_owned()
+    });
 
     let delta = access
         .update(&tree, surface, &nodes, &Default::default(), 1.0)

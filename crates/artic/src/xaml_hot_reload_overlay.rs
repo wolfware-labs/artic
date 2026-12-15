@@ -28,11 +28,26 @@ impl ElementImpl for DiagnosticsOverlay {
     }
 }
 
+/// Identifies the version of the diagnostic text from one source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Revision {
+    source: u64,
+    version: u64,
+}
+
+impl Revision {
+    /// Identifies a version within its source.
+    #[must_use]
+    pub const fn new(source: u64, version: u64) -> Self {
+        Self { source, version }
+    }
+}
+
 /// The window overlays owned by one runner's hook.
 #[derive(Debug, Default)]
 pub struct Overlay {
     roots: NodeMap<NodeId>,
-    revision: Option<(u64, u64)>,
+    revision: Option<Revision>,
     generation: Option<u64>,
 }
 
@@ -42,12 +57,13 @@ impl Overlay {
         &mut self,
         tree: &mut UiTree,
         application: NodeId,
-        lines: &str,
-        revision: Option<(u64, u64)>,
+        revision: Option<Revision>,
+        text: impl FnOnce() -> String,
     ) {
-        if self.is_current(tree, revision) {
+        if self.revision == revision && self.generation == Some(tree.structure_generation()) {
             return;
         }
+        let lines = text();
         self.roots.retain(|surface, root| {
             let ours = tree.get_as::<DiagnosticsOverlay>(*root).is_some();
             let keep = ours
@@ -68,22 +84,18 @@ impl Overlay {
             for surface in surfaces {
                 if let Some(&root) = self.roots.get(surface) {
                     let block = text_block(tree, root).expect("a retained alert has text");
-                    if block.text.with(|old| old != lines) {
-                        block.text.set(lines.to_owned());
+                    if block.text.with(|old| old != &lines) {
+                        block.text.set(lines.clone());
                         tree.mark_dirty(root, Affects::RENDER);
                     }
                 } else {
                     self.roots
-                        .insert(surface, show_overlay(tree, surface, lines));
+                        .insert(surface, show_overlay(tree, surface, &lines));
                 }
             }
         }
         self.revision = revision;
         self.generation = Some(tree.structure_generation());
-    }
-
-    pub(super) fn is_current(&self, tree: &UiTree, revision: Option<(u64, u64)>) -> bool {
-        self.revision == revision && self.generation == Some(tree.structure_generation())
     }
 }
 
