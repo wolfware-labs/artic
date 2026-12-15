@@ -61,6 +61,90 @@ fn with_max_size_sets_the_limit() {
     );
 }
 
+#[test]
+fn parsing_stops_after_max_errors() {
+    let source =
+        r#"<R xmlns="urn:ui"><A xml:space="one"/><B xml:space="two"/><C xml:space="three"/></R>"#;
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.xaml", source);
+    let errors = parse_with(&sources, file, &Limits::default().with_max_errors(2))
+        .expect_err("invalid whitespace modes");
+    let messages: Vec<_> = errors
+        .iter()
+        .map(|error| {
+            (
+                error.message.as_str(),
+                &source[error.span.start..error.span.end],
+            )
+        })
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            ("`xml:space` must be `default` or `preserve`", "one"),
+            ("`xml:space` must be `default` or `preserve`", "two"),
+            ("too many errors; parsing stopped after 2", "two"),
+        ]
+    );
+}
+
+#[test]
+fn with_max_errors_sets_the_cap() {
+    let mut sources = SourceMap::new();
+    let file = sources.add(
+        "view.xaml",
+        r#"<R xmlns="urn:ui" a:One="1" b:Two="2" c:Three="3"/>"#,
+    );
+    let errors = parse_with(&sources, file, &Limits::default().with_max_errors(1))
+        .expect_err("undeclared prefixes");
+    let messages: Vec<_> = errors.iter().map(|error| error.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        [
+            "prefix `a` is not declared",
+            "too many errors; parsing stopped after 1",
+        ]
+    );
+}
+
+#[test]
+fn a_zero_error_limit_reports_only_the_first_error_location() {
+    let mut sources = SourceMap::new();
+    let valid = sources.add("valid.xaml", r#"<R xmlns="urn:ui"/>"#);
+    let source = r#"<R xmlns="urn:ui" xml:space="bad"/>"#;
+    let invalid = sources.add("invalid.xaml", source);
+    let limits = Limits::default().with_max_errors(0);
+    parse_with(&sources, valid, &limits).expect("no errors");
+    let errors = parse_with(&sources, invalid, &limits).expect_err("invalid whitespace mode");
+    let messages: Vec<_> = errors
+        .iter()
+        .map(|error| {
+            (
+                error.message.as_str(),
+                &source[error.span.start..error.span.end],
+            )
+        })
+        .collect();
+    assert_eq!(
+        messages,
+        [("too many errors; parsing stopped after 0", "bad")]
+    );
+
+    let empty = sources.add("empty.xaml", "");
+    let errors = parse_with(&sources, empty, &limits).expect_err("missing root");
+    let messages: Vec<_> = errors
+        .iter()
+        .map(|error| (error.message.as_str(), error.span))
+        .collect();
+    assert_eq!(
+        messages,
+        [(
+            "too many errors; parsing stopped after 0",
+            Span::new(empty, 0, 0)
+        )]
+    );
+}
+
 // The namespace limit reports the original value span and decoded length before binding it.
 #[test]
 fn a_namespace_over_the_limit_is_refused() {

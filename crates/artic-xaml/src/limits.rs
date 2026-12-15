@@ -100,7 +100,8 @@ impl Limits {
         self.max_errors
     }
 
-    /// Sets the maximum number of errors to keep.
+    /// Sets the maximum number of errors to keep after the file size check. At zero, valid
+    /// files parse normally and the first error produces a summary at its location.
     #[must_use]
     pub const fn with_max_errors(mut self, max: usize) -> Self {
         self.max_errors = max;
