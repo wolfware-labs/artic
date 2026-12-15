@@ -8,6 +8,8 @@
 //! wgpu apps, `WGPU_BACKEND` overrides the API, `WGPU_POWER_PREF` (`low`, `high` or `none`) the
 //! GPU, and `WGPU_ADAPTER_NAME` picks the adapter whose name contains it.
 //!
+//! The `testing` feature adds `testing`: a shared renderer for offscreen tests that need a GPU.
+//!
 //! Run `cargo run -p artic-examples --example primitives` to see it draw every primitive.
 
 mod backend;

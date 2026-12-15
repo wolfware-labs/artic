@@ -18,7 +18,7 @@ thiserror.workspace = true
 vello.workspace = true
 
 [features]
-# Shares a renderer for offscreen tests that need a usable GPU.
+# Adds the `testing` module, a shared renderer for offscreen tests that need a GPU.
 testing = ["dep:artic-core"]
 
 [dev-dependencies]
