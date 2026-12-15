@@ -1,0 +1,74 @@
+// The runtime loader's limits apply through layout, composition, and disposal of a view.
+
+#![cfg(feature = "xaml-runtime")]
+
+use artic::core::property::Affects;
+use artic::core::tree::{TreeKind, UiTree};
+use artic::layout::geometry::Size;
+use artic::view::SourceMap;
+use artic::xaml::{Loader, namespaces};
+use artic_test::layout::Headless;
+use artic_xaml::Limits;
+use std::thread;
+
+fn nested_view(depth: usize) -> String {
+    format!(
+        r##"<Border xmlns="https://artic.rs/ui" Background="#334455">
+            {}<TextBlock Text="Ready"/>{}</Border>"##,
+        "<Border>".repeat(depth - 2),
+        "</Border>".repeat(depth - 2),
+    )
+}
+
+// A view at the supported depth completes its lifecycle on a 512 KiB thread.
+#[test]
+fn a_view_at_the_depth_limit_loads_lays_out_renders_and_frees() {
+    thread::Builder::new()
+        .stack_size(512 << 10)
+        .spawn(|| {
+            let depth = Limits::default().max_depth();
+            let mut sources = SourceMap::new();
+            let file = sources.add("view.xaml", nested_view(depth));
+            let loader = Loader::new(namespaces()).expect("registered types");
+            let mut layout = Headless::new();
+            let root = loader
+                .load(layout.tree(), &sources, file)
+                .expect("supported depth")
+                .root;
+            assert_eq!(layout.tree().len(), depth);
+            let stats = layout.run(root, Size::new(200.0, 100.0), 1.0);
+            assert_eq!(stats.arranged as usize, depth);
+            let leaf = layout
+                .tree()
+                .descendants(TreeKind::Visual, root)
+                .last()
+                .expect("a text leaf");
+            layout.tree().mark_dirty(leaf, Affects::RENDER);
+            assert!(!layout.record(root).is_empty());
+            assert!(!layout.tree().dirty(leaf).contains(Affects::RENDER));
+            layout.tree().free(root);
+            assert!(layout.tree().is_empty());
+        })
+        .expect("start the layout thread")
+        .join()
+        .expect("the view completes its lifecycle");
+}
+
+// The runtime loader refuses the first level past the default before building nodes.
+#[test]
+fn a_view_one_level_deeper_is_refused() {
+    let depth = Limits::default().max_depth();
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.xaml", nested_view(depth + 1));
+    let loader = Loader::new(namespaces()).expect("registered types");
+    let mut tree = UiTree::new();
+    let errors = loader
+        .load(&mut tree, &sources, file)
+        .expect_err("one level over");
+    assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors.iter().next().unwrap().message,
+        format!("elements are nested more than {depth} deep")
+    );
+    assert!(tree.is_empty());
+}
