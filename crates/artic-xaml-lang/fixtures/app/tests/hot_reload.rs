@@ -25,7 +25,7 @@ use artic::core::tree::{Handle, LinkError, NodeId, TreeKind, UiTree};
 use artic::element::Application;
 use artic::render::{Brush, Color, SurfaceId, TargetKind};
 use artic::xaml::testing::{
-    DEADLINE, Debounce, QUIET, capture_logs, changed_views, logged, recorded, reload_due,
+    DEADLINE, Debounce, QUIET, capture_logs, changed_views, failing, logged, recorded, reload_due,
     report_due, reported_path, save, watched_folder, write_in_place, write_rapidly,
 };
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -197,6 +197,151 @@ fn warnings() -> Vec<(Level, String)> {
 fn reload(tree: &mut UiTree, views: &Path, name: &str) {
     report_due(reported_path(views, name));
     reload_due(tree);
+}
+
+/// The headlines delivered to the callback, rendered against that reload's sources.
+fn headlines(reload: &Reload) -> Vec<String> {
+    reload
+        .result
+        .as_ref()
+        .err()
+        .into_iter()
+        .flat_map(|errors| errors.iter())
+        .map(|diagnostic| diagnostic.headline(&reload.sources))
+        .collect()
+}
+
+// A failed save shows the callback's exact headlines and a good save clears the file.
+#[test]
+fn failing_saves_record_their_headlines_until_fixed() {
+    let (_root, views) = folder(&[("card.xaml", plain())]);
+    let reports = start_noting(&views, headlines);
+    let file = views.join("card.xaml");
+    std::fs::write(
+        &file,
+        "<Border xmlns=\"https://artic.rs/ui\" Odd\u{200d}Name=\"1\"/>",
+    )
+    .unwrap();
+    let mut tree = UiTree::new();
+    reload(&mut tree, &views, "card.xaml");
+    let lines = failing();
+    assert_eq!(lines, reports.borrow()[0]);
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].contains("Odd\u{200d}Name"));
+
+    std::fs::write(&file, plain()).unwrap();
+    reload(&mut tree, &views, "card.xaml");
+    assert!(failing().is_empty());
+}
+
+// Both a failed create and a later successful create update the record without a save report.
+#[test]
+fn failing_creates_clear_when_a_later_create_loads() {
+    let (_root, views) = folder(&[("login.xaml", login("first"))]);
+    let reports = start_noting(&views, headlines);
+    let file = views.join("login.xaml");
+    std::fs::write(&file, with_bad_margin()).unwrap();
+    let mut tree = UiTree::new();
+    let _ = LoginView::create(&mut tree);
+    assert!(!failing().is_empty());
+    assert_eq!(failing(), reports.borrow()[0]);
+    std::fs::write(&file, login("fixed")).unwrap();
+
+    let built = LoginView::create(&mut tree);
+
+    assert_eq!(status(&tree, built), "fixed");
+    assert!(failing().is_empty());
+}
+
+// A file renamed away after becoming due has no remaining diagnostics.
+#[test]
+fn failing_due_file_clears_when_gone() {
+    let (_root, views) = folder(&[("bad.xaml", "<".to_owned())]);
+    start(&views);
+    let mut tree = UiTree::new();
+    reload(&mut tree, &views, "bad.xaml");
+    assert!(!failing().is_empty());
+    report_due(reported_path(&views, "bad.xaml"));
+    std::fs::rename(views.join("bad.xaml"), views.join("saved.txt")).unwrap();
+
+    reload_due(&mut tree);
+    assert!(failing().is_empty());
+}
+
+// A failure is recorded while its callback is lent out, before queued delivery.
+#[test]
+fn failing_create_is_visible_before_queued_delivery() {
+    let (_root, views) = folder(&[("login.xaml", login("first")), ("plain.xaml", plain())]);
+    let calls = Rc::new(Cell::new(0));
+    let seen = Rc::clone(&calls);
+    HotReload::start(namespaces(), Some(&views), move |tree, _| {
+        let n = seen.get();
+        seen.set(n + 1);
+        if n == 0 {
+            let _ = LoginView::create(tree);
+            assert_eq!(seen.get(), 1);
+            assert!(!failing().is_empty());
+        }
+    });
+    std::fs::write(views.join("login.xaml"), with_bad_margin()).unwrap();
+
+    reload(&mut UiTree::new(), &views, "plain.xaml");
+    assert_eq!(calls.get(), 2);
+}
+
+// Restarting the service clears the record even when the same folder still has the bad file.
+#[test]
+fn failing_records_start_empty_after_restart() {
+    let (_root, views) = folder(&[("bad.xaml", "<".to_owned())]);
+    start(&views);
+    reload(&mut UiTree::new(), &views, "bad.xaml");
+    assert!(!failing().is_empty());
+
+    start(&views);
+    assert!(failing().is_empty());
+}
+
+// The link and the real path share a failure record, so fixing through either clears it.
+#[cfg(unix)]
+#[test]
+fn failing_links_refer_to_one_file() {
+    let (_root, views) = folder_with_a_link("real.xaml", "alias.xaml");
+    start(&views);
+    let mut tree = UiTree::new();
+    std::fs::write(views.join("real.xaml"), with_bad_margin()).unwrap();
+    reload(&mut tree, &views, "alias.xaml");
+    let count = failing().len();
+    assert!(count > 0);
+    reload(&mut tree, &views, "real.xaml");
+    assert_eq!(failing().len(), count);
+
+    std::fs::write(views.join("real.xaml"), login("fixed")).unwrap();
+    reload(&mut tree, &views, "real.xaml");
+    assert!(failing().is_empty());
+}
+
+// The cap counts all hidden problems across files and keeps the first headlines in path order.
+#[test]
+fn failing_lines_are_bounded_and_count_every_problem() {
+    let invalid = |count| {
+        let attributes: String = (0..count).map(|i| format!(" Unknown{i}=\"1\"")).collect();
+        format!("<Border xmlns=\"https://artic.rs/ui\"{attributes}/>")
+    };
+    let (_root, views) = folder(&[("b.xaml", invalid(23)), ("a.xaml", invalid(4))]);
+    let reports = start_noting(&views, headlines);
+    let mut tree = UiTree::new();
+    reload(&mut tree, &views, "b.xaml");
+    assert_eq!(reports.borrow()[0].len(), 23);
+    assert_eq!(failing()[..20], reports.borrow()[0][..20]);
+    assert_eq!(failing()[20..], ["and 3 more problems"]);
+
+    reload(&mut tree, &views, "a.xaml");
+    let reports = reports.borrow();
+    assert_eq!(reports[1].len(), 4);
+    let lines = failing();
+    assert_eq!(lines[..4], reports[1]);
+    assert_eq!(lines[4..20], reports[0][..16]);
+    assert_eq!(lines[20..], ["and 7 more problems"]);
 }
 
 // A code type builds from the file that names it, whatever the file is called: the service maps the

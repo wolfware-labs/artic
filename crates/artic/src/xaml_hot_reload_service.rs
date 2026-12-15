@@ -47,7 +47,7 @@ use notify::event::{ModifyKind, RenameMode};
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -269,6 +269,16 @@ impl Inbox {
     }
 }
 
+/// The most diagnostic headlines shown at once, across all files.
+const MAX_LINES: usize = 20;
+
+/// One file's first headlines and the total number of diagnostics in its last failed load.
+#[derive(Debug, PartialEq, Eq)]
+struct Failure {
+    headlines: Vec<String>,
+    count: usize,
+}
+
 /// The UI thread's hot reload: its id, the watched folder, its loader, the view file of each code
 /// type, the roots of the views `create` built while it ran, by code type, the files due, what its
 /// watcher thread sent, the app's `on_reload` (none while it's lent out) and the reports made
@@ -280,6 +290,8 @@ struct Service {
     loader: Loader,
     code_types: CodeTypes,
     views: HashMap<&'static str, Vec<NodeId>>,
+    failures: BTreeMap<PathBuf, Failure>,
+    revision: u64,
     due: Vec<PathBuf>,
     inbox: Inbox,
     on_reload: Option<OnReload>,
@@ -331,12 +343,57 @@ impl Service {
             loader,
             code_types,
             views: HashMap::new(),
+            failures: BTreeMap::new(),
+            revision: 0,
             due: Vec::new(),
             inbox,
             on_reload: Some(on_reload),
             pending: VecDeque::new(),
             watcher,
         })
+    }
+
+    /// Records the result before the reload goes to the app, even while its callback is lent out.
+    fn note(&mut self, file: &Path, sources: &SourceMap, problems: Option<&Diagnostics>) {
+        let Some(problems) = problems else {
+            self.clear(file);
+            return;
+        };
+        let failure = Failure {
+            headlines: problems
+                .iter()
+                .take(MAX_LINES)
+                .map(|diagnostic| diagnostic.headline(sources))
+                .collect(),
+            count: problems.len(),
+        };
+        let file = canonical(file);
+        if self.failures.get(&file) != Some(&failure) {
+            self.failures.insert(file, failure);
+            self.revision += 1;
+        }
+    }
+
+    fn clear(&mut self, file: &Path) {
+        if !self.failures.is_empty() && self.failures.remove(&canonical(file)).is_some() {
+            self.revision += 1;
+        }
+    }
+
+    /// The shown headlines, in file order, followed by the count of any that did not fit.
+    fn overlay_lines(&self) -> Vec<String> {
+        let mut lines: Vec<_> = self
+            .failures
+            .values()
+            .flat_map(|failure| failure.headlines.iter())
+            .take(MAX_LINES)
+            .cloned()
+            .collect();
+        let count: usize = self.failures.values().map(|failure| failure.count).sum();
+        if count > lines.len() {
+            lines.push(format!("and {} more problems", count - lines.len()));
+        }
+        lines
     }
 
     /// Loads `file`, a view's path under the folder, into `tree` as the code type at `expected`,
@@ -353,6 +410,7 @@ impl Service {
                 checked.build(tree, Some(expected))
             });
         log_load(&file, result.as_ref().map(|_| ()), started);
+        self.note(&file, &sources, result.as_ref().err());
         match result {
             Ok(view) => Loaded::View(view),
             Err(problems) => Loaded::Failed(Reload {
@@ -380,6 +438,7 @@ impl Service {
             .read_file(&mut sources, &file)
             .and_then(|source| self.swap_views(tree, &sources, source, &file));
         log_load(&file, result.as_ref(), started);
+        self.note(&file, &sources, result.as_ref().err());
         Reload {
             file,
             sources,
@@ -766,6 +825,7 @@ pub fn reload_due(tree: &mut UiTree) {
     let mut loaded = HashSet::new();
     for file in due {
         if !file.is_file() {
+            with_service(id, |service| service.clear(&file));
             continue;
         }
         let resolved = canonical(&file);
@@ -977,6 +1037,16 @@ pub mod testing {
         if let Some(outbox) = outbox() {
             outbox.rescan();
         }
+    }
+
+    /// The diagnostic lines the current service has to show in each window.
+    pub fn failing() -> Vec<String> {
+        SERVICE.with(|service| {
+            service
+                .borrow()
+                .as_ref()
+                .map_or_else(Vec::new, super::Service::overlay_lines)
+        })
     }
 
     /// How many views of the code type `T` the current service has recorded: each view `create`
