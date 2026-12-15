@@ -82,6 +82,10 @@ fn prints_visual_order_and_separate_visual_children() {
     tree.add_child(TreeKind::Logical, outside_parent, outside_child);
     tree.add_child(TreeKind::Logical, root, left);
     tree.add_child(TreeKind::Logical, root, right);
+    assert_eq!(
+        serialize_with(&[&A, &B], &tree, root, []),
+        "A widgets::A\n  visual:\n  B widgets::B\n  B widgets::B\n"
+    );
     tree.add_child(TreeKind::Visual, root, visual);
     tree.add_child(TreeKind::Visual, root, right);
     tree.add_child(TreeKind::Visual, root, outside_child);
@@ -225,10 +229,17 @@ fn prints_node_references_by_label() {
     let root = tree.alloc(Box::new(Reference { target, optional }));
     let visual = tree.alloc(Box::new(TestNode::<2>));
     tree.add_child(TreeKind::Visual, root, visual);
-    for (node, expected) in [(root, "/?"), (visual, "/?/~C[0]"), (outside, "outside")] {
+    let grandchild = tree.alloc(Box::new(TestNode::<1>));
+    tree.link_both(visual, None, grandchild).unwrap();
+    for (node, expected) in [
+        (root, "/?"),
+        (visual, "/?/~C[0]"),
+        (grandchild, "/?/~C[0]/B[0]"),
+        (outside, "outside"),
+    ] {
         target.set(node);
         optional.set(Some(node));
-        let text = serialize_with(&[&C], &tree, root, []);
+        let text = serialize_with(&[&B, &C], &tree, root, []);
         assert_eq!(
             text,
             format!(
@@ -237,7 +248,8 @@ fn prints_node_references_by_label() {
                     "  Target = {0} (Local)\n",
                     "  Optional = Some({0}) (Local)\n",
                     "  visual: /?/~C[0]\n",
-                    "  ~C widgets::C\n"
+                    "  ~C widgets::C\n",
+                    "    B widgets::B\n"
                 ),
                 expected
             )
