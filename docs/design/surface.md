@@ -41,7 +41,7 @@ The vocabulary splits by layer. App code says `Surface`, with platform settings 
 | Type | Crate | Shape |
 | --- | --- | --- |
 | `Application` | `artic-element` | An `#[element]`, the root of the tree. Its content is the collection of its `Surface`s. #122 adds `Resources` and `Styles` to it |
-| `Surface` | `artic-element` | An `#[element]` with `Title: String` (`affects = render`, so a change also rebuilds the accesskit node) and `IsOpen: bool` (default `true`), and a single content. Allowed only as a child of `Application`: the runner checks it at the first settle or frame after any change to the tree's structure, and panics. Accesskit role `Window`, named by `Title` |
+| `Surface` | `artic-element` | An `#[element]` with `Title: String` (`affects = render`, so a change also rebuilds the accesskit node) and `IsOpen: bool` (default `true`). Holds one optional content child and an overlay layer. Allowed only as a child of `Application`: the runner checks it at the first settle or frame after any change to the tree's structure, and panics. Accesskit role `Window`, named by `Title` |
 | `Desktop` | `artic-element` | An attached-property owner with no instances. `Width: Option<f32>`, `Height: Option<f32>`, `SizeToContent` (`affects = layout`, since it changes what the surface's root is laid out in), `Chrome`, all `inherits`, `target = any` |
 | `SizeToContent` | `artic-element` | `UiEnum`: `Manual` (default), `Width`, `Height`, `WidthAndHeight` |
 | `Chrome` | `artic-element` | `UiEnum`: `System` (default: the OS draws the title bar and borders), `None` (the app draws everything) |
@@ -54,6 +54,10 @@ The vocabulary splits by layer. App code says `Surface`, with platform settings 
 `Surface` and `Application` are `#[element]`s like any other, so they carry the four property groups and styles, names and inheritance work on them unchanged. A surface's `layout` group acts inside the surface, as on any element: `Margin` insets its content, `MaxWidth` caps it. The window's own size comes only from `Desktop`.
 
 `Desktop` lives in `artic-element`, not in a desktop crate, so a view that sets `Desktop.Width` compiles on every target. The owner is a set of property keys with no platform code behind it; a host that isn't a desktop never reads them.
+
+### Overlay layer
+
+The content is the surface's only logical child. Overlay children follow it in the visual tree and share its full layout box. Only the content sizes the surface. On each axis sized to content, the surface measures overlays at the content's desired size so text wraps to the window. Each overlay child sets its own `z_index`. At equal values, the child later in visual order draws on top.
 
 ## 3. Platform settings
 

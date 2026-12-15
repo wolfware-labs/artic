@@ -764,6 +764,8 @@ Implementation of `artic-web`: `web-sys` and `wasm-bindgen` directly, not winit'
 
 ### Windows and popups
 
+A `Surface` owns the visual overlay layer in which #134 positions popups above the window content.
+
 - Desktop: each open `Surface` is a top-level window, with its own focus and render surface; popups (`ComboBox`, tooltips) are an overlay layer inside the owning window, not OS windows, so they render identically on all targets.
 - Mobile: one host surface, sized to the screen. The first open `Surface` fills it, its content inset by the safe area by default (`RespectSafeArea="True"`); on a host with the `Presenter` capability (added with the mobile hosts), a second is presented over it as a sheet and `Mobile.Presentation` chooses another presentation; without it, a second `Surface` stays unbound.
 - Web: one host surface, the canvas the page provides. The first open `Surface` takes it and a second stays unbound; several canvases on one page, each a surface, are v2 (#461). Whether the page's CSS or the `Surface`'s size sets the canvas's size is open (#461).

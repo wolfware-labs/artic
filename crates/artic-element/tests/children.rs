@@ -221,3 +221,43 @@ fn children_refuse_trees_that_disagree() {
     assert!(matches!(pushed, Err(ValueError::InvalidChild(_))));
     assert_eq!(both(&tree, panel), (vec![old], vec![extra, old]));
 }
+
+// Replacing or clearing the content preserves the overlay and keeps the content first in both trees.
+#[test]
+fn surface_content_and_overlay_have_separate_links() {
+    let mut tree = UiTree::new();
+    let surface = tree.alloc(Box::new(artic_element::Surface::default()));
+    let (old, overlay, new) = (node(&mut tree), node(&mut tree), node(&mut tree));
+    Child::set(&mut tree, surface, Some(old));
+    tree.add_child(TreeKind::Visual, surface, overlay);
+
+    Child::set(&mut tree, surface, Some(new));
+
+    assert_eq!(both(&tree, surface), (vec![new], vec![new, overlay]));
+    assert_eq!(Child::get(&tree, surface), Some(new));
+    assert_eq!(tree.parent(TreeKind::Logical, old), None);
+    assert_eq!(tree.parent(TreeKind::Visual, old), None);
+    Child::set(&mut tree, surface, None);
+    assert_eq!(both(&tree, surface), (vec![], vec![overlay]));
+    assert_eq!(Child::get(&tree, surface), None);
+}
+
+// A surface with only an overlay has no content, including when a view adds its first child.
+#[test]
+fn first_surface_content_precedes_an_existing_overlay() {
+    let mut tree = UiTree::new();
+    let surface = tree.alloc(Box::new(artic_element::Surface::default()));
+    let (overlay, content) = (node(&mut tree), node(&mut tree));
+    tree.add_child(TreeKind::Visual, surface, overlay);
+
+    assert_eq!(Child::get(&tree, surface), None);
+    Child::push_child(&mut tree, surface, content, |tree, owner| {
+        tree.get_as_mut::<artic_element::Surface>(owner)
+            .map(|s| &mut s.child)
+    })
+    .expect("the surface has no content");
+    assert_eq!(
+        both(&tree, surface),
+        (vec![content], vec![content, overlay])
+    );
+}

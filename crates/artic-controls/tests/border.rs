@@ -40,6 +40,39 @@ fn border_measure_includes_padding_and_thickness() {
     layout.assert_desired(root, Size::new(74.0, 46.0));
 }
 
+// A surface sized to content measures an overlay's wrapped text at the content width.
+#[test]
+fn surface_overlay_wraps_to_content_width() {
+    let wrapped = || {
+        let block = TextBlock::default();
+        block
+            .text
+            .set("The quick brown fox jumps over the lazy dog".to_owned());
+        block.text_wrapping.set(TextWrapping::Wrap);
+        block
+    };
+    let mut layout = Headless::new();
+    let content = layout.add("content", Fixed::new(50.0, 20.0));
+    let surface = layout.add("surface", artic_element::Surface::default());
+    Child::set(layout.tree(), surface, Some(content));
+    let text = layout.add("text", wrapped());
+    let overlay = layout.parent("overlay", Border::default(), &[text]);
+    layout.tree().add_child(TreeKind::Visual, surface, overlay);
+    let reference = layout.add("reference", wrapped());
+
+    layout.run(reference, Size::new(50.0, 300.0), 1.0);
+    let wrapped_size = layout
+        .manager()
+        .desired(reference)
+        .expect("reference was measured");
+    layout.run(surface, Size::new(f32::INFINITY, 300.0), 1.0);
+
+    assert!(wrapped_size.height > 20.0);
+    layout.assert_desired(surface, Size::new(50.0, 20.0));
+    layout.assert_desired(overlay, wrapped_size);
+    layout.assert_desired(text, wrapped_size);
+}
+
 // Border offers its child the space inside its thickness and padding: wrapped text breaks as it
 // does alone in that width.
 #[test]
@@ -240,6 +273,41 @@ fn compose(border: Border, child: bool) -> Vec<SceneItem> {
         )
         .items()
         .to_vec()
+}
+
+// At equal z-index the surface overlay draws after its content.
+#[test]
+fn surface_overlay_draws_after_the_content() {
+    let mut tree = UiTree::new();
+    let surface = tree.alloc(Box::new(artic_element::Surface::default()));
+    let colors = [Color::rgb(100, 0, 0), Color::rgb(0, 100, 0)];
+    let [content, overlay] = colors.map(|color| {
+        let border = Border::default();
+        border.background.set(Some(color.into()));
+        tree.alloc(Box::new(border))
+    });
+    Child::set(&mut tree, surface, Some(content));
+    tree.add_child(TreeKind::Visual, surface, overlay);
+
+    let mut compositor = Compositor::default();
+    let scene = compositor.compose(
+        &mut tree,
+        surface,
+        &mut OneSize(ElementTypes::from_link_time()),
+    );
+    let brushes: Vec<_> = scene
+        .items()
+        .iter()
+        .filter_map(|item| match item {
+            SceneItem::Fragment(fragment) => match fragment.commands().first() {
+                Some(Command::Fill { brush, .. }) => Some(brush.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+
+    assert_eq!(brushes, colors.map(Brush::from));
 }
 
 fn commands(border: Border) -> Vec<Command> {
