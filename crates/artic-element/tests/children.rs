@@ -156,6 +156,36 @@ fn child_set_leaves_a_mislinked_child_alone() {
     Child::set(&mut tree, border, Some(second));
 }
 
+// Both operations reject a Child whose matching logical and visual lists already hold two nodes.
+#[test]
+fn two_existing_logical_children_are_refused() {
+    let mut tree = UiTree::new();
+    let (parent, first, second, next) = (
+        node(&mut tree),
+        node(&mut tree),
+        node(&mut tree),
+        node(&mut tree),
+    );
+    for kind in [TreeKind::Logical, TreeKind::Visual] {
+        for child in [first, second] {
+            tree.link(kind, parent, None, child).expect("a valid link");
+        }
+    }
+
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        Child::set(&mut tree, parent, Some(next));
+    }))
+    .expect_err("two existing children are refused");
+    assert_eq!(
+        panic.downcast_ref::<String>().map(String::as_str),
+        Some("this element takes a single child")
+    );
+    assert_eq!(
+        Child::push_child(&mut tree, parent, next, child_field),
+        Err(ValueError::OneChildOnly)
+    );
+}
+
 // A view that gives a single-child element a second child is refused.
 #[test]
 fn second_child_is_refused() {
