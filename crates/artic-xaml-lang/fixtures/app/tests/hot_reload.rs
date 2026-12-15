@@ -320,14 +320,42 @@ fn failing_links_refer_to_one_file() {
     assert!(failing().is_empty());
 }
 
+fn invalid_attributes(count: usize) -> String {
+    let attributes: String = (0..count).map(|i| format!(" Unknown{i}=\"1\"")).collect();
+    format!("<Border xmlns=\"https://artic.rs/ui\"{attributes}/>")
+}
+
+fn failure_lines_for(count: usize) -> (Vec<String>, Vec<String>) {
+    let (_root, views) = folder(&[("bad.xaml", invalid_attributes(count))]);
+    let reports = start_noting(&views, headlines);
+    reload(&mut UiTree::new(), &views, "bad.xaml");
+    (failing(), reports.borrow()[0].clone())
+}
+
+// All twenty headlines fit without a count line.
+#[test]
+fn failing_lines_at_the_cap_show_every_headline() {
+    let (shown, reported) = failure_lines_for(20);
+    assert_eq!(reported.len(), 20);
+    assert_eq!(shown, reported);
+}
+
+// The next problem gets a singular count after the twenty visible headlines.
+#[test]
+fn failing_lines_above_the_cap_count_one_more_problem() {
+    let (shown, reported) = failure_lines_for(21);
+    assert_eq!(reported.len(), 21);
+    assert_eq!(shown[..20], reported[..20]);
+    assert_eq!(shown[20..], ["and 1 more problem"]);
+}
+
 // The cap counts all hidden problems across files and keeps the first headlines in path order.
 #[test]
 fn failing_lines_are_bounded_and_count_every_problem() {
-    let invalid = |count| {
-        let attributes: String = (0..count).map(|i| format!(" Unknown{i}=\"1\"")).collect();
-        format!("<Border xmlns=\"https://artic.rs/ui\"{attributes}/>")
-    };
-    let (_root, views) = folder(&[("b.xaml", invalid(23)), ("a.xaml", invalid(4))]);
+    let (_root, views) = folder(&[
+        ("b.xaml", invalid_attributes(23)),
+        ("a.xaml", invalid_attributes(4)),
+    ]);
     let reports = start_noting(&views, headlines);
     let mut tree = UiTree::new();
     reload(&mut tree, &views, "b.xaml");

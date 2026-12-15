@@ -406,8 +406,10 @@ impl Service {
             .cloned()
             .collect();
         let count: usize = self.failures.values().map(|failure| failure.count).sum();
-        if count > lines.len() {
-            lines.push(format!("and {} more problems", count - lines.len()));
+        match count - lines.len() {
+            0 => {}
+            1 => lines.push("and 1 more problem".to_owned()),
+            more => lines.push(format!("and {more} more problems")),
         }
         lines
     }
