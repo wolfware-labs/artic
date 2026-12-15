@@ -155,10 +155,10 @@ fn write_properties(out: &mut String, tree: &UiTree, entry: &Entry, walk: &Walk,
             let mut line = format!("{indent}  {} = ", view.name());
             write_value(&mut line, view, walk);
             if view.is_attached() {
-                writeln!(line, " ({source:?}, attached)").unwrap();
+                let _ = writeln!(line, " ({source:?}, attached)");
                 attached.push(line);
             } else {
-                writeln!(line, " ({source:?})").unwrap();
+                let _ = writeln!(line, " ({source:?})");
                 out.push_str(&line);
             }
         }
@@ -174,11 +174,15 @@ fn write_value(out: &mut String, view: PropertyView<'_>, walk: &Walk) {
         out.push_str(walk.label(id));
     } else if let Some(optional) = view.value::<Option<NodeId>>() {
         match optional {
-            Some(id) => write!(out, "Some({})", walk.label(id)).unwrap(),
+            Some(id) => {
+                let _ = write!(out, "Some({})", walk.label(id));
+            }
             None => out.push_str("None"),
         }
     } else {
-        view.with_value(|value| write!(out, "{value:?}").unwrap());
+        view.with_value(|value| {
+            let _ = write!(out, "{value:?}");
+        });
     }
 }
 
@@ -196,26 +200,25 @@ fn serialize_with<'a>(
     let mut out = String::new();
     for entry in &walk.entries {
         let indent = "  ".repeat(entry.depth);
-        write!(
+        let _ = write!(
             out,
             "{indent}{}{} {}",
             entry.prefix, entry.name, entry.rust_path
-        )
-        .unwrap();
+        );
         if let Some(mut names) = by_node.remove(&entry.id) {
             names.sort_unstable();
             for name in names {
-                write!(out, " #{}", name.escape_debug()).unwrap();
+                let _ = write!(out, " #{}", name.escape_debug());
             }
         }
         out.push('\n');
         write_properties(&mut out, tree, entry, &walk, &indent);
         let visual = || tree.children(TreeKind::Visual, entry.id);
         if !visual().eq(tree.children(TreeKind::Logical, entry.id)) {
-            write!(out, "{indent}  visual:").unwrap();
+            let _ = write!(out, "{indent}  visual:");
             for (i, child) in visual().enumerate() {
                 let separator = if i == 0 { " " } else { ", " };
-                write!(out, "{separator}{}", walk.label(child)).unwrap();
+                let _ = write!(out, "{separator}{}", walk.label(child));
             }
             out.push('\n');
         }
@@ -227,7 +230,7 @@ fn serialize_with<'a>(
             .into_iter()
             .map(|n| n.escape_debug().to_string())
             .collect::<Vec<_>>();
-        writeln!(out, "names outside the tree: {}", names.join(", ")).unwrap();
+        let _ = writeln!(out, "names outside the tree: {}", names.join(", "));
     }
     out
 }
