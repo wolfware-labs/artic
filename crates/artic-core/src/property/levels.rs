@@ -38,15 +38,18 @@ impl<T> Levels<T> {
         self.with_source(function, |source, read| source.with(read))
     }
 
-    pub fn with_effective_untracked<R>(&self, function: impl FnOnce(&T) -> R) -> R {
+    pub fn with_effective_untracked<TResult>(
+        &self,
+        function: impl FnOnce(&T) -> TResult,
+    ) -> TResult {
         self.with_source(function, |source, read| source.with_untracked(read))
     }
 
-    fn with_source<R>(
+    fn with_source<TResult>(
         &self,
-        function: impl FnOnce(&T) -> R,
+        function: impl FnOnce(&T) -> TResult,
         read_source: impl FnOnce(Property<T>, &mut dyn FnMut(&T)),
-    ) -> R {
+    ) -> TResult {
         let own = self.values.iter().rev().find_map(Option::as_ref);
         let Some(source) = self.read_source() else {
             return self

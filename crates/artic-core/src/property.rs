@@ -168,7 +168,7 @@ impl<T> Eq for Property<T> {}
 
 impl<T> Property<T> {
     /// Reads the effective value without subscribing to this property or its ancestors.
-    pub(crate) fn with_untracked<R>(&self, read: impl FnOnce(&T) -> R) -> R {
+    pub(crate) fn with_untracked<TResult>(&self, read: impl FnOnce(&T) -> TResult) -> TResult {
         self.0
             .with_untracked(|state| state.levels.with_effective_untracked(read))
     }

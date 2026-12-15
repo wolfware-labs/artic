@@ -61,6 +61,7 @@ pub struct PropertyView<'a> {
 }
 
 impl<'a> PropertyView<'a> {
+    /// A view of a listed property and whether the node stores it as an attached value.
     pub(crate) fn new(property: AnyProperty<'a>, attached: bool) -> Self {
         Self { property, attached }
     }
@@ -68,13 +69,13 @@ impl<'a> PropertyView<'a> {
     /// The name declared by the property's key.
     #[must_use]
     pub fn name(&self) -> &'static str {
-        self.property.0.name()
+        self.property.name()
     }
 
     /// The level supplying the effective value.
     #[must_use]
     pub fn source(&self) -> Precedence {
-        self.property.0.source()
+        self.property.source()
     }
 
     /// Whether the node stores this property as an attached value.
@@ -85,7 +86,7 @@ impl<'a> PropertyView<'a> {
 
     /// Calls `read` with the effective value for debug formatting.
     pub fn with_value(&self, mut read: impl FnMut(&dyn Debug)) {
-        self.property.0.with_value(&mut read);
+        self.property.with_value(&mut read);
     }
 
     /// Clones the effective value if the property holds a `T`.
@@ -106,6 +107,21 @@ impl<'a> AnyProperty<'a> {
     /// Erases the value type of `property`.
     pub(crate) fn new(property: &'a dyn Erased) -> AnyProperty<'a> {
         AnyProperty(property)
+    }
+
+    /// The name declared by the property's key.
+    pub(crate) fn name(self) -> &'static str {
+        self.0.name()
+    }
+
+    /// The level supplying the effective value.
+    pub(crate) fn source(self) -> Precedence {
+        self.0.source()
+    }
+
+    /// Reads the effective value without subscribing the running observer.
+    pub(crate) fn with_value(self, read: &mut dyn FnMut(&dyn Debug)) {
+        self.0.with_value(read);
     }
 
     /// The identity of the property's kind.
