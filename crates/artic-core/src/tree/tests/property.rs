@@ -206,6 +206,9 @@ fn visit_properties_reads_the_whole_chain_untracked() {
     tree.add_child(crate::tree::TreeKind::Logical, middle, leaf);
     let size = tree.attached_property(root, &SIZE);
     let _ = tree.attached_property(middle, &SIZE);
+    let leaf_size = tree.property(leaf, SIZE.key()).expect("the leaf's Size");
+    let source = Rc::new(Cell::new(None));
+    let seen_source = Rc::clone(&source);
     let runs = Rc::new(Cell::new(0));
     let count = Rc::clone(&runs);
     let scope = Scope::new_root();
@@ -213,7 +216,7 @@ fn visit_properties_reads_the_whole_chain_untracked() {
         effect(move || {
             tree.visit_properties(leaf, |view| {
                 if view.name() == "Size" {
-                    assert_eq!(view.source(), Precedence::Inherited);
+                    seen_source.set(Some(view.source()));
                     assert!(view.value::<f32>().is_some());
                     view.with_value(|value| {
                         let _ = format!("{value:?}");
@@ -226,8 +229,11 @@ fn visit_properties_reads_the_whole_chain_untracked() {
     flush_effects();
     size.set(20.0);
     flush_effects();
+    leaf_size.set(30.0);
+    flush_effects();
     scope.dispose();
     assert_eq!(runs.get(), 1);
+    assert_eq!(source.get(), Some(Precedence::Inherited));
 }
 
 // Listing the properties of a freed node rejects its stale id.
