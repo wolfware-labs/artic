@@ -18,7 +18,8 @@ pub use service::testing;
 pub(crate) use service::{BuildGuard, create_view, register};
 
 /// A view file loaded again after it changed, and the views it swapped, as the app's `on_reload`
-/// hears of it.
+/// hears of it. Each window shows headlines from failed loads above its content. The callback
+/// receives the full diagnostics, including those beyond the overlay's line limit.
 #[derive(Debug)]
 pub struct Reload {
     /// The file's path under the watched folder, where the watcher or the start scan found it: a
@@ -54,6 +55,13 @@ pub struct Reload {
 /// compiler used higher limits. An over-limit file found during the initial scan leaves the
 /// view on its compiled `build`. If a load or a save exceeds a limit, `on_reload` receives the
 /// problem. A new view uses its compiled `build` and live views stay unchanged.
+///
+/// Each window shows an alert over its content when a view fails to load. The alert lists up
+/// to 20 diagnostic headlines across files in path order, then the number of remaining problems.
+/// A successful load clears that file's lines. The alert disappears when no failures remain
+/// or hot reload restarts. Removing a file does not schedule a load, so its lines can remain
+/// until restart. If a file is already due and has disappeared, its lines clear on that reload.
+/// The alert takes no focus or pointer input. Its accessible name is the text on screen.
 ///
 /// The watcher runs on a thread of its own and holds only paths; each burst of writes to a
 /// `.xaml` file, once 100 ms pass with no other, sends the file to the service, which wakes the UI

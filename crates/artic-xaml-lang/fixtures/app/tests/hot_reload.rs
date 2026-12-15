@@ -1780,7 +1780,7 @@ impl OverlayApp {
     }
 }
 
-/// Drives the real reload hook through a windowless host. Saving restart.xaml restarts the service in its callback.
+/// Drives the reload hook on a windowless host. Saving restart.xaml restarts it in the callback.
 fn run_overlay_app(script: impl FnOnce(&mut OverlayApp) + 'static) {
     let _turn = wake_turn();
     let (_root, views) = folder(&[

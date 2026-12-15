@@ -222,7 +222,7 @@ fn children_refuse_trees_that_disagree() {
     assert_eq!(both(&tree, panel), (vec![old], vec![extra, old]));
 }
 
-// Replacing or clearing the content preserves the overlay and keeps the content first in both trees.
+// Replacing or clearing content keeps the overlay last in the visual tree.
 #[test]
 fn surface_content_and_overlay_have_separate_links() {
     let mut tree = UiTree::new();
