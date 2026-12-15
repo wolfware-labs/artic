@@ -113,16 +113,18 @@ impl<'a> Builder<'a> {
             .with_help("a caller that trusts the file raises `Limits::max_size`")
             .into());
         }
+        let max_errors = self.limits.max_errors();
         for token in Tokenizer::from(text) {
             let step = match token {
                 Ok(token) => self.token(token),
                 Err(error) => Err(self.tokenizer_error(&error)),
             };
-            if step.is_err() {
-                return Err(self.diagnostics);
+            if step.is_err() || self.diagnostics.len() >= max_errors.max(1) {
+                return Err(capped_errors(self.diagnostics, max_errors));
             }
         }
         self.finish()
+            .map_err(|errors| capped_errors(errors, max_errors))
     }
 
     /// Records a tokenizer error, at the position the tokenizer reports.
@@ -744,6 +746,22 @@ impl<'a> Builder<'a> {
     fn span_of(&self, text: StrSpan) -> Span {
         self.span(text.start(), text.end())
     }
+}
+
+/// Keeps the first errors and locates the summary at the last one kept, or the first for zero.
+fn capped_errors(mut errors: Diagnostics, max: usize) -> Diagnostics {
+    if let Some(span) = errors
+        .iter()
+        .nth(max.saturating_sub(1))
+        .map(|error| error.span)
+    {
+        errors.truncate(max);
+        errors.push(Diagnostic::error(
+            span,
+            format!("too many errors; parsing stopped after {max}"),
+        ));
+    }
+    errors
 }
 
 /// A tag name as written: `prefix:local` or `local`.
