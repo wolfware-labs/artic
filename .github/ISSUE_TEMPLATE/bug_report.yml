@@ -1,6 +1,6 @@
 name: Bug report
 description: Something in artic behaves differently from the docs or the spec.
-labels: ["type:bug", "needs-triage"]
+labels: ["kind/bug", "needs-triage"]
 body:
   - type: textarea
     id: what-happened

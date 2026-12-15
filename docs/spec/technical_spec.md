@@ -2,7 +2,7 @@
 
 Sep 23, 2026 · @Mariano
 
-This revision applies the v1 planning decisions D1 to D29 recorded in issue #1. Decision IDs appear next to the text they changed. Work is tracked in the milestones M0 to M10 (§13).
+This revision applies the v1 planning decisions D1 to D31 recorded in issue #1. Decision IDs appear next to the text they changed. Work is tracked in the milestones M0 to M10 (§13).
 
 ## 1. Overview and locked decisions
 
@@ -845,21 +845,21 @@ Build order follows the dependency graph in §2: nothing above a layer starts un
 
 ### Milestones
 
-Release 0.1 ships M0 to M4. After it, each milestone is a release of its own until 1.0: M5 is 0.2, M6 0.3, M7 0.4, M8 0.5, M9 0.6 and M10 0.7. Each issue's `release:0.N` label names its release. Milestones carry no dates (D16, amended by D30).
+The milestones form three stages: the MVP, a desktop app built and styled in XAML and Rust; Feature complete; and 1.0, which also freezes the public API. Each milestone has one tracking issue, labeled `kind/tracking`, with the milestone's issues as its sub-issues. Its `release/mvp`, `release/feature-complete` or `release/1.0` label names the milestone's stage. The roadmap on artic.rs keeps its own stage list. Moving a milestone to another stage changes its tracker's label, the table below and that list. Milestones carry no dates and no version numbers (D16, amended by D30 and D31): the release workflow decides each version, 0.x until the public API freezes at 1.0.
 
-| # | Milestone | Exit criteria |
-| --- | --- | --- |
-| M0 | Foundations | Workspace, CI and repo policy; `artic-core` signals, tree, `Property<T>` and trees; registry derive verified on iOS, Android and with LTO; parser with full fixture corpus; builder API, loader value and value object designs |
-| M1 | First pixels | `winit` + `vello` window on the three desktops; `Border`, `TextBlock`, `StackPanel`; compiled XAML; layout protocol, golden images, desktop `accesskit` adapter |
-| M2 | Both paths | runtime loader, tree-diff test green, hot reload on desktop, `xaml-runtime` with hardened input, remaining panels and `Image` |
-| M3 | Interaction | routed events, focus, dispatcher and async, code-behind, `ControlTemplate`, `ContentControl`, `Button`, `TextBox` with desktop IME, `ScrollViewer`; minimal MVVM: typed bindings, `ViewModel` derive, commands, key bindings, app services, exposed view-models (D4, D5) |
-| M4 | Styling | selectors, setters, pseudo-class state, resources (`StaticResource`, `DynamicResource`, merged dictionaries), `Application` object, builder styles, restyle on hot reload |
-| M5 | Theme | `ArticTheme` token set with light and dark dictionaries following the OS scheme, control templates with golden images, `Transitions`, screen-size pseudo-classes, shadows, dashed strokes, pixel-snapped chrome |
-| M6 | Data | full typed binding surface, converters, `ObservableVec`, `ItemsControl`/`ListBox` with virtualization, `ComboBox`, `TabControl`, `Slider`, toggle/check/radio, `ToolTip` |
-| M7 | Mobile | iOS and Android shells, lifecycle, safe areas, soft keyboard with own IME glue, touch gestures, touch density theme, page-stack navigation, mobile CI |
-| M8 | Web | `artic-web` host on a canvas, `artic-vello` on WebGPU with a WebGL2 fallback on `vello_gpu`, registries on wasm, input, IME and soft keyboard, clipboard, DOM accessibility adapter, async timers and work, web OS services, fonts and assets without a file system, browser back, runtime XAML and hot reload, `cargo artic web`, web CI (D29) |
-| M9 | Accessibility and polish | `accesskit` on all targets, `Accessibility.*` attached properties, `cargo artic inspect`/`new`/`schema`, debug overlay, localization and RTL, `skia` backend, desktop OS services, multi-window, docs, sample apps (todo, settings, master-detail) |
-| M10 | Language server | `artic-lsp` with source-based index, diagnostics, completion, hover, navigation, formatting, rename; VS Code extension; `cargo artic check` |
+| # | Milestone | Stage | Exit criteria |
+| --- | --- | --- | --- |
+| M0 | Foundations | MVP | Workspace, CI and repo policy; `artic-core` signals, tree, `Property<T>` and trees; registry derive verified on iOS, Android and with LTO; parser with full fixture corpus; builder API, loader value and value object designs |
+| M1 | First pixels | MVP | `winit` + `vello` window on the three desktops; `Border`, `TextBlock`, `StackPanel`; compiled XAML; layout protocol, golden images, desktop `accesskit` adapter |
+| M2 | Both paths | MVP | runtime loader, tree-diff test green, hot reload on desktop, `xaml-runtime` with hardened input, remaining panels and `Image` |
+| M3 | Interaction | MVP | routed events, focus, dispatcher and async, code-behind, `ControlTemplate`, `ContentControl`, `Button`, `TextBox` with desktop IME, `ScrollViewer`; minimal MVVM: typed bindings, `ViewModel` derive, commands, key bindings, app services, exposed view-models (D4, D5) |
+| M4 | Styling | MVP | selectors, setters, pseudo-class state, resources (`StaticResource`, `DynamicResource`, merged dictionaries), `Application` object, builder styles, restyle on hot reload, `cargo artic new` with a basic app template that builds and runs with hot reload |
+| M5 | Theme | Feature complete | `ArticTheme` token set with light and dark dictionaries following the OS scheme, control templates with golden images, `Transitions`, screen-size pseudo-classes, shadows, dashed strokes, pixel-snapped chrome |
+| M6 | Data | Feature complete | full typed binding surface, converters, `ObservableVec`, `ItemsControl`/`ListBox` with virtualization, `ComboBox`, `TabControl`, `Slider`, toggle/check/radio, `ToolTip` |
+| M7 | Mobile | Feature complete | iOS and Android shells, lifecycle, safe areas, soft keyboard with own IME glue, touch gestures, touch density theme, page-stack navigation, mobile CI |
+| M8 | Web | 1.0 | `artic-web` host on a canvas, `artic-vello` on WebGPU with a WebGL2 fallback on `vello_gpu`, registries on wasm, input, IME and soft keyboard, clipboard, DOM accessibility adapter, async timers and work, web OS services, fonts and assets without a file system, browser back, runtime XAML and hot reload, `cargo artic web`, web CI (D29) |
+| M9 | Accessibility and polish | Feature complete | `accesskit` on all targets, `Accessibility.*` attached properties, `cargo artic inspect` and `cargo artic schema`, debug overlay, localization and RTL, `skia` backend, desktop OS services, multi-window, docs, sample apps (todo, settings, master-detail) |
+| M10 | Language server | Feature complete | `artic-lsp` with source-based index, diagnostics, completion, hover, navigation, formatting, rename; VS Code extension; `cargo artic check` |
 
 ### Risks
 

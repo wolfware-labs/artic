@@ -3,7 +3,7 @@ name: Docs sync
 # When an issue closes in a way that changes what users read, this asks
 # artic-docs to file a docs issue for it. The receiver is artic-docs
 # .github/workflows/docs-sync.yml; scripts/lib/docs-issue.mjs there holds the
-# rule for which issues get one (by type label, close reason, who closed it).
+# rule for which issues get one (by kind label, close reason, who closed it).
 # The payload is the issue number alone, so no text an issue author wrote
 # travels in the dispatch. The receiver reads the issue itself and quotes its
 # title and label names, each as a code span; the title is the only text from

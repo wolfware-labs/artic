@@ -75,19 +75,20 @@ A new dependency between workspace crates must follow the layers in [docs/archit
 
 ## Issues and labels
 
-Every issue has three kinds of labels:
+Issues carry these labels:
 
 | Prefix | Meaning | Example |
 | --- | --- | --- |
-| `type:` | Kind of work: `feature`, `bug`, `test`, `infra`, `docs`, `spike`, `design` | `type:feature` |
-| `crate:` | Crates the work touches; `crate:workspace` for repo-wide changes | `crate:artic-core` |
-| `platform:` | Only when the work is specific to a platform | `platform:android` |
+| `kind/` | Kind of work: `feature`, `bug`, `test`, `infra`, `docs`, `spike`, `decision` (a design choice recorded before code is written), and `tracking` for a milestone's tracking issue | `kind/feature` |
+| `area/` | The component the work touches, named without `artic-`; `area/workspace` for repo-wide changes | `area/core` |
+| `platform/` | Only when the work is specific to a platform | `platform/android` |
+| `release/` | Only on a tracking issue: the milestone's stage, `mvp`, `feature-complete` or `1.0` | `release/mvp` |
 
 Reports from the issue forms also get `needs-triage` until a maintainer reviews them. Questions and ideas belong in [Discussions](https://github.com/wolfware-labs/artic/discussions).
 
-Issues are grouped into milestones. The "Depends on" line in an issue lists what has to land first.
+Issues are grouped into milestones. Each milestone has one tracking issue, titled like the milestone, with the milestone's issues as its sub-issues and their suggested order. Its `release/` label names the milestone's stage. The roadmap on artic.rs keeps its own stage list in `src/data/stages.ts` in the artic-docs repository. Moving a milestone to another stage changes its tracker's label, the table in [the spec's Milestones section](docs/spec/technical_spec.md#milestones) and that list. The "Depends on" line in an issue lists what has to land first.
 
-Closing an issue as completed asks [artic-docs](https://github.com/wolfware-labs/artic-docs) to file a docs issue for it, unless it is `type:bug`, `type:infra` or `type:test`. Add `docs-workaround` to an issue whose workaround or changed behavior users have to read about, before or after it closes. It then files a docs issue for a bug too, and for an issue closed as not planned, but never for `type:infra` or `type:test`, or for an issue closed as a duplicate. An issue closed by its own author files nothing unless the author is on the team (a `wolfware-labs` member or a collaborator on artic) or the issue has `docs-workaround`. GitHub reports a member as on the team only when their membership is public.
+Closing an issue as completed asks [artic-docs](https://github.com/wolfware-labs/artic-docs) to file a docs issue for it, unless it is `kind/bug`, `kind/infra`, `kind/test` or `kind/tracking`. Add `docs-workaround` to an issue whose workaround or changed behavior users have to read about, before or after it closes. It then files a docs issue for a bug too, and for an issue closed as not planned, but never for `kind/infra`, `kind/test` or `kind/tracking`, or for an issue closed as a duplicate. An issue closed by its own author files nothing unless the author is on the team (a `wolfware-labs` member or a collaborator on artic) or the issue has `docs-workaround`. GitHub reports a member as on the team only when their membership is public.
 
 ## Pull requests
 

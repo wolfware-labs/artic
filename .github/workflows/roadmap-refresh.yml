@@ -1,16 +1,16 @@
 name: Roadmap refresh
 
-# The roadmap on artic.rs shows each milestone's open and closed issue counts,
-# and the current release's progress from the issues labeled release:0.x. Both
-# are read from the GitHub API when the site builds (artic-docs
-# src/lib/milestones.ts: releaseLabel makes the release: prefix, releaseCount
-# searches for it). This asks artic-docs to build again whenever those counts,
-# the release labels or the milestones themselves change.
+# The roadmap on artic.rs shows open and closed issue counts for each milestone,
+# grouped into stages. Each milestone has one tracking issue labeled
+# kind/tracking, whose release/ label names the milestone's stage. The roadmap
+# takes the stages from its own list (src/data/stages.ts in artic-docs) until
+# wolfware-labs/artic-docs#52 makes it read the labels, which is what the label
+# triggers below are for. This asks artic-docs to rebuild whenever a milestone,
+# its issue counts or its tracking issue's labels change.
 #
 # GitHub counts pull requests that have a milestone in the milestone numbers too.
 # Pull requests here don't get milestones, so pull_request events aren't watched;
-# a PR given one shows up at the next nightly build. The release counts take
-# issues only.
+# a PR given one shows up at the next nightly build.
 on:
   issues:
     types: [opened, closed, reopened, deleted, transferred, milestoned, demilestoned, labeled, unlabeled]
@@ -21,30 +21,20 @@ permissions: {}
 
 jobs:
   dispatch:
-    # A label change counts only for a release: label. After an unlabeled
-    # event the label is in github.event.label, no longer in the issue's labels.
-    # Any other issue event counts when the issue is in a milestone or carries a
-    # release: label. After a demilestoned event the issue has no milestone
-    # left, so it always counts. The label names are matched in their JSON form,
-    # where toJSON puts each name on its own line after the indent: ' "release:'
-    # matches a name that starts with release: and nothing inside a name, since
-    # a quote within a name is escaped.
+    # A label change counts only for the tracking label and the three stage
+    # labels, matched by exact name; any other label, including the old
+    # numbered labels when they are deleted, starts nothing. Any other issue
+    # event counts when the issue is in a milestone. After a demilestoned event
+    # the issue has no milestone left, so it always counts.
     if: >-
       github.event_name == 'milestone' ||
       ((github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
-      startsWith(github.event.label.name, 'release:')) ||
+      contains(fromJSON('["kind/tracking","release/mvp","release/feature-complete","release/1.0"]'), github.event.label.name)) ||
       (github.event.action != 'labeled' && github.event.action != 'unlabeled' &&
-      (github.event.action == 'demilestoned' || github.event.issue.milestone != null ||
-      contains(toJSON(github.event.issue.labels.*.name), ' "release:')))
+      (github.event.action == 'demilestoned' || github.event.issue.milestone != null))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # artic-docs reads each release's counts with a search (releaseCount in
-      # src/lib/milestones.ts), and the search index can trail an issue edit by some
-      # seconds; a build that starts at once could still read the old count.
-      - name: Let the search index catch up
-        if: ${{ github.event_name == 'issues' }}
-        run: sleep 30
       # The artic-docs bot app is installed on artic-docs only. The token is
       # scoped to it and expires with the job.
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
