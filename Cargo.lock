@@ -452,6 +452,7 @@ dependencies = [
  "artic-element",
  "artic-layout",
  "artic-platform",
+ "artic-registry",
  "artic-render",
  "artic-test-fonts",
  "artic-text",
