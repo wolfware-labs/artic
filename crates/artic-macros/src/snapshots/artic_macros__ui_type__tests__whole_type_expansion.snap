@@ -124,6 +124,19 @@ const _: () = {
                             .take)(tree, node, object, ::core::stringify!(f32))?;
                         __artic::set_property(tree, node, (&__KEY_WIDTH), level, value)
                     },
+                    set_static: |tree, node, item, level| {
+                        let value = {
+                            let getter = item
+                                .value
+                                .and_then(|value| value.getter::<f32>())
+                                .ok_or(__artic::ValueError::WrongType {
+                                    expected: ::core::stringify!(f32),
+                                    found: item.rust_path,
+                                })?;
+                            getter()
+                        };
+                        __artic::set_property(tree, node, (&__KEY_WIDTH), level, value)
+                    },
                     set_null: |_, _, _| ::core::result::Result::Err(__artic::ValueError::NotNullable {
                         property: (&__KEY_WIDTH).name(),
                     }),
@@ -174,6 +187,19 @@ const _: () = {
                             .take)(tree, node, object, ::core::stringify!(bool))?;
                         __artic::set_property(tree, node, (&__KEY_ENABLED), level, value)
                     },
+                    set_static: |tree, node, item, level| {
+                        let value = {
+                            let getter = item
+                                .value
+                                .and_then(|value| value.getter::<bool>())
+                                .ok_or(__artic::ValueError::WrongType {
+                                    expected: ::core::stringify!(bool),
+                                    found: item.rust_path,
+                                })?;
+                            getter()
+                        };
+                        __artic::set_property(tree, node, (&__KEY_ENABLED), level, value)
+                    },
                     set_null: |_, _, _| ::core::result::Result::Err(__artic::ValueError::NotNullable {
                         property: (&__KEY_ENABLED).name(),
                     }),
@@ -222,6 +248,19 @@ const _: () = {
                             i32,
                         >>::object_ops()
                             .take)(tree, node, object, ::core::stringify!(i32))?;
+                        __artic::set_property(tree, node, SHARED.key(), level, value)
+                    },
+                    set_static: |tree, node, item, level| {
+                        let value = {
+                            let getter = item
+                                .value
+                                .and_then(|value| value.getter::<i32>())
+                                .ok_or(__artic::ValueError::WrongType {
+                                    expected: ::core::stringify!(i32),
+                                    found: item.rust_path,
+                                })?;
+                            getter()
+                        };
                         __artic::set_property(tree, node, SHARED.key(), level, value)
                     },
                     set_null: |_, _, _| ::core::result::Result::Err(__artic::ValueError::NotNullable {
@@ -282,6 +321,19 @@ const _: () = {
                         );
                         __artic::set_property(tree, node, (&__KEY_TEXT), level, value)
                     },
+                    set_static: |tree, node, item, level| {
+                        let value = ::core::option::Option::Some({
+                            let getter = item
+                                .value
+                                .and_then(|value| value.getter::<String>())
+                                .ok_or(__artic::ValueError::WrongType {
+                                    expected: ::core::stringify!(String),
+                                    found: item.rust_path,
+                                })?;
+                            getter()
+                        });
+                        __artic::set_property(tree, node, (&__KEY_TEXT), level, value)
+                    },
                     set_null: |tree, node, level| __artic::set_property(
                         tree,
                         node,
@@ -338,6 +390,19 @@ const _: () = {
                             .take)(tree, node, object, ::core::stringify!(usize))?;
                         __artic::set_attached(tree, node, &__ATTACHED_ROW, level, value)
                     },
+                    set_static: |tree, node, item, level| {
+                        let value = {
+                            let getter = item
+                                .value
+                                .and_then(|value| value.getter::<usize>())
+                                .ok_or(__artic::ValueError::WrongType {
+                                    expected: ::core::stringify!(usize),
+                                    found: item.rust_path,
+                                })?;
+                            getter()
+                        };
+                        __artic::set_attached(tree, node, &__ATTACHED_ROW, level, value)
+                    },
                     set_null: |_, _, _| ::core::result::Result::Err(__artic::ValueError::NotNullable {
                         property: "Row",
                     }),
@@ -392,6 +457,25 @@ const _: () = {
                             usize,
                         >>::object_ops()
                             .take)(tree, node, object, ::core::stringify!(usize))?;
+                        __artic::set_attached(
+                            tree,
+                            node,
+                            &__ATTACHED_COLUMN_SPAN,
+                            level,
+                            value,
+                        )
+                    },
+                    set_static: |tree, node, item, level| {
+                        let value = {
+                            let getter = item
+                                .value
+                                .and_then(|value| value.getter::<usize>())
+                                .ok_or(__artic::ValueError::WrongType {
+                                    expected: ::core::stringify!(usize),
+                                    found: item.rust_path,
+                                })?;
+                            getter()
+                        };
                         __artic::set_attached(
                             tree,
                             node,

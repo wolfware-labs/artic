@@ -54,6 +54,19 @@ const _: () = {
                             .take)(tree, node, object, ::core::stringify!(f32))?;
                         __artic::set_property(tree, node, (&__KEY_WIDTH), level, value)
                     },
+                    set_static: |tree, node, item, level| {
+                        let value = {
+                            let getter = item
+                                .value
+                                .and_then(|value| value.getter::<f32>())
+                                .ok_or(__artic::ValueError::WrongType {
+                                    expected: ::core::stringify!(f32),
+                                    found: item.rust_path,
+                                })?;
+                            getter()
+                        };
+                        __artic::set_property(tree, node, (&__KEY_WIDTH), level, value)
+                    },
                     set_null: |_, _, _| ::core::result::Result::Err(__artic::ValueError::NotNullable {
                         property: (&__KEY_WIDTH).name(),
                     }),
