@@ -73,12 +73,15 @@ pub fn radial_gradient() -> Scene {
 /// around the card.
 #[must_use]
 pub fn box_shadow() -> Scene {
+    box_shadow_with_radii(CornerRadius::uniform(6.0))
+}
+
+/// The card and shadow from [`box_shadow`] with a radius for each corner.
+#[must_use]
+pub fn box_shadow_with_radii(radius: CornerRadius) -> Scene {
     Scene::record(|builder| {
         builder.fill(Rect::new(0.0, 0.0, 64.0, 64.0), WHITE);
-        let card = RoundedRect::new(
-            Rect::new(16.0, 12.0, 32.0, 32.0),
-            CornerRadius::uniform(6.0),
-        );
+        let card = RoundedRect::new(Rect::new(16.0, 12.0, 32.0, 32.0), radius);
         builder.box_shadow(
             card,
             BoxShadow::new(Point::new(0.0, 4.0), 8.0, Color::rgba(15, 23, 42, 128))

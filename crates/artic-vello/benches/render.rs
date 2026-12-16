@@ -1,4 +1,4 @@
-// What a frame drawn into CPU pixels costs at 4K and 5K: the box shadow golden scene scaled to the
+// What a frame drawn into CPU pixels costs at 4K and 5K: two box shadow scenes scaled to the
 // frame's width, drawn by vello and read back. A 5K frame takes more than one vello pass, so this
 // is the bench that shows what the band split costs.
 //
@@ -12,6 +12,7 @@
 // Each size checks once, before it's timed, that the frame's corner is the scene's white.
 
 use artic_core::error::Chain;
+use artic_layout::geometry::CornerRadius;
 use artic_render::{
     PhysicalSize, PixelBuffer, PixelFormat, Renderer as _, Scene, SurfaceId, SurfaceView, Target,
 };
@@ -56,23 +57,27 @@ fn render_to_pixels(c: &mut Criterion) {
     let Some(mut renderer) = renderer() else {
         return;
     };
-    let scene = scenes::box_shadow();
+    let uniform = scenes::box_shadow();
+    let unequal = scenes::box_shadow_with_radii(CornerRadius::new(0.0, 4.0, 8.0, 12.0));
     let mut group = c.benchmark_group("render_to_pixels");
     group.sample_size(20);
     for size in SIZES {
         let mut data = vec![0; size.width as usize * size.height as usize * 4];
-        draw(&mut renderer, &scene, size, &mut data);
-        assert_eq!(
-            data[..4],
-            [255; 4],
-            "the top left pixel is the scene's white"
-        );
-        group.bench_function(
-            BenchmarkId::from_parameter(format!("{}x{}", size.width, size.height)),
-            |b| {
-                b.iter(|| draw(&mut renderer, &scene, black_box(size), black_box(&mut data)));
-            },
-        );
+        let dimensions = format!("{}x{}", size.width, size.height);
+        for (id, scene) in [
+            (BenchmarkId::from_parameter(&dimensions), &uniform),
+            (BenchmarkId::new("unequal_radii", &dimensions), &unequal),
+        ] {
+            draw(&mut renderer, scene, size, &mut data);
+            assert_eq!(
+                data[..4],
+                [255; 4],
+                "the top left pixel is the scene's white"
+            );
+            group.bench_function(id, |b| {
+                b.iter(|| draw(&mut renderer, scene, black_box(size), black_box(&mut data)));
+            });
+        }
     }
     group.finish();
 }
