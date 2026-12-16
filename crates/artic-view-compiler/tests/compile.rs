@@ -4,13 +4,15 @@
 mod common;
 
 use artic_diagnostics::{SourceId, SourceMap};
+use artic_registry::{AttachedPropertyInfo, AttachedTarget, StaticInfo, TypeInfo};
 use artic_view::document::Document;
 use artic_view::testing::{
-    Built, HOST, LABEL, OPTIONS, PANEL, Unreadable, at, children, code_type, element, name, null,
-    property, reported, unknown, visibility,
+    Built, HOST, LABEL, OPTIONS, PANEL, Unreadable, at, children, code_type, element, info, name,
+    null, property, reported, static_item, unknown, visibility,
 };
 use artic_view_compiler::{CratePaths, compile_str};
 use common::{BADGE, registry};
+use std::any::TypeId;
 
 /// Compiles the document `build` makes, with `test_ui` reached as `::ui` and the paths `edit`
 /// adds.
@@ -38,6 +40,70 @@ fn compile_named(
             .map(|diagnostic| (diagnostic.message.clone(), diagnostic.span.start))
             .collect()
     })
+}
+
+// A static item goes through the builder, except that attached setters take the whole value.
+#[test]
+fn static_items_use_the_registered_path_and_clone_the_item() {
+    static ITEM: StaticInfo = StaticInfo::new("a::B", "f32", TypeId::of::<f32>);
+    static LIMITS: TypeInfo =
+        info("Limits", "test_ui::Limits").with_attached_properties(&[AttachedPropertyInfo::new(
+            "Max",
+            "f32",
+            AttachedTarget::Any,
+        )
+        .with_value_type_id(TypeId::of::<f32>)]);
+    let rust = compile(
+        |file| Document {
+            root: element(
+                file,
+                &OPTIONS,
+                0,
+                vec![
+                    static_item(file, None, "Width", 10, &ITEM),
+                    static_item(file, None, "Margin", 20, &ITEM),
+                    static_item(file, Some(&OPTIONS), "Limit", 30, &ITEM),
+                    static_item(file, Some(&LIMITS), "Max", 40, &ITEM),
+                ],
+            ),
+        },
+        |_| {},
+    )
+    .expect("a valid view");
+    let rust = squashed(&rust).replace(",)", ")");
+    assert!(rust.contains("::ui::LayoutMethods"), "{rust}");
+    assert!(
+        rust.contains(concat!(
+            ".width(::core::clone::Clone::clone(&::a::B))",
+            ".margin(::core::clone::Clone::clone(&::a::B)).build(tree);",
+            "::ui::Options::set_limit(tree,__e0.id(),",
+            "::core::option::Option::Some(::core::clone::Clone::clone(&::a::B)));",
+            "::ui::Limits::set_max(tree,__e0.id(),::core::clone::Clone::clone(&::a::B));"
+        )),
+        "{rust}"
+    );
+}
+
+// A crate alias preserves the modules on the way to an item.
+#[test]
+fn static_items_keep_their_module_under_a_mapped_crate() {
+    static ITEM: StaticInfo = StaticInfo::new("a::m::B", "f32", TypeId::of::<f32>);
+    let rust = compile(
+        |file| Document {
+            root: element(
+                file,
+                &OPTIONS,
+                0,
+                vec![static_item(file, None, "Width", 10, &ITEM)],
+            ),
+        },
+        |paths| paths.path("a", "::x::a"),
+    )
+    .expect("a valid view");
+    assert!(
+        squashed(&rust).contains(".width(::core::clone::Clone::clone(&::x::a::m::B))"),
+        "{rust}"
+    );
 }
 
 // Nulls set each whole value after the element is built, including an attached value.

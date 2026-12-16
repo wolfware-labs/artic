@@ -3,11 +3,15 @@
 mod common;
 
 use artic_diagnostics::Diagnostic;
-use artic_view::document::{Content, Document, Member, PropertyValue, Text, TypeUse, Value};
+use artic_registry::StaticInfo;
+use artic_view::document::{
+    Content, Document, Member, PropertyValue, StaticUse, Text, TypeUse, Value,
+};
 use artic_view::testing::*;
 use artic_view::{CheckedContent, CheckedValue, FieldVisibility};
 use common::*;
 use pretty_assertions::assert_eq;
+use std::any::TypeId;
 
 /// The scalar a property holds.
 fn scalar(value: &CheckedValue) -> &Value {
@@ -21,8 +25,108 @@ fn scalar(value: &CheckedValue) -> &Value {
 fn written(value: &Value) -> &str {
     match value {
         Value::Text(text) => &text.text,
-        Value::Null { .. } => panic!("expected text, got null"),
+        other => panic!("expected text, got {other:?}"),
     }
+}
+
+// An optional property accepts an item of its inner type in all three positions.
+#[test]
+fn static_items_keep_their_descriptor_and_span() {
+    static ITEM: StaticInfo = StaticInfo::new("a::B", "f32", TypeId::of::<f32>);
+    let file = file();
+    let (view, diagnostics) = check(&Document {
+        root: element(
+            file,
+            &OPTIONS,
+            0,
+            vec![
+                static_item(file, None, "Width", 10, &ITEM),
+                static_item(file, None, "Margin", 20, &ITEM),
+                static_item(file, Some(&OPTIONS), "Limit", 30, &ITEM),
+            ],
+        ),
+    });
+
+    assert!(diagnostics.is_empty(), "{diagnostics}");
+    let root = &view.elements[0];
+    for (value, at) in [
+        (scalar(&root.properties[0].1), 11),
+        (scalar(&root.properties[1].1), 21),
+        (&root.attached[0].value, 31),
+    ] {
+        let span = span(file, at, at + 1);
+        assert_eq!(value, &Value::Static(StaticUse { info: &ITEM, span }));
+        assert_eq!(value.span(), span);
+    }
+}
+
+// Both kinds of setter reject mismatched items, and a missing identity always fails closed.
+#[test]
+fn static_item_errors_name_the_property_at_the_value() {
+    static FLAG: StaticInfo = StaticInfo::new("a::YES", "bool", TypeId::of::<bool>);
+    static SIZE: StaticInfo = StaticInfo::new("a::B", "f32", TypeId::of::<f32>);
+    let file = file();
+    for (ty, owner, property, name, item, message) in [
+        (
+            &OPTIONS,
+            None,
+            "Width",
+            "Width",
+            &FLAG,
+            "`a::YES` is a `bool`, not the `Option<f32>` `Width` takes",
+        ),
+        (
+            &OPTIONS,
+            Some(&OPTIONS),
+            "Limit",
+            "Options.Limit",
+            &FLAG,
+            "`a::YES` is a `bool`, not the `Option<f32>` `Options.Limit` takes",
+        ),
+        (
+            &PANEL,
+            None,
+            "Width",
+            "Width",
+            &SIZE,
+            "`Width` registers no value type identity",
+        ),
+    ] {
+        let (_, diagnostics) = check(&Document {
+            root: element(
+                file,
+                ty,
+                0,
+                vec![static_item(file, owner, property, 10, item)],
+            ),
+        });
+        assert_eq!(
+            diagnostics.iter().cloned().collect::<Vec<_>>(),
+            [Diagnostic::error(span(file, 11, 12), message).with_label(format!("for `{name}`"))]
+        );
+    }
+}
+
+// Missing items share one diagnostic, with an extra hint for the crate being built.
+#[test]
+fn unknown_static_names_the_attribute_and_explains_the_app_crate() {
+    let at = span(file(), 8, 24);
+    let diagnostic =
+        Diagnostic::error(at, "no `#[ui_static]` item `a::m::B`").with_label("unknown static item");
+    let help = "mark it `#[ui_static]`, or `#[ui_static(expose)]` for a file loaded at run time";
+    for app in [None, Some("another")] {
+        assert_eq!(
+            artic_view::unknown_static(at, "a::m::B", app),
+            diagnostic.clone().with_help(help)
+        );
+    }
+    assert_eq!(
+        artic_view::unknown_static(at, "a::m::B", Some("a")),
+        diagnostic.with_help(format!(
+            "{help}\nan item defined in `a` doesn't exist yet when its build script runs: \
+             move `B` to a library crate and add that crate to `[build-dependencies]`"
+        ))
+    );
 }
 
 // A null is kept with its source span when the property's descriptor accepts it.

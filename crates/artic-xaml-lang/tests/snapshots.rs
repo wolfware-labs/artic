@@ -70,13 +70,16 @@ const REGISTRY_NAMES: [&str; 4] = ["Registry", "TypeInfo", "artic_registry", "re
 
 /// The names of a runtime loader's way in: a property's access, its thunks, a collection's
 /// `add_child` and `add_children`, and the error they return.
-const LOADER_NAMES: [&str; 9] = [
+const LOADER_NAMES: [&str; 12] = [
     "PropertyAccess",
     "access",
     "set_text",
     "set_node",
     "set_object",
     "set_null",
+    "set_static",
+    "StaticValue",
+    "getter",
     "add_child",
     "add_children",
     "ValueError",
@@ -121,7 +124,8 @@ fn compiled_output_has_no_loader_values() {
 #[test]
 fn guards_see_names_in_code_only() {
     let loader = "fn f(t: T) { let _: PropertyAccess = t.access; ::m::set_text(); t.set_node(1); \
-    t.set_object(); t.set_null(); t.add_child(); t.add_children(); let _: ValueError = e; }";
+    t.set_object(); t.set_null(); t.set_static(); let _: StaticValue = t.getter(); \
+    t.add_child(); t.add_children(); let _: ValueError = e; }";
     let registry = "fn f(t: T) { ::m::Registry::new(); let _: TypeInfo = t.x; ::artic_registry::f(); t.registry; }";
     let in_macro = "fn f() { m!(f(x.set_text())); m![{ y.access }]; }";
     let quoted = "// set_text\nfn f() { let _ = \"set_text access\"; m!(\"set_text\"); }";
@@ -135,6 +139,9 @@ fn guards_see_names_in_code_only() {
             "set_node",
             "set_object",
             "set_null",
+            "set_static",
+            "StaticValue",
+            "getter",
             "add_child",
             "add_children",
             "ValueError"

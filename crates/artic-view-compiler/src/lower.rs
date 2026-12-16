@@ -7,7 +7,7 @@ use artic_ident::{attached_setter, is_path_keyword};
 use artic_registry::{
     ContentInfo, ContentMethod, PropertyInfo, RustExpr, TypeInfo, TypeKind, WriteLiteral,
 };
-use artic_view::document::{Text, TypeUse, Value};
+use artic_view::document::{StaticUse, Text, TypeUse, Value};
 use artic_view::{
     CheckedAttached, CheckedContent, CheckedElement, CheckedName, CheckedValue, CheckedView,
     FieldVisibility, conversion_error,
@@ -408,6 +408,7 @@ impl Lower<'_> {
             CheckedValue::Object(index) => self.object(view, *index),
             CheckedValue::Value(value) => match value {
                 Value::Text(text) => self.literal(info.name, info.value_type, info.literal, text),
+                Value::Static(item) => self.static_item(item),
                 Value::Null { .. } => Some(parse_quote!(::core::option::Option::None)),
             },
         }
@@ -487,6 +488,13 @@ impl Lower<'_> {
         }
     }
 
+    /// Clones the registered item through the crate's mapped path and its defining modules.
+    fn static_item(&mut self, item: &StaticUse) -> Option<Expr> {
+        let text = self.paths.module(item.info.rust_path);
+        let path = parse_path(&text, item.span, &mut self.diagnostics)?;
+        Some(parse_quote!(::core::clone::Clone::clone(&#path)))
+    }
+
     /// Records the methods trait of `info`'s group `field`, which its properties' setters call.
     fn import_group(&mut self, info: &TypeInfo, field: &str, span: Span) {
         let group = info
@@ -553,6 +561,14 @@ impl Lower<'_> {
                 info.literal,
                 text,
             )?,
+            Value::Static(item) => {
+                let value = self.static_item(item)?;
+                if info.nullable {
+                    parse_quote!(::core::option::Option::Some(#value))
+                } else {
+                    value
+                }
+            }
             Value::Null { .. } => parse_quote!(::core::option::Option::None),
         };
         let setter = syn::parse_str(&attached_setter(info.name))

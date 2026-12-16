@@ -1,6 +1,6 @@
 //! A value is staged only for a property or collection that accepts its type.
 
-use super::{Check, CheckedContent, CheckedValue, Members, Parent, accepts, is_value, null};
+use super::{Check, CheckedContent, CheckedValue, Members, Parent, accepts, is_value, refusal};
 use crate::document::{Content, Element, Member, PropertyValue};
 use crate::field_name;
 use artic_diagnostics::{Diagnostic, Span};
@@ -15,8 +15,14 @@ impl Check<'_> {
     ) -> Option<CheckedValue> {
         match value {
             PropertyValue::Value(value) => {
-                if let Some(problem) = null(value, property.nullable, property.name, property.name)
-                {
+                if let Some(problem) = refusal(
+                    value,
+                    property.nullable,
+                    property.name,
+                    property.name,
+                    property.value_type,
+                    property.value_type_id,
+                ) {
                     self.diagnostics.push(problem);
                     return None;
                 }
