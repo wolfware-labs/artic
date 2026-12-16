@@ -3,6 +3,53 @@ use artic_core::property::{Affects, PropertyVisitor};
 use artic_core::tree::{NodeId, UiTree};
 use artic_core::{Object, RustExpr};
 
+/// A constant or immutable static registered at its defining Rust path.
+#[derive(Debug)]
+pub struct StaticInfo {
+    /// The full path including the crate, modules and item name.
+    pub rust_path: &'static str,
+    /// The item's written type, for diagnostics.
+    pub value_type: &'static str,
+    /// The exact type a property must take to accept the item.
+    pub value_type_id: fn() -> std::any::TypeId,
+    /// Whether a file loaded at run time may name the item.
+    pub exposed: bool,
+    /// The typed getter, present when the `access` feature supplies it.
+    pub value: Option<crate::__private::StaticValue>,
+}
+
+impl StaticInfo {
+    /// An item hidden from runtime files, with no getter.
+    #[must_use]
+    pub const fn new(
+        rust_path: &'static str,
+        value_type: &'static str,
+        value_type_id: fn() -> std::any::TypeId,
+    ) -> Self {
+        Self {
+            rust_path,
+            value_type,
+            value_type_id,
+            exposed: false,
+            value: None,
+        }
+    }
+
+    /// Allows a file loaded at run time to name this item.
+    #[must_use]
+    pub const fn with_exposed(mut self) -> Self {
+        self.exposed = true;
+        self
+    }
+
+    /// Gives the loader a getter for the item's value.
+    #[must_use]
+    pub const fn with_value(mut self, value: crate::__private::StaticValue) -> Self {
+        self.value = Some(value);
+        self
+    }
+}
+
 /// What the registry knows about one Rust type that UI languages can name.
 ///
 /// Every field is plain data that can be built at compile time, so a descriptor is a `static` item:

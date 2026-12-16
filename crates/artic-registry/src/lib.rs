@@ -2,6 +2,7 @@
 //!
 //! The derive adds a [`TypeInfo`] to [`UI_TYPES`] unless the type is marked `#[ui(unregistered)]`.
 //! The linker gathers the entries, and [`Registry::from_link_time`] indexes them for lookup.
+//! Constants and immutable statics register separately in [`UI_STATICS`].
 //!
 //! The `literals` feature fills [`PropertyInfo::literal`], for a code generator in a build script,
 //! and the `access` feature fills [`PropertyInfo::access`], [`AttachedPropertyInfo::access`] and,
@@ -31,10 +32,11 @@ pub use collection::{UiCollection, check_child, is_a, type_names};
 pub use defaults::OverrideDefaults;
 pub use descriptors::{
     ArgInfo, AttachedPropertyInfo, AttachedTarget, ContentInfo, ContentMethod, EventInfo, FromView,
-    HasGroup, PropertyGroup, PropertyGroupInfo, PropertyInfo, PropertyRef, RebindView, TypeInfo,
-    TypeKind, UiType, ValueProviderInfo, Whitespace, WriteLiteral, crate_and_item, crate_of,
+    HasGroup, PropertyGroup, PropertyGroupInfo, PropertyInfo, PropertyRef, RebindView, StaticInfo,
+    TypeInfo, TypeKind, UiType, ValueProviderInfo, Whitespace, WriteLiteral, crate_and_item,
+    crate_of,
 };
-pub use registry::{Duplicate, Lookup, Registry, RegistryError};
+pub use registry::{Duplicate, Lookup, Registry, RegistryError, StaticReach};
 pub use value::{ANOTHER_OBJECT, FromUiObject, UiValue};
 pub use value_error::ValueError;
 pub use view_error::ViewError;
@@ -122,6 +124,24 @@ macro_rules! register_type {
             #[$crate::linkme::distributed_slice($crate::UI_TYPES)]
             #[linkme(crate = $crate::linkme)]
             static ENTRY: &$crate::TypeInfo = &$info;
+        };
+    };
+}
+
+/// Every registered constant and immutable static linked into the binary.
+///
+/// The linking rules on [`UI_TYPES`] apply here too.
+#[distributed_slice]
+pub static UI_STATICS: [&'static StaticInfo];
+
+/// Adds a [`StaticInfo`] descriptor to [`UI_STATICS`] without a direct dependency on `linkme`.
+#[macro_export]
+macro_rules! register_static {
+    ($info:path) => {
+        const _: () = {
+            #[$crate::linkme::distributed_slice($crate::UI_STATICS)]
+            #[linkme(crate = $crate::linkme)]
+            static ENTRY: &$crate::StaticInfo = &$info;
         };
     };
 }
