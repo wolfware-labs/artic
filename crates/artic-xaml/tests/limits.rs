@@ -14,6 +14,7 @@ fn defaults_are_documented_values() {
     let limits = Limits::default();
     assert_eq!(limits.max_size(), 1_048_576);
     assert_eq!(limits.max_depth(), 64);
+    assert_eq!(limits.max_elements(), 4_096);
     assert_eq!(limits.max_attributes(), 256);
     assert_eq!(limits.max_markup_depth(), 32);
     assert_eq!(limits.max_errors(), 100);
@@ -32,12 +33,17 @@ fn zero_and_unlimited_limits() {
         "the file is {} bytes, more than the limit of 0",
         source.len()
     );
-    let cases: [(Setter, usize, &str); 5] = [
+    let cases: [(Setter, usize, &str); 6] = [
         (Limits::with_max_size, source.len(), &size_error),
         (
             Limits::with_max_depth,
             1,
             "elements are nested more than 0 deep",
+        ),
+        (
+            Limits::with_max_elements,
+            1,
+            "this file has more than 0 elements",
         ),
         (
             Limits::with_max_attributes,
@@ -344,6 +350,45 @@ fn property_elements_count_as_levels() {
         errors.iter().next().unwrap().message,
         "elements are nested more than 2 deep"
     );
+}
+
+// A property element counts even after it closes, and the first excess name gets the error.
+#[test]
+fn the_element_limit_counts_property_elements_and_siblings() {
+    let limits = Limits::default().with_max_elements(4);
+    let max = limits.max_elements();
+    assert_eq!(max, 4);
+    let mut sources = SourceMap::new();
+    let body = r#"<R xmlns="urn:ui"><R.Value><Leaf/></R.Value><A/>"#;
+    let at = sources.add("at.xaml", format!("{body}</R>"));
+    parse_with(&sources, at, &limits).expect("four elements");
+    let over = sources.add("over.xaml", format!("{body}<Extra/></R>"));
+    let errors = parse_with(&sources, over, &limits).expect_err("five elements");
+    assert_eq!(errors.len(), 1);
+    let error = errors.iter().next().unwrap();
+    assert_eq!(error.span, Span::new(over, body.len() + 1, body.len() + 6));
+    assert_eq!(
+        error.message,
+        format!("this file has more than {max} elements")
+    );
+    assert_eq!(
+        error.help.as_deref(),
+        Some("a caller that trusts the file raises `Limits::max_elements`")
+    );
+}
+
+// The element limit stops a property tag before its attributes or later content are checked.
+#[test]
+fn the_element_limit_fires_before_later_errors() {
+    let mut sources = SourceMap::new();
+    let source = r#"<R xmlns="urn:ui"><A/><R.Value Bad="1"/><Unknown:Child/></R>"#;
+    let file = sources.add("view.xaml", source);
+    let limits = Limits::default().with_max_elements(2);
+    let errors = parse_with(&sources, file, &limits).expect_err("property past the limit");
+    assert_eq!(errors.len(), 1);
+    let error = errors.iter().next().unwrap();
+    assert_eq!(error.message, "this file has more than 2 elements");
+    assert_eq!(&source[error.span.start..error.span.end], "R.Value");
 }
 
 // A caller can choose a smaller depth and still use every allowed level.
