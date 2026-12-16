@@ -15,7 +15,7 @@ pub fn app() -> artic::App {
 }
 
 // The launcher.
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), artic::Report> {
     artic::run(artic_winit::Host::new()?, artic_vello::Renderer::new()?, my_app::app())?;
     Ok(())
 }
@@ -26,7 +26,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | Who | Writes | Sees |
 | --- | --- | --- |
 | App code | views, code types, `pub fn app() -> artic::App` | `artic::…`: the modules, the root items (section 4), the prelude |
-| Launchers | `artic::run(host, renderer, app)` | `artic::run`, `artic::Error`, a host and a renderer |
+| Launchers | `artic::run(host, renderer, app)` | `artic::run`, `artic::Error`, `artic::Report`, a host and a renderer |
 | The facade | builds the tree from the `App`, creates the text engine and the `Runner`, registers its frame hooks, calls `artic_platform::run` | `Runner`, `Hooks`, `artic_platform::run`, `artic_text::Engine` |
 
 ## 2. `App`
@@ -78,6 +78,7 @@ The crates stay modules, as they are today: `controls`, `core`, `element`, `layo
 | Item | From | For |
 | --- | --- | --- |
 | `App`, `run`, `Error` | the facade; `Error` is `artic_platform::Error` | the app's entry and its launchers |
+| `Report` | the facade | a launcher's `main`, which prints the error message and each cause |
 | `ui_class` | `artic-macros` | code types |
 | `Signal`, `Memo`, `Property`, `effect` | `artic-core` | a code type's state |
 | `Handle`, `UiTree`, `NodeId` | `artic-core` | reaching nodes |
@@ -112,7 +113,7 @@ A multi-file example in `crates/artic-examples`, so it compiles against the faca
 | `examples/hello/app.xaml`, `app.rs` | `HelloApp`: an `Application` with one `Surface` titled "Hello", holding a `Border` around a `StackPanel` of `TextBlock`s |
 | `build.rs` | `artic::xaml::compile_dir("examples/hello", &artic::xaml::namespaces())` |
 
-- `artic-examples` gains `artic` as a dependency and, with `xaml-compiler`, a build-dependency. `hello` imports only `artic` and, in `main`, the two adapters and the `Report` every example's `main` returns.
+- `artic-examples` uses `artic` as a dev-dependency and, with `xaml-compiler`, a build-dependency. `hello` uses only `artic` and, in `main`, the two adapters. Every example's `main` returns `Result<(), artic::Report>`.
 - The surface's content is written inline, not as a `UserControl` view of its own, since a code type can't be an element of another view yet (ui-class.md, "Not in this design").
 - `hello_view_tree_shape` is a `#[test]` in the example, run by `cargo test -p artic-examples` with `test = true` on its `[[example]]`: it builds `HelloApp` into a tree with no window and checks the element types down the tree.
 - `check-ui-neutral.sh` allows `crates/artic-examples/examples/hello/` and the build script's line: an app is free to use XAML.
