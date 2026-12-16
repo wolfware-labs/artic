@@ -3,7 +3,7 @@ use artic::view::{Diagnostics, LoadedView, SourceMap};
 use artic::xaml::Loader;
 use artic_test::serialize_tree;
 use artic_xaml_compiler_fixture_app::views::{
-    app::FixtureApp, card, docking, login::LoginView, values,
+    app::FixtureApp, card, docking, login::LoginView, null_root::NullRootView, values,
 };
 use artic_xaml_compiler_fixture_app::{email, namespaces};
 use artic_xaml_conformance::{APP_VIEWS, Built, CASES, Case, Compiled};
@@ -57,6 +57,10 @@ const APP: &[Case] = &[
                 ("type", view.ui.r#type.id()),
             ],
         }
+    }),
+    app_view!("null_root.xaml", |tree| Built {
+        root: NullRootView::create(tree).id(),
+        names: vec![],
     }),
     app_view!("values.xaml", |tree| {
         let view = values::build(tree);
@@ -306,17 +310,34 @@ fn fixtures_fail_the_same_way_both_ways() {
     assert_matches(diagnostic_problems(&loader(), CASES, SKIPS));
 }
 
+/// Loads an app fixture and prints its tree with each property's effective source.
+fn render_app_view(path: &str) -> String {
+    let case = APP
+        .iter()
+        .find(|case| case.path.ends_with(path))
+        .expect(path);
+    let mut tree = UiTree::new();
+    let (_, loaded) = load(&loader(), case, &mut tree);
+    let view = loaded.expect(path);
+    serialize_tree(&tree, view.root, view.names.iter())
+}
+
+// A code type keeps the local null on the root itself, one level above its child's properties.
+#[test]
+fn the_code_type_root_sets_a_local_null() {
+    let rendered = render_app_view("/null_root.xaml");
+    assert!(
+        rendered
+            .lines()
+            .any(|line| line == "  ToolTip = None (Local)"),
+        "{rendered}"
+    );
+}
+
 // A null must override the default even when the two back ends would agree on an unset value.
 #[test]
 fn the_values_view_sets_local_nulls() {
-    let case = APP
-        .iter()
-        .find(|case| case.path.ends_with("/values.xaml"))
-        .expect("the values fixture");
-    let mut tree = UiTree::new();
-    let (_, loaded) = load(&loader(), case, &mut tree);
-    let view = loaded.expect("the values fixture loads");
-    let rendered = serialize_tree(&tree, view.root, view.names.iter());
+    let rendered = render_app_view("/values.xaml");
     for property in [
         "LineHeight = None (Local)",
         "ToolTip = None (Local)",

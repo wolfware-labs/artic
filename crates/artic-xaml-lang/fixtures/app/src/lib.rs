@@ -21,6 +21,7 @@ pub mod views {
     }
 
     pub mod login;
+    pub mod null_root;
 
     /// `src/views/values.xaml`.
     pub mod values {
