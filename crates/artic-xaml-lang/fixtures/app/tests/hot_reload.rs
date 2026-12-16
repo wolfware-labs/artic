@@ -352,6 +352,7 @@ fn a_view_that_now_names_another_code_type_builds_compiled() {
     assert_eq!(greeting(&tree, app), "From file");
 }
 
+// Saving a view with an unknown code type reports the missing registration for that file.
 #[test]
 fn a_save_naming_an_unregistered_code_type_reports_it() {
     let (_root, views) = folder(&[("signin.xaml", login("From file"))]);

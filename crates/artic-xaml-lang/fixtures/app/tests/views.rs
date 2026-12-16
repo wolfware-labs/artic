@@ -287,6 +287,7 @@ fn code_type_builds_from_its_view() {
     assert_eq!(login.attempts, 0);
 }
 
+// An untyped load highlights the declared code type and leaves the tree empty.
 #[test]
 fn load_refuses_a_view_with_a_code_type() {
     let loader = Loader::new(namespaces()).unwrap();

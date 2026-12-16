@@ -10,6 +10,7 @@ use artic::xaml::{Limits, Loader, namespaces};
 use artic_test::layout::Headless;
 use std::thread;
 
+/// Builds a view `depth` levels deep with a text block inside nested borders.
 fn nested_view(depth: usize) -> String {
     format!(
         r##"<Border xmlns="https://artic.rs/ui" Background="#334455">
@@ -122,6 +123,7 @@ fn a_namespace_of_257_bytes_is_refused_by_default() {
     assert!(tree.is_empty());
 }
 
+// The loader passes the configured depth to the parser before creating nodes.
 #[test]
 fn with_limits_reaches_the_parser() {
     let loader = Loader::new(namespaces())
@@ -139,6 +141,7 @@ fn with_limits_reaches_the_parser() {
     assert!(tree.is_empty());
 }
 
+// The loader keeps the first property errors and counts the rest in a note.
 #[test]
 fn load_returns_at_most_max_errors_problems() {
     let source = r#"<Border xmlns="https://artic.rs/ui" One="1" Two="2" Three="3" Four="4"/>"#;

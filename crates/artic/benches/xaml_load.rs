@@ -200,6 +200,7 @@ fn xaml_load(c: &mut Criterion) {
     group.finish();
 }
 
+/// Checks and times each refusal with the corresponding limit lowered.
 fn refusal_cases(group: &mut BenchmarkGroup<'_, WallTime>) {
     let defaults = Limits::default();
     let plain = r#"<Border xmlns="https://artic.rs/ui"/>"#;
@@ -268,6 +269,7 @@ fn refusal_cases(group: &mut BenchmarkGroup<'_, WallTime>) {
     }
 }
 
+/// Checks and times loads at the limits and a diagnostic on a long line.
 fn boundary_cases(group: &mut BenchmarkGroup<'_, WallTime>, loader: &Loader) {
     let depth = Limits::default().max_depth();
     let mut sources = SourceMap::new();

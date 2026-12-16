@@ -384,6 +384,7 @@ fn load_with(
     load_file(tree, None, &Built(build))
 }
 
+/// Loads the document from `build` into `tree` with the code type the caller expects.
 fn load_as(
     tree: &mut UiTree,
     expected: &'static TypeInfo,
@@ -991,6 +992,7 @@ fn login_of(file: SourceId, code_type: &'static TypeInfo) -> Document {
     )
 }
 
+// Only a matching request constructs the code type named in the document.
 #[test]
 fn the_caller_selects_the_code_type_before_building() {
     let other = Badge::TYPE_INFO;
@@ -1030,6 +1032,7 @@ fn the_caller_selects_the_code_type_before_building() {
     assert_eq!(FROM_NODES_CALLS.get(), 1);
 }
 
+// A load without a requested code type refuses even an unregistered name before lookup.
 #[test]
 fn an_unregistered_code_type_gets_the_same_refusal() {
     let mut tree = UiTree::new();
@@ -1113,6 +1116,7 @@ fn code_type_refusal_is_independent_of_registration() {
     );
 }
 
+// Both calls reject a missing or different code type and leave the target unchanged.
 #[test]
 fn check_into_and_build_into_agree_on_the_expected_type() {
     let mut tree = UiTree::new();

@@ -358,6 +358,7 @@ fn unparseable_type_path_still_checks_members() {
     );
 }
 
+/// Compiles a view with namespace errors and returns just the error messages.
 fn namespace_errors(source: &str) -> Vec<String> {
     compile(source)
         .expect_err("the view has errors")

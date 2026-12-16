@@ -2,6 +2,7 @@ use artic_diagnostics::{SourceMap, Span};
 use artic_xaml::{Limits, parse, parse_with};
 use std::time::{Duration, Instant};
 
+/// Pads a root with a trailing comment to reach `size` bytes.
 fn padded_root(size: usize) -> String {
     let root = r#"<Root xmlns="urn:ui"/>"#;
     let padding = " ".repeat(size - root.len() - "<!---->".len());
@@ -123,6 +124,7 @@ fn with_max_size_sets_the_limit() {
     );
 }
 
+// The parser keeps the first two errors and places its summary at the second.
 #[test]
 fn parsing_stops_after_max_errors() {
     let source =
@@ -150,6 +152,7 @@ fn parsing_stops_after_max_errors() {
     );
 }
 
+// A one-error cap keeps the first undeclared prefix and a summary.
 #[test]
 fn with_max_errors_sets_the_cap() {
     let mut sources = SourceMap::new();
@@ -169,6 +172,7 @@ fn with_max_errors_sets_the_cap() {
     );
 }
 
+// A zero cap accepts a valid view and preserves the location of a failure.
 #[test]
 fn a_zero_error_limit_reports_only_the_first_error_location() {
     let mut sources = SourceMap::new();
@@ -231,6 +235,7 @@ fn a_namespace_over_the_limit_is_refused() {
     );
 }
 
+/// Parses `declaration` with a namespace limit of `size` bytes.
 fn namespace_at_limit(
     declaration: &str,
     size: usize,
@@ -295,6 +300,7 @@ fn with_max_namespace_len_sets_the_limit() {
     namespace_at_limit(r#"<R xmlns="abcdefghijklmnopq"/>"#, 17).expect("the raised limit");
 }
 
+/// Builds a document `depth` levels deep with a root, nested panels and a leaf.
 fn nested_elements(depth: usize) -> String {
     let mut source = String::from(r#"<Root xmlns="urn:ui">"#);
     for _ in 2..depth {
@@ -406,6 +412,7 @@ fn with_max_depth_sets_the_limit() {
     );
 }
 
+/// Builds a root with `count` attributes, including the namespace declaration.
 fn element_with_attributes(count: usize) -> String {
     use std::fmt::Write;
     let mut source = String::from(r#"<p:Root xmlns:p="urn:ui""#);
@@ -538,6 +545,7 @@ fn the_attribute_limit_fires_before_later_errors() {
     );
 }
 
+/// Returns the messages and spans after checking that the parser refuses the file in time.
 fn refused_in_time(source: String) -> Vec<(String, Span)> {
     let handle = std::thread::Builder::new()
         .stack_size(1 << 20)

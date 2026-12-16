@@ -4,6 +4,7 @@ use artic_view::Language;
 use artic_xaml::Limits;
 use artic_xaml_lang::Xaml;
 
+// A view accepted at the default depth fails at the depth the caller sets.
 #[test]
 fn the_language_reads_with_its_callers_limits() {
     let mut sources = SourceMap::new();
