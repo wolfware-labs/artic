@@ -14,7 +14,7 @@ pub fn conversion_error(text: &Text, name: &str, message: impl Into<String>) -> 
 
 /// A property's conversion error at the span of its assigned value.
 #[must_use]
-pub fn refused_at(span: Span, name: &str, message: impl Into<String>) -> Diagnostic {
+fn refused_at(span: Span, name: &str, message: impl Into<String>) -> Diagnostic {
     Diagnostic::error(span, message).with_label(format!("for `{name}`"))
 }
 
@@ -52,5 +52,17 @@ mod tests {
         assert_eq!(diagnostic.span, text.span);
         assert_eq!(diagnostic.message, "invalid digit found in string");
         assert_eq!(diagnostic.label.as_deref(), Some("for `Grid.Row`"));
+    }
+
+    // A null setter's unrelated error keeps its own message and needs no nullability hint.
+    #[test]
+    fn a_wrong_node_has_no_nullability_hint() {
+        let file = SourceMap::new().add("view.ui", "null");
+        let span = Span::new(file, 0, 4);
+        assert_eq!(
+            null_error(span, "Panel.Width", ValueError::WrongNode),
+            Diagnostic::error(span, ValueError::WrongNode.to_string())
+                .with_label("for `Panel.Width`"),
+        );
     }
 }

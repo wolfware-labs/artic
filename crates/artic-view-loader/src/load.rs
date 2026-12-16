@@ -10,6 +10,7 @@ use artic_registry::{ContentInfo, FromView, PropertyAccess, Registry, TypeInfo, 
 use artic_view::document::{Text, Value};
 use artic_view::{
     CheckedContent, CheckedElement, CheckedName, CheckedView, Language, conversion_error,
+    null_error,
 };
 
 /// Loads one document of `language` into `tree` and returns the loaded view: its root, the node of
@@ -463,7 +464,7 @@ impl Build<'_> {
             Value::Text(text) => (access.set_text)(self.tree, node, &text.text, Precedence::Local)
                 .map_err(|error| conversion_error(text, name, error.literal_message())),
             Value::Null { span } => (access.set_null)(self.tree, node, Precedence::Local)
-                .map_err(|error| artic_view::null_error(*span, name, error)),
+                .map_err(|error| null_error(*span, name, error)),
         };
         if let Err(problem) = result {
             self.diagnostics.push(problem);
