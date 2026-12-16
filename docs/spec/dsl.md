@@ -101,7 +101,7 @@ A value reaches a property in one of four forms:
 - **Text**, parsed with the value type's `FromStr`. A failure is `ValueError::Parse`, carrying the type's own message.
 - **An object** of a type that is itself a `UiType`, such as a brush: built as a node, then converted into the property's type ([value objects](../design/value-objects.md)). The property's type says it is written as an object with `Written`, which `#[derive(UiType)]` implements; a node type implementing `UiType` by hand adds it with `artic_core::node_type_value!`, and a hand-written value type writes it with `TakesObject`.
 - **A child node**, for a property whose type is `NodeId`, or `Option<NodeId>`, filled in by the node written inside it.
-- **Null**, for a property whose type is `Option<T>`. Any other refuses it with `ValueError::NotNullable`.
+- **Null** sets an `Option<T>` property to `None`. The checker reports `ValueError::NotNullable` at the value when the property's `nullable` flag is false. This rule also applies to attached properties.
 
 The derive refuses, at compile time, a property whose type takes none of these.
 
@@ -165,13 +165,15 @@ A child the tree can't link is `ValueError::InvalidChild`, a second child where 
 
 ## 8. Value providers
 
-**The descriptors are built. Resolving each value provider comes with its issue: bindings #94, static and dynamic resources #112 and #113, template bindings #85, and type references, static items and null #62.**
+**The descriptors and null values are built.** Bindings come with #94, static and dynamic resources with #112 and #113, template bindings with #85, and type references and static items with #62.
+
+In XAML, write `ToolTip="{x:Null}"` to set a local `None`. The extension takes no arguments and must fill the attribute value. To display the literal text `{x:Null}`, write `ToolTip="{}{x:Null}"`.
 
 A value provider computes a property's value when the UI is built: a binding, a resource lookup, a type reference, a static item, or null. Its type declares its arguments with `#[ui(value_provider(positional(...)))]`, and `TypeInfo::value_provider` holds them as `ValueProviderInfo`: `named` lists every argument, each a property of the type, and `positional` lists, in order, those that may also be given by position. A markup language writes one inline, as XAML's `{Binding Name, Mode=TwoWay}`; a code language calls it like a function. Resolving one gives one of the four forms in [Properties](#4-properties).
 
 ## 9. Language features
 
-**Node names, the code type and field visibility are built in the view compiler; the `#[ui_class]` macro that takes the code type's place comes with #52, the data type with #94, resource keys with #111 and typed literals with #62.**
+**The compiler supports node names, code types, field visibility and typed literals.** The data type comes with #94 and resource keys with #111.
 
 These aren't in the registry. A language offers them in its own syntax, with these meanings:
 
@@ -183,6 +185,10 @@ These aren't in the registry. A language offers them in its own syntax, with the
 | Data type | The type compiled bindings are checked against | `x:DataType` |
 | Typed literals | A primitive value written with its type | `x:String`, `x:Int32`, `x:Double`, `x:Boolean` |
 | Field visibility | The visibility of the field generated for a named node | `x:FieldModifier` (`x:Uid` is accepted and has no meaning yet) |
+
+In XAML, a primitive fills a property element, as in `<Border.ZIndex><x:Int32>3</x:Int32></Border.ZIndex>`. The same rule applies to attached properties. The reader ignores indentation around the primitive and checks its text after [whitespace processing](technical_spec.md#whitespace). An `x:String` can be empty. For `x:Int32`, `x:Double` and `x:Boolean`, the text must parse as `i32`, `f64` and `bool`, respectively.
+
+The property then parses that text just as it would an attribute. For example, `<x:Boolean>true</x:Boolean>` on `ToolTip` sets the string `"true"`. Writing `True` fails the Boolean check before the property sees it.
 
 ## 10. Errors
 

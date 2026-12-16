@@ -153,10 +153,12 @@ Each property gets its own `PropertyKey` unless `#[ui(key = FONT_SIZE)]` names a
 | Item | Fields | Consumer |
 | --- | --- | --- |
 | `TypeInfo` | name, Rust path (its first segment is the namespace, `TypeInfo::namespace()`), `new: Option<fn(&mut UiTree) -> NodeId>` (`None` for a type with a `#[ui(required)]` field, such as a view's code type), `from_view: Option<FromView>` (a code type built from its view's named nodes, or every `ViewError`; `Some` only for a code type and with the registry's `access` feature), `rebind_view: Option<RebindView>` (points a node of the code type at another node's named nodes, under the same conditions), content (`ContentInfo`: a property or a collection field), properties, `groups` (flattened property groups such as `Layout`), events, attached properties, `value_provider: Option<&ValueProviderInfo>`, whitespace, `kind` (node or value, from the value objects design) | compiler, loader |
-| `PropertyInfo` | name, Rust field path, value type path, `affects: Layout \| Render`, `inherits`, `access: Option<&PropertyAccess>` (typed thunks found by the property's key, see below; `Some` only with the registry's `access` feature, which the loader turns on) | compiler emits `node.field.set(v)` directly; loader calls the `access` thunks |
-| `AttachedPropertyInfo` | owner, name, value type, target (`AttachedTarget::ChildrenOfOwner` for `Grid.Row`, `Any` for `Accessibility.Name`), `access: Option<&PropertyAccess>` (the same thunks, writing the node's attached value of the owner's key; `Some` only with the registry's `access` feature) | compiler calls the owner's setter; loader calls the `access` thunks |
+| `PropertyInfo` | name, Rust field path, value type path, `affects: Layout \| Render`, `inherits`, `nullable`, `access: Option<&PropertyAccess>` (typed thunks found by the property's key, available only with the registry's `access` feature) | The compiler emits `node.field.set(v)` directly. The loader enables `access` and calls its thunks. |
+| `AttachedPropertyInfo` | owner, name, value type, target (`AttachedTarget::ChildrenOfOwner` for `Grid.Row`, `Any` for `Accessibility.Name`), `nullable`, `access: Option<&PropertyAccess>` (thunks that write the attached value under the owner's key, available only with the registry's `access` feature) | The compiler calls the owner's setter. The loader calls the `access` thunks. |
 | `EventInfo` | name, args type path; `subscribe: fn(&mut UiTree, NodeId, HandlerId)` comes with event routing (#82) | both |
 | `ValueProviderInfo` | positional and named argument schema (the value provider's properties); `expand`, which resolves a value provider in the loader, comes with bindings (#96) | both |
+
+The derive sets `nullable` for an `Option<T>` value on an ordinary or attached property. Both descriptors expose this flag even when the registry's `access` feature is off. A descriptor built by hand defaults to `false` and opts in with `with_nullable()`. The checker rejects null when the flag is false.
 
 The loader path needs a way to turn a language's text and objects into typed property values. The original `Value` enum with a `Parsed(TypeId, Box<dyn Any>)` variant is rejected (D9). Instead, the derive emits typed thunks per property (`PropertyInfo.access`), whose signatures are type-free and whose bodies call `FromStr` and `Property::set_at`; see [the loader values design](../design/loader-values.md) (M0-19), implemented in M2-01. Values written as object elements (brushes, `RowDefinition`, `KeyBinding`) are value types (`TypeInfo.kind` of `Value`): staged through `TypeInfo::new`, converted into the property's type with `FromUiObject` in the loader and `Into` in compiled code; see [the value objects design](../design/value-objects.md) (M0-31). The compiled path never calls these thunks.
 
@@ -196,9 +198,9 @@ The parser implements MS-XAML 2012 §5 (XML → XAML Infoset) for the constructs
 | `x:Class` | root only | Names the `#[ui_class]` struct, which becomes the root element |
 | `x:Type` | `{x:Type Button}` | Yields a `TypeInfo` reference |
 | `x:Static` | `{x:Static local::CONSTANTS::MAX}` | Rust path to a `const`/`static` registered with `#[ui_static]`; resolves in both paths (D23) |
-| `x:Null` | `{x:Null}` |  |
+| `x:Null` | `ToolTip="{x:Null}"` | Takes no arguments. Sets a local `None` on a nullable property. |
 | `x:Uid`, `x:FieldModifier` |  | `x:Uid` is accepted with no meaning yet; `x:FieldModifier` sets a named node's field to `pub` or `pub(crate)` |
-| Primitives | `<x:String>`, `<x:Int32>`, `<x:Double>`, `<x:Boolean>` | XAML 2009 primitives |
+| Primitives | `<x:String>`, `<x:Int32>`, `<x:Double>`, `<x:Boolean>` | A primitive must fill a property element. The reader checks its literal, then the property converts the text ([typed literals](dsl.md#9-language-features)). |
 | `x:DataType` | on `DataTemplate` and root | Enables compiled bindings (§6) |
 | XML comments, CDATA, `xml:space="preserve"` |  | Per MS-XAML whitespace rules |
 
