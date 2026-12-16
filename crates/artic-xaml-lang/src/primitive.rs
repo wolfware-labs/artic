@@ -5,18 +5,67 @@ use artic_diagnostics::Diagnostic;
 use artic_view::conversion_error;
 use artic_view::document::{Problem, Text};
 use artic_xaml::infoset::{Directive, MarkupType, Member, MemberKey, TypeRef, XamlNode};
+use std::fmt::Display;
+use std::str::FromStr;
+
+/// A markup type that supplies literal text to a property.
+pub(crate) enum Primitive {
+    String,
+    Int32,
+    Double,
+    Boolean,
+}
+
+impl Primitive {
+    /// The primitive for `kind`, or `None` for a value provider.
+    pub(crate) fn of(kind: MarkupType) -> Option<Self> {
+        match kind {
+            MarkupType::String => Some(Self::String),
+            MarkupType::Int32 => Some(Self::Int32),
+            MarkupType::Double => Some(Self::Double),
+            MarkupType::Boolean => Some(Self::Boolean),
+            MarkupType::Type | MarkupType::Static | MarkupType::Null => None,
+        }
+    }
+
+    /// Checks the literal without changing the spelling the property receives.
+    fn check(self, text: &str) -> Result<(), String> {
+        match self {
+            Self::String => Ok(()),
+            Self::Int32 => check_literal::<i32>(text),
+            Self::Double => check_literal::<f64>(text),
+            Self::Boolean => check_literal::<bool>(text),
+        }
+    }
+
+    /// A valid literal for the diagnostic that suggests the element form.
+    pub(crate) fn example(self) -> &'static str {
+        match self {
+            Self::String => "text",
+            Self::Int32 => "3",
+            Self::Double => "1.5",
+            Self::Boolean => "true",
+        }
+    }
+}
+
+/// Checks the spelling of a typed literal with its Rust parser.
+fn check_literal<T: FromStr>(text: &str) -> Result<(), String>
+where
+    T::Err: Display,
+{
+    text.parse::<T>()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
 
 /// A primitive object's type and its members, when the node is one.
-pub(crate) fn object(node: &XamlNode) -> Option<(&TypeRef, MarkupType, &[Member])> {
+pub(crate) fn object(node: &XamlNode) -> Option<(&TypeRef, Primitive, &[Member])> {
     let XamlNode::Object { ty, members, .. } = node else {
         return None;
     };
-    let kind = ty.markup_type()?;
-    if kind.is_markup_extension() {
-        None
-    } else {
-        Some((ty, kind, members))
-    }
+    let kind = Primitive::of(ty.markup_type()?)?;
+    Some((ty, kind, members))
 }
 
 /// The error for a primitive outside the whole value of a property element.
@@ -43,7 +92,7 @@ pub(crate) fn literal(nodes: &[XamlNode]) -> Option<Result<Text, Problem>> {
 }
 
 /// Reads the primitive's one text node and checks its spelling before the property converts it.
-fn read(ty: &TypeRef, kind: MarkupType, members: &[Member]) -> Result<Text, Problem> {
+fn read(ty: &TypeRef, kind: Primitive, members: &[Member]) -> Result<Text, Problem> {
     let text_only = || Diagnostic::error(ty.span, format!("`{ty}` takes only literal text"));
     if let Some(key) = members
         .iter()
@@ -75,24 +124,31 @@ fn read(ty: &TypeRef, kind: MarkupType, members: &[Member]) -> Result<Text, Prob
         text: text.to_owned(),
         span,
     };
-    let checked = match kind {
-        MarkupType::Int32 => text
-            .parse::<i32>()
-            .map(|_| ())
-            .map_err(|error| error.to_string()),
-        MarkupType::Double => text
-            .parse::<f64>()
-            .map(|_| ())
-            .map_err(|error| error.to_string()),
-        MarkupType::Boolean => text
-            .parse::<bool>()
-            .map(|_| ())
-            .map_err(|error| error.to_string()),
-        MarkupType::String => Ok(()),
-        MarkupType::Type | MarkupType::Static | MarkupType::Null => {
-            unreachable!("value providers are not primitive elements")
-        }
-    };
-    checked.map_err(|message| conversion_error(&value, &ty.to_string(), message))?;
+    kind.check(text)
+        .map_err(|message| conversion_error(&value, &ty.to_string(), message))?;
     Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Every primitive has an example, and the three value providers have none.
+    #[test]
+    fn only_primitives_have_literal_examples() {
+        for kind in MarkupType::ALL {
+            let expected = match kind {
+                MarkupType::Type | MarkupType::Static | MarkupType::Null => None,
+                MarkupType::String => Some("text"),
+                MarkupType::Int32 => Some("3"),
+                MarkupType::Double => Some("1.5"),
+                MarkupType::Boolean => Some("true"),
+            };
+            assert_eq!(
+                Primitive::of(kind).map(Primitive::example),
+                expected,
+                "{kind:?}"
+            );
+        }
+    }
 }
