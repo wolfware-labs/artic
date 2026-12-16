@@ -406,6 +406,29 @@ fn malformed_xml_reports_span() {
     assert_eq!((span.start, span.end), (offset, offset));
 }
 
+// Type resolution stops at the cap within the same attribute, before the next token.
+#[test]
+fn markup_types_stop_at_the_error_cap() {
+    let source = r#"<R xmlns="https://artic.rs/ui" A="{Trigger {DataTrigger}, {EventTrigger}}"/>"#;
+    let mut sources = SourceMap::new();
+    let file = sources.add("test.xaml", "");
+    let limits = Limits::default().with_max_errors(1);
+    let mut builder = Builder::new(file, sources.get(file), limits);
+    let mut tokens = Tokenizer::from(source).map(Result::unwrap).peekable();
+    while let Some(token) = tokens.next() {
+        assert_eq!(builder.token(token).is_err(), tokens.peek().is_none());
+    }
+
+    let errors = builder.run().unwrap_err();
+    let mut errors = errors.iter();
+    let first = errors.next().unwrap();
+    assert!(first.message.starts_with("`Trigger` isn't supported"));
+    let summary = errors.next().unwrap();
+    assert_eq!(summary.message, "too many errors; parsing stopped after 1");
+    assert_eq!(summary.span, first.span);
+    assert!(errors.next().is_none());
+}
+
 // An out-of-order attribute keeps its token kind and location in the diagnostic.
 #[test]
 fn out_of_order_diagnostic_keeps_the_token_kind_and_span() {

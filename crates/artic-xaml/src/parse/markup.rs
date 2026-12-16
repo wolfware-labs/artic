@@ -2,10 +2,10 @@
 //! `{Binding Email, Mode=TwoWay}`.
 
 use super::text::{Decoded, OffsetMap};
-use super::{Fatal, FirstSet, unresolved};
+use super::{Errors, Fatal, FirstSet, unresolved};
 use crate::Limits;
 use crate::infoset::{Member, MemberKey, TypeRef, XamlNode};
-use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, Span};
+use artic_diagnostics::{Diagnostic, SourceId, Span};
 
 /// Parses an attribute value that starts with `{`: a markup extension, or literal text after a
 /// `{}` escape. Returns `None` if the value has an error, which is recorded in `diagnostics`.
@@ -13,7 +13,7 @@ pub(super) fn parse(
     value: &Decoded,
     file: SourceId,
     limits: Limits,
-    diagnostics: &mut Diagnostics,
+    diagnostics: &mut Errors,
 ) -> Option<XamlNode> {
     Parser::new(value, file, limits, diagnostics).run()
 }
@@ -27,7 +27,7 @@ struct Parser<'a> {
     limits: Limits,
     offsets: &'a OffsetMap,
     file: SourceId,
-    diagnostics: &'a mut Diagnostics,
+    diagnostics: &'a mut Errors,
 }
 
 impl<'a> Parser<'a> {
@@ -35,7 +35,7 @@ impl<'a> Parser<'a> {
         value: &'a Decoded,
         file: SourceId,
         limits: Limits,
-        diagnostics: &'a mut Diagnostics,
+        diagnostics: &'a mut Errors,
     ) -> Parser<'a> {
         Parser {
             text: &value.text,
@@ -62,7 +62,7 @@ impl<'a> Parser<'a> {
         self.skip_whitespace();
         if self.position < text.len() {
             let span = self.span(self.position, text.trim_end().len());
-            self.diagnostics.push(Diagnostic::error(
+            self.diagnostics.report(Diagnostic::error(
                 span,
                 "unexpected text after the markup extension",
             ));
@@ -195,10 +195,7 @@ impl<'a> Parser<'a> {
             span: name_span,
         };
         named.insert(member, self.diagnostics);
-        if self.diagnostics.len() > self.limits.max_errors() {
-            return Err(Fatal);
-        }
-        Ok(())
+        self.diagnostics.check()
     }
 
     /// Parses an argument's value: a nested extension, an escaped, quoted or plain text.
@@ -334,7 +331,7 @@ impl<'a> Parser<'a> {
     }
 
     fn fatal(&mut self, diagnostic: Diagnostic) -> Fatal {
-        self.diagnostics.push(diagnostic);
+        self.diagnostics.report(diagnostic);
         Fatal
     }
 
@@ -352,16 +349,16 @@ impl<'a> Parser<'a> {
 mod tests {
     use super::*;
     use crate::parse::text::{Kind, decode};
-    use artic_diagnostics::SourceMap;
+    use artic_diagnostics::{Diagnostics, SourceMap};
     use pretty_assertions::assert_eq;
 
     /// Parses `value` as an attribute value written at the start of a file.
     fn parse_value(value: &str) -> (Option<XamlNode>, Diagnostics) {
         let file = SourceMap::new().add("test.xaml", value);
         let decoded = decode(value, 0, Kind::Attribute).expect("valid attribute text");
-        let mut diagnostics = Diagnostics::new();
+        let mut diagnostics = Errors::new(Limits::default().max_errors());
         let node = parse(&decoded, file, Limits::default(), &mut diagnostics);
-        (node, diagnostics)
+        (node, diagnostics.finish())
     }
 
     /// Parses `value`, panicking on errors, and returns the result as compact text, such as
