@@ -441,6 +441,11 @@ fn refused_token<'a>(source: &'a str, order: &[usize]) -> (String, &'a str) {
     let refused = catch_unwind(AssertUnwindSafe(|| builder.token(tokens[last]).is_err()));
 
     assert!(refused.expect("the builder doesn't panic"), "token {last}");
+    first_error(builder, source)
+}
+
+/// The first error `builder` recorded: its message and the text of `source` it points at.
+fn first_error<'a>(builder: Builder<'_>, source: &'a str) -> (String, &'a str) {
     let diagnostics = builder.run().expect_err("a recorded error");
     let error = diagnostics.iter().next().expect("one error");
     (
@@ -493,10 +498,9 @@ fn closing_without_an_open_element_is_reported() {
     let refused = catch_unwind(AssertUnwindSafe(|| builder.close(end).is_err()));
 
     assert!(refused.expect("the builder doesn't panic"));
-    let diagnostics = builder.run().expect_err("a recorded error");
-    let error = diagnostics.iter().next().expect("one error");
-    assert_eq!(error.message, "malformed XML: an end tag out of order");
-    assert_eq!(&source[error.span.start..error.span.end], "/>");
+    let (message, at) = first_error(builder, source);
+    assert_eq!(message, "malformed XML: an end tag out of order");
+    assert_eq!(at, "/>");
 }
 
 // Text outside every element is reported at the text.
