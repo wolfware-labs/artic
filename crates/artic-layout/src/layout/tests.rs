@@ -165,6 +165,28 @@ fn measure_cached_for_same_available() {
     assert_eq!(manager.desired(root), Some(Size::new(100.0, 20.0)));
 }
 
+// Two child writes require one measurement of their visual parent, leaving clean children cached.
+#[test]
+fn parent_layout_measures_the_parent_once() {
+    use artic_core::property::{AttachedKey, Inheritance};
+
+    static POSITION: AttachedKey<usize> =
+        AttachedKey::new("Position", Affects::PARENT_LAYOUT, Inheritance::None, || 0);
+    let mut tree = UiTree::new();
+    let a = leaf(&mut tree, 100.0, 20.0);
+    let b = leaf(&mut tree, 80.0, 10.0);
+    let root = stack(&mut tree, &[a, b]);
+    let mut manager = LayoutManager::default();
+    run(&mut manager, &mut tree, root, WINDOW);
+
+    tree.attached_property(a, &POSITION).set(1);
+    tree.attached_property(b, &POSITION).set(2);
+    tree.attached_property(root, &POSITION).set(3);
+    run(&mut manager, &mut tree, root, WINDOW);
+    run(&mut manager, &mut tree, root, WINDOW);
+    assert_eq!(counts(&tree, &[root, a, b]), [(2, 2), (1, 1), (1, 1)]);
+}
+
 // A different available size measures again, and the new results are kept.
 #[test]
 fn measure_reruns_on_available_change() {

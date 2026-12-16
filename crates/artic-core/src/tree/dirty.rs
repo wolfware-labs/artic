@@ -22,7 +22,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
 /// The stages whose newly marked nodes are queued.
-const QUEUED: [Affects; 1] = [Affects::LAYOUT];
+const QUEUED: [Affects; 2] = [Affects::LAYOUT, Affects::PARENT_LAYOUT];
 
 /// What every node's flags in one tree share: the pending flag, mark count and queues.
 #[derive(Debug, Default)]

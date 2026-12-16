@@ -16,20 +16,20 @@ use tracks::{Axis, Cell, Kind, Span};
 
 /// Places children in rows and columns. Without definitions a single cell fills the panel.
 #[element]
-#[ui(attached(name = "Row", ty = usize, affects = layout, target = children))]
-#[ui(attached(name = "Column", ty = usize, affects = layout, target = children))]
+#[ui(attached(name = "Row", ty = usize, affects = parent_layout, target = children))]
+#[ui(attached(name = "Column", ty = usize, affects = parent_layout, target = children))]
 #[ui(attached(
     name = "RowSpan",
     ty = NonZeroUsize,
     default = NonZeroUsize::MIN,
-    affects = layout,
+    affects = parent_layout,
     target = children
 ))]
 #[ui(attached(
     name = "ColumnSpan",
     ty = NonZeroUsize,
     default = NonZeroUsize::MIN,
-    affects = layout,
+    affects = parent_layout,
     target = children
 ))]
 #[derive(Debug)]

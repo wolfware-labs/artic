@@ -26,6 +26,8 @@ impl Affects {
     pub const LAYOUT: Affects = Affects(1);
     /// Only the pixels change, so the node has to be drawn again.
     pub const RENDER: Affects = Affects(1 << 1);
+    /// The visual parent must lay out its children again, even if this node's size is unchanged.
+    pub const PARENT_LAYOUT: Affects = Affects(1 << 2);
 
     /// Returns `true` if every stage in `other` is also in `self`.
     #[must_use]

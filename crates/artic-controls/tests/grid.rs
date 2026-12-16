@@ -506,3 +506,49 @@ fn zero_row_span_is_refused() {
     );
     assert_eq!(Grid::row_span(&tree, child), span(1));
 }
+
+// Changing a cell moves its child even with the child still asking for the same size.
+#[test]
+fn changed_cell_moves_child() {
+    let mut layout = Headless::new();
+    let child = layout.add("child", Fixed::new(10.0, 10.0));
+    let root = layout.parent("grid", grid("20,20,20", "30,30,30"), &[child]);
+    layout.run(root, WINDOW, 1.0);
+    layout.assert_rect(child, Rect::new(0.0, 0.0, 20.0, 30.0));
+
+    Grid::set_row(layout.tree(), child, 1);
+    layout.run(root, WINDOW, 1.0);
+    layout.assert_rect(child, Rect::new(0.0, 30.0, 20.0, 30.0));
+
+    Grid::set_column(layout.tree(), child, 1);
+    layout.run(root, WINDOW, 1.0);
+    layout.assert_rect(child, Rect::new(20.0, 30.0, 20.0, 30.0));
+
+    Grid::set_row_span(layout.tree(), child, span(2));
+    layout.run(root, WINDOW, 1.0);
+    layout.assert_rect(child, Rect::new(20.0, 30.0, 20.0, 60.0));
+
+    Grid::set_column_span(layout.tree(), child, span(2));
+    layout.run(root, WINDOW, 1.0);
+    layout.assert_rect(child, Rect::new(20.0, 30.0, 40.0, 60.0));
+}
+
+// Replacing definitions invalidates the panel and positions the children again.
+#[test]
+fn changed_column_definitions_move_child() {
+    let mut layout = Headless::new();
+    let child = layout.add("child", Fixed::new(10.0, 10.0));
+    Grid::set_column(layout.tree(), child, 1);
+    let root = layout.parent("grid", grid("20,*", ""), &[child]);
+    layout.run(root, WINDOW, 1.0);
+    layout.assert_rect(child, Rect::new(20.0, 0.0, 380.0, 200.0));
+
+    let columns = layout
+        .tree()
+        .get_as::<Grid>(root)
+        .expect("grid")
+        .column_definitions;
+    columns.set("40,*".parse().expect("columns"));
+    layout.run(root, WINDOW, 1.0);
+    layout.assert_rect(child, Rect::new(40.0, 0.0, 360.0, 200.0));
+}
