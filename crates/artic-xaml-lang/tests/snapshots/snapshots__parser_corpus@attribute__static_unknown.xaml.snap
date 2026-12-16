@@ -1,0 +1,9 @@
+---
+source: crates/artic-xaml-lang/tests/snapshots.rs
+expression: output
+input_file: crates/artic-xaml/tests/fixtures/valid/attribute/static_unknown.xaml
+---
+valid/attribute/static_unknown.xaml:3:16: error: no `#[ui_static]` item `artic_xaml_compiler_fixture_controls::MISSING`
+3 |         Width="{x:Static artic_xaml_compiler_fixture_controls::MISSING}"/>
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unknown static item
+help: mark it `#[ui_static]`, or `#[ui_static(expose)]` for a file loaded at run time

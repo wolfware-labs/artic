@@ -1,8 +1,7 @@
-//! A control crate the fixture app's namespace map names and no view uses, so its types reach the
-//! app's registry only through the generated files' `use` lines.
+//! A gauge and the registered items its fixture sets on all three kinds of properties.
 
 use artic_core::property::Property;
-use artic_macros::{UiEnum, UiType, ui_static};
+use artic_macros::{UiEnum, UiProperties, UiType, ui_static};
 
 /// The shape of the gauge's scale.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, UiEnum)]
@@ -34,9 +33,42 @@ pub const STYLE: GaugeStyle = GaugeStyle::Bars;
 #[ui_static]
 pub const PRIVATE: f32 = 48.0;
 
-/// A control no view uses.
+/// A group of properties controlling the scale.
+#[derive(Debug, UiProperties)]
+pub struct Scale {
+    /// Where the scale starts.
+    #[ui]
+    pub minimum: Property<f32>,
+    /// The number of tick marks.
+    #[ui]
+    pub ticks: Property<i32>,
+    /// Whether the scale shows its tick marks.
+    #[ui]
+    pub marked: Property<bool>,
+    /// The shape of the scale.
+    #[ui]
+    pub pattern: Property<GaugeStyle>,
+}
+
+/// A gauge with its own, grouped and attached properties.
 #[derive(Debug, UiType)]
+#[ui(attached(name = "Offset", ty = Option<f32>, target = any))]
+#[ui(attached(name = "Index", ty = i32, target = any))]
+#[ui(attached(name = "Pinned", ty = bool, target = any))]
+#[ui(attached(name = "Display", ty = GaugeStyle, target = any))]
 pub struct Gauge {
+    /// The scale settings.
+    #[ui(flatten)]
+    pub scale: Scale,
+    /// The level shown.
+    #[ui]
+    pub level: Property<i32>,
+    /// Whether the gauge is active.
+    #[ui]
+    pub active: Property<bool>,
+    /// The gauge style.
+    #[ui]
+    pub style: Property<GaugeStyle>,
     /// The value shown.
     #[ui]
     pub value: Property<f32>,

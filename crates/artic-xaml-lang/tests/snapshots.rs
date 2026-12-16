@@ -4,11 +4,21 @@
 
 use artic::view::CratePaths;
 use artic_diagnostics::{SourceId, SourceMap};
-use artic_registry::Registry;
+use artic_registry::{Registry, StaticInfo, register_static};
 use artic_xaml_lang::Xaml;
 use proc_macro2::{TokenStream, TokenTree};
+use std::any::TypeId;
 use std::path::Path;
 use syn::visit::Visit;
+
+/// Matches the conformance fixture's exposed item in this compiler-only test binary.
+static WIDE: StaticInfo = StaticInfo::new(
+    "artic_xaml_compiler_fixture_controls::WIDE",
+    "f32",
+    TypeId::of::<f32>,
+)
+.with_exposed();
+register_static!(WIDE);
 
 // Each of the compiler's fixtures compiles; the snapshot is the generated Rust.
 #[test]

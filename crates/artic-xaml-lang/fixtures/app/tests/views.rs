@@ -1,7 +1,4 @@
-// The compiled card builds the tree its markup describes, its handles reach the named nodes, and
-// a control crate the map names keeps its types in the registry though no view uses it. The login
-// view's code type is also built from its named nodes, and the runtime loader builds the view as
-// its compiled `create` does.
+// The fixture's compiled views, their named handles, and the trees the runtime loader builds.
 
 use artic::UiType as _;
 use artic::controls::{StackPanel, TextBlock, TextElement};
@@ -101,17 +98,6 @@ fn handles_are_the_named_nodes() {
     let children = |node| tree.children(TreeKind::Logical, node).collect::<Vec<_>>();
     assert_eq!(children(view.root.id()), [view.list.id()]);
     assert_eq!(children(view.list.id()), [view.title.id(), view.body.id()]);
-}
-
-// The control crate the map names is linked through the generated `use` line alone.
-#[test]
-fn named_crate_is_linked() {
-    let registry = Registry::from_link_time().expect("no duplicate types");
-    assert!(
-        registry
-            .type_by_rust_path("artic_xaml_compiler_fixture_controls::Gauge")
-            .is_some()
-    );
 }
 
 // The build script's `compile_dir` sets `ARTIC_VIEWS_DIR` to the folder it compiled, so the app
@@ -421,6 +407,16 @@ fn load_spacing(loader: &Loader, path: &str) -> Result<f32, String> {
         .map_err(|errors| errors.render(&sources))?;
     let panel = tree.get_as::<StackPanel>(loaded.root).expect("the root");
     Ok(panel.spacing.get())
+}
+
+// The facade's attribute registers an item from the app itself for files loaded at run time.
+#[test]
+fn a_static_item_from_the_app_loads_through_the_facade() {
+    let loader = Loader::new(namespaces()).expect("no duplicate types or items");
+    assert_eq!(
+        load_spacing(&loader, "artic_xaml_compiler_fixture_app::GAP"),
+        Ok(12.0)
+    );
 }
 
 // The public loader admits exposed items and reports hidden ones exactly like unknown ones.

@@ -1,0 +1,3 @@
+<!-- Both back ends refuse a path without a registered item. -->
+<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup"
+        Width="{x:Static artic_xaml_compiler_fixture_controls::MISSING}"/>
