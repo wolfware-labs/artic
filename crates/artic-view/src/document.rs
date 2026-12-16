@@ -101,7 +101,7 @@ pub enum Content {
 /// A value assigned to an ordinary or attached property.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
-    /// Text converted according to the property's declared type.
+    /// Text that the property's declared type converts.
     Text(Text),
     /// An explicit null at its source span.
     Null {
