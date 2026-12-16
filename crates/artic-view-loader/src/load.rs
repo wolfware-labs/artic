@@ -56,19 +56,25 @@ pub fn check<'r>(
     registry: &'r Registry,
 ) -> Checked<'r> {
     let (document, mut diagnostics) = language.read(sources, file, registry);
+    let mut missing_root_name = None;
     let view = document.map(|document| {
-        let root_name = document
-            .root
-            .ty
-            .as_ref()
-            .map_or_else(|problem| problem.diagnostic.span, |ty| ty.span);
         let (view, checked) = artic_view::check(&document);
+        if view.root.is_none() {
+            missing_root_name = Some(
+                document
+                    .root
+                    .ty
+                    .as_ref()
+                    .map_or_else(|problem| problem.diagnostic.span, |ty| ty.span),
+            );
+        }
         diagnostics.extend(checked);
-        (view, root_name)
+        view
     });
     Checked {
         registry,
         view,
+        missing_root_name,
         diagnostics,
     }
 }
@@ -78,7 +84,9 @@ pub fn check<'r>(
 #[derive(Debug)]
 pub struct Checked<'r> {
     registry: &'r Registry,
-    view: Option<(CheckedView, Span)>,
+    view: Option<CheckedView>,
+    /// An unresolved or value root has no checked element to supply its type name's span.
+    missing_root_name: Option<Span>,
     diagnostics: Diagnostics,
 }
 
@@ -108,7 +116,7 @@ impl Checked<'_> {
     /// doesn't hold or can't build from a view, the problem [`build`](Checked::build) reports for
     /// it.
     pub fn code_type(&self) -> Result<Option<&'static TypeInfo>, Diagnostics> {
-        let Some((view, _)) = &self.view else {
+        let Some(view) = &self.view else {
             return Err(self.diagnostics.clone());
         };
         let Some(path) = &view.code_type else {
@@ -141,23 +149,22 @@ impl Checked<'_> {
     /// A missing or different code type comes back with the checker's problems in source order.
     /// Otherwise, reports the problems [`code_type`](Checked::code_type) and `build_into` find
     /// when `into` can't take the view: `tree` doesn't hold it, it isn't a node of the view's code
-    /// type, as when the view has none, its logical and visual children differ, or the code type
-    /// can't be rebuilt in place. A view that names its code type but has other problems passes:
-    /// `build_into` reports those.
+    /// type, its logical and visual children differ, or the code type can't be rebuilt in place.
+    /// A view that names its code type but has other problems passes. `build_into` reports those.
     pub fn check_into(
         &self,
         tree: &UiTree,
         into: NodeId,
         expected: &'static TypeInfo,
     ) -> Result<(), Diagnostics> {
-        let (view, root_name) = self.view.as_ref().ok_or_else(|| self.diagnostics.clone())?;
-        if let Some(problem) = code_type_refusal(view, *root_name, Some(expected)) {
+        let view = self.view.as_ref().ok_or_else(|| self.diagnostics.clone())?;
+        if let Some(problem) = code_type_refusal(view, self.missing_root_name, Some(expected)) {
             return Err(with_refusal(self.diagnostics.clone(), problem));
         }
-        let code_type = self.code_type()?;
-        can_build_into(tree, view, code_type, into)
-            .map(|_| ())
-            .map_err(|problem| Diagnostics::from(*problem))
+        let info = self
+            .code_type()?
+            .expect("the view names the expected code type");
+        can_build_into(tree, view, info, into).map_err(|problem| Diagnostics::from(*problem))
     }
 
     /// Builds the view into `into`, an existing node of the caller's `expected` code type.
@@ -179,9 +186,8 @@ impl Checked<'_> {
     /// As [`build`](Checked::build), including the checker's problems alongside a code-type
     /// mismatch. After the view builds, this also reports what
     /// [`check_into`](Checked::check_into) refuses: `tree` no longer holds `into`, `into` isn't a
-    /// node of the view's code type, as when the view has none, its logical and visual children
-    /// differ, or the code type has no [`rebind_view`](TypeInfo::rebind_view). `tree` then holds
-    /// what it held before the call.
+    /// node of the view's code type, its logical and visual children differ, or the code type
+    /// has no [`rebind_view`](TypeInfo::rebind_view). The tree stays unchanged.
     pub fn build_into(
         self,
         tree: &mut UiTree,
@@ -189,13 +195,13 @@ impl Checked<'_> {
         expected: &'static TypeInfo,
     ) -> Result<LoadedView, Diagnostics> {
         let (fresh, view) = self.build_view(tree, Some(expected))?;
-        let info = match can_build_into(tree, &view, fresh.code_type, into) {
-            Ok(info) => info,
-            Err(problem) => {
-                tree.free(fresh.root);
-                return Err(Diagnostics::from(*problem));
-            }
-        };
+        let info = fresh
+            .code_type
+            .expect("the view built the expected code type");
+        if let Err(problem) = can_build_into(tree, &view, info, into) {
+            tree.free(fresh.root);
+            return Err(Diagnostics::from(*problem));
+        }
         for child in tree
             .shared_children(into)
             .expect("the kept node's children were checked")
@@ -244,13 +250,14 @@ impl Checked<'_> {
         let Checked {
             registry,
             view,
+            missing_root_name,
             mut diagnostics,
         } = self;
-        let Some((mut view, root_name)) = view else {
+        let Some(mut view) = view else {
             diagnostics.sort_by_start();
             return Err(diagnostics);
         };
-        if let Some(problem) = code_type_refusal(&view, root_name, expected) {
+        if let Some(problem) = code_type_refusal(&view, missing_root_name, expected) {
             return Err(with_refusal(diagnostics, problem));
         }
         let mut build = Build {
@@ -309,7 +316,7 @@ impl Checked<'_> {
 /// Checks the declared code type before looking it up or creating any part of the view.
 fn code_type_refusal(
     view: &CheckedView,
-    root_name: Span,
+    missing_root_name: Option<Span>,
     expected: Option<&TypeInfo>,
 ) -> Option<Diagnostic> {
     let help = "load the view as its code type, so the caller names the code type it builds";
@@ -333,7 +340,10 @@ fn code_type_refusal(
         )
         .with_help(help),
         (None, Some(info)) => Diagnostic::error(
-            root_name,
+            view.root
+                .map(|index| view.elements[index].ty.span)
+                .or(missing_root_name)
+                .unwrap_or(view.span),
             format!(
                 "this view has no code type; the caller loads it as `{}`",
                 info.rust_path
@@ -350,23 +360,16 @@ fn with_refusal(mut diagnostics: Diagnostics, problem: Diagnostic) -> Diagnostic
     diagnostics
 }
 
-/// The code type `code_type` of `view`, when it can be rebuilt in place and `tree` holds `into` as
-/// a node of it whose logical and visual children agree; otherwise the problem, at the code type,
-/// or at the root for a view without one. The one statement of what
-/// [`Checked::build_into`] checks before its first change.
+/// Checks that the view's code type can be rebuilt in place and that `into` is a node of that
+/// type whose logical and visual children agree. Reports any problem at the code type.
 fn can_build_into(
     tree: &UiTree,
     view: &CheckedView,
-    code_type: Option<&'static TypeInfo>,
+    info: &'static TypeInfo,
     into: NodeId,
-) -> Result<&'static TypeInfo, Box<Diagnostic>> {
+) -> Result<(), Box<Diagnostic>> {
     let span = view.code_type.as_ref().map_or(view.span, |path| path.span);
     let problem = |message: String| Box::new(Diagnostic::error(span, message));
-    let Some(info) = code_type else {
-        return Err(problem(
-            "a view without a code type can't be built into a node".to_owned(),
-        ));
-    };
     if info.rebind_view.is_none() {
         return Err(Box::new(
             Diagnostic::error(
@@ -395,7 +398,7 @@ fn can_build_into(
                 .to_owned(),
         ));
     }
-    Ok(info)
+    Ok(())
 }
 
 /// The code type `path` names in `registry` and the function that creates it from a view's nodes,
