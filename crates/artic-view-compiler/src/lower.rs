@@ -492,7 +492,10 @@ impl Lower<'_> {
     fn static_item(&mut self, item: &StaticUse) -> Option<Expr> {
         let text = self.paths.module(item.info.rust_path);
         let path = parse_path(&text, item.span, &mut self.diagnostics)?;
-        Some(parse_quote!(::core::clone::Clone::clone(&#path)))
+        Some(parse_quote!(
+            #[allow(clippy::clone_on_copy)]
+            ::core::clone::Clone::clone(&#path)
+        ))
     }
 
     /// Records the methods trait of `info`'s group `field`, which its properties' setters call.

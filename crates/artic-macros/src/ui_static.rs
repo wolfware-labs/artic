@@ -63,6 +63,10 @@ pub fn expand(attribute: TokenStream, tokens: TokenStream) -> syn::Result<TokenS
                 let _ = __get;
             }
 
+            #[allow(
+                clippy::clone_on_copy,
+                reason = "the getter must clone the item even when its type also implements Copy"
+            )]
             fn __get() -> #ty {
                 #clone
             }

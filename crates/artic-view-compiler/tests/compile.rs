@@ -72,16 +72,13 @@ fn static_items_use_the_registered_path_and_clone_the_item() {
     .expect("a valid view");
     let rust = squashed(&rust).replace(",)", ")");
     assert!(rust.contains("::ui::LayoutMethods"), "{rust}");
-    assert!(
-        rust.contains(concat!(
-            ".width(::core::clone::Clone::clone(&::a::B))",
-            ".margin(::core::clone::Clone::clone(&::a::B)).build(tree);",
-            "::ui::Options::set_limit(tree,__e0.id(),",
-            "::core::option::Option::Some(::core::clone::Clone::clone(&::a::B)));",
-            "::ui::Limits::set_max(tree,__e0.id(),::core::clone::Clone::clone(&::a::B));"
-        )),
-        "{rust}"
+    let value = "#[allow(clippy::clone_on_copy)]::core::clone::Clone::clone(&::a::B)";
+    let expected = format!(
+        ".width({value}).margin({value}).build(tree);\
+         ::ui::Options::set_limit(tree,__e0.id(),::core::option::Option::Some({value}));\
+         ::ui::Limits::set_max(tree,__e0.id(),{value});"
     );
+    assert!(rust.contains(&expected), "{rust}");
 }
 
 // A crate alias preserves the modules on the way to an item.
@@ -101,7 +98,10 @@ fn static_items_keep_their_module_under_a_mapped_crate() {
     )
     .expect("a valid view");
     assert!(
-        squashed(&rust).contains(".width(::core::clone::Clone::clone(&::x::a::m::B))"),
+        squashed(&rust).replace(",)", ")").contains(concat!(
+            ".width(#[allow(clippy::clone_on_copy)]",
+            "::core::clone::Clone::clone(&::x::a::m::B))"
+        )),
         "{rust}"
     );
 }

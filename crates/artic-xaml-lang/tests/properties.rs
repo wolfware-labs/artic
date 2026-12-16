@@ -277,7 +277,10 @@ fn static_items_accept_decoded_paths_in_property_attributes() {
     ] {
         let rust = joined(&compile(&width(value)).expect("a valid registered item"));
         assert!(
-            rust.contains(".width(::core::clone::Clone::clone(&::properties::r#type::WIDE))"),
+            rust.replace(",)", ")").contains(concat!(
+                ".width(#[allow(clippy::clone_on_copy)]",
+                "::core::clone::Clone::clone(&::properties::r#type::WIDE))"
+            )),
             "{rust}"
         );
     }
@@ -286,7 +289,7 @@ fn static_items_accept_decoded_paths_in_property_attributes() {
     let rust = joined(&compile(source).expect("a static on an attached property"));
     assert!(
         rust.contains(concat!(
-            "::core::option::Option::Some(",
+            "::core::option::Option::Some(#[allow(clippy::clone_on_copy)]",
             "::core::clone::Clone::clone(&::properties::TALL)"
         )),
         "{rust}"
