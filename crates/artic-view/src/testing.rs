@@ -214,6 +214,18 @@ pub fn property(file: SourceId, name: &str, at: usize, value: &str) -> Member {
     assignment(file, None, name, at, Some(value))
 }
 
+/// A property at `at` that holds elements in written order.
+pub fn property_elements(file: SourceId, name: &str, at: usize, elements: Vec<Element>) -> Member {
+    Member::Property {
+        name: name.to_owned(),
+        span: span(file, at, at + 1),
+        value: Ok(PropertyValue::Elements {
+            elements,
+            span: span(file, at + 1, at + 2),
+        }),
+    }
+}
+
 /// The name `text` at `at`.
 pub fn name(file: SourceId, text: &str, at: usize) -> Member {
     Member::Name(Ok(Text {

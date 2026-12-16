@@ -41,14 +41,7 @@ static GRAPH: TypeInfo = info("Graph", "test_ui::Graph").with_properties(&[
 
 /// A property element at 10 holding the given elements in order.
 fn objects(name: &str, elements: Vec<Element>) -> Member {
-    Member::Property {
-        name: name.to_owned(),
-        span: span(file(), 10, 11),
-        value: Ok(PropertyValue::Elements {
-            elements,
-            span: span(file(), 11, 12),
-        }),
-    }
+    property_elements(file(), name, 10, elements)
 }
 
 /// Checks a graph whose only property holds the given elements.

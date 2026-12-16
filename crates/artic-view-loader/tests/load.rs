@@ -7,13 +7,14 @@ use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_diagnostics::{Diagnostics, Severity, SourceId, SourceMap};
 use artic_macros::{UiProperties, UiType};
 use artic_registry::{
-    PropertyInfo, Registry, TypeInfo, UiCollection, UiType as _, ValueError, ViewError, is_a,
+    PropertyInfo, Registry, TypeInfo, TypeKind, UiCollection, UiType as _, ValueError, ViewError,
+    is_a,
 };
 use artic_view::Language;
 use artic_view::document::{Content, Document, Member};
 use artic_view::testing::{
     Built, Faulty, Silent, Ticket, Unreadable, at, attached, children, code_type, content, element,
-    name, null, property, reported, text, unknown,
+    name, null, property, property_elements, reported, text, unknown,
 };
 use artic_view_loader::{Checked, LoadedView, UnknownCodeType, check, load};
 use pretty_assertions::assert_eq;
@@ -195,6 +196,8 @@ struct Jam {
 struct Spacing {
     #[ui]
     gap: Property<f32>,
+    #[ui]
+    marks: Property<Marks>,
 }
 
 /// The root a code type was compiled with: it takes one child.
@@ -396,6 +399,181 @@ fn a_null_refused_by_the_setter_keeps_its_span_and_label() {
         error.help.as_deref(),
         Some("only a property whose type is an `Option` takes null")
     );
+}
+
+/// A value collection shared by a root and its code type.
+#[derive(Debug, Default, Clone, PartialEq, UiType)]
+#[ui(value)]
+struct Marks {
+    #[ui(content)]
+    items: Vec<NumberedMark>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, UiType)]
+#[ui(value)]
+struct NumberedMark {
+    #[ui]
+    number: usize,
+}
+
+/// Two items with a written field on each.
+fn two_marks(file: SourceId) -> Member {
+    property_elements(
+        file,
+        "Marks",
+        10,
+        ["7", "2"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, number)| {
+                let at = 20 + i * 10;
+                element(
+                    file,
+                    NumberedMark::TYPE_INFO,
+                    at,
+                    vec![property(file, "Number", at + 2, number)],
+                )
+            })
+            .collect(),
+    )
+}
+
+/// The implicit collection kept its items in order at local precedence.
+fn assert_marks(spacing: &Spacing) {
+    assert_eq!(spacing.marks.effective_source(), Precedence::Local);
+    assert_eq!(
+        spacing.marks.get().items,
+        [NumberedMark { number: 7 }, NumberedMark { number: 2 }]
+    );
+}
+
+// The implicit collection and its items are taken out of the tree after the write.
+#[test]
+fn implicit_value_collection_sets_its_owner() {
+    let mut tree = UiTree::new();
+    let loaded = load_with(&mut tree, |file| Document {
+        root: element(file, Card::TYPE_INFO, 0, vec![two_marks(file)]),
+    })
+    .unwrap();
+    assert_eq!(tree.len(), 1);
+    assert_marks(&tree.get_as::<Card>(loaded.root).unwrap().spacing);
+}
+
+// A kept root must receive its own staged value after the fresh root took the first one.
+#[test]
+fn rebuilding_a_root_restages_its_value_collection() {
+    let mut tree = UiTree::new();
+    let target = load_as(&mut tree, Login::TYPE_INFO, login).unwrap().root;
+    let before = tree.len();
+    let language = Built(|file| {
+        let mut view = login(file);
+        view.root.members.push(two_marks(file));
+        view
+    });
+
+    build_into(&mut tree, target, Login::TYPE_INFO, &language).unwrap();
+
+    assert_eq!(tree.len(), before);
+    assert_marks(&tree.get_as::<Login>(target).unwrap().spacing);
+}
+
+// A bad value fails on the fresh root, before any child or property of the kept node changes.
+#[test]
+fn refused_value_collection_leaves_the_kept_root_unchanged() {
+    let language = Built(|file| {
+        let mut view = login_with(file, "12", "New", "3");
+        let invalid = element(
+            file,
+            NumberedMark::TYPE_INFO,
+            60,
+            vec![property(file, "Number", 62, "bad")],
+        );
+        view.root
+            .members
+            .push(property_elements(file, "Marks", 10, vec![invalid]));
+        view
+    });
+    let expected = "bad".parse::<usize>().unwrap_err().to_string();
+    assert_eq!(refused_into_login(&language), [at(&expected, 63)]);
+}
+
+// A constructor returning the wrong object makes the vector refuse the middle item. The
+// loader must free the untouched third item as well as its owner.
+#[test]
+fn refused_value_collection_frees_the_remaining_staged_items() {
+    static BAD: TypeInfo = TypeInfo::node(
+        "NumberedMark",
+        NumberedMark::TYPE_INFO.rust_path,
+        is_a::<Label>,
+    )
+    .with_kind(TypeKind::Value)
+    .with_new(|tree| tree.alloc(Box::new(Label::default())));
+    let mut tree = UiTree::new();
+    let kept = tree.alloc(Box::new(Label::default()));
+    let before = tree.len();
+
+    let diagnostics = load_with(&mut tree, |file| {
+        let items = vec![
+            element(file, NumberedMark::TYPE_INFO, 20, vec![]),
+            element(file, &BAD, 30, vec![]),
+            element(file, NumberedMark::TYPE_INFO, 40, vec![]),
+        ];
+        Document {
+            root: element(
+                file,
+                Card::TYPE_INFO,
+                0,
+                vec![property_elements(file, "Marks", 10, items)],
+            ),
+        }
+    })
+    .expect_err("the vector rejects the wrong object");
+
+    assert!(
+        diagnostics.to_string().contains("expected NumberedMark"),
+        "{diagnostics}"
+    );
+    assert_eq!(tree.len(), before);
+    assert!(tree.contains(kept));
+}
+
+// Without a setter, the loader reports the value and keeps no staged nodes.
+#[test]
+fn value_collection_without_access_is_reported() {
+    static PLAIN: TypeInfo = TypeInfo::node("Frame", "test_ui::Frame", is_a::<Card>)
+        .with_new(|tree| tree.alloc(Box::new(Card::default())))
+        .with_properties(&[PropertyInfo::new("Marks", "marks", "Marks")
+            .with_objects(<Marks as artic_registry::FromUiObject>::objects)]);
+    let mut tree = UiTree::new();
+    let diagnostics = load_with(&mut tree, |file| Document {
+        root: element(file, &PLAIN, 0, vec![two_marks(file)]),
+    })
+    .unwrap_err();
+    assert_eq!(
+        reported(&diagnostics),
+        [at("`Marks` can't be set at run time", 11)]
+    );
+    assert!(tree.is_empty());
+}
+
+// A setter that expects another value reports the mismatch and consumes its object.
+#[test]
+fn value_collection_refused_by_the_setter_is_freed() {
+    static PROPERTIES: [PropertyInfo; 1] = [PropertyInfo::new("Marks", "marks", "Marks")
+        .with_objects(<Marks as artic_registry::FromUiObject>::objects)
+        .with_access(Stack::TYPE_INFO.properties[0].access.unwrap())];
+    static MISMATCH: TypeInfo = TypeInfo::node("Frame", "test_ui::Frame", is_a::<Stack>)
+        .with_new(|tree| tree.alloc(Box::new(Stack::default())))
+        .with_properties(&PROPERTIES);
+    let mut tree = UiTree::new();
+    let diagnostics = load_with(&mut tree, |file| Document {
+        root: element(file, &MISMATCH, 0, vec![two_marks(file)]),
+    })
+    .unwrap_err();
+    let error = diagnostics.iter().next().unwrap();
+    assert_eq!(error.span.start, 11);
+    assert!(error.message.contains("expected f32"), "{diagnostics}");
+    assert!(tree.is_empty());
 }
 
 /// A type markup can't create.
@@ -1979,7 +2157,7 @@ fn build_into(
 }
 
 /// What a failed build into the login view's node must leave as it was: the tree's size and
-/// reactive counts, the node's children in both trees, its gap, its order and the node its title
+/// reactive counts, the node's children in both trees, its gap, marks, order and the node its title
 /// handle names.
 #[derive(Debug, PartialEq)]
 struct Kept {
@@ -1989,6 +2167,7 @@ struct Kept {
     visual: Vec<NodeId>,
     gap: f32,
     order: usize,
+    marks: Marks,
     title: NodeId,
 }
 
@@ -2002,6 +2181,7 @@ impl Kept {
             logical: tree.children(TreeKind::Logical, login).collect(),
             visual: tree.children(TreeKind::Visual, login).collect(),
             gap: view.spacing.gap.get(),
+            marks: view.spacing.marks.get(),
             order: Slot::order(tree, login),
             title: view.ui.title.id(),
         }
