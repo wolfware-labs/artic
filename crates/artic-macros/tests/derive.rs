@@ -17,6 +17,35 @@ use pretty_assertions::assert_eq;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::str::FromStr;
 
+mod r#type {
+    #[artic_macros::ui_static(expose)]
+    pub const WIDE: f32 = 36.0;
+
+    #[artic_macros::ui_static]
+    pub static TALL: f32 = 48.0;
+}
+
+// The defining module and item spellings identify a constant and an immutable static.
+#[test]
+fn static_items_register_their_defining_paths_and_types() {
+    use artic_registry::StaticReach;
+    use std::any::TypeId;
+    let registry = Registry::from_link_time()
+        .unwrap()
+        .with_static_reach(StaticReach::Every);
+
+    for (path, exposed, number) in [
+        ("derive::r#type::WIDE", true, r#type::WIDE),
+        ("derive::r#type::TALL", false, r#type::TALL),
+    ] {
+        let item = registry.static_by_rust_path(path).unwrap();
+        assert_eq!(item.value_type, "f32");
+        assert_eq!((item.value_type_id)(), TypeId::of::<f32>());
+        assert_eq!(item.exposed, exposed);
+        assert_eq!(item.value.unwrap().getter::<f32>().unwrap()(), number);
+    }
+}
+
 // Stand-ins for value types: the real geometry, brush and pointer types live in crates above the
 // macros, which these tests can't depend on. They only need to parse from text, write themselves as
 // Rust, be written as text and have defaults.

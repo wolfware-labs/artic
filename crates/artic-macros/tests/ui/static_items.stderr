@@ -1,0 +1,41 @@
+error: `#[ui_static]` requires a constant or immutable static
+ --> tests/ui/static_items.rs:4:1
+  |
+4 | pub fn value() -> f32 {
+  | ^^^
+
+error: `#[ui_static]` requires a constant or immutable static
+ --> tests/ui/static_items.rs:9:1
+  |
+9 | pub static mut CHANGING: f32 = 2.0;
+  | ^^^
+
+error: `#[ui_static]` requires a public item
+  --> tests/ui/static_items.rs:12:7
+   |
+12 | const PRIVATE: f32 = 2.0;
+   |       ^^^^^^^
+
+error: `#[ui_static]` requires a public item
+  --> tests/ui/static_items.rs:15:19
+   |
+15 | pub(crate) static RESTRICTED: f32 = 2.0;
+   |                   ^^^^^^^^^^
+
+error: `#[ui_static]` requires a named item
+  --> tests/ui/static_items.rs:18:11
+   |
+18 | pub const _: f32 = 2.0;
+   |           ^
+
+error: expected `expose`
+  --> tests/ui/static_items.rs:20:13
+   |
+20 | #[ui_static(public)]
+   |             ^^^^^^
+
+error: repeated `expose`
+  --> tests/ui/static_items.rs:23:21
+   |
+23 | #[ui_static(expose, expose)]
+   |                     ^^^^^^

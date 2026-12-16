@@ -1,0 +1,5 @@
+error[E0425]: cannot find value `LOCAL` in module `self`
+ --> tests/ui/static_in_body.rs:5:15
+  |
+5 |     pub const LOCAL: f32 = 2.0;
+  |               ^^^^^ not found in `self`

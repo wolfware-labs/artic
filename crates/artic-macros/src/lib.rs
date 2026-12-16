@@ -7,6 +7,7 @@ mod members;
 mod ui_class;
 mod ui_enum;
 mod ui_properties;
+mod ui_static;
 mod ui_type;
 
 use proc_macro::TokenStream;
@@ -263,6 +264,21 @@ pub fn derive_ui_enum(input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn element(attribute: TokenStream, item: TokenStream) -> TokenStream {
     element::expand(attribute.into(), item.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+/// Registers a public, module-level `const` or immutable `static` at its defining Rust path.
+///
+/// Compiled views must be able to reach every module on that path from the app crate. Compilation
+/// and hot reload see every registered item. Use `#[ui_static(expose)]` to let files loaded at run
+/// time name it too.
+///
+/// Each use clones the item. Its type must implement `Written` for text or objects, `Clone` and
+/// `'static`, and must match the property's type `V` or the `V` in `Option<V>` exactly.
+#[proc_macro_attribute]
+pub fn ui_static(attribute: TokenStream, item: TokenStream) -> TokenStream {
+    ui_static::expand(attribute.into(), item.into())
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }
