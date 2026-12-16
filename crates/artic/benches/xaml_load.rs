@@ -26,6 +26,10 @@ use criterion::measurement::WallTime;
 use criterion::{BatchSize, BenchmarkGroup, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 
+#[path = "../tests/xaml/element_limit.rs"]
+mod element_limit;
+use element_limit::{DEEP, FLAT, mixed_node_count, mixed_text, siblings};
+
 const BORDER: &str = include_str!("../../artic-xaml-lang/tests/fixtures/border.xaml");
 const STACK_PANEL: &str = include_str!("../../artic-xaml-lang/tests/fixtures/stack_panel.xaml");
 const LOADER_VALUES: &str = include_str!("../../artic-xaml-lang/tests/fixtures/loader_values.xaml");
@@ -200,7 +204,7 @@ fn xaml_load(c: &mut Criterion) {
     group.finish();
 }
 
-/// Checks and times each refusal with the corresponding limit lowered.
+/// Lower each limit to isolate its diagnostic, then check the default element count too.
 fn refusal_cases(group: &mut BenchmarkGroup<'_, WallTime>) {
     let defaults = Limits::default();
     let plain = r#"<Border xmlns="https://artic.rs/ui"/>"#;
@@ -210,7 +214,10 @@ fn refusal_cases(group: &mut BenchmarkGroup<'_, WallTime>) {
         plain.len()
     );
     let space_error = "`xml:space` must be `default` or `preserve`";
-    let cases: [(&str, &str, Limits, &[&str]); 6] = [
+    let max = defaults.max_elements();
+    let over = siblings(max + 1, FLAT);
+    let element_error = format!("this file has more than {max} elements");
+    let cases: [(&str, &str, Limits, &[&str]); 7] = [
         (
             "refused/too_large",
             plain,
@@ -228,6 +235,12 @@ fn refusal_cases(group: &mut BenchmarkGroup<'_, WallTime>) {
             STACK_PANEL,
             defaults.with_max_elements(4),
             &["this file has more than 4 elements"],
+        ),
+        (
+            "refused/over_default_element_limit",
+            &over,
+            defaults,
+            &[&element_error],
         ),
         (
             "refused/too_many_attributes",
@@ -252,9 +265,11 @@ fn refusal_cases(group: &mut BenchmarkGroup<'_, WallTime>) {
     for (name, source, limits, expected) in cases {
         let file = sources.add("view.xaml", source);
         let loader = Loader::new(namespaces()).unwrap().with_limits(limits);
+        let mut tree = UiTree::new();
         let errors = loader
-            .load(&mut UiTree::new(), &sources, file)
+            .load(&mut tree, &sources, file)
             .expect_err("configured limit");
+        assert!(tree.is_empty(), "{name}");
         let messages: Vec<_> = errors.iter().map(|error| error.message.as_str()).collect();
         assert_eq!(messages, expected, "{name}");
         group.bench_function(name, |b| {
@@ -281,12 +296,22 @@ fn boundary_cases(group: &mut BenchmarkGroup<'_, WallTime>, loader: &Loader) {
             "</Border>".repeat(depth - 2)
         ),
     );
-    let panel = sources.add("panel.xaml", STACK_PANEL);
-    let limits = Limits::default().with_max_elements(5);
-    let capped = Loader::new(namespaces()).unwrap().with_limits(limits);
-    for (name, file, loader, count) in [
-        ("at_depth_limit", nested, loader, depth),
-        ("at_element_limit", panel, &capped, limits.max_elements()),
+    let max = Limits::default().max_elements();
+    let mixed_nodes = mixed_node_count(max);
+    let deep_siblings = sources.add("siblings.xaml", siblings(max, DEEP));
+    let flat_siblings = sources.add("panel.xaml", siblings(max, FLAT));
+    let mixed = sources.add("text.xaml", mixed_text(max, FLAT));
+    let deep_mixed = sources.add("nested_text.xaml", mixed_text(max, DEEP));
+    for (name, file, count) in [
+        ("at_depth_limit", nested, depth),
+        ("at_element_limit/flat_siblings", flat_siblings, max),
+        ("at_element_limit/siblings_at_depth_63", deep_siblings, max),
+        ("at_element_limit/mixed_text", mixed, mixed_nodes),
+        (
+            "at_element_limit/mixed_text_at_depth_63",
+            deep_mixed,
+            mixed_nodes,
+        ),
     ] {
         let mut tree = UiTree::new();
         loader.load(&mut tree, &sources, file).expect(name);
@@ -298,7 +323,7 @@ fn boundary_cases(group: &mut BenchmarkGroup<'_, WallTime>, loader: &Loader) {
                     loader.load(&mut tree, &sources, black_box(file)).unwrap();
                     tree
                 },
-                BatchSize::SmallInput,
+                BatchSize::PerIteration,
             );
         });
     }
