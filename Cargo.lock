@@ -680,6 +680,7 @@ dependencies = [
  "artic",
  "artic-core",
  "artic-diagnostics",
+ "artic-ident",
  "artic-macros",
  "artic-registry",
  "artic-view",
