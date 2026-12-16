@@ -9,6 +9,7 @@ use artic::view::SourceMap;
 use artic::xaml::{Limits, Loader, namespaces};
 use artic_test::layout::Headless;
 use std::thread;
+use std::time::{Duration, Instant};
 
 /// Builds a view `depth` levels deep with a text block inside nested borders.
 fn nested_view(depth: usize) -> String {
@@ -100,6 +101,32 @@ fn the_element_limit_applies_to_each_load() {
         }
         assert!(tree.is_empty());
     }
+}
+
+// A view with as many elements as the default limit allows loads and frees within the time bound.
+#[test]
+fn a_view_at_the_element_limit_loads_and_frees_in_time() {
+    let max = Limits::default().max_elements();
+    let source = format!(
+        r#"<StackPanel xmlns="https://artic.rs/ui">{}</StackPanel>"#,
+        "<Border/>".repeat(max - 1)
+    );
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.xaml", source);
+    let loader = Loader::new(namespaces()).expect("registered types");
+    let mut tree = UiTree::new();
+
+    let started = Instant::now();
+    let root = loader
+        .load(&mut tree, &sources, file)
+        .expect("exactly the element limit")
+        .root;
+    assert_eq!(tree.len(), max);
+    tree.free(root);
+    let elapsed = started.elapsed();
+
+    assert!(tree.is_empty());
+    assert!(elapsed < Duration::from_secs(20), "took {elapsed:?}");
 }
 
 // The default loader refuses an oversized namespace before building a node.

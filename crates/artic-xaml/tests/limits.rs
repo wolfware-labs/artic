@@ -598,6 +598,22 @@ fn a_hundred_thousand_attributes_are_refused_in_time() {
     assert_eq!((errors[0].1.start, errors[0].1.end), (1, 1 + name.len()));
 }
 
+// A file within the size limit but over the element limit is refused within two seconds.
+#[test]
+fn a_file_of_siblings_at_the_size_limit_is_refused_in_time() {
+    let (head, tail, child) = (r#"<A xmlns="urn:ui">"#, "</A>", "<A/>");
+    let limits = Limits::default();
+    let count = (limits.max_size() - head.len() - tail.len()) / child.len();
+    let source = format!("{head}{}{tail}", child.repeat(count));
+    let start = head.len() + (limits.max_elements() - 1) * child.len() + 1;
+
+    let errors = refused_in_time(source);
+
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].0, "this file has more than 4096 elements");
+    assert_eq!((errors[0].1.start, errors[0].1.end), (start, start + 1));
+}
+
 // An exact number of recoverable errors fits without a truncation summary.
 #[test]
 fn exact_error_cap_keeps_every_error() {
