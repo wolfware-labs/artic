@@ -1,8 +1,12 @@
-use artic_controls::{ColumnDefinition, ColumnDefinitions, RowDefinition, RowDefinitions};
+use artic_controls::{ColumnDefinition, ColumnDefinitions, Grid, RowDefinition, RowDefinitions};
 use artic_core::tree::UiTree;
 use artic_core::{RustExpr, ToRust};
+use artic_element::{AccessCx, ElementTypes};
 use artic_layout::GridLength;
+use artic_layout::geometry::{Rect, Size};
 use artic_registry::{ContentInfo, TypeKind, UiType};
+use artic_render::{Color, Command};
+use artic_test::layout::{Fixed, Headless};
 use pretty_assertions::assert_eq;
 
 // The emitted Rust builds the same definition list as the text parser.
@@ -93,4 +97,45 @@ fn invalid_track_in_list() {
     let error = "Auto,,*".parse::<ColumnDefinitions>().expect_err("empty");
     assert_eq!(error.type_name, "ColumnDefinitions");
     assert_eq!(error.text, "Auto,,*");
+}
+
+const WINDOW: Size = Size::new(400.0, 200.0);
+
+// With no definitions all children fill a single cell.
+#[test]
+fn one_cell_by_default() {
+    let mut layout = Headless::new();
+    let child = layout.add("child", Fixed::new(80.0, 20.0));
+    let grid = Grid::default();
+    grid.panel
+        .background
+        .set(Some(Color::rgb(12, 34, 56).into()));
+    let root = layout.parent("grid", grid, &[child]);
+    let tree = layout.tree();
+    assert_eq!(Grid::row(tree, child), 0);
+    assert_eq!(Grid::column(tree, child), 0);
+    assert_eq!(Grid::row_span(tree, child).get(), 1);
+    assert_eq!(Grid::column_span(tree, child).get(), 1);
+
+    layout.run(root, WINDOW, 1.0);
+
+    layout.assert_desired(root, Size::new(80.0, 20.0));
+    layout.assert_rect(child, Rect::from_size(WINDOW));
+    assert!(matches!(layout.record(root).as_slice(),
+        [Command::Fill { brush, .. }] if *brush == Color::rgb(12, 34, 56).into()
+    ));
+}
+
+// Grid groups its children without imposing a data table role.
+#[test]
+fn grid_accesskit_node() {
+    let mut tree = UiTree::new();
+    let node = tree.alloc(Box::new(Grid::default()));
+    let types = ElementTypes::from_link_time();
+    let element = types
+        .element(tree.get(node).expect("a grid"))
+        .expect("an element");
+    let access = element.accessibility(&AccessCx::new(&tree, node, WINDOW));
+    assert_eq!(access.role(), accesskit::Role::GenericContainer);
+    assert_eq!(access.label(), None);
 }
