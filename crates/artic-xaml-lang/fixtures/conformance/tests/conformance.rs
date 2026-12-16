@@ -2,7 +2,9 @@ use artic::UiTree;
 use artic::view::{Diagnostics, LoadedView, SourceMap};
 use artic::xaml::Loader;
 use artic_test::serialize_tree;
-use artic_xaml_compiler_fixture_app::views::{app::FixtureApp, card, docking, login::LoginView};
+use artic_xaml_compiler_fixture_app::views::{
+    app::FixtureApp, card, docking, login::LoginView, values,
+};
 use artic_xaml_compiler_fixture_app::{email, namespaces};
 use artic_xaml_conformance::{APP_VIEWS, Built, CASES, Case, Compiled};
 use similar::TextDiff;
@@ -54,6 +56,13 @@ const APP: &[Case] = &[
                 ("status", view.status().id()),
                 ("type", view.ui.r#type.id()),
             ],
+        }
+    }),
+    app_view!("values.xaml", |tree| {
+        let view = values::build(tree);
+        Built {
+            root: view.root.id(),
+            names: vec![("label", view.label.id())],
         }
     }),
 ];
@@ -295,6 +304,30 @@ fn list_problems(
 #[test]
 fn fixtures_fail_the_same_way_both_ways() {
     assert_matches(diagnostic_problems(&loader(), CASES, SKIPS));
+}
+
+// A null must override the default even when the two back ends would agree on an unset value.
+#[test]
+fn the_values_view_sets_local_nulls() {
+    let case = APP
+        .iter()
+        .find(|case| case.path.ends_with("/values.xaml"))
+        .expect("the values fixture");
+    let mut tree = UiTree::new();
+    let (_, loaded) = load(&loader(), case, &mut tree);
+    let view = loaded.expect("the values fixture loads");
+    let rendered = serialize_tree(&tree, view.root, view.names.iter());
+    for property in [
+        "LineHeight = None (Local)",
+        "ToolTip = None (Local)",
+        "Width = None (Local)",
+        "Width = None (Local, attached)",
+    ] {
+        assert!(
+            rendered.lines().any(|line| line.trim() == property),
+            "missing {property} in {rendered}"
+        );
+    }
 }
 
 // Every resolving fixture builds the same tree, including named nodes, through both back ends.

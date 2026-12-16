@@ -21,6 +21,11 @@ pub mod views {
     }
 
     pub mod login;
+
+    /// `src/views/values.xaml`.
+    pub mod values {
+        include!(concat!(env!("OUT_DIR"), "/views/src/views/values.rs"));
+    }
 }
 
 use artic::controls::TextBlock;
