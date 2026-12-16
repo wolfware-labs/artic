@@ -408,18 +408,24 @@ impl Check {
             );
             return;
         }
-        if let Some(problem) = null(value, info.nullable, info.name, Some(owner.info.name)) {
-            self.diagnostics.push(problem);
-            return;
-        }
-        members.attached.push(CheckedAttached {
+        let checked = CheckedAttached {
             owner: owner.clone(),
             info,
             value: value.clone(),
-        });
+        };
+        if let Some(problem) = null(
+            &checked.value,
+            info.nullable,
+            info.name,
+            &checked.qualified_name(),
+        ) {
+            self.diagnostics.push(problem);
+            return;
+        }
+        members.attached.push(checked);
     }
 
-    /// Sets `property` to `value`, reporting a property set twice.
+    /// Sets `property` to `value`, reporting a duplicate or a null the property cannot take.
     fn set(&mut self, property: PropertyRef, value: Value, members: &mut Members) {
         match members.set.entry(property.info.field) {
             Entry::Occupied(first) => {
@@ -433,9 +439,12 @@ impl Check {
                 );
             }
             Entry::Vacant(slot) => {
-                if let Some(problem) =
-                    null(&value, property.info.nullable, property.info.name, None)
-                {
+                if let Some(problem) = null(
+                    &value,
+                    property.info.nullable,
+                    property.info.name,
+                    property.info.name,
+                ) {
                     self.diagnostics.push(problem);
                     return;
                 }
@@ -752,22 +761,13 @@ impl Check {
 }
 
 /// The refusal of a null by a nonoptional property, named with its owner for an attached property.
-fn null(
-    value: &Value,
-    nullable: bool,
-    property: &'static str,
-    owner: Option<&str>,
-) -> Option<Diagnostic> {
+fn null(value: &Value, nullable: bool, property: &'static str, name: &str) -> Option<Diagnostic> {
     if let Value::Null { span } = value
         && !nullable
     {
-        let name = owner.map_or_else(
-            || property.to_owned(),
-            |owner| format!("{owner}.{property}"),
-        );
         Some(null_error(
             *span,
-            &name,
+            name,
             ValueError::NotNullable { property },
         ))
     } else {
