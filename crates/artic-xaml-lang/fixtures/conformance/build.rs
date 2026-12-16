@@ -3,7 +3,7 @@
 use artic::view::{SourceMap, crate_paths};
 use artic::xaml::Xaml;
 use artic_diagnostics::CappedDiagnostics;
-use artic_registry::Registry;
+use artic_registry::{Registry, StaticReach};
 use artic_view::{CheckedView, Language};
 use artic_view_compiler::{CompileError, Extension, compile_str, find_views};
 use artic_xaml_compiler_fixture_app::namespaces;
@@ -79,7 +79,7 @@ fn generate() -> Result<(), CompileError> {
     let out = PathBuf::from(env::var_os("OUT_DIR").ok_or(CompileError::NoOutDir)?);
     let cases = out.join("cases");
     at(&cases, fs::create_dir_all(&cases))?;
-    let registry = Registry::from_link_time()?;
+    let registry = Registry::from_link_time()?.with_static_reach(StaticReach::Every);
     let xaml = Xaml::new(namespaces());
     let paths = crate_paths();
     let mut modules = String::new();

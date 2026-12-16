@@ -4,7 +4,7 @@ use crate::CratePaths;
 use crate::compile_str;
 use artic_core::error::Chain;
 use artic_diagnostics::{Diagnostic, Diagnostics, Severity, SourceMap, Span};
-use artic_registry::{Registry, RegistryError};
+use artic_registry::{Registry, RegistryError, StaticReach};
 use artic_view::Language;
 use std::fmt::{self, Debug, Display, Formatter};
 use std::path::{Component, Path, PathBuf};
@@ -204,7 +204,7 @@ pub fn compile_dir(
     paths: &CratePaths,
 ) -> Result<(), CompileError> {
     let out = std::env::var_os("OUT_DIR").ok_or(CompileError::NoOutDir)?;
-    let registry = Registry::from_link_time()?;
+    let registry = Registry::from_link_time()?.with_static_reach(StaticReach::Every);
     let manifest = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
     let dir = dir.as_ref();
     let dir = manifest

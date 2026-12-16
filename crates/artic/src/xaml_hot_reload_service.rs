@@ -333,8 +333,8 @@ impl Service {
         on_reload: OnReload,
     ) -> Result<Service, StartError> {
         let dir = canonical(dir);
-        let loader =
-            Loader::new(namespaces)?.with_limits(Limits::default().with_max_errors(MAX_LINES));
+        let loader = Loader::for_hot_reload(namespaces)?
+            .with_limits(Limits::default().with_max_errors(MAX_LINES));
         let (sender, events) = mpsc::channel();
         let mut watcher =
             RecommendedWatcher::new(sender, Config::default().with_follow_symlinks(false))?;

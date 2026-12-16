@@ -405,6 +405,42 @@ fn load_as_with_zero_errors_reports_failure_at_the_first_location() {
     assert!(tree.is_empty());
 }
 
+/// Loads a panel whose spacing names `path`, returning the value or every rendered diagnostic.
+fn load_spacing(loader: &Loader, path: &str) -> Result<f32, String> {
+    let mut sources = SourceMap::new();
+    let file = sources.add(
+        "panel.xaml",
+        format!(
+            r#"<StackPanel xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup"
+                Spacing="{{x:Static {path}}}"/>"#
+        ),
+    );
+    let mut tree = UiTree::new();
+    let loaded = loader
+        .load(&mut tree, &sources, file)
+        .map_err(|errors| errors.render(&sources))?;
+    let panel = tree.get_as::<StackPanel>(loaded.root).expect("the root");
+    Ok(panel.spacing.get())
+}
+
+// The public loader admits exposed items and reports hidden ones exactly like unknown ones.
+#[test]
+fn only_exposed_static_items_load_at_run_time() {
+    let loader = Loader::new(namespaces()).expect("no duplicate types or items");
+    let load = |name: &str| {
+        load_spacing(
+            &loader,
+            &format!("artic_xaml_compiler_fixture_controls::{name}"),
+        )
+    };
+    assert_eq!(load("WIDE"), Ok(36.0));
+    let hidden = load("PRIVATE").expect_err("no exposure");
+    let unknown = load("MISSING").expect_err("no such item");
+    assert_eq!(hidden.replace("PRIVATE", "MISSING"), unknown);
+    assert!(unknown.contains("unknown static item"), "{unknown}");
+    assert!(unknown.contains("`#[ui_static(expose)]`"), "{unknown}");
+}
+
 // The loader sets the root code type, its values, and the named handles of the login view.
 #[test]
 fn loaded_login_builds_its_code_type() {
