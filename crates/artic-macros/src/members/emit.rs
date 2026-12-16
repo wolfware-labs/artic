@@ -175,6 +175,7 @@ pub fn property_info(field: &PropertyField) -> TokenStream {
     let field_name = field.ident.to_string();
     let optional = is_optional(inner);
     let access = property_access(field, optional);
+    let route = object_route(value);
     quote! {
         __artic::PropertyInfo {
             name: #key.name(),
@@ -183,6 +184,7 @@ pub fn property_info(field: &PropertyField) -> TokenStream {
             nullable: #optional,
             affects: #key.affects(),
             inherits: #key.inherits(),
+            objects: #route::objects,
             literal: __artic::literal!(#value),
             access: __artic::access!(#access),
         }
@@ -210,6 +212,7 @@ fn value_field_info(owner: &Ident, field: &ValueField) -> TokenStream {
     let field_name = field.ident.to_string();
     let optional = is_optional(ty);
     let access = value_field_access(owner, field, optional);
+    let route = object_route(value);
     quote! {
         __artic::PropertyInfo {
             name: #name,
@@ -218,6 +221,7 @@ fn value_field_info(owner: &Ident, field: &ValueField) -> TokenStream {
             nullable: #optional,
             affects: __artic::Affects::NONE,
             inherits: false,
+            objects: #route::objects,
             literal: __artic::literal!(#value),
             access: __artic::access!(#access),
         }
@@ -431,12 +435,17 @@ fn kind_check(value: &Type) -> TokenStream {
     )
 }
 
-/// The `ObjectOps` the loader's `set_object` thunk converts with, pointing at the type: the object
-/// route the value type's `Written` impl names, by a fully qualified path.
-fn object_ops(value: &Type) -> TokenStream {
+/// The route the value type's `Written` impl names for both the checker and the loader.
+fn object_route(value: &Type) -> TokenStream {
     quote_spanned!(value.span()=>
-        <<#value as __artic::Written>::FromObject as __artic::ObjectRoute<#value>>::object_ops()
+        <<#value as __artic::Written>::FromObject as __artic::ObjectRoute<#value>>
     )
+}
+
+/// The `ObjectOps` the loader's `set_object` thunk converts with, pointing at the type.
+fn object_ops(value: &Type) -> TokenStream {
+    let route = object_route(value);
+    quote_spanned!(value.span()=> #route::object_ops())
 }
 
 /// The `ValueOps` the loader's thunks convert with, pointing at the type: the route the value

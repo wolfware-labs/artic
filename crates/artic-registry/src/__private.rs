@@ -255,12 +255,19 @@ impl<V> PlainRoute<V> for AsObject where AsObject: Route<V> {}
 /// struct Gauge;
 /// ```
 pub trait ObjectRoute<V> {
+    /// The object types the checker can accept as a value of this type.
+    fn objects() -> &'static [&'static TypeInfo];
+
     /// Gives the conversion that takes the staged object out of the tree as the value of the
     /// owner's property, or refuses it.
     fn object_ops() -> ObjectOps<V>;
 }
 
 impl<V: FromUiObject> ObjectRoute<V> for TakesObject {
+    fn objects() -> &'static [&'static TypeInfo] {
+        V::objects()
+    }
+
     fn object_ops() -> ObjectOps<V> {
         ObjectOps {
             take: |tree, owner, object, _| {
@@ -273,6 +280,10 @@ impl<V: FromUiObject> ObjectRoute<V> for TakesObject {
 
 /// The staged object is taken out, so none is left behind, and refused.
 impl<V> ObjectRoute<V> for RefusesObject {
+    fn objects() -> &'static [&'static TypeInfo] {
+        &[]
+    }
+
     fn object_ops() -> ObjectOps<V> {
         ObjectOps {
             take: |tree, owner, object, expected| {

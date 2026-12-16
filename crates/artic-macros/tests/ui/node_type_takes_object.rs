@@ -18,6 +18,10 @@ impl Object for Telemetry {
 }
 
 impl FromUiObject for Telemetry {
+    fn objects() -> &'static [&'static TypeInfo] {
+        &[Self::TYPE_INFO]
+    }
+
     fn from_object(tree: &mut UiTree, object: NodeId) -> Result<Telemetry, ValueError> {
         drop(tree.take(object));
         Ok(Telemetry)

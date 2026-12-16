@@ -281,6 +281,8 @@ pub struct PropertyInfo {
     pub affects: Affects,
     /// Whether the property takes its value from a logical ancestor when it has none of its own.
     pub inherits: bool,
+    /// The staged object types the property takes. Empty for a text or node property.
+    pub objects: fn() -> &'static [&'static TypeInfo],
     /// Parses text for the property and writes the Rust expression that builds the value, or
     /// returns why the text doesn't parse. For a `Property<Option<V>>` it writes a `V`, which is
     /// what the builder method takes. `Some` only when this crate's `literals` feature is on, which
@@ -305,6 +307,7 @@ impl PropertyInfo {
             nullable: false,
             affects: Affects::NONE,
             inherits: false,
+            objects: || &[],
             literal: None,
             access: None,
         }
@@ -314,6 +317,13 @@ impl PropertyInfo {
     #[must_use]
     pub const fn with_nullable(mut self) -> Self {
         self.nullable = true;
+        self
+    }
+
+    /// The property, accepting the staged types listed by `objects`.
+    #[must_use]
+    pub const fn with_objects(mut self, objects: fn() -> &'static [&'static TypeInfo]) -> Self {
+        self.objects = objects;
         self
     }
 

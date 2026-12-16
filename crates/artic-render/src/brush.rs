@@ -3,7 +3,7 @@ use artic_core::tree::{NodeId, UiTree};
 use artic_core::{AsText, RustExpr, TakesObject, ToRust, Written};
 use artic_layout::geometry::{RelativePoint, RelativeScalar};
 use artic_macros::UiType;
-use artic_registry::{ANOTHER_OBJECT, FromUiObject, ValueError};
+use artic_registry::{ANOTHER_OBJECT, FromUiObject, TypeInfo, UiType, ValueError};
 use std::str::FromStr;
 use std::sync::Arc;
 
@@ -41,6 +41,14 @@ impl FromStr for Brush {
 /// A brush takes each kind of brush a UI language stages, through the same `From` impls Rust code
 /// converts with, so markup and code give the same brush.
 impl FromUiObject for Brush {
+    fn objects() -> &'static [&'static TypeInfo] {
+        &[
+            SolidColorBrush::TYPE_INFO,
+            LinearGradientBrush::TYPE_INFO,
+            RadialGradientBrush::TYPE_INFO,
+        ]
+    }
+
     fn from_object(tree: &mut UiTree, object: NodeId) -> Result<Brush, ValueError> {
         let taken = match tree.take(object).downcast::<SolidColorBrush>() {
             Ok(solid) => return Ok(Brush::from(*solid)),

@@ -93,6 +93,9 @@ const _: () = {
             nullable: false,
             affects: (&__KEY_WIDTH).affects(),
             inherits: (&__KEY_WIDTH).inherits(),
+            objects: <<f32 as __artic::Written>::FromObject as __artic::ObjectRoute<
+                f32,
+            >>::objects,
             literal: __artic::literal!(f32),
             access: __artic::access!(
                 &__artic::PropertyAccess {
@@ -136,6 +139,9 @@ const _: () = {
             nullable: false,
             affects: (&__KEY_ENABLED).affects(),
             inherits: (&__KEY_ENABLED).inherits(),
+            objects: <<bool as __artic::Written>::FromObject as __artic::ObjectRoute<
+                bool,
+            >>::objects,
             literal: __artic::literal!(bool),
             access: __artic::access!(
                 &__artic::PropertyAccess {
@@ -179,6 +185,9 @@ const _: () = {
             nullable: false,
             affects: SHARED.key().affects(),
             inherits: SHARED.key().inherits(),
+            objects: <<i32 as __artic::Written>::FromObject as __artic::ObjectRoute<
+                i32,
+            >>::objects,
             literal: __artic::literal!(i32),
             access: __artic::access!(
                 &__artic::PropertyAccess {
@@ -222,6 +231,9 @@ const _: () = {
             nullable: true,
             affects: (&__KEY_TEXT).affects(),
             inherits: (&__KEY_TEXT).inherits(),
+            objects: <<String as __artic::Written>::FromObject as __artic::ObjectRoute<
+                String,
+            >>::objects,
             literal: __artic::literal!(String),
             access: __artic::access!(
                 &__artic::PropertyAccess {

@@ -2,7 +2,7 @@
 //! their members, then moves into the property that holds them ([value objects
 //! design](https://github.com/wolfware-labs/artic/blob/main/docs/design/value-objects.md)).
 
-use crate::{UiCollection, UiType, ValueError};
+use crate::{TypeInfo, UiCollection, UiType, ValueError};
 use artic_core::Object;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use std::sync::Arc;
@@ -19,6 +19,11 @@ pub trait UiValue: UiType + Object + Clone {}
 /// Every [`UiValue`] takes itself. A family of values takes its members, as `Brush` takes each
 /// kind of brush through its `From` impls, so a markup element and Rust code convert the same way.
 pub trait FromUiObject: Sized {
+    /// The types [`from_object`](Self::from_object) accepts, for checking an element before
+    /// staging it.
+    #[must_use]
+    fn objects() -> &'static [&'static TypeInfo];
+
     /// Takes the staged `object` out of the tree as `Self`. The object is taken out whether or not
     /// it converts, so no staged value is left behind.
     ///
@@ -36,6 +41,10 @@ pub trait FromUiObject: Sized {
 pub const ANOTHER_OBJECT: &str = "an object of another type";
 
 impl<T: UiValue> FromUiObject for T {
+    fn objects() -> &'static [&'static TypeInfo] {
+        const { &[T::TYPE_INFO] as &[_] }
+    }
+
     fn from_object(tree: &mut UiTree, object: NodeId) -> Result<T, ValueError> {
         tree.take(object)
             .downcast::<T>()

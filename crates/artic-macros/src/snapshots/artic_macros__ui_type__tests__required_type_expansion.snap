@@ -23,6 +23,9 @@ const _: () = {
             nullable: false,
             affects: (&__KEY_WIDTH).affects(),
             inherits: (&__KEY_WIDTH).inherits(),
+            objects: <<f32 as __artic::Written>::FromObject as __artic::ObjectRoute<
+                f32,
+            >>::objects,
             literal: __artic::literal!(f32),
             access: __artic::access!(
                 &__artic::PropertyAccess {
