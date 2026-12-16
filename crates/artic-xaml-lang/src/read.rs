@@ -4,11 +4,12 @@
 use crate::primitive;
 use crate::resolve::resolve;
 use crate::unsupported;
-use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap};
+use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap, Span};
+use artic_ident::{PathRules, path_refusal};
 use artic_registry::{Registry, TypeKind};
 use artic_view::Language;
 use artic_view::document::{
-    Content, Document, Element, Member, Problem, PropertyValue, Text, TypeUse, Value,
+    Content, Document, Element, Member, Problem, PropertyValue, StaticUse, Text, TypeUse, Value,
 };
 use artic_xaml::Limits;
 use artic_xaml::infoset::{
@@ -53,7 +54,7 @@ impl Xaml {
     }
 
     /// XAML read for the package whose build script runs, such as `env!("CARGO_PKG_NAME")`, a `-`
-    /// read as `_`: a type its views look up in that crate gets help saying it doesn't exist yet.
+    /// read as `_`: items and types missing from this crate get help about build dependencies.
     #[must_use]
     pub fn with_app_crate(self, name: &str) -> Xaml {
         Xaml {
@@ -232,7 +233,7 @@ impl Reader<'_> {
         }
     }
 
-    /// Reads scalar text, null or one or more elements. A provider keeps its own diagnostic
+    /// Reads text, null, a static item or one or more elements. A provider keeps its own diagnostic
     /// even when it follows an element.
     fn value(&self, member: &XamlMember) -> Result<PropertyValue, Problem> {
         if let [
@@ -243,12 +244,29 @@ impl Reader<'_> {
                 span,
             },
         ] = member.value.as_slice()
-            && ty.markup_type() == Some(MarkupType::Null)
         {
-            if positional.is_empty() && named.is_empty() {
-                return Ok(PropertyValue::Value(Value::Null { span: *span }));
+            match ty.markup_type() {
+                Some(MarkupType::Null) => {
+                    if positional.is_empty() && named.is_empty() {
+                        return Ok(PropertyValue::Value(Value::Null { span: *span }));
+                    }
+                    return Err(
+                        Diagnostic::error(*span, format!("`{ty}` takes no arguments")).into(),
+                    );
+                }
+                Some(MarkupType::Static) => {
+                    let path = static_path(ty, positional, named, *span)?;
+                    let info = self
+                        .registry
+                        .static_by_rust_path(path)
+                        .ok_or_else(|| artic_view::unknown_static(*span, path, self.app_crate))?;
+                    return Ok(PropertyValue::Value(Value::Static(StaticUse {
+                        info,
+                        span: *span,
+                    })));
+                }
+                _ => {}
             }
-            return Err(Diagnostic::error(*span, format!("`{ty}` takes no arguments")).into());
         }
         if let Some(literal) = primitive::literal(&member.value) {
             return literal.map(Value::Text).map(PropertyValue::Value);
@@ -293,6 +311,31 @@ impl Reader<'_> {
             Ok(PropertyValue::Elements { elements, span })
         }
     }
+}
+
+/// The exact decoded path of an item supplied as the only positional argument.
+fn static_path<'a>(
+    ty: &TypeRef,
+    positional: &'a [XamlNode],
+    named: &[XamlMember],
+    span: Span,
+) -> Result<&'a str, Problem> {
+    let rules = PathRules {
+        min_segments: 2,
+        raw: true,
+    };
+    if named.is_empty()
+        && let [XamlNode::Value { text, .. }] = positional
+        && path_refusal(text, rules).is_none()
+    {
+        return Ok(text);
+    }
+    Err(Diagnostic::error(
+        span,
+        format!("`{{{ty}}}` takes the Rust path of a `#[ui_static]` item"),
+    )
+    .with_help("write the Rust path from the crate name, such as `my_controls::sizes::WIDE`")
+    .into())
 }
 
 /// The text a directive holds, or `problem` when it isn't written as text.
