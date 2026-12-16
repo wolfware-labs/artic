@@ -2,6 +2,7 @@ use super::*;
 use crate::infoset::{Directive, Member, MemberKey, TypeRef, XamlNamespace, XamlNode};
 use artic_diagnostics::Span;
 use pretty_assertions::assert_eq;
+use std::sync::Arc;
 
 /// Parses `text`, panicking on errors, and returns the root node.
 fn root(text: &str) -> XamlNode {
@@ -403,6 +404,7 @@ fn malformed_xml_reports_span() {
     assert_eq!((span.start, span.end), (offset, offset));
 }
 
+// An out-of-order attribute keeps its token kind and location in the diagnostic.
 #[test]
 fn out_of_order_diagnostic_keeps_the_token_kind_and_span() {
     let mut sources = SourceMap::new();
@@ -419,6 +421,7 @@ fn out_of_order_diagnostic_keeps_the_token_kind_and_span() {
     assert_eq!(errors, [("malformed XML: an attribute out of order", span)]);
 }
 
+// Text after a complete root produces one error about the extra content.
 #[test]
 fn malformed_xml_after_a_valid_root_has_one_diagnostic() {
     let found = errors(r#"<Panel xmlns="urn:ui"/>extra"#);
@@ -1100,18 +1103,17 @@ fn an_attribute_then_a_property_element_of_one_member_is_set_twice() {
     );
 }
 
+/// Returns the shared text of a vocabulary URI or module path.
+fn shared(namespace: &XamlNamespace) -> &Arc<str> {
+    match namespace {
+        XamlNamespace::Uri(uri) | XamlNamespace::Using(uri) => uri,
+        XamlNamespace::Markup => panic!("a declared vocabulary or module"),
+    }
+}
+
 // Every type and owner reached through a prefix shares the declaration's namespace text.
 #[test]
 fn elements_share_their_prefix_namespace() {
-    use std::sync::Arc;
-
-    fn shared(namespace: &XamlNamespace) -> &Arc<str> {
-        match namespace {
-            XamlNamespace::Uri(uri) | XamlNamespace::Using(uri) => uri,
-            XamlNamespace::Markup => panic!("a declared vocabulary or module"),
-        }
-    }
-
     for declared in ["urn:widgets", "using:widgets"] {
         let source = format!(
             r#"<p:Root xmlns:p="{declared}" p:Owner.Property="x" Value="{{p:Binding}}">

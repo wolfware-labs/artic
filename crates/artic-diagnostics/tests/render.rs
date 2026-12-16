@@ -1,9 +1,11 @@
 use artic_diagnostics::{Diagnostic, SourceMap, Span};
 
+/// Returns the source or marker text after the line number column.
 fn displayed_line(line: &str) -> &str {
     line.split_once(" | ").expect("a source or marker line").1
 }
 
+// An ellipsis replaces the last column only when the line exceeds 240 characters.
 #[test]
 fn a_line_of_240_characters_is_shown_whole_and_241_is_cut() {
     for width in [240, 241] {
@@ -25,6 +27,7 @@ fn a_line_of_240_characters_is_shown_whole_and_241_is_cut() {
     }
 }
 
+// A clipped line keeps the carets under the same characters after a tab and Unicode text.
 #[test]
 fn a_middle_window_keeps_unicode_tabs_and_marks_aligned() {
     let text = format!("{}\téX{}", "à".repeat(149), "ù".repeat(149));
@@ -45,6 +48,7 @@ fn a_middle_window_keeps_unicode_tabs_and_marks_aligned() {
     assert_eq!(displayed_line(lines[2]), format!("{indent}^^"));
 }
 
+// Labels far apart on one line each show the text and marks at their own location.
 #[test]
 fn a_secondary_label_gets_its_own_window_on_the_same_line() {
     let text = format!("ONE{}TWO", "x".repeat(244));

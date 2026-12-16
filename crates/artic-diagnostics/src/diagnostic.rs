@@ -240,6 +240,7 @@ mod tests {
         Span::new(sources.add("test.ui", "<A/>"), 0, 1)
     }
 
+    // Truncation keeps the first diagnostics and never restores discarded ones.
     #[test]
     fn truncate_keeps_the_first() {
         let mut diagnostics = Diagnostics::new();
