@@ -1,0 +1,8 @@
+---
+source: crates/artic-xaml-lang/tests/snapshots.rs
+expression: output
+input_file: crates/artic-xaml/tests/fixtures/valid/attached/outside_grid.xaml
+---
+valid/attached/outside_grid.xaml:2:11: error: `Grid.Row` can only be set on a child of a `Grid`
+2 |   <Border Grid.Row="1"/>
+  |           ^^^^^^^^ not inside one
