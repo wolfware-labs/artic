@@ -345,11 +345,17 @@ fn mixed_primitives_and_nonliteral_primitive_contents_are_refused() {
 // A provider inside a property element needs the same diagnostic as one in content.
 #[test]
 fn providers_in_property_elements_report_the_element_spelling() {
-    for provider in ["Null", "Static", "Type"] {
+    for (provider, example) in [
+        ("Null", "{m:Null}"),
+        ("Static", "{m:Static …}"),
+        ("Type", "{m:Type …}"),
+    ] {
         let source = primitive_property("ToolTip", &format!("<m:{provider}/>"));
         let errors = compile(&source).expect_err("a provider written as an element");
         let message = format!("`m:{provider}` is a value provider, not an element");
         assert_eq!(messages(&errors), [message.as_str()]);
+        let help = format!("write it as an attribute value: `{example}`");
+        assert!(errors.contains(&help), "{errors}");
     }
 }
 

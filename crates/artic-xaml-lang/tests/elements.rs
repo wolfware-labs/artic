@@ -183,13 +183,21 @@ fn a_primitive_outside_a_property_reports_its_required_position() {
 // An `x:` value provider can't be an element either.
 #[test]
 fn markup_value_provider_element_reports_error() {
-    let errors =
-        compile(r#"<x:Null xmlns:x="https://artic.rs/markup"/>"#).expect_err("a value provider");
-    assert!(
-        errors.contains("`x:Null` is a value provider, not an element"),
-        "{errors}"
-    );
-    assert!(errors.contains("`{x:Null …}`"), "{errors}");
+    for source in [
+        r#"<x:Null xmlns:x="https://artic.rs/markup"/>"#,
+        r#"<StackPanel xmlns="https://artic.rs/ui"
+             xmlns:x="https://artic.rs/markup"><x:Null/></StackPanel>"#,
+    ] {
+        let errors = compile(source).expect_err("a value provider");
+        assert!(
+            errors.contains("`x:Null` is a value provider, not an element"),
+            "{errors}"
+        );
+        assert!(
+            errors.contains("write it as an attribute value: `{x:Null}`"),
+            "{errors}"
+        );
+    }
 }
 
 // A value provider can't be an element, the root included.
@@ -200,6 +208,7 @@ fn value_provider_element_reports_error() {
         errors.contains("`Lookup` is a value provider, not an element"),
         "{errors}"
     );
+    assert!(errors.contains("`{Lookup …}`"), "{errors}");
 }
 
 // Every unknown type is reported, not only the first.
