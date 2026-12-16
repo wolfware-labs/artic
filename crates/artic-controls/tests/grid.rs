@@ -1,13 +1,16 @@
 use artic_controls::{ColumnDefinition, ColumnDefinitions, Grid, RowDefinition, RowDefinitions};
+use artic_core::property::PropertyVisitor;
 use artic_core::tree::UiTree;
-use artic_core::{RustExpr, ToRust};
+use artic_core::{Object, RustExpr, ToRust};
 use artic_element::{AccessCx, ElementTypes};
-use artic_layout::GridLength;
 use artic_layout::geometry::{Rect, Size};
+use artic_layout::{ArrangeCx, GridLength, Layoutable, MeasureCx};
 use artic_registry::{ContentInfo, TypeKind, UiType};
 use artic_render::{Color, Command};
-use artic_test::layout::{Fixed, Headless};
+use artic_test::layout::{Fixed, Headless, Invariants, strategy};
 use pretty_assertions::assert_eq;
+use proptest::prelude::*;
+use std::num::NonZeroUsize;
 
 // The emitted Rust builds the same definition list as the text parser.
 #[test]
@@ -171,4 +174,179 @@ fn fixed_and_auto_tracks() {
     layout.assert_rect(first, Rect::new(0.0, 0.0, 40.0, 60.0));
     layout.assert_rect(second, Rect::new(40.0, 0.0, 100.0, 60.0));
     layout.assert_rect(last, Rect::new(40.0, 60.0, 100.0, 30.0));
+}
+
+/// Offers a separate measure constraint while arranging into the whole window.
+#[derive(Debug)]
+struct Offer(Size);
+
+impl Object for Offer {
+    fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+}
+
+artic_test::layout_element!(Offer);
+
+impl Layoutable for Offer {
+    fn measure(&self, cx: &mut MeasureCx<'_>, _available: Size) -> Size {
+        cx.measure_children(self.0)
+    }
+
+    fn arrange(&self, cx: &mut ArrangeCx<'_>, rect: Rect) {
+        cx.arrange_children(rect);
+    }
+}
+
+/// A nonzero count of tracks.
+fn span(count: usize) -> NonZeroUsize {
+    NonZeroUsize::new(count).expect("positive span")
+}
+
+// The two star columns divide the width left by the Auto column in the ratio 1 to 2.
+#[test]
+fn stars_share_the_remaining_space() {
+    let mut layout = Headless::new();
+    let a = layout.add("auto", Fixed::new(100.0, 20.0));
+    let b = layout.add("star", Fixed::new(50.0, 10.0));
+    let c = layout.add("double", Fixed::new(20.0, 30.0));
+    Grid::set_column(layout.tree(), b, 1);
+    Grid::set_column(layout.tree(), c, 2);
+    Grid::set_row(layout.tree(), c, 1);
+    let root = layout.parent("grid", grid("Auto,*,2*", "Auto,*"), &[a, b, c]);
+    layout.run(root, WINDOW, 1.0);
+    layout.assert_desired(root, Size::new(250.0, 50.0));
+    layout.assert_rect(a, Rect::new(0.0, 0.0, 100.0, 20.0));
+    layout.assert_rect(b, Rect::new(100.0, 0.0, 100.0, 20.0));
+    layout.assert_rect(c, Rect::new(200.0, 20.0, 200.0, 180.0));
+}
+
+// A child spanning both stars needs only its own width.
+#[test]
+fn star_span_desired_is_its_content() {
+    let mut layout = Headless::new();
+    let wide = layout.add("wide", Fixed::new(100.0, 20.0));
+    let marker = layout.add("second", Fixed::new(0.0, 0.0));
+    Grid::set_column_span(layout.tree(), wide, span(2));
+    Grid::set_column(layout.tree(), marker, 1);
+    let grid = layout.parent("grid", grid("*,*", ""), &[wide, marker]);
+    let root = layout.parent("frame", Offer(Size::new(200.0, 20.0)), &[grid]);
+    layout.run(root, Size::new(100.0, 20.0), 1.0);
+    layout.assert_desired(grid, Size::new(100.0, 20.0));
+    layout.assert_rect(wide, Rect::new(0.0, 0.0, 100.0, 20.0));
+    layout.assert_rect(marker, Rect::new(50.0, 0.0, 50.0, 20.0));
+}
+
+// A child in one of two equal columns needs twice its width, up to the available width.
+#[test]
+fn star_single_desired_keeps_weight_ratio() {
+    let mut layout = Headless::new();
+    let child = layout.add("child", Fixed::new(100.0, 20.0));
+    let root = layout.parent("grid", grid("*,*", ""), &[child]);
+    for width in [200.0, 150.0] {
+        layout.run(root, Size::new(width, 20.0), 1.0);
+        layout.assert_desired(root, Size::new(width, 20.0));
+        layout.assert_rect(child, Rect::new(0.0, 0.0, width / 2.0, 20.0));
+    }
+}
+
+// A tiny share can demand much more than the available width.
+#[test]
+fn star_tiny_weight_desired_is_capped() {
+    let mut layout = Headless::new();
+    let child = layout.add("child", Fixed::new(10.0, 20.0));
+    let root = layout.parent("grid", grid("1e-30*,1*", ""), &[child]);
+    layout.run(root, Size::new(200.0, 20.0), 1.0);
+    layout.assert_desired(root, Size::new(200.0, 20.0));
+}
+
+// A span over fixed tracks makes no demand on stars.
+#[test]
+fn zero_width_child_over_fixed_tracks() {
+    let mut layout = Headless::new();
+    let child = layout.add("child", Fixed::new(0.0, 20.0));
+    Grid::set_column_span(layout.tree(), child, span(2));
+    let root = layout.parent("grid", grid("40,40,*", ""), &[child]);
+    layout.run(root, WINDOW, 1.0);
+    layout.assert_desired(root, Size::new(80.0, 20.0));
+    layout.assert_rect(child, Rect::new(0.0, 0.0, 80.0, 200.0));
+}
+
+// Normalizing by the largest weight preserves the ratio even when their sum would overflow.
+#[test]
+fn star_shares_handle_extreme_weights() {
+    for (columns, first, second, desired) in [
+        ("3.4e38*,3.4e38*", 200.0, 200.0, 20.0),
+        ("0*,0*", 0.0, 0.0, 0.0),
+        ("3*,1*", 300.0, 100.0, 40.0),
+        ("0*,1*", 0.0, 400.0, 10.0),
+    ] {
+        let mut layout = Headless::new();
+        let a = layout.add("a", Fixed::new(10.0, 20.0));
+        let b = layout.add("b", Fixed::new(10.0, 20.0));
+        Grid::set_column(layout.tree(), b, 1);
+        let root = layout.parent("grid", grid(columns, ""), &[a, b]);
+        layout.run(root, WINDOW, 1.0);
+        layout.assert_desired(root, Size::new(desired, 20.0));
+        layout.assert_rect(a, Rect::new(0.0, 0.0, first, 200.0));
+        layout.assert_rect(b, Rect::new(first, 0.0, second, 200.0));
+    }
+}
+
+// Unbounded stars keep their content minimums and divide only the extra space.
+#[test]
+fn infinite_height_keeps_star_minimums() {
+    for (height, first, second) in [(110.0, 100.0, 10.0), (200.0, 145.0, 55.0)] {
+        let mut layout = Headless::new();
+        let a = layout.add("a", Fixed::new(40.0, 100.0));
+        let b = layout.add("b", Fixed::new(30.0, 10.0));
+        Grid::set_row(layout.tree(), b, 1);
+        let grid = layout.parent("grid", grid("", "*,*"), &[a, b]);
+        let root = layout.parent("frame", Offer(Size::new(40.0, f32::INFINITY)), &[grid]);
+        layout.run(root, Size::new(40.0, height), 1.0);
+        layout.assert_desired(grid, Size::new(40.0, 110.0));
+        layout.assert_rect(a, Rect::new(0.0, 0.0, 40.0, first));
+        layout.assert_rect(b, Rect::new(0.0, first, 40.0, second));
+    }
+}
+
+/// Fixed, Auto and star definitions, including zero weights and an implicit track.
+fn lengths() -> impl Strategy<Value = Vec<GridLength>> {
+    let length = prop_oneof![
+        Just(GridLength::Auto),
+        (0.0..400.0f32).prop_map(GridLength::Fixed),
+        (0u8..10).prop_map(|weight| GridLength::Star(weight.into())),
+    ];
+    prop::collection::vec(length, 0..6)
+}
+
+proptest! {
+    // Every random layout agrees with a fresh pass and has finite desired sizes.
+    #[test]
+    fn grid_invariants_hold(
+        columns in lengths(),
+        rows in lengths(),
+        cells in prop::collection::vec((0usize..8, 0usize..8, 1usize..8, 1usize..8,
+            0.0..250.0f32, 0.0..250.0f32), 0..12),
+        available in strategy::available(),
+        scale in strategy::scale(),
+    ) {
+        let mut layout = Headless::new();
+        let grid = Grid::default();
+        grid.column_definitions.set(ColumnDefinitions {
+            items: columns.into_iter().map(|width| ColumnDefinition { width }).collect(),
+        });
+        grid.row_definitions.set(RowDefinitions {
+            items: rows.into_iter().map(|height| RowDefinition { height }).collect(),
+        });
+        let mut children = Vec::new();
+        for (column, row, width, height, w, h) in cells {
+            let child = layout.add("child", Fixed::new(w, h));
+            Grid::set_column(layout.tree(), child, column);
+            Grid::set_row(layout.tree(), child, row);
+            Grid::set_column_span(layout.tree(), child, span(width));
+            Grid::set_row_span(layout.tree(), child, span(height));
+            children.push(child);
+        }
+        let root = layout.parent("grid", grid, &children);
+        Invariants::default().assert(&mut layout, root, available, scale);
+    }
 }
