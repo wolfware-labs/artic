@@ -1391,6 +1391,15 @@ fn a_value_field_is_set_in_place() {
     assert_eq!(tree.get_as::<Stop>(stop).cloned(), Some(Stop::default()));
 }
 
+// A shared slice of values has no child builder method.
+#[test]
+fn shared_values_have_no_children_method() {
+    assert!(matches!(
+        SharedGradient::TYPE_INFO.content,
+        Some(ContentInfo::Collection { method: None, .. })
+    ));
+}
+
 // A value's content collects staged values in order, taking each out of the tree.
 #[test]
 fn a_value_collection_takes_staged_values_in_order() {

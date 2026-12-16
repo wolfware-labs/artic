@@ -23,14 +23,19 @@ macro_rules! reachable {
 }
 
 reachable!(
-    artic_controls::{Bold, Border, Italic, PanelMethods, Run, StackPanel, TextBlock, TextElement, TextFormatMethods, UserControl},
+    artic_controls::{
+        Bold, Border, ColumnDefinition, ColumnDefinitions, Italic,
+        PanelMethods, RowDefinition, RowDefinitions, Run, StackPanel, TextBlock, TextElement,
+        TextFormatMethods, UserControl,
+    },
     artic_element::{
         AppearanceMethods, Application, Chrome, Classes, Cursor, Desktop, IdentityMethods, InteractionMethods,
         LayoutMethods, SizeToContent, Surface, Visibility,
     },
     artic_layout::{
-        CornerRadius, FontFamily, FontStyle, FontWeight, HorizontalAlignment, Orientation, RelativePoint, RelativeScalar,
-        TextAlignment, TextTrimming, TextWrapping, Thickness, Transform, VerticalAlignment,
+        CornerRadius, FontFamily, FontStyle, FontWeight, GridLength, HorizontalAlignment,
+        Orientation, RelativePoint, RelativeScalar, TextAlignment, TextTrimming,
+        TextWrapping, Thickness, Transform, VerticalAlignment,
     },
     artic_render::{BoxShadow, Brush, Color, GradientStop, LinearGradientBrush, RadialGradientBrush, SolidColorBrush},
 );
