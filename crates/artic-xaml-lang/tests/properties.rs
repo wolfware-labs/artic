@@ -342,6 +342,17 @@ fn mixed_primitives_and_nonliteral_primitive_contents_are_refused() {
     }
 }
 
+// A provider inside a property element needs the same diagnostic as one in content.
+#[test]
+fn providers_in_property_elements_report_the_element_spelling() {
+    for provider in ["Null", "Static", "Type"] {
+        let source = primitive_property("ToolTip", &format!("<m:{provider}/>"));
+        let errors = compile(&source).expect_err("a provider written as an element");
+        let message = format!("`m:{provider}` is a value provider, not an element");
+        assert_eq!(messages(&errors), [message.as_str()]);
+    }
+}
+
 // Null applies to an optional ordinary or attached attribute, with any markup namespace prefix.
 #[test]
 fn the_whole_null_extension_sets_an_optional_property() {

@@ -227,6 +227,13 @@ fn value(member: &XamlMember) -> Result<Value, Problem> {
             XamlNode::MarkupExtension { ty, span, .. } => {
                 return Err(unsupported::markup_extension(ty, *span).into());
             }
+            XamlNode::Object { ty, .. }
+                if ty
+                    .markup_type()
+                    .is_some_and(MarkupType::is_markup_extension) =>
+            {
+                return Err(unsupported::provider_as_element(ty).into());
+            }
             XamlNode::Object { span, .. } => {
                 return Err(artic_view::unsupported::value_object(*span).into());
             }
