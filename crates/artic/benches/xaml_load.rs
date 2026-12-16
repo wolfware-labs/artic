@@ -14,7 +14,7 @@
 //   cargo bench -p artic --bench xaml_load -- --save-baseline main
 //   cargo bench -p artic --bench xaml_load -- --baseline main
 //
-// Each bench checks once, before it's timed, that the view loads with the values it says.
+// Each bench checks the loaded values or the expected error before timing the view.
 
 use artic::controls::{Border, StackPanel};
 use artic::core::property::Precedence;
@@ -29,7 +29,12 @@ const BORDER: &str = include_str!("../../artic-xaml-lang/tests/fixtures/border.x
 const STACK_PANEL: &str = include_str!("../../artic-xaml-lang/tests/fixtures/stack_panel.xaml");
 const LOADER_VALUES: &str = include_str!("../../artic-xaml-lang/tests/fixtures/loader_values.xaml");
 
-/// The compiler fixtures loaded into fresh trees.
+const PROVIDER_AS_ELEMENT: &str = r#"
+<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup">
+  <Border.ToolTip><x:Null/></Border.ToolTip>
+</Border>"#;
+
+/// The compiler fixtures and a misplaced provider loaded into fresh trees.
 fn xaml_load(c: &mut Criterion) {
     let loader = Loader::new(namespaces()).expect("no duplicate types");
     let mut sources = SourceMap::new();
@@ -74,6 +79,13 @@ fn xaml_load(c: &mut Criterion) {
     assert_eq!(tool_tip.effective_source(), Precedence::Local);
     assert_eq!(tool_tip.get(), None);
 
+    let provider = sources.add("provider_as_element.xaml", PROVIDER_AS_ELEMENT);
+    let errors = loader
+        .load(&mut UiTree::new(), &sources, provider)
+        .expect_err("a provider written as an element");
+    let messages: Vec<_> = errors.iter().map(|error| error.message.as_str()).collect();
+    assert_eq!(messages, ["`x:Null` is a value provider, not an element"]);
+
     let mut group = c.benchmark_group("xaml_load");
     for (name, file) in [
         ("border", border),
@@ -92,6 +104,16 @@ fn xaml_load(c: &mut Criterion) {
             );
         });
     }
+    group.bench_function("provider_as_element", |b| {
+        b.iter_batched(
+            UiTree::new,
+            |mut tree| {
+                black_box(loader.load(&mut tree, &sources, black_box(provider)))
+                    .expect_err("a provider written as an element")
+            },
+            BatchSize::SmallInput,
+        );
+    });
     group.bench_function("new_loader", |b| {
         b.iter(|| black_box(Loader::new(black_box(namespaces()))).expect("no duplicate types"));
     });
