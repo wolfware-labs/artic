@@ -4,12 +4,13 @@
 // its compiled `create` does.
 
 use artic::UiType as _;
-use artic::controls::{StackPanel, TextElement};
+use artic::controls::{StackPanel, TextBlock, TextElement};
 use artic::element::Surface;
 use artic::layout::Thickness;
 use artic::prelude::UiTree;
 use artic::view::{SourceMap, TypeInfo};
 use artic::xaml::{Loader, namespaces};
+use artic_core::property::Precedence;
 use artic_core::tree::{NodeId, TreeKind};
 use artic_registry::{Registry, ViewError};
 use artic_xaml_compiler_fixture_app::email;
@@ -30,6 +31,37 @@ fn card_builds_its_tree() {
     assert_eq!(view.title.get(&tree).text.get(), "Welcome");
     assert_eq!(view.title.get(&tree).format.font_size.get(), 18.0);
     assert_eq!(view.body.get(&tree).text.get(), "Signed in");
+}
+
+// Local and inherited font sizes and the attached value match the compiled card.
+#[test]
+fn loaded_card_preserves_local_and_inherited_properties() {
+    let mut sources = SourceMap::new();
+    let file = sources.add("card.xaml", include_str!("../src/views/card.xaml"));
+    let mut tree = UiTree::new();
+    let loaded = Loader::new(namespaces())
+        .unwrap()
+        .load(&mut tree, &sources, file)
+        .unwrap();
+    let compiled = card::build(&mut tree);
+    for (root, title, body) in [
+        (compiled.root.id(), compiled.title.id(), compiled.body.id()),
+        (
+            loaded.root,
+            loaded.names.get("title").unwrap(),
+            loaded.names.get("body").unwrap(),
+        ),
+    ] {
+        assert_eq!(TextElement::font_size(&tree, root), 16.0);
+        for (node, size, source) in [
+            (title, 18.0, Precedence::Local),
+            (body, 16.0, Precedence::Inherited),
+        ] {
+            let font_size = &tree.get_as::<TextBlock>(node).unwrap().format.font_size;
+            assert_eq!(font_size.get(), size);
+            assert_eq!(font_size.effective_source(), source);
+        }
+    }
 }
 
 // A compiled card prints its named nodes identically across fresh and reused arenas.

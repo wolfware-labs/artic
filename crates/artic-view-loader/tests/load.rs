@@ -17,7 +17,7 @@ use artic_view::testing::{
 };
 use artic_view_loader::{Checked, LoadedView, check, load};
 use pretty_assertions::assert_eq;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::sync::LazyLock;
 
 /// Links `child` under `owner` in both trees, as a panel's children are, once `field` finds the
@@ -50,7 +50,10 @@ impl UiCollection for Children {
 
 /// Children linked in both trees, with text written as `Label`s.
 #[derive(Debug, Default)]
-struct Words;
+struct Words {
+    /// Whether a child already had descendants when this collection received it.
+    received_subtree: bool,
+}
 
 impl UiCollection for Words {
     fn text_wrapper() -> Option<&'static TypeInfo> {
@@ -63,7 +66,12 @@ impl UiCollection for Words {
         child: NodeId,
         field: for<'a> fn(&'a mut UiTree, NodeId) -> Option<&'a mut Self>,
     ) -> Result<(), ValueError> {
-        link(tree, owner, child, field)
+        let has_children = tree.children(TreeKind::Logical, child).next().is_some();
+        link(tree, owner, child, field)?;
+        field(tree, owner)
+            .expect("link checked the owner")
+            .received_subtree |= has_children;
+        Ok(())
     }
 }
 
@@ -133,10 +141,38 @@ struct Label {
 
 /// Takes any number of children, and text as `Label`s.
 #[derive(Debug, UiType)]
+#[ui(attached(name = "Tag", ty = Mark, target = any))]
 struct Paragraph {
+    #[ui]
+    mark: Property<Mark>,
     #[ui(content)]
     words: Words,
 }
+
+thread_local! {
+    static SET_ORDER: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Records when a local or attached value goes through its setter.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Mark(String);
+
+impl std::str::FromStr for Mark {
+    type Err = std::convert::Infallible;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        SET_ORDER.with_borrow_mut(|order| order.push(text.to_owned()));
+        Ok(Self(text.to_owned()))
+    }
+}
+
+impl artic_core::ToRust for Mark {
+    fn to_rust(&self, out: &mut artic_core::RustExpr) {
+        out.call(env!("CARGO_CRATE_NAME"), "Mark", &[&self.0]);
+    }
+}
+
+artic_core::text_value!(Mark);
 
 /// Its property holds an element, which text can't set.
 #[derive(Debug, UiType)]
@@ -580,6 +616,85 @@ fn text_in_a_collection_is_wrapped() {
         tree.get_as::<Label>(word).map(|label| label.text.get()),
         Some("Hi".to_owned())
     );
+}
+
+/// A nested collection with text on each side of an explicit child.
+fn mixed_view(tree: &mut UiTree) -> NodeId {
+    SET_ORDER.with_borrow_mut(Vec::clear);
+    load_with(tree, |file| {
+        let label = element(
+            file,
+            Label::TYPE_INFO,
+            10,
+            vec![
+                property(file, "Text", 11, "middle"),
+                attached(file, Paragraph::TYPE_INFO, "Tag", 13, "leaf tag"),
+            ],
+        );
+        let inner = element(
+            file,
+            Paragraph::TYPE_INFO,
+            4,
+            vec![
+                property(file, "Mark", 5, "inner"),
+                attached(file, Paragraph::TYPE_INFO, "Tag", 7, "inner tag"),
+                content(
+                    file,
+                    9,
+                    vec![
+                        text(file, "first", 9),
+                        Content::Element(label),
+                        text(file, "last", 16),
+                    ],
+                ),
+            ],
+        );
+        Document {
+            root: element(
+                file,
+                Paragraph::TYPE_INFO,
+                0,
+                vec![
+                    property(file, "Mark", 1, "root"),
+                    attached(file, Paragraph::TYPE_INFO, "Tag", 3, "root tag"),
+                    children(file, 4, vec![inner]),
+                ],
+            ),
+        }
+    })
+    .unwrap()
+    .root
+}
+
+// Setters keep their children-first order and both trees keep the written order.
+#[test]
+fn mixed_content_preserves_set_order_and_both_trees() {
+    let mut tree = UiTree::new();
+    let root = mixed_view(&mut tree);
+    assert_eq!(
+        SET_ORDER.take(),
+        ["leaf tag", "inner", "inner tag", "root", "root tag"]
+    );
+    for kind in TreeKind::ALL {
+        let [inner] = tree.children(kind, root).collect::<Vec<_>>()[..] else {
+            panic!("one nested collection")
+        };
+        assert_eq!(Paragraph::tag(&tree, inner).0, "inner tag");
+        let labels: Vec<_> = tree
+            .children(kind, inner)
+            .map(|id| tree.get_as::<Label>(id).unwrap().text.get())
+            .collect();
+        assert_eq!(labels, ["first", "middle", "last"]);
+    }
+}
+
+// A collection receives each child before the loader links that child's descendants.
+#[test]
+fn the_loader_links_parents_before_children() {
+    let mut tree = UiTree::new();
+    let root = mixed_view(&mut tree);
+    let parent = tree.get_as::<Paragraph>(root).unwrap();
+    assert!(!parent.words.received_subtree);
 }
 
 // Each name finds its element's node, in build order, past the label the checker adds for text
