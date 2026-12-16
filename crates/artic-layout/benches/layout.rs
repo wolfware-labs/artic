@@ -195,6 +195,32 @@ fn relayout(c: &mut Criterion) {
     group.finish();
 }
 
+/// An attached value invalidates one row without changing the leaf's size.
+fn parent_layout(c: &mut Criterion) {
+    static POSITION: AttachedKey<bool> = AttachedKey::new(
+        "Position",
+        Affects::PARENT_LAYOUT,
+        Inheritance::None,
+        || false,
+    );
+    let mut group = c.benchmark_group("floor/parent_layout");
+    for leaves in [1000, 10_000] {
+        let mut tree = UiTree::new();
+        let all = build(&mut tree, leaves);
+        let root = all[0];
+        let position = tree.attached_property(*all.last().expect("leaf"), &POSITION);
+        let mut layout = LayoutManager::default();
+        run(&mut layout, &mut tree, root);
+        let mut pass = || {
+            position.set(!position.get());
+            run(&mut layout, &mut tree, root)
+        };
+        assert_eq!(pass().measured, 1);
+        group.bench_function(BenchmarkId::from_parameter(leaves), |b| b.iter(&mut pass));
+    }
+    group.finish();
+}
+
 // One leaf grows or shrinks: it, its row and the root are measured again, and nothing else.
 fn one_leaf(c: &mut Criterion) {
     let mut group = c.benchmark_group("floor/one_leaf");
@@ -375,6 +401,7 @@ criterion_group!(
     unchanged,
     relayout,
     one_leaf,
+    parent_layout,
     detached,
     layout_pass
 );

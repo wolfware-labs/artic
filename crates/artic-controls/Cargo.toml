@@ -29,6 +29,10 @@ proptest.workspace = true
 pretty_assertions.workspace = true
 
 [[bench]]
+name = "grid"
+harness = false
+
+[[bench]]
 name = "layout"
 harness = false
 
