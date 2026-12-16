@@ -6,7 +6,7 @@ mod common;
 
 use artic_core::event::Event;
 use artic_core::property::Property;
-use artic_diagnostics::SourceMap;
+use artic_diagnostics::{CappedDiagnostics, SourceMap};
 use artic_macros::UiType;
 use artic_registry::{Registry, RustExpr, ToRust};
 use artic_view::Language;
@@ -511,6 +511,84 @@ fn provider_beside_an_element_keeps_its_diagnostic() {
     assert_eq!(
         messages(&errors),
         ["`m:Null` is a value provider, not an element"]
+    );
+}
+
+/// Checks one directive before the back ends see the brush.
+fn refuses_on_brush(directive: &str, expected: &str) {
+    let mut namespaces = artic::xaml::namespaces();
+    namespaces.alias("urn:paint", &["artic_render"]);
+    let mut sources = SourceMap::new();
+    let source = format!(
+        r#"<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup"
+                  xmlns:r="urn:paint">
+            <Border.Background><r:SolidColorBrush {directive}="card"/></Border.Background>
+        </Border>"#
+    );
+    let at = source.find(directive).unwrap();
+    let file = sources.add("view.xaml", source);
+    let registry = Registry::from_link_time().unwrap();
+    let (document, diagnostics) = Xaml::new(namespaces).read(&sources, file, &registry);
+    assert!(diagnostics.is_empty(), "{diagnostics}");
+    let mut diagnostics = CappedDiagnostics::new(usize::MAX);
+    let view = artic_view::check(&document.unwrap(), &mut diagnostics);
+    let diagnostics = diagnostics.finish();
+    let errors = diagnostics
+        .iter()
+        .map(|error| (error.message.as_str(), error.span.start))
+        .collect::<Vec<_>>();
+    assert_eq!(errors, [(expected, at)]);
+    assert!(view.names.is_empty());
+}
+
+// The checker reports `x:Name` at the directive on a brush.
+#[test]
+fn brush_refuses_name() {
+    refuses_on_brush(
+        "x:Name",
+        "x:Name names an element; `SolidColorBrush` is a value",
+    );
+}
+
+// The checker reports `x:Key` at the directive on a brush.
+#[test]
+fn brush_refuses_key() {
+    refuses_on_brush("x:Key", "resources come with #111");
+}
+
+// The checker reports `x:Class` at the directive on a brush.
+#[test]
+fn brush_refuses_code_type() {
+    refuses_on_brush(
+        "x:Class",
+        "`SolidColorBrush` is a value: it has no code type",
+    );
+}
+
+// The checker reports `x:FieldModifier` at the directive on a brush.
+#[test]
+fn brush_refuses_field_visibility() {
+    refuses_on_brush(
+        "x:FieldModifier",
+        "`SolidColorBrush` is a value: it has no field",
+    );
+}
+
+// The checker reports `x:Uid` at the directive on a brush.
+#[test]
+fn brush_refuses_uid() {
+    refuses_on_brush(
+        "x:Uid",
+        "`SolidColorBrush` is a value: `x:Uid` applies to an element",
+    );
+}
+
+// The checker reports `x:DataType` at the directive on a brush.
+#[test]
+fn brush_refuses_data_type() {
+    refuses_on_brush(
+        "x:DataType",
+        "`SolidColorBrush` is a value: `x:DataType` applies to an element",
     );
 }
 

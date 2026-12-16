@@ -9,8 +9,8 @@ use artic_diagnostics::{CappedDiagnostics, Diagnostic, Diagnostics, SourceId, So
 use artic_registry::{ContentInfo, FromView, PropertyAccess, Registry, TypeInfo, ViewError};
 use artic_view::document::{Text, Value};
 use artic_view::{
-    CheckedContent, CheckedElement, CheckedName, CheckedView, Language, conversion_error,
-    null_error,
+    CheckedContent, CheckedElement, CheckedName, CheckedValue, CheckedView, Language,
+    conversion_error, null_error,
 };
 use std::collections::HashSet;
 
@@ -299,7 +299,7 @@ impl CheckedDocument<'_> {
             let node = if code_type_root == Some(index) {
                 None
             } else {
-                build.element(element)
+                build.element(&view, element)
             };
             build.nodes.push(node);
         }
@@ -414,7 +414,7 @@ fn swap_into(
         check_passed: true,
         diagnostics,
     };
-    build.values(&view.elements[root], into);
+    build.values(&view, &view.elements[root], into);
     assert!(
         !build.diagnostics.has_errors(),
         "the root's values were set on the fresh node of the same type"
@@ -550,10 +550,10 @@ struct Build<'a> {
 
 impl Build<'_> {
     /// Creates a node and sets its values, or returns `None` for a type markup can't create.
-    fn element(&mut self, element: &CheckedElement) -> Option<NodeId> {
+    fn element(&mut self, view: &CheckedView, element: &CheckedElement) -> Option<NodeId> {
         let new = element.ty.info.new?;
         let node = new(self.tree);
-        self.values(element, node);
+        self.values(view, element, node);
         Some(node)
     }
 
@@ -565,7 +565,7 @@ impl Build<'_> {
         let Some(root) = view.root else {
             return;
         };
-        if let Some(stand_in) = self.element(&view.elements[root]) {
+        if let Some(stand_in) = self.element(view, &view.elements[root]) {
             self.tree.free(stand_in);
         }
     }
@@ -593,7 +593,7 @@ impl Build<'_> {
         match from_view(self.tree, &lookup) {
             Ok(node) => {
                 self.nodes[root] = Some(node);
-                self.values(&view.elements[root], node);
+                self.values(view, &view.elements[root], node);
                 Some(info)
             }
             Err(errors) => {
@@ -631,9 +631,17 @@ impl Build<'_> {
     }
 
     /// Sets the node's ordinary properties followed by its attached properties.
-    fn values(&mut self, element: &CheckedElement, node: NodeId) {
+    fn values(&mut self, view: &CheckedView, element: &CheckedElement, node: NodeId) {
         for (property, value) in &element.properties {
-            self.set_value(node, property.info.name, property.info.access, value);
+            match value {
+                CheckedValue::Value(value) => {
+                    self.set_value(node, property.info.name, property.info.access, value)
+                }
+                CheckedValue::Object(index) => self.diagnostics.push(Diagnostic::error(
+                    view.elements[*index].ty.span,
+                    "the loader cannot set an object yet",
+                )),
+            }
         }
         for attached in &element.attached {
             self.set_value(

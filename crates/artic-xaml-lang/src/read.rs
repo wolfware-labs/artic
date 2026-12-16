@@ -5,7 +5,7 @@ use crate::primitive;
 use crate::resolve::resolve;
 use crate::unsupported;
 use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap};
-use artic_registry::Registry;
+use artic_registry::{Registry, TypeKind};
 use artic_view::Language;
 use artic_view::document::{
     Content, Document, Element, Member, Problem, PropertyValue, Text, TypeUse, Value,
@@ -111,8 +111,7 @@ impl Reader<'_> {
         }
     }
 
-    /// Reads one member of an element written as `written` and resolved to `ty`, skipping a
-    /// directive the document doesn't hold yet: `x:DataType` (#94) and `x:Uid` (#168). A dotted
+    /// Reads one member of an element written as `written` and resolved to `ty`. A dotted
     /// member is the element's own when its owner is the element's type, compared as resolved, or
     /// as written when either isn't found.
     fn member(
@@ -122,6 +121,35 @@ impl Reader<'_> {
         ty: &Result<TypeUse, Problem>,
         read: &mut Vec<Member>,
     ) {
+        let value_type = ty
+            .as_ref()
+            .ok()
+            .filter(|ty| ty.info.kind == TypeKind::Value);
+        if let Some(value) = value_type
+            && let MemberKey::Directive(
+                directive @ (Directive::Name | Directive::DataType | Directive::Uid),
+            ) = member.key
+        {
+            let ty = value.info.name;
+            let message = match directive {
+                Directive::Name => format!("x:Name names an element; `{ty}` is a value"),
+                _ => format!(
+                    "`{ty}` is a value: `x:{}` applies to an element",
+                    directive.name()
+                ),
+            };
+            read.push(Member::Unsupported(
+                Diagnostic::error(member.span, message).into(),
+            ));
+            return;
+        }
+        let directive_text = |problem| {
+            let mut text = text(member, problem)?;
+            if value_type.is_some() {
+                text.span = member.span;
+            }
+            Ok(text)
+        };
         let found = match &member.key {
             MemberKey::Property(name) => Some(self.property(name, member)),
             MemberKey::Attached { owner, name } => {
@@ -141,18 +169,15 @@ impl Reader<'_> {
                     }
                 })
             }
-            MemberKey::Directive(Directive::Name) => Some(Member::Name(text(
-                member,
+            MemberKey::Directive(Directive::Name) => Some(Member::Name(directive_text(
                 "`x:Name` takes a name written as text",
             ))),
-            MemberKey::Directive(Directive::Class) => Some(Member::CodeType(text(
-                member,
+            MemberKey::Directive(Directive::Class) => Some(Member::CodeType(directive_text(
                 "`x:Class` takes a type's path written as text",
             ))),
-            MemberKey::Directive(Directive::FieldModifier) => Some(Member::FieldVisibility(text(
-                member,
-                "`x:FieldModifier` takes a visibility written as text",
-            ))),
+            MemberKey::Directive(Directive::FieldModifier) => Some(Member::FieldVisibility(
+                directive_text("`x:FieldModifier` takes a visibility written as text"),
+            )),
             MemberKey::Directive(Directive::Key) => Some(Member::Unsupported(
                 unsupported::resource_key(member.span).into(),
             )),

@@ -7,8 +7,8 @@ use artic_ident::{attached_setter, is_path_keyword};
 use artic_registry::{ContentInfo, ContentMethod, PropertyRef, RustExpr, TypeInfo, WriteLiteral};
 use artic_view::document::{Text, TypeUse, Value};
 use artic_view::{
-    CheckedAttached, CheckedContent, CheckedElement, CheckedName, CheckedView, FieldVisibility,
-    conversion_error,
+    CheckedAttached, CheckedContent, CheckedElement, CheckedName, CheckedValue, CheckedView,
+    FieldVisibility, conversion_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use syn::parse::Parser;
@@ -128,7 +128,7 @@ pub(crate) fn lower(
     let elements: Vec<Option<Element>> = view
         .elements
         .iter()
-        .map(|element| lower.element(element))
+        .map(|element| lower.element(view, element))
         .collect();
     let tree = parse_path(
         &paths.module("artic_core::tree"),
@@ -300,18 +300,26 @@ struct Lower<'a> {
 
 impl Lower<'_> {
     /// Lowers one element, or `None` when its type's path isn't a Rust path.
-    fn element(&mut self, element: &CheckedElement) -> Option<Element> {
+    fn element(&mut self, view: &CheckedView, element: &CheckedElement) -> Option<Element> {
         let ty = self.type_path(&element.ty);
         let mut setters = Vec::new();
         let mut property_sets = Vec::new();
         for (property, value) in &element.properties {
             match value {
-                Value::Text(text) => setters.extend(self.setter(element.ty.info, *property, text)),
-                Value::Null { .. } => property_sets.push(PropertySet {
-                    group: property.group.map(field_ident),
-                    field: field_ident(property.info.field),
-                    value: parse_quote!(::core::option::Option::None),
-                }),
+                CheckedValue::Object(index) => self.diagnostics.push(Diagnostic::error(
+                    view.elements[*index].ty.span,
+                    "the compiler cannot set an object yet",
+                )),
+                CheckedValue::Value(value) => match value {
+                    Value::Text(text) => {
+                        setters.extend(self.setter(element.ty.info, *property, text))
+                    }
+                    Value::Null { .. } => property_sets.push(PropertySet {
+                        group: property.group.map(field_ident),
+                        field: field_ident(property.info.field),
+                        value: parse_quote!(::core::option::Option::None),
+                    }),
+                },
             }
         }
         let attached = element

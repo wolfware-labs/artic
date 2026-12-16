@@ -1,6 +1,8 @@
 //! Checking a document's members against its types: [`check`] and the [`CheckedView`] it
 //! returns.
 
+mod objects;
+
 use crate::document::{Content, Element, Member, Problem, PropertyValue, Text, TypeUse, Value};
 use crate::{Document, field_name, null_error, unsupported};
 use artic_diagnostics::{CappedDiagnostics, Diagnostic, Span};
@@ -55,11 +57,20 @@ pub struct CheckedElement {
     /// The element's type.
     pub ty: TypeUse,
     /// Each property with the value it's set to, in member order.
-    pub properties: Vec<(PropertyRef, Value)>,
+    pub properties: Vec<(PropertyRef, CheckedValue)>,
     /// Each attached property set on it, in member order.
     pub attached: Vec<CheckedAttached>,
     /// The children its content method takes.
     pub content: CheckedContent,
+}
+
+/// A scalar or the index of a checked value element in the view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CheckedValue {
+    /// A scalar the back end sets directly.
+    Value(Value),
+    /// A value element checked before its owner.
+    Object(usize),
 }
 
 /// An attached property set on an element: its owner, the property and the value it's set to.
@@ -88,6 +99,8 @@ enum Parent {
     Root,
     /// It's inside an element of this type.
     Of(&'static TypeInfo),
+    /// It supplies a property value or one item of a value collection.
+    Value,
     /// It's inside an element whose type wasn't found.
     Unknown,
 }
@@ -143,7 +156,7 @@ struct Check<'a> {
 /// What checking one element's members gathers.
 #[derive(Default)]
 struct Members {
-    properties: Vec<(PropertyRef, Value)>,
+    properties: Vec<(PropertyRef, CheckedValue)>,
     /// Where each property was set, by field, to report one set twice.
     set: HashMap<&'static str, Span>,
     attached: Vec<CheckedAttached>,
@@ -157,8 +170,8 @@ struct Members {
 
 impl Check<'_> {
     /// Checks an element written in `parent` and the elements in its content, returning its index,
-    /// or `None` when its type wasn't found or is a value. Only the root may name the view's code
-    /// type.
+    /// or `None` when its type wasn't found or can't go here. Only the root may name the
+    /// view's code type.
     fn element(&mut self, element: &Element, parent: Parent) -> Option<usize> {
         let root = matches!(parent, Parent::Root);
         let ty = match &element.ty {
@@ -169,7 +182,7 @@ impl Check<'_> {
             }
         };
         let info = ty.map(|ty| ty.info);
-        if root {
+        if root && !is_value(element) {
             for member in &element.members {
                 if let Member::CodeType(code_type) = member {
                     self.code_type(code_type, true);
@@ -178,6 +191,12 @@ impl Check<'_> {
         }
         let mut gathered = Members::default();
         for member in &element.members {
+            if let Some(info) = info
+                && info.kind == TypeKind::Value
+                && self.value_member(info, member)
+            {
+                continue;
+            }
             match member {
                 Member::Property { name, span, value } => {
                     if let Some(info) = info {
@@ -273,6 +292,7 @@ impl Check<'_> {
         }
         if let Some(ty) = ty
             && is_value(element)
+            && !matches!(parent, Parent::Value)
         {
             self.diagnostics.push(
                 Diagnostic::error(
@@ -283,9 +303,13 @@ impl Check<'_> {
             );
             return None;
         }
-        let ty: &TypeUse = ty?;
+        Some(self.insert(ty?.clone(), gathered))
+    }
+
+    /// Records an element after its members, returning its index for the parent.
+    fn insert(&mut self, ty: TypeUse, gathered: Members) -> usize {
         self.elements.push(CheckedElement {
-            ty: ty.clone(),
+            ty,
             properties: gathered.properties,
             attached: gathered.attached,
             content: gathered.content,
@@ -299,7 +323,7 @@ impl Check<'_> {
                 visibility: gathered.visibility.and_then(|(_, visibility)| visibility),
             });
         }
-        Some(index)
+        index
     }
 
     /// Reports `problem`, unless its `once` key was reported before.
@@ -332,10 +356,7 @@ impl Check<'_> {
             return;
         };
         match value {
-            Ok(PropertyValue::Value(value)) => self.set(property, value.clone(), members),
-            Ok(PropertyValue::Elements { span, .. }) => {
-                self.diagnostics.push(unsupported::value_object(*span))
-            }
+            Ok(value) => self.set(property, value, members),
             Err(problem) => self.report(problem),
         }
     }
@@ -374,7 +395,7 @@ impl Check<'_> {
             (AttachedTarget::ChildrenOfOwner, Parent::Of(parent)) => {
                 parent.rust_path == owner.info.rust_path
             }
-            (AttachedTarget::ChildrenOfOwner, Parent::Root) => false,
+            (AttachedTarget::ChildrenOfOwner, Parent::Root | Parent::Value) => false,
         };
         if !allowed {
             self.diagnostics.push(
@@ -392,7 +413,10 @@ impl Check<'_> {
         let value = match value {
             Ok(PropertyValue::Value(value)) => value,
             Ok(PropertyValue::Elements { span, .. }) => {
-                self.diagnostics.push(unsupported::value_object(*span));
+                self.diagnostics.push(Diagnostic::error(
+                    *span,
+                    "an attached property is set from text",
+                ));
                 return;
             }
             Err(problem) => {
@@ -433,7 +457,7 @@ impl Check<'_> {
     }
 
     /// Sets `property` to `value`, reporting a duplicate or a null the property cannot take.
-    fn set(&mut self, property: PropertyRef, value: Value, members: &mut Members) {
+    fn set(&mut self, property: PropertyRef, value: &PropertyValue, members: &mut Members) {
         match members.set.entry(property.info.field) {
             Entry::Occupied(first) => {
                 self.diagnostics.push(
@@ -446,17 +470,11 @@ impl Check<'_> {
                 );
             }
             Entry::Vacant(slot) => {
-                if let Some(problem) = null(
-                    &value,
-                    property.info.nullable,
-                    property.info.name,
-                    property.info.name,
-                ) {
-                    self.diagnostics.push(problem);
+                let Some(checked) = self.property_value(property.info, value) else {
                     return;
-                }
+                };
                 slot.insert(value.span());
-                members.properties.push((property, value));
+                members.properties.push((property, checked));
             }
         }
     }
@@ -598,10 +616,12 @@ impl Check<'_> {
             Some(ContentInfo::Property(property)) => {
                 self.content_text(property, span, nodes, members)
             }
-            Some(ContentInfo::Collection { method: None, .. }) => {
-                if nodes.iter().any(|node| !is_blank(node)) {
-                    self.diagnostics.push(unsupported::value_collection(span));
-                }
+            Some(ContentInfo::Collection {
+                method: None,
+                takes,
+                ..
+            }) => {
+                members.content = self.value_content(info, takes(), nodes);
             }
             Some(ContentInfo::Collection {
                 method: Some(method),
@@ -651,10 +671,7 @@ impl Check<'_> {
             match node {
                 Content::Text { text, .. } => value.push_str(text),
                 Content::Element(element) => {
-                    self.diagnostics.push(Diagnostic::error(
-                        element.span,
-                        format!("`{}` is set from text, not an element", property.info.name),
-                    ));
+                    self.text_only(property.info, element.span);
                     return;
                 }
                 Content::Unsupported(problem) => {
@@ -664,7 +681,8 @@ impl Check<'_> {
             }
         }
         if !value.is_empty() {
-            self.set(property, Value::Text(Text { text: value, span }), members);
+            let value = PropertyValue::Value(Value::Text(Text { text: value, span }));
+            self.set(property, &value, members);
         }
     }
 
@@ -748,20 +766,28 @@ impl Check<'_> {
         }
     }
 
+    /// Adds a wrapper that the property or collection supplies for its content.
+    fn synthesized(&mut self, info: &'static TypeInfo, span: Span, members: Members) -> usize {
+        self.insert(
+            TypeUse {
+                info,
+                module: None,
+                span,
+            },
+            members,
+        )
+    }
+
     /// Adds an element of `wrapper` type whose content `property` is `text`, and returns its index.
     fn wrapped(&mut self, wrapper: &'static TypeInfo, property: PropertyRef, text: Text) -> usize {
-        let ty = TypeUse {
-            info: wrapper,
-            module: None,
-            span: text.span,
-        };
-        self.elements.push(CheckedElement {
-            ty,
-            properties: vec![(property, Value::Text(text))],
-            attached: Vec::new(),
-            content: CheckedContent::None,
-        });
-        self.elements.len() - 1
+        self.synthesized(
+            wrapper,
+            text.span,
+            Members {
+                properties: vec![(property, CheckedValue::Value(Value::Text(text)))],
+                ..Members::default()
+            },
+        )
     }
 }
 
@@ -818,9 +844,4 @@ fn is_value(element: &Element) -> bool {
 /// Whether a collection that takes `takes` accepts a child of type `info`; `None` takes any.
 fn accepts(takes: Option<&[&TypeInfo]>, info: &TypeInfo) -> bool {
     takes.is_none_or(|takes| takes.iter().any(|taken| taken.rust_path == info.rust_path))
-}
-
-/// Whether `node` is text that adds nothing, such as indentation between elements.
-fn is_blank(node: &Content) -> bool {
-    matches!(node, Content::Text { text, .. } if text.is_empty())
 }

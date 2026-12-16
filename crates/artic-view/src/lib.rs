@@ -19,8 +19,8 @@ pub mod testing;
 pub mod unsupported;
 
 pub use check::{
-    CheckedAttached, CheckedContent, CheckedElement, CheckedName, CheckedView, FieldVisibility,
-    check,
+    CheckedAttached, CheckedContent, CheckedElement, CheckedName, CheckedValue, CheckedView,
+    FieldVisibility, check,
 };
 pub use conversion::{conversion_error, null_error};
 pub use document::Document;
