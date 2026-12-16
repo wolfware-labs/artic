@@ -25,11 +25,12 @@ The runtime loader (spec §5, hot reload and `xaml-runtime`) reads XAML text and
 | `x:Null` | `Background="{x:Null}"` | Null |
 | `{StaticResource}` | `Background="{StaticResource Accent}"` | The resource's deferred markup, then one of the above |
 | Style `Setter` | `<Setter Property="Padding" Value="4"/>` | Text or an object, at precedence `StyleSetter` |
-| Other markup extensions | `{x:Static …}`, `{Binding …}` | One of the four inputs (see the contract below) |
+| `{x:Static}` | `Width="{x:Static my_controls::sizes::WIDE}"` | The registered item's `StaticInfo` and the use's span |
+| Other markup extensions | `{Binding …}` | One of the five inputs (see the contract below) |
 | Attached property | `Grid.Row="1"` on a `Button` | Text, usually |
 | Template content | `<ControlTemplate>…</ControlTemplate>` | Deferred markup, materialized per templated control |
 
-Everything reduces to four inputs: **text**, **a child node**, **an object**, or **null**.
+The five inputs are **text**, **a child node**, **an object**, **a static item** and **null**.
 
 ## Options
 
@@ -60,6 +61,7 @@ pub struct PropertyInfo {
     pub name: &'static str,
     pub field: &'static str,
     pub value_type: &'static str,
+    pub value_type_id: Option<fn() -> std::any::TypeId>,
     /// Whether the property takes null: its type is an `Option`.
     pub nullable: bool,
     pub affects: Affects,
@@ -82,12 +84,16 @@ pub struct PropertyAccess {
     /// Sets `None`, for `Property<Option<T>>`. Present for every property; the others return
     /// `ValueError::NotNullable`.
     pub set_null: fn(&mut UiTree, NodeId, Precedence) -> Result<(), ValueError>,
+    /// Gets an item of the property's exact value type and sets its clone at `level`.
+    pub set_static:
+        fn(&mut UiTree, NodeId, &'static StaticInfo, Precedence) -> Result<(), ValueError>,
     /// Empties `level`, when a style stops matching or a reload removes the attribute.
     pub clear: fn(&mut UiTree, NodeId, Precedence) -> Result<(), ValueError>,
 }
 
 pub struct AttachedPropertyInfo {
     // existing fields …
+    pub value_type_id: Option<fn() -> std::any::TypeId>,
     // new, whether the attached property takes null
     pub nullable: bool,
     // new; `Some` with the registry's `access` feature; writes the node's attached value of the
@@ -157,6 +163,14 @@ Every entry is a plain function, present for every property, and refuses what it
 
 `set_object`'s body converts the built object with the value type's `FromUiObject`, which checks "is this a `T`?" with `T` known statically, the same check `UiTree::get_as::<T>` already makes. It happens inside typed code; the loader and the public API never see `Any`. How value objects such as `SolidColorBrush` are staged and converted is the [value objects design](value-objects.md).
 
+### Registered items
+
+`#[ui_static]` registers a `StaticInfo` with the item's path and a function that returns its `TypeId`. With the registry's `access` feature it also supplies a getter of type `fn() -> V`. Only the getter's function pointer loses its type in storage. `StaticValue` holds a reference to it behind `dyn Any + Send + Sync`. The getter returns a typed clone.
+
+The checker compares the item's type identity with the property's `value_type_id`. A missing identity or a mismatch stops the assignment. For a property of type `V` or `Option<V>`, the generated `set_static` thunk asks `StaticValue::getter::<V>()` for the typed function pointer. A missing getter or one with a different return type gives `ValueError::WrongType` before any write. Otherwise the getter clones the item, and the thunk sets the value at the requested precedence, wrapping it in `Some` for an optional property. A refusal points at the extension.
+
+Compiled views emit a direct `Clone::clone` call at the item's Rust path. They need neither the getter nor a registry lookup when the app runs.
+
 ### Precedence
 
 `Precedence` is a plain parameter. The loader passes `Local` for attributes and child elements, `StyleSetter` for style setters, and calls `clear(StyleSetter)` when a selector stops matching (spec §8). `Inherited` is never passed: the tree sets it (#15).
@@ -177,7 +191,7 @@ Template content is deferred markup too: a `ControlTemplate` keeps its infoset a
 
 ### Markup extension contract
 
-Every markup extension, a value provider in [the UI language contract](../spec/dsl.md#8-value-providers), resolves to one of the four inputs (text, child node, object, null), and the loader then uses the thunks above. `{StaticResource}` and `{x:Null}` are specified here; `{x:Static}` is #62; other extensions follow #31's value providers; `{Binding}` is #96.
+Every markup extension, a value provider in [the UI language contract](../spec/dsl.md#8-value-providers), resolves to one of the five inputs above. The loader calls the corresponding property thunk. This document covers `{StaticResource}`, `{x:Null}` and `{x:Static}`. Other extensions follow #31's value providers. `{Binding}` is #96.
 
 ## Worked examples
 
@@ -216,7 +230,8 @@ There is no loader value type to forbid. The guarantee is that code generated by
 **`compiled_output_has_no_loader_values`** in `crates/artic-xaml-lang/tests/snapshots.rs`
 checks the generated Rust for the compiler fixtures and each parser fixture that compiles.
 It visits identifiers with `syn` and rejects `PropertyAccess`, `access`, `set_text`, `set_node`,
-`set_object`, `set_null`, `add_child`, `add_children` and `ValueError`. A self-test checks
+`set_object`, `set_null`, `set_static`, `StaticValue`, `getter`,
+`add_child`, `add_children` and `ValueError`. A self-test checks
 that the visitor ignores these names in comments and strings.
 
 The fixture `loader_values.xaml` covers attribute text, an attached property, a property
@@ -226,6 +241,7 @@ Its `ToolTip="{x:Null}"` compiles to a direct `set(None)` on the border's toolti
 gradient inline and builds the stops from an array. The loader stages the objects and calls
 `add_children` once for the stops. The fixture `values_objects.xaml` exercises all three
 brush types in both back ends.
+The fixture `statics.xaml` covers item clones on ordinary, grouped and attached properties.
 
 ## Open questions
 
