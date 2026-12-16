@@ -74,39 +74,14 @@ impl Tracks {
         }
     }
 
-    /// Measures content before star space is known.
-    fn measure_content(&mut self, cx: &mut MeasureCx<'_>, child: &Child) {
-        let Cell { columns, rows } = child.cell;
-        let unconstrained = |axis: &Axis, span, kind| {
-            if kind == Kind::Star {
-                f32::INFINITY
-            } else {
-                axis.constraint(span, kind)
-            }
-        };
+    /// Uses an unresolved star row's unbounded constraint for the cycle child's first measure.
+    fn measure(&self, cx: &mut MeasureCx<'_>, child: &Child) -> Size {
         let constraint = Size::new(
-            unconstrained(&self.columns, columns, child.horizontal),
-            unconstrained(&self.rows, rows, child.vertical),
+            self.columns
+                .constraint(child.cell.columns, child.horizontal),
+            self.rows.constraint(child.cell.rows, child.vertical),
         );
-        let desired = cx.measure(child.node, constraint);
-        self.columns.grow(columns, desired.width);
-        self.rows.grow(rows, desired.height);
-    }
-
-    /// Measures at resolved star sizes and records the child's required share.
-    fn measure_stars(&mut self, cx: &mut MeasureCx<'_>, child: &Child) {
-        let Cell { columns, rows } = child.cell;
-        let constraint = Size::new(
-            self.columns.constraint(columns, child.horizontal),
-            self.rows.constraint(rows, child.vertical),
-        );
-        let desired = cx.measure(child.node, constraint);
-        if child.horizontal == Kind::Star {
-            self.columns.require(columns, desired.width);
-        }
-        if child.vertical == Kind::Star {
-            self.rows.require(rows, desired.height);
-        }
+        cx.measure(child.node, constraint)
     }
 }
 
@@ -146,17 +121,29 @@ impl ElementImpl for Grid {
             .collect();
         for child in &children {
             if child.horizontal == Kind::Auto
-                || child.vertical == Kind::Auto
-                || (child.horizontal == Kind::Fixed && child.vertical == Kind::Fixed)
+                || (child.horizontal == Kind::Fixed && child.vertical != Kind::Star)
             {
-                tracks.measure_content(cx, child);
+                let desired = tracks.measure(cx, child);
+                tracks.columns.grow(child.cell.columns, desired.width);
+                tracks.rows.grow(child.cell.rows, desired.height);
             }
         }
         tracks.columns.resolve();
+        for child in &children {
+            if child.horizontal == Kind::Star && child.vertical != Kind::Star {
+                let desired = tracks.measure(cx, child);
+                tracks.columns.require(child.cell.columns, desired.width);
+                tracks.rows.grow(child.cell.rows, desired.height);
+            }
+        }
         tracks.rows.resolve();
         for child in &children {
-            if child.horizontal == Kind::Star || child.vertical == Kind::Star {
-                tracks.measure_stars(cx, child);
+            if child.vertical == Kind::Star {
+                let desired = tracks.measure(cx, child);
+                if child.horizontal == Kind::Star {
+                    tracks.columns.require(child.cell.columns, desired.width);
+                }
+                tracks.rows.require(child.cell.rows, desired.height);
             }
         }
         let desired = Size::new(tracks.columns.desired(), tracks.rows.desired());

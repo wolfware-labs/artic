@@ -61,7 +61,11 @@ impl Track {
             kind,
             minimum,
             share,
-            size: minimum,
+            size: if kind == Kind::Star {
+                f32::INFINITY
+            } else {
+                minimum
+            },
         }
     }
 

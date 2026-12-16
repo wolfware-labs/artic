@@ -4,7 +4,7 @@ use artic_core::tree::UiTree;
 use artic_core::{Object, RustExpr, ToRust};
 use artic_element::{AccessCx, ElementTypes};
 use artic_layout::geometry::{Rect, Size};
-use artic_layout::{ArrangeCx, GridLength, Layoutable, MeasureCx};
+use artic_layout::{ArrangeCx, GridLength, LayoutManager, Layoutable, MeasureCx};
 use artic_registry::{ContentInfo, TypeKind, UiType};
 use artic_render::{Color, Command};
 use artic_test::layout::{Fixed, Headless, Invariants, strategy};
@@ -349,4 +349,61 @@ proptest! {
         let root = layout.parent("grid", grid, &children);
         Invariants::default().assert(&mut layout, root, available, scale);
     }
+}
+
+// A child whose width would stay capped at its old cell width still grows an Auto column.
+#[test]
+fn auto_column_child_change_reaches_grid() {
+    let mut layout = Headless::new();
+    let leaf = layout.add("leaf", Fixed::new(50.0, 20.0));
+    let inner = layout.parent("inner", Grid::default(), &[leaf]);
+    let root = layout.parent("outer", grid("Auto", "*"), &[inner]);
+    layout.run(root, WINDOW, 1.0);
+    layout.assert_desired(root, Size::new(50.0, 20.0));
+
+    let tree = layout.tree();
+    tree.get_as::<Fixed>(leaf)
+        .expect("leaf")
+        .set_size(Size::new(80.0, 20.0));
+    LayoutManager::invalidate_measure(tree, leaf);
+    Invariants::default().assert(&mut layout, root, WINDOW, 1.0);
+    layout.assert_desired(root, Size::new(80.0, 20.0));
+    layout.assert_rect(inner, Rect::new(0.0, 0.0, 80.0, WINDOW.height));
+}
+
+// Three nested grids need one measurement each and one for the leaf.
+#[test]
+fn cold_nested_grids_measure_each_child_once() {
+    for (columns, rows) in [("Auto", "Auto"), ("*", "Auto"), ("*", "*"), ("20", "*")] {
+        let mut layout = Headless::new();
+        let mut root = layout.add("child", Fixed::new(10.0, 10.0));
+        for _ in 0..3 {
+            root = layout.parent("grid", grid(columns, rows), &[root]);
+        }
+        let stats = layout.run(root, WINDOW, 1.0);
+        assert_eq!(stats.measured, 4, "{columns} by {rows}");
+    }
+}
+
+// Only a child sizing an Auto column from a star row must be measured twice.
+#[test]
+fn only_the_cycle_child_measures_twice() {
+    let mut layout = Headless::new();
+    let cycle = layout.add("cycle", Fixed::new(100.0, 10.0));
+    let other = layout.add("other", Fixed::new(50.0, 30.0));
+    Grid::set_row(layout.tree(), cycle, 1);
+    Grid::set_column(layout.tree(), other, 1);
+    let root = layout.parent("grid", grid("Auto,*", "Auto,*"), &[cycle, other]);
+    let stats = layout.run(root, WINDOW, 1.0);
+
+    let mut measured = |node| {
+        layout
+            .tree()
+            .get_as::<Fixed>(node)
+            .expect("child")
+            .measured()
+    };
+    assert_eq!(measured(cycle), 2);
+    assert_eq!(measured(other), 1);
+    assert_eq!(stats.measured, 4);
 }
