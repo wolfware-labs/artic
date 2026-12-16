@@ -1,6 +1,7 @@
 use std::ops::{BitOr, BitOrAssign};
 
-/// Which frame stages a change has to redo: layout, rendering, or none.
+/// The work a change triggers on the node (layout or rendering) or its visual parent (layout).
+/// [`Affects::NONE`] requests no work.
 ///
 /// A [`PropertyKey`](crate::property::PropertyKey) declares what a change to its property affects,
 /// and a node's dirty flags use the same type to record what it needs redone. Combine values with

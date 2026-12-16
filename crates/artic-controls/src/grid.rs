@@ -14,7 +14,20 @@ use artic_render::SceneBuilder;
 use std::num::NonZeroUsize;
 use tracks::{Axis, Cell, Kind, Span};
 
-/// Places children in rows and columns. Without definitions a single cell fills the panel.
+/// Places children in rows and columns. An axis without definitions has one star track.
+///
+/// Separate lengths with commas or whitespace. In `"Auto,*,2*"` the first track takes its
+/// content's width or height and the other two split the rest in a 1 to 2 ratio. Writing
+/// `"2 *"` creates two tracks, a fixed 2 and a star. At infinity stars measure as Auto and
+/// keep their minimums when sharing any extra space during arrange.
+///
+/// A child starts in row and column zero and spans one of each by default. Its position and
+/// spans stop at the last track. A span splits unmet demand equally among its Auto tracks.
+///
+/// Two rules differ from WPF. With `"*,*"` and a child needing 100 in the first column, the
+/// grid asks for 200 given room, where WPF asks for 100. This preserves the child's width
+/// when arrange splits star space by weight alone. A span over Auto and star measures as Auto
+/// where WPF measures it as star, because a span cannot grow a star on a finite axis.
 #[element]
 #[ui(attached(name = "Row", ty = usize, affects = parent_layout, target = children))]
 #[ui(attached(name = "Column", ty = usize, affects = parent_layout, target = children))]

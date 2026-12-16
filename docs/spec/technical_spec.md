@@ -466,14 +466,21 @@ impl ElementImpl for Button { /* measure_override, render, on_event, … */ }
 
 WPF two-pass measure/arrange with these rules:
 
-1. `measure(available)` returns the desired size, already including `Margin`. Results are cached per `available`; a node re-measures only when it or a descendant is invalidated (`LayoutManager::invalidate_measure`, or a change to an `Affects::LAYOUT` property), or `available` changes.
+1. `measure(available)` returns the desired size, including `Margin`. The cache keeps the last
+   result per node. Measure runs again when the available size changes or invalidation reaches
+   the node. `LayoutManager::invalidate_measure`, an `Affects::LAYOUT` change or a visual child
+   list edit invalidates it. An `Affects::PARENT_LAYOUT` change invalidates its visual parent.
 2. `arrange(rect)` positions children; alignment and `Margin` are applied by `Layout` before the element's own `arrange_override`, so control authors only place children.
 3. Infinite constraints are legal (`ScrollViewer`, `StackPanel` on its axis). An element that returns an infinite desired size is a bug and panics in debug.
-4. Layout runs top-down from the highest dirty node; a dirty leaf whose desired size does not change stops propagation, which `LayoutManager` checks itself.
+4. Layout runs top-down from the highest dirty node. During the upward pass a dirty leaf whose
+   desired size stays the same stops propagation. A child marked `Affects::PARENT_LAYOUT` already
+   requested layout of its current visual parent before that pass, independent of the child's size.
 5. Units are logical pixels (`f32`); the platform layer supplies the scale factor; rounding to device pixels happens in `arrange` (`PixelGrid::snap`), edge by edge so neighbors never leave a pixel's gap. Measure never sees the scale: `MeasureCx` has none, so a desired size can be known before a surface exists, and a scale change arranges again without measuring ([surface design](../design/surface.md)).
 6. Layout is synchronous and single-threaded; a `LayoutManager` runs it once per frame after effects.
 
-`measure` and `arrange` take `&self`: an element's inputs are its properties, and what layout works out (each node's last available size, desired size and rectangle) lives in the `LayoutManager`, so a parent measures its children through `MeasureCx` while the tree is only shared. `LayoutManager` finds a node's `Layoutable` through a `LayoutNodes` lookup the frame pipeline provides, so `artic-layout` never names `Element`. A node is laid out again when it's marked `Affects::LAYOUT` (a layout property changed, or its visual children did) or offered a different size; rectangles are relative to the parent. In release builds, an invalid size or rectangle counts as zero instead of panicking.
+`measure` and `arrange` take `&self`: an element's inputs are its properties, and what layout works out (each node's last available size, desired size and rectangle) lives in the `LayoutManager`, so a parent measures its children through `MeasureCx` while the tree is only shared. `LayoutManager` finds a node's `Layoutable` through a `LayoutNodes` lookup the frame pipeline provides, so `artic-layout` never names `Element`. A node is laid out again when it's marked `Affects::LAYOUT` (a layout property changed, or its visual children did) or offered a different size.
+
+Before collecting layout work, the manager drains `Affects::PARENT_LAYOUT` and marks each current visual parent `Affects::LAYOUT`. This lets a child move between cells without changing its own desired size. Rectangles are relative to the parent. In release builds, an invalid size or rectangle counts as zero instead of panicking.
 
 ### Panels (v1)
 
@@ -481,7 +488,7 @@ WPF two-pass measure/arrange with these rules:
 | --- | --- |
 | `StackPanel` | `Orientation`, `Spacing` |
 | `DockPanel` | `Dock` attached; `LastChildFill` |
-| `Grid` | `RowDefinitions`/`ColumnDefinitions` with `Auto`, `*`, fixed; `Grid.Row/Column/RowSpan/ColumnSpan`; short syntax `ColumnDefinitions="Auto,*,2*"` |
+| [`Grid`](../design/panels.md#grid) | `RowDefinitions` and `ColumnDefinitions` accept fixed lengths, `Auto` and weighted stars, as in `ColumnDefinitions="Auto,*,2*"`. Stars measure as Auto at infinity. Spans grow only Auto tracks. `Grid.Row` and `Grid.Column` start at zero. `Grid.RowSpan` and `Grid.ColumnSpan` start at one. All clamp to the final track. |
 | `WrapPanel` | `Orientation`, `ItemWidth/ItemHeight` |
 | `Canvas` | `Canvas.Left/Top/Right/Bottom` |
 | `UniformGrid` | `Rows`, `Columns` |

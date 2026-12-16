@@ -247,6 +247,73 @@ Every panel's `Background` is the same property with one key, so a style that se
 
 Measure and arrange are each written once, over a private `Axis` helper that splits a size into its stacking and cross parts and joins them back.
 
+## Grid
+
+`Grid` lays its children out in cells. For example, at a width of 400, if the first child needs 100,
+the three columns below get 100, 100 and 200 logical pixels.
+
+```xml
+<Grid xmlns="https://artic.rs/ui" ColumnDefinitions="Auto,*,2*" RowDefinitions="40,Auto">
+  <Border Width="100" />
+  <Border Grid.Column="1" Grid.ColumnSpan="2" />
+  <Border Grid.Row="1" Grid.Column="2" />
+</Grid>
+```
+
+Each axis without definitions gets a single star track. Lists use commas or whitespace.
+`Auto` ignores case. A number sets a fixed size, `*` means one share and `2*` means two.
+Keep the weight next to the star. Writing `2 *` creates two tracks, a fixed 2 and a star.
+Numbers must be finite and nonnegative. Negative zero means zero. An empty item is an error.
+
+Only children of a grid may set `Grid.Row`, `Grid.Column`, `Grid.RowSpan` and `Grid.ColumnSpan`.
+Indices start at 0 and default to 0. Spans default to 1 and must be positive. A start past the
+last track lands on it, and a span stops there even if adding its length would overflow.
+Cells may overlap. Drawing and accessibility keep the children's visual order, skipping collapsed
+children. The grid draws its background first and has the default `GenericContainer` role.
+
+### Measuring tracks
+
+For each axis, a child spanning any Auto track gets an infinite constraint. Otherwise, it gets
+the sum of its fixed lengths and resolved star shares. On an infinite axis, stars count as Auto
+throughout measure. This gives the following order.
+
+1. Start fixed tracks at their lengths. Measure children that need no star sizes. Also measure
+   children in Auto columns and star rows at infinite height so they can size the columns.
+2. Size each Auto track to the largest request on that track alone. Then process spans from
+   shortest to longest, in document order for ties. Divide the excess above the sum of the
+   spanned minimums equally among the Auto tracks. With minimums of 50 and 30, a span needing
+   120 adds 20 to each. Fixed and finite star tracks never grow from a span.
+3. Split the remaining width among star columns. Measure children that need star widths but
+   no star heights, growing Auto rows by the same rules.
+4. Split the remaining height among star rows. Measure their children. Only a child that needed
+   infinite height in step 1 to size an Auto column is measured twice. Its second measure keeps
+   infinite width and uses the resolved row height.
+
+On a finite axis, desired length includes all fixed and Auto lengths plus the smallest star
+allocation that fits the requests, capped at the space left. For a child in star tracks without
+Auto, subtract any fixed lengths in its span, floor the result at zero and divide by the span's
+fraction of all star weight. Take the largest result, starting at zero. Skip a zero fraction
+or a nonfinite result. Divide weights by the largest before summing so large weights keep their
+ratio. When all weights are zero, stars receive no extra space.
+
+### Arranging cells and moving children
+
+Arrange keeps the fixed lengths and measured Auto minimums. On an axis measured at infinity
+each star keeps its content minimum too. Divide any extra space by weight. For example, two
+equal stars with minimums of 100 and 10 get 145 and 55 when arranged at 200. If the minimums
+exceed the final size, children may extend beyond the grid.
+
+A definition change invalidates the grid. A cell change queues `Affects::PARENT_LAYOUT` on the
+child. At the next layout pass the manager marks its current visual parent for layout, so a
+child can move even if its desired size stays the same.
+
+### Differences from WPF
+
+- With two equal stars and a child needing 100 in the first, the grid asks for 200 given room,
+  where WPF asks for 100. This keeps the child's 100 when arrange divides by weight alone.
+- A span over Auto and star tracks measures as Auto, where WPF measures it as star. This lets
+  the Auto tracks absorb unmet demand without increasing a star minimum on a finite axis.
+
 ## 6. Accessibility
 
 Elements return their own node; the tree of nodes is built by #54's walk, which takes children from the visual tree in order and skips nodes that layout didn't place. Child order is that walk's job for every element, so `StackPanel` only checks its role here, and #54's `stack_panel_children_in_visual_order` checks its children's order, with collapsed children left out.
@@ -268,7 +335,7 @@ Elements return their own node; the tree of nodes is built by #54's walk, which 
 
 | Feature | How it fits | Tracked in |
 | --- | --- | --- |
-| `Grid`, `DockPanel`, `WrapPanel`, `UniformGrid`, `Canvas` | each flattens `Panel`, declares `Children` and writes measure and arrange | #67 to #70 |
+| `DockPanel`, `WrapPanel`, `UniformGrid`, `Canvas` | each flattens `Panel`, declares `Children` and writes measure and arrange | #68 to #70 |
 | Child order in the accesskit tree | the walk in section 6 | #54 |
 | Filling `Children` from a UI language | the loader calls `UiCollection::add_child` | the XAML runtime and compiler |
 | Virtualization | a different panel over the same `Children` | #131 |

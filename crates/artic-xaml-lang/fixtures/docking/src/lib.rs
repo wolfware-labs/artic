@@ -1,5 +1,4 @@
-//! A test-only owner of an attached property only its children may carry, since no artic control
-//! declares one yet (`Grid` comes with #67).
+//! A test-only owner for checking attached properties on children of an app-defined type.
 
 use artic_element::Children;
 use artic_macros::UiType;
