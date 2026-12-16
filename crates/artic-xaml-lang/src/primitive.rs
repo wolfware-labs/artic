@@ -60,7 +60,7 @@ where
 }
 
 /// A primitive object's type and its members, when the node is one.
-pub(crate) fn object(node: &XamlNode) -> Option<(&TypeRef, Primitive, &[Member])> {
+fn object(node: &XamlNode) -> Option<(&TypeRef, Primitive, &[Member])> {
     let XamlNode::Object { ty, members, .. } = node else {
         return None;
     };
@@ -75,6 +75,20 @@ pub(crate) fn misplaced(ty: &TypeRef) -> Diagnostic {
         format!("`{ty}` is a value: write it as a property's value"),
     )
     .with_help(format!("put `<{ty}>…</{ty}>` inside a property element"))
+}
+
+/// The problems on a primitive in element content, with the position error first.
+pub(crate) fn content_problems(node: &XamlNode) -> Option<impl Iterator<Item = Diagnostic>> {
+    let (ty, _, members) = object(node)?;
+    Some(std::iter::once(misplaced(ty)).chain(key_problems(members)))
+}
+
+/// The resource key diagnostics shared by primitives in content and in property elements.
+fn key_problems(members: &[Member]) -> impl Iterator<Item = Diagnostic> {
+    members
+        .iter()
+        .filter(|member| member.key == MemberKey::Directive(Directive::Key))
+        .map(|member| unsupported::resource_key(member.span))
 }
 
 /// The text of a property's primitive, or its error. Indentation beside it adds no value.
@@ -94,11 +108,8 @@ pub(crate) fn literal(nodes: &[XamlNode]) -> Option<Result<Text, Problem>> {
 /// Reads the primitive's one text node and checks its spelling before the property converts it.
 fn read(ty: &TypeRef, kind: Primitive, members: &[Member]) -> Result<Text, Problem> {
     let text_only = || Diagnostic::error(ty.span, format!("`{ty}` takes only literal text"));
-    if let Some(key) = members
-        .iter()
-        .find(|member| member.key == MemberKey::Directive(Directive::Key))
-    {
-        return Err(unsupported::resource_key(key.span).into());
+    if let Some(problem) = key_problems(members).next() {
+        return Err(problem.into());
     }
     let (text, span) = match members {
         [] => ("", ty.span),
