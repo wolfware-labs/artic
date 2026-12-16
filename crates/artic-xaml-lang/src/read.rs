@@ -163,32 +163,27 @@ impl Reader<'_> {
                 unsupported::resource_key(member.span).into(),
             )),
             MemberKey::Directive(Directive::DataType | Directive::Uid) => None,
-            MemberKey::Content | MemberKey::Items => Some(Member::Content {
-                span: member.span,
-                nodes: member
-                    .value
-                    .iter()
-                    .filter_map(|node| self.content(node, read))
-                    .collect(),
-            }),
+            MemberKey::Content | MemberKey::Items => {
+                let mut nodes = Vec::with_capacity(member.value.len());
+                for node in &member.value {
+                    if let Some(problems) = primitive::content_problems(node) {
+                        read.extend(problems.map(|problem| Member::Unsupported(problem.into())));
+                    } else {
+                        nodes.push(self.content(node));
+                    }
+                }
+                Some(Member::Content {
+                    span: member.span,
+                    nodes,
+                })
+            }
         };
         read.extend(found);
     }
 
-    /// Reads one content node, recording a misplaced primitive directly on its parent.
-    fn content(&self, node: &XamlNode, read: &mut Vec<Member>) -> Option<Content> {
-        if let Some((ty, _, members)) = primitive::object(node) {
-            read.push(Member::Unsupported(primitive::misplaced(ty).into()));
-            for member in members {
-                if member.key == MemberKey::Directive(Directive::Key) {
-                    read.push(Member::Unsupported(
-                        unsupported::resource_key(member.span).into(),
-                    ));
-                }
-            }
-            return None;
-        }
-        Some(match node {
+    /// Reads one content node after the parent has handled misplaced primitives.
+    fn content(&self, node: &XamlNode) -> Content {
+        match node {
             XamlNode::Value {
                 text, raw, trimmed, ..
             } => Content::Text {
@@ -200,7 +195,7 @@ impl Reader<'_> {
             XamlNode::MarkupExtension { ty, span, .. } => {
                 Content::Unsupported(unsupported::markup_extension(ty, *span).into())
             }
-        })
+        }
     }
 }
 
