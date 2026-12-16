@@ -315,6 +315,35 @@ fn attached_helpers_set_and_read_with_precedence() {
 #[ui(attached(name = "Width", ty = Option<f32>, target = any))]
 struct Sizing;
 
+/// A node whose width can be cleared with null.
+#[derive(Debug, UiType)]
+struct OptionalWidth {
+    #[ui]
+    width: Property<Option<f32>>,
+}
+
+// An item must supply the inner type of a property, value field or attached property.
+#[test]
+fn descriptors_identify_the_inner_value_type() {
+    use std::any::TypeId;
+
+    let property =
+        |info: &TypeInfo, name| (info.property(name).unwrap().info.value_type_id.unwrap())();
+    let width = Sizing::TYPE_INFO.attached_property("Width").unwrap();
+
+    assert_eq!(property(Window::TYPE_INFO, "FontSize"), TypeId::of::<f32>());
+    assert_eq!(
+        property(OptionalWidth::TYPE_INFO, "Width"),
+        TypeId::of::<f32>()
+    );
+    assert_eq!((width.value_type_id.unwrap())(), TypeId::of::<f32>());
+    assert_eq!(property(Stop::TYPE_INFO, "Offset"), TypeId::of::<f32>());
+    assert_eq!(
+        property(Border::TYPE_INFO, "Padding"),
+        TypeId::of::<Thickness>()
+    );
+}
+
 // Properties, value fields, and attached properties report whether their type takes null.
 #[test]
 fn derived_descriptors_mark_only_optional_values_nullable() {

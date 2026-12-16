@@ -322,6 +322,8 @@ pub struct PropertyInfo {
     pub field: &'static str,
     /// The Rust path of the property's value type, such as `artic_layout::Thickness`.
     pub value_type: &'static str,
+    /// The identity of `V` for `V` or `Option<V>`. Without it the property refuses static items.
+    pub value_type_id: Option<fn() -> std::any::TypeId>,
     /// Whether the property takes null: its type is an `Option`.
     pub nullable: bool,
     /// The frame stages a change to the property has to redo.
@@ -353,6 +355,7 @@ impl PropertyInfo {
             name,
             field,
             value_type,
+            value_type_id: None,
             nullable: false,
             affects: Affects::NONE,
             inherits: false,
@@ -361,6 +364,13 @@ impl PropertyInfo {
             literal: None,
             access: None,
         }
+    }
+
+    /// Allows a static item of the property's inner value type.
+    #[must_use]
+    pub const fn with_value_type_id(mut self, id: fn() -> std::any::TypeId) -> Self {
+        self.value_type_id = Some(id);
+        self
     }
 
     /// The property, allowing null as a value.
@@ -542,6 +552,8 @@ pub struct AttachedPropertyInfo {
     pub name: &'static str,
     /// The Rust path of the property's value type.
     pub value_type: &'static str,
+    /// The identity of `V` for `V` or `Option<V>`. Without it the property refuses static items.
+    pub value_type_id: Option<fn() -> std::any::TypeId>,
     /// Whether the property takes null: its type is an `Option`.
     pub nullable: bool,
     /// Which elements it may be set on.
@@ -569,11 +581,19 @@ impl AttachedPropertyInfo {
         Self {
             name,
             value_type,
+            value_type_id: None,
             nullable: false,
             target,
             literal: None,
             access: None,
         }
+    }
+
+    /// Allows a static item of the property's inner value type.
+    #[must_use]
+    pub const fn with_value_type_id(mut self, id: fn() -> std::any::TypeId) -> Self {
+        self.value_type_id = Some(id);
+        self
     }
 
     /// The property, allowing null as a value.
@@ -745,6 +765,21 @@ mod tests {
         );
         assert!(DEFAULT_ATTACHED.literal.is_none());
         assert!(DEFAULT_ATTACHED.access.is_none());
+    }
+
+    // Hand-written properties accept static items only after declaring their exact value type.
+    #[test]
+    fn property_type_identity_is_opt_in() {
+        use std::any::TypeId;
+        let own = PropertyInfo::new("Width", "width", "f32");
+        let attached = AttachedPropertyInfo::new("Row", "usize", AttachedTarget::Any);
+
+        assert!(own.value_type_id.is_none());
+        assert!(attached.value_type_id.is_none());
+        let own = own.with_value_type_id(TypeId::of::<f32>);
+        let attached = attached.with_value_type_id(TypeId::of::<usize>);
+        assert_eq!((own.value_type_id.unwrap())(), TypeId::of::<f32>());
+        assert_eq!((attached.value_type_id.unwrap())(), TypeId::of::<usize>());
     }
 
     /// Writes text as a string.

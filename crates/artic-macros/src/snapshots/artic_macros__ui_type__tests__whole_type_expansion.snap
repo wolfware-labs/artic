@@ -90,6 +90,7 @@ const _: () = {
             name: (&__KEY_WIDTH).name(),
             field: "width",
             value_type: ::core::stringify!(f32),
+            value_type_id: ::core::option::Option::Some(::core::any::TypeId::of::<f32>),
             nullable: false,
             affects: (&__KEY_WIDTH).affects(),
             inherits: (&__KEY_WIDTH).inherits(),
@@ -139,6 +140,7 @@ const _: () = {
             name: (&__KEY_ENABLED).name(),
             field: "enabled",
             value_type: ::core::stringify!(bool),
+            value_type_id: ::core::option::Option::Some(::core::any::TypeId::of::<bool>),
             nullable: false,
             affects: (&__KEY_ENABLED).affects(),
             inherits: (&__KEY_ENABLED).inherits(),
@@ -188,6 +190,7 @@ const _: () = {
             name: SHARED.key().name(),
             field: "shared",
             value_type: ::core::stringify!(i32),
+            value_type_id: ::core::option::Option::Some(::core::any::TypeId::of::<i32>),
             nullable: false,
             affects: SHARED.key().affects(),
             inherits: SHARED.key().inherits(),
@@ -237,6 +240,9 @@ const _: () = {
             name: (&__KEY_TEXT).name(),
             field: "text",
             value_type: ::core::stringify!(Option < String >),
+            value_type_id: ::core::option::Option::Some(
+                ::core::any::TypeId::of::<String>,
+            ),
             nullable: true,
             affects: (&__KEY_TEXT).affects(),
             inherits: (&__KEY_TEXT).inherits(),
@@ -303,6 +309,9 @@ const _: () = {
         __artic::AttachedPropertyInfo {
             name: "Row",
             value_type: ::core::stringify!(usize),
+            value_type_id: ::core::option::Option::Some(
+                ::core::any::TypeId::of::<usize>,
+            ),
             nullable: false,
             target: __artic::AttachedTarget::ChildrenOfOwner,
             literal: __artic::literal!(usize),
@@ -344,6 +353,9 @@ const _: () = {
         __artic::AttachedPropertyInfo {
             name: "ColumnSpan",
             value_type: ::core::stringify!(usize),
+            value_type_id: ::core::option::Option::Some(
+                ::core::any::TypeId::of::<usize>,
+            ),
             nullable: false,
             target: __artic::AttachedTarget::Any,
             literal: __artic::literal!(usize),

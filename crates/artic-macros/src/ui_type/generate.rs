@@ -511,8 +511,9 @@ fn attached_info(attached: &Attached) -> TokenStream {
         Some(inner) => quote!(__artic::optional_literal!(#inner)),
         None => quote!(__artic::literal!(#ty)),
     };
+    let value = inner.unwrap_or(ty);
     let access = access_tokens(&Access {
-        value: inner.unwrap_or(ty),
+        value,
         optional,
         name: quote!(#name),
         level: quote!(level),
@@ -523,6 +524,7 @@ fn attached_info(attached: &Attached) -> TokenStream {
         __artic::AttachedPropertyInfo {
             name: #name,
             value_type: ::core::stringify!(#ty),
+            value_type_id: ::core::option::Option::Some(::core::any::TypeId::of::<#value>),
             nullable: #optional,
             target: #target,
             literal: #literal,
