@@ -11,6 +11,10 @@ use artic_test::layout::Headless;
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[path = "xaml/element_limit.rs"]
+mod element_limit;
+use element_limit::{DEEP, FLAT, mixed_node_count, mixed_text, siblings};
+
 /// Builds a view `depth` levels deep with a text block inside nested borders.
 fn nested_view(depth: usize) -> String {
     format!(
@@ -74,7 +78,7 @@ fn a_view_one_level_deeper_is_refused() {
     assert!(tree.is_empty());
 }
 
-// Loading at the element limit and refusing the next sibling leave no nodes after disposal.
+// A small configured limit exercises acceptance, refusal and reuse on the same tree.
 #[test]
 fn the_element_limit_applies_to_each_load() {
     let limits = Limits::default().with_max_elements(4);
@@ -83,9 +87,7 @@ fn the_element_limit_applies_to_each_load() {
     let mut sources = SourceMap::new();
     let mut tree = UiTree::new();
     for count in [max, max + 1, max] {
-        let children = "<Border/>".repeat(count - 1);
-        let source = format!(r#"<StackPanel xmlns="https://artic.rs/ui">{children}</StackPanel>"#);
-        let file = sources.add("view.xaml", source);
+        let file = sources.add("view.xaml", siblings(count, FLAT));
         let result = loader.load(&mut tree, &sources, file);
         if count == max {
             let view = result.expect("exactly the configured count");
@@ -103,30 +105,28 @@ fn the_element_limit_applies_to_each_load() {
     }
 }
 
-// A view with as many elements as the default limit allows loads and frees within the time bound.
+// Both views load and free within 100 times the deep view's warm release median, rounded up
+// to whole seconds to allow for debug builds and shared runners.
 #[test]
 fn a_view_at_the_element_limit_loads_and_frees_in_time() {
     let max = Limits::default().max_elements();
-    let source = format!(
-        r#"<StackPanel xmlns="https://artic.rs/ui">{}</StackPanel>"#,
-        "<Border/>".repeat(max - 1)
-    );
-    let mut sources = SourceMap::new();
-    let file = sources.add("view.xaml", source);
     let loader = Loader::new(namespaces()).expect("registered types");
-    let mut tree = UiTree::new();
+    for (name, source, nodes) in [
+        ("siblings.xaml", siblings(max, FLAT), max),
+        ("mixed.xaml", mixed_text(max, DEEP), mixed_node_count(max)),
+    ] {
+        let mut sources = SourceMap::new();
+        let file = sources.add(name, source);
+        let mut tree = UiTree::new();
+        let started = Instant::now();
+        let root = loader.load(&mut tree, &sources, file).expect(name).root;
+        assert_eq!(tree.len(), nodes, "{name}");
+        tree.free(root);
+        let elapsed = started.elapsed();
 
-    let started = Instant::now();
-    let root = loader
-        .load(&mut tree, &sources, file)
-        .expect("exactly the element limit")
-        .root;
-    assert_eq!(tree.len(), max);
-    tree.free(root);
-    let elapsed = started.elapsed();
-
-    assert!(tree.is_empty());
-    assert!(elapsed < Duration::from_secs(20), "took {elapsed:?}");
+        assert!(tree.is_empty(), "{name}");
+        assert!(elapsed < Duration::from_secs(14), "{name} took {elapsed:?}");
+    }
 }
 
 // The default loader refuses an oversized namespace before building a node.
