@@ -6,8 +6,12 @@ mod common;
 
 use artic_core::event::Event;
 use artic_core::property::Property;
+use artic_diagnostics::SourceMap;
 use artic_macros::UiType;
-use artic_registry::{RustExpr, ToRust};
+use artic_registry::{Registry, RustExpr, ToRust};
+use artic_view::Language;
+use artic_view::document::{Member, PropertyValue};
+use artic_xaml_lang::Xaml;
 use common::{TEST_UI, compile, joined, messages};
 use std::str::FromStr;
 
@@ -208,7 +212,7 @@ fn markup_extensions_report_their_issue() {
 const NAMESPACES: &str = r#"xmlns="https://artic.rs/ui" xmlns:m="https://artic.rs/markup""#;
 
 /// A border whose property element holds `content`.
-fn primitive_property(property: &str, content: &str) -> String {
+fn property_element(property: &str, content: &str) -> String {
     let owner = if property.contains('.') {
         property.to_owned()
     } else {
@@ -248,7 +252,7 @@ fn primitives_supply_attribute_text_to_ordinary_and_attached_properties() {
         let attribute = format!(r#"<Border {NAMESPACES} {property}="{text}"/>"#);
         let expected = compile(&attribute).expect("valid attribute text");
         assert_eq!(
-            compile(&primitive_property(property, content)),
+            compile(&property_element(property, content)),
             Ok(expected),
             "{content}"
         );
@@ -282,7 +286,7 @@ fn invalid_primitive_literals_report_their_typed_conversion_error() {
         ),
     ] {
         let content = format!("<m:{ty}>{text}</m:{ty}>");
-        let errors = compile(&primitive_property("ToolTip", &content)).expect_err("a bad literal");
+        let errors = compile(&property_element("ToolTip", &content)).expect_err("a bad literal");
         assert_eq!(messages(&errors), [message.as_str()]);
         assert!(
             errors
@@ -296,7 +300,7 @@ fn invalid_primitive_literals_report_their_typed_conversion_error() {
 // A property can still refuse text that the primitive accepts, at the primitive's text.
 #[test]
 fn a_property_refusal_points_at_the_primitives_text() {
-    let source = primitive_property("Visibility", "<m:Double>8</m:Double>");
+    let source = property_element("Visibility", "<m:Double>8</m:Double>");
     let errors = compile(&source).expect_err("8 is not a visibility");
     let attribute = compile(r#"<Border xmlns="https://artic.rs/ui" Visibility="8"/>"#).unwrap_err();
     assert_eq!(messages(&errors), messages(&attribute));
@@ -354,7 +358,7 @@ fn mixed_primitives_and_nonliteral_primitive_contents_are_refused() {
             "resources come with #111",
         ),
     ] {
-        let errors = compile(&primitive_property("ToolTip", content)).expect_err("invalid content");
+        let errors = compile(&property_element("ToolTip", content)).expect_err("invalid content");
         assert_eq!(messages(&errors), [message], "{content}");
     }
 }
@@ -367,7 +371,7 @@ fn providers_in_property_elements_report_the_element_spelling() {
         ("Static", "{m:Static …}"),
         ("Type", "{m:Type …}"),
     ] {
-        let source = primitive_property("ToolTip", &format!("<m:{provider}/>"));
+        let source = property_element("ToolTip", &format!("<m:{provider}/>"));
         let errors = compile(&source).expect_err("a provider written as an element");
         let message = format!("`m:{provider}` is a value provider, not an element");
         assert_eq!(messages(&errors), [message.as_str()]);
@@ -396,7 +400,7 @@ fn the_whole_null_extension_sets_an_optional_property() {
 // Escaped braces in an attribute and braces written in element content remain literal text.
 #[test]
 fn escaped_and_content_null_spellings_remain_text() {
-    let property = primitive_property("ToolTip", "{m:Null}");
+    let property = property_element("ToolTip", "{m:Null}");
     let escaped = "{}{m:Null}";
     let attribute = format!(r#"<Border {NAMESPACES} ToolTip="{escaped}"/>"#);
     let rust = compile(&attribute).expect("escaped text");
@@ -431,13 +435,83 @@ fn a_bad_value_is_reported_at_the_value() {
     assert!(errors.contains(":1:46:"), "{errors}");
 }
 
-// An object as a property's value comes with #438.
+/// The elements of an explicit property, read before the checker decides what it takes.
+fn property_elements(body: &str) -> Vec<&'static str> {
+    let source = property_element("Background", body);
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.xaml", source);
+    let language = Xaml::new(artic::xaml::namespaces());
+    let registry = Registry::from_link_time().unwrap();
+    let (document, diagnostics) = language.read(&sources, file, &registry);
+    assert!(diagnostics.is_empty(), "{diagnostics}");
+    let root = document.unwrap().root;
+    let [
+        Member::Property {
+            value: Ok(PropertyValue::Elements { elements, span }),
+            ..
+        },
+    ] = root.members.as_slice()
+    else {
+        panic!(
+            "expected one property holding elements, got {:?}",
+            root.members
+        );
+    };
+    assert!(!span.is_empty());
+    elements
+        .iter()
+        .map(|element| element.ty.as_ref().unwrap().info.name)
+        .collect()
+}
+
+// The reader keeps a single element as an element.
 #[test]
-fn object_value_reports_error() {
-    let errors =
-        compile(r#"<Border xmlns="https://artic.rs/ui"><Border.Background><SolidColorBrush/></Border.Background></Border>"#)
-            .expect_err("a value object");
-    assert!(errors.contains("value objects come with #438"), "{errors}");
+fn property_holds_a_single_element() {
+    assert_eq!(property_elements("<Border/>"), ["Border"]);
+}
+
+// Each element reaches the checker in written order.
+#[test]
+fn property_holds_several_elements() {
+    assert_eq!(
+        property_elements("<Border/><StackPanel/><Border/>"),
+        ["Border", "StackPanel", "Border"]
+    );
+}
+
+// Blank text between and around elements adds no value.
+#[test]
+fn property_elements_ignore_indentation() {
+    assert_eq!(
+        property_elements("  <Border/>\n <StackPanel/>  "),
+        ["Border", "StackPanel"]
+    );
+}
+
+// The first nonblank text among elements is the error, in either order.
+#[test]
+fn mixed_property_text_points_to_the_first_text() {
+    for body in [" x<Border/>y", "<Border/>  x<Border/>y"] {
+        let source = property_element("Background", body);
+        let errors = compile(&source).expect_err("mixed text and elements");
+        let column = source.find("x<").unwrap() + 1;
+        assert_eq!(
+            messages(&errors),
+            ["write the value as text or as elements, not both"]
+        );
+        assert!(errors.contains(&format!(":1:{column}:")), "{errors}");
+    }
+}
+
+// A provider written among property elements still requires the attribute form.
+#[test]
+fn provider_beside_an_element_keeps_its_diagnostic() {
+    let source = property_element("Background", "<Border/><m:Null/>");
+    let errors = compile(&source).expect_err("a misplaced provider");
+    assert_eq!(
+        messages(&errors),
+        ["`m:Null` is a value provider, not an element"]
+    );
 }
 
 // A property element holding text sets the property like an attribute.

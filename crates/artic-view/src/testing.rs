@@ -2,7 +2,7 @@
 //! node backs, and members written at given byte offsets of a file.
 
 use crate::Language;
-use crate::document::{Content, Document, Element, Member, Text, TypeUse, Value};
+use crate::document::{Content, Document, Element, Member, PropertyValue, Text, TypeUse, Value};
 use artic_core::Object;
 use artic_core::tree::{NodeId, UiTree};
 use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap, Span};
@@ -264,13 +264,13 @@ fn assignment(
 ) -> Member {
     let name = name.to_owned();
     let value_span = span(file, at + 1, at + 2);
-    let value = Ok(match text {
+    let value = Ok(PropertyValue::Value(match text {
         Some(text) => Value::Text(Text {
             text: text.to_owned(),
             span: value_span,
         }),
         None => Value::Null { span: value_span },
-    });
+    }));
     let span = span(file, at, at + 1);
     match owner {
         Some(info) => Member::Attached {
@@ -536,8 +536,11 @@ mod tests {
 
         assert_eq!(name, "Width");
         assert_eq!(span, Span::new(file, 10, 11));
+        let PropertyValue::Value(value) = value.expect("a value") else {
+            panic!("expected a scalar");
+        };
         assert_eq!(
-            value.expect("a value"),
+            value,
             Value::Text(Text {
                 text: "4".to_owned(),
                 span: Span::new(file, 11, 12),

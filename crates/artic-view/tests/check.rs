@@ -3,7 +3,7 @@
 mod common;
 
 use artic_diagnostics::Diagnostic;
-use artic_view::document::{Content, Document, Member, Text, TypeUse, Value};
+use artic_view::document::{Content, Document, Member, PropertyValue, Text, TypeUse, Value};
 use artic_view::testing::*;
 use artic_view::{CheckedContent, FieldVisibility};
 use common::*;
@@ -393,7 +393,7 @@ fn element_in_content_text_ends_the_content() {
 
     assert_eq!(
         reported(&diagnostics),
-        [at("value objects come with #438", 22)]
+        [at("`Text` is set from text, not an element", 22)]
     );
     assert!(view.elements[0].properties.is_empty());
 }
@@ -1491,10 +1491,10 @@ fn attached_problems_are_reported() {
         owner: Err(Diagnostic::error(span(file(), 20, 21), "no type `Dock`").into()),
         name: "Side".to_owned(),
         span: span(file(), 20, 21),
-        value: Ok(Value::Text(Text {
+        value: Ok(PropertyValue::Value(Value::Text(Text {
             text: "Left".to_owned(),
             span: span(file(), 21, 22),
-        })),
+        }))),
     };
     let bad_value = Member::Attached {
         owner: Ok(TypeUse {

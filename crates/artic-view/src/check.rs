@@ -1,7 +1,7 @@
 //! Checking a document's members against its types: [`check`] and the [`CheckedView`] it
 //! returns.
 
-use crate::document::{Content, Element, Member, Problem, Text, TypeUse, Value};
+use crate::document::{Content, Element, Member, Problem, PropertyValue, Text, TypeUse, Value};
 use crate::{Document, field_name, null_error, unsupported};
 use artic_diagnostics::{CappedDiagnostics, Diagnostic, Span};
 use artic_registry::{
@@ -318,7 +318,7 @@ impl Check<'_> {
         info: &'static TypeInfo,
         name: &str,
         span: Span,
-        value: &Result<Value, Problem>,
+        value: &Result<PropertyValue, Problem>,
         members: &mut Members,
     ) {
         let Some(property) = info.property(name) else {
@@ -332,7 +332,10 @@ impl Check<'_> {
             return;
         };
         match value {
-            Ok(value) => self.set(property, value.clone(), members),
+            Ok(PropertyValue::Value(value)) => self.set(property, value.clone(), members),
+            Ok(PropertyValue::Elements { span, .. }) => {
+                self.diagnostics.push(unsupported::value_object(*span))
+            }
             Err(problem) => self.report(problem),
         }
     }
@@ -345,7 +348,7 @@ impl Check<'_> {
         owner: &Result<TypeUse, Problem>,
         name: &str,
         span: Span,
-        value: &Result<Value, Problem>,
+        value: &Result<PropertyValue, Problem>,
         parent: Parent,
         members: &mut Members,
     ) {
@@ -387,7 +390,11 @@ impl Check<'_> {
             return;
         }
         let value = match value {
-            Ok(value) => value,
+            Ok(PropertyValue::Value(value)) => value,
+            Ok(PropertyValue::Elements { span, .. }) => {
+                self.diagnostics.push(unsupported::value_object(*span));
+                return;
+            }
             Err(problem) => {
                 self.report(problem);
                 return;
@@ -644,8 +651,10 @@ impl Check<'_> {
             match node {
                 Content::Text { text, .. } => value.push_str(text),
                 Content::Element(element) => {
-                    self.diagnostics
-                        .push(unsupported::value_object(element.span));
+                    self.diagnostics.push(Diagnostic::error(
+                        element.span,
+                        format!("`{}` is set from text, not an element", property.info.name),
+                    ));
                     return;
                 }
                 Content::Unsupported(problem) => {
