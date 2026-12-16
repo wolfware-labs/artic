@@ -50,6 +50,9 @@ pub fn analyze(input: &DeriveInput) -> syn::Result<TypeAnalysis<'_>> {
 /// keeps its text as its content gives it.
 fn check_value(attributes: &TypeAttributes) -> syn::Result<()> {
     let Some(span) = attributes.value else {
+        if let Some(text) = attributes.text {
+            return Err(Error::new(text, "`text` requires `value`"));
+        }
         return Ok(());
     };
     let node_only = !attributes.attached.is_empty()

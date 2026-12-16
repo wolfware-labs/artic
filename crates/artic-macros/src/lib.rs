@@ -45,6 +45,8 @@ use syn::{DeriveInput, parse_macro_input};
 ///   are plain data that a UI language sets, such as `#[ui] color: Color`: no `Property`, `Event`,
 ///   group or `NodeId`, and no property settings. Its content, if any, is a collection of values,
 ///   such as `Vec<GradientStop>`.
+/// - `text`: with `value`, also accepts text via `FromStr` and emits Rust via `ToRust`.
+///   The type implements both traits and its parse error implements `Display`.
 ///
 /// # Fields
 ///

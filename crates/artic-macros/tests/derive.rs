@@ -1289,9 +1289,33 @@ struct SharedGradient {
     stops: std::sync::Arc<[Stop]>,
 }
 
+/// A value that takes its shade from text or a staged object.
+#[derive(Debug, Clone, PartialEq, Default, UiType)]
+#[ui(value, text)]
+struct Ink {
+    #[ui]
+    shade: usize,
+}
+
+impl FromStr for Ink {
+    type Err = std::num::ParseIntError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        text.parse().map(|shade| Self { shade })
+    }
+}
+
+impl ToRust for Ink {
+    fn to_rust(&self, out: &mut RustExpr) {
+        out.struct_literal(env!("CARGO_CRATE_NAME"), "Ink", &[("shade", &self.shade)]);
+    }
+}
+
 /// A node whose properties hold values.
 #[derive(Debug, UiType)]
 struct Painter {
+    #[ui]
+    ink: Property<Ink>,
     #[ui]
     gradient: Property<Gradient>,
     #[ui]
@@ -1301,6 +1325,25 @@ struct Painter {
 /// A value staged in the tree, as a UI language stages one before setting its members.
 fn stage(tree: &mut UiTree, type_info: &'static TypeInfo) -> NodeId {
     (type_info.new.expect("a value is created from its default"))(tree)
+}
+
+// Opting into text preserves the staged object route.
+#[test]
+fn a_value_takes_text_and_objects() {
+    let mut tree = UiTree::new();
+    let painter = tree.alloc(Box::new(Painter::default()));
+    let ink = access_of(Painter::TYPE_INFO, "Ink");
+    let shade = |tree: &UiTree| tree.get_as::<Painter>(painter).map(|p| p.ink.get().shade);
+
+    (ink.set_text)(&mut tree, painter, "12", Precedence::Local).expect("a shade");
+    assert_eq!(shade(&tree), Some(12));
+
+    let staged = stage(&mut tree, Ink::TYPE_INFO);
+    (access_of(Ink::TYPE_INFO, "Shade").set_text)(&mut tree, staged, "34", Precedence::Local)
+        .expect("a shade");
+    (ink.set_object)(&mut tree, painter, staged, Precedence::Local).expect("an Ink");
+    assert_eq!(shade(&tree), Some(34));
+    assert!(!tree.contains(staged));
 }
 
 // A value is registered as one, with its plain fields as its properties and its own default.
