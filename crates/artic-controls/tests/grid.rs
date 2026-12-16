@@ -139,3 +139,36 @@ fn grid_accesskit_node() {
     assert_eq!(access.role(), accesskit::Role::GenericContainer);
     assert_eq!(access.label(), None);
 }
+
+/// A grid with the given widths and heights, or the default track on an empty axis.
+fn grid(columns: &str, rows: &str) -> Grid {
+    let grid = Grid::default();
+    if !columns.is_empty() {
+        grid.column_definitions
+            .set(columns.parse().expect("column widths"));
+    }
+    if !rows.is_empty() {
+        grid.row_definitions.set(rows.parse().expect("row heights"));
+    }
+    grid
+}
+
+// Auto tracks take their largest child's size. Fixed tracks keep their declared length.
+#[test]
+fn fixed_and_auto_tracks() {
+    let mut layout = Headless::new();
+    let first = layout.add("first", Fixed::new(90.0, 20.0));
+    let second = layout.add("second", Fixed::new(100.0, 60.0));
+    let last = layout.add("last", Fixed::new(70.0, 40.0));
+    Grid::set_column(layout.tree(), second, 1);
+    Grid::set_column(layout.tree(), last, 1);
+    Grid::set_row(layout.tree(), last, 1);
+    let root = layout.parent("grid", grid("40,Auto", "Auto,30"), &[first, second, last]);
+
+    layout.run(root, WINDOW, 1.0);
+
+    layout.assert_desired(root, Size::new(140.0, 90.0));
+    layout.assert_rect(first, Rect::new(0.0, 0.0, 40.0, 60.0));
+    layout.assert_rect(second, Rect::new(40.0, 0.0, 100.0, 60.0));
+    layout.assert_rect(last, Rect::new(40.0, 60.0, 100.0, 30.0));
+}
