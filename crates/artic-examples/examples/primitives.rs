@@ -6,11 +6,11 @@
 //
 // Run with `cargo run -p artic-examples --example primitives`.
 
+use artic::Report;
 use artic_core::Object;
 use artic_core::error::Chain;
 use artic_core::property::{Affects, PropertyVisitor};
 use artic_core::tree::{NodeId, UiTree};
-use artic_examples::Report;
 use artic_layout::geometry::{
     CornerRadius, Path, Point, Rect, RelativePoint, RelativeScalar, RoundedRect, Transform,
 };

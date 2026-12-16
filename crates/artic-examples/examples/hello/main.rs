@@ -6,7 +6,7 @@
 
 mod app;
 
-use artic_examples::Report;
+use artic::Report;
 use std::fmt::{self, Display, Formatter};
 use std::time::Duration;
 
