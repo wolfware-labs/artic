@@ -1,6 +1,7 @@
 //! Turning XAML text into the infoset.
 
 mod builder;
+mod errors;
 mod markup;
 mod namespace;
 #[cfg(test)]
@@ -13,6 +14,7 @@ use crate::Limits;
 use crate::infoset::{Member, MemberKey, XamlDocument, XamlNamespace};
 use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap, Span};
 use builder::Builder;
+use errors::Errors;
 use std::collections::{HashMap, hash_map::Entry};
 
 /// Parses the XAML file `file` of `sources` into its infoset.
@@ -79,7 +81,7 @@ enum MemberName {
 }
 
 impl FirstSet {
-    fn insert(&mut self, member: Member, diagnostics: &mut Diagnostics) {
+    fn insert(&mut self, member: Member, diagnostics: &mut Errors) {
         let name = match &member.key {
             MemberKey::Property(name) => MemberName::Property(name.clone()),
             MemberKey::Attached { owner, name } => {
@@ -90,7 +92,7 @@ impl FirstSet {
             MemberKey::Items => MemberName::Items,
         };
         match self.spans.entry(name) {
-            Entry::Occupied(first) => diagnostics.push(
+            Entry::Occupied(first) => diagnostics.report(
                 Diagnostic::error(member.span, "this member is set twice on the same element")
                     .with_label("set again here")
                     .with_secondary(*first.get(), "first set here"),

@@ -3,7 +3,7 @@
 use super::namespace::Scopes;
 use super::text::{Decoded, Kind, decode, normalize_line_endings};
 use super::whitespace::{self, Space};
-use super::{Fatal, FirstSet, markup, namespace, unresolved, unsupported};
+use super::{Errors, Fatal, FirstSet, markup, namespace, unresolved, unsupported};
 use crate::Limits;
 use crate::infoset::{
     Directive, Member, MemberKey, NamespaceDecl, TypeRef, XamlDocument, XamlNamespace, XamlNode,
@@ -73,7 +73,7 @@ pub(super) struct Builder<'a> {
     file: SourceId,
     source: &'a SourceFile,
     limits: Limits,
-    diagnostics: Diagnostics,
+    diagnostics: Errors,
     stack: Vec<Open>,
     /// Start tags accepted so far, including property elements and elements already closed.
     elements: usize,
@@ -91,7 +91,7 @@ impl<'a> Builder<'a> {
             file,
             source,
             limits,
-            diagnostics: Diagnostics::new(),
+            diagnostics: Errors::new(limits.max_errors()),
             stack: Vec::new(),
             elements: 0,
             scopes: Scopes::default(),
@@ -106,27 +106,25 @@ impl<'a> Builder<'a> {
         let text: &'a str = self.source.text();
         let max = self.limits.max_size();
         if text.len() > max {
-            return Err(Diagnostic::error(
-                self.span(0, 0),
-                format!(
-                    "the file is {} bytes, more than the limit of {max}",
-                    text.len()
-                ),
-            )
-            .with_help("a caller that trusts the file raises `Limits::max_size`")
-            .into());
+            let _ = self.diagnostics.fatal(
+                Diagnostic::error(
+                    self.span(0, 0),
+                    format!(
+                        "the file is {} bytes, more than the limit of {max}",
+                        text.len()
+                    ),
+                )
+                .with_help("a caller that trusts the file raises `Limits::max_size`"),
+            );
+            return Err(self.diagnostics.finish());
         }
-        let max_errors = self.limits.max_errors();
         for token in Tokenizer::from(text) {
             let step = match token {
                 Ok(token) => self.token(token),
                 Err(error) => Err(self.tokenizer_error(&error)),
             };
             if step.is_err() {
-                return Err(self.diagnostics);
-            }
-            if self.diagnostics.len() > max_errors {
-                return Err(capped_errors(self.diagnostics, max_errors));
+                return Err(self.diagnostics.finish());
             }
         }
         self.finish()
@@ -149,7 +147,7 @@ impl<'a> Builder<'a> {
         } else {
             Diagnostic::error(span, format!("malformed XML: {error}"))
         };
-        self.fatal(diagnostic)
+        self.diagnostics.fatal(diagnostic)
     }
 
     /// Handles one token. A fatal error stops parsing: the document's structure can't be trusted
@@ -173,7 +171,7 @@ impl<'a> Builder<'a> {
                 let max = self.limits.max_attributes();
                 if start_tag.attributes.len() >= max {
                     let span = start_tag.tag_span;
-                    return Err(self.fatal(
+                    return Err(self.diagnostics.fatal(
                         Diagnostic::error(
                             span,
                             format!("this element has more than {max} attributes"),
@@ -207,16 +205,19 @@ impl<'a> Builder<'a> {
                     visible,
                 )
             }
-            Token::DtdStart { span, .. } | Token::EmptyDtd { span, .. } => Err(self.fatal(
-                Diagnostic::error(self.span_of(span), "DTDs aren't supported in XAML")
-                    .with_help("remove the `<!DOCTYPE …>` declaration"),
-            )),
+            Token::DtdStart { span, .. } | Token::EmptyDtd { span, .. } => {
+                Err(self.diagnostics.fatal(
+                    Diagnostic::error(self.span_of(span), "DTDs aren't supported in XAML")
+                        .with_help("remove the `<!DOCTYPE …>` declaration"),
+                ))
+            }
             Token::Declaration { .. }
             | Token::ProcessingInstruction { .. }
             | Token::Comment { .. }
             | Token::EntityDeclaration { .. }
             | Token::DtdEnd { .. } => Ok(()),
-        }
+        }?;
+        self.diagnostics.check()
     }
 
     fn element_start(
@@ -229,13 +230,13 @@ impl<'a> Builder<'a> {
         let tag_span = self.span(span.start() + 1, local.end());
         if local.as_str().contains('.') {
             let Some(parent) = self.stack.last() else {
-                return Err(self.fatal(Diagnostic::error(
+                return Err(self.diagnostics.fatal(Diagnostic::error(
                     tag_span,
                     "the root element can't be a property element",
                 )));
             };
             if let OpenKind::PropertyElement { .. } = parent.kind {
-                return Err(self.fatal(
+                return Err(self.diagnostics.fatal(
                     Diagnostic::error(
                         tag_span,
                         "a property element can't contain a property element",
@@ -269,7 +270,7 @@ impl<'a> Builder<'a> {
         };
         let max = self.limits.max_depth();
         if self.stack.len() >= max {
-            return Err(self.fatal(
+            return Err(self.diagnostics.fatal(
                 Diagnostic::error(
                     tag_span,
                     format!("elements are nested more than {max} deep"),
@@ -282,7 +283,7 @@ impl<'a> Builder<'a> {
         }
         let max = self.limits.max_elements();
         if self.elements >= max {
-            return Err(self.fatal(
+            return Err(self.diagnostics.fatal(
                 Diagnostic::error(tag_span, format!("this file has more than {max} elements"))
                     .with_help("a caller that trusts the file raises `Limits::max_elements`"),
             ));
@@ -292,8 +293,9 @@ impl<'a> Builder<'a> {
         let mut space = self.stack.last().map_or(Space::Default, |open| open.space);
         let kind = if let Some((owner, name)) = local.as_str().split_once('.') {
             for attribute in &attributes {
+                self.diagnostics.check()?;
                 let name_span = self.span(name_start(attribute), attribute.local.end());
-                self.diagnostics.push(
+                self.diagnostics.report(
                     Diagnostic::error(name_span, "a property element can't have attributes")
                         .with_secondary(tag_span, "on this property element"),
                 );
@@ -324,9 +326,7 @@ impl<'a> Builder<'a> {
             self.resolve_type(&mut ty);
             let mut members = FirstSet::default();
             for attribute in attributes {
-                if self.diagnostics.len() > self.limits.max_errors() {
-                    break;
-                }
+                self.diagnostics.check()?;
                 if (attribute.prefix.as_str(), attribute.local.as_str()) == ("xml", "space") {
                     if let Some(own) = self.xml_space(attribute.value) {
                         space = own;
@@ -364,7 +364,7 @@ impl<'a> Builder<'a> {
             "preserve" => Some(Space::Preserve),
             _ => {
                 let span = self.span_of(value);
-                self.diagnostics.push(Diagnostic::error(
+                self.diagnostics.report(Diagnostic::error(
                     span,
                     "`xml:space` must be `default` or `preserve`",
                 ));
@@ -382,9 +382,7 @@ impl<'a> Builder<'a> {
         let mut first_spans = HashMap::new();
         let mut others = Vec::new();
         for attribute in attributes {
-            if self.diagnostics.len() > self.limits.max_errors() {
-                break;
-            }
+            self.diagnostics.check()?;
             let prefix = match (attribute.prefix.as_str(), attribute.local.as_str()) {
                 ("", "xmlns") => None,
                 ("xmlns", prefix) => Some(prefix),
@@ -395,7 +393,7 @@ impl<'a> Builder<'a> {
             };
             let span = self.span(name_start(&attribute), attribute.value.end() + 1);
             if let Some(reserved @ ("xml" | "xmlns")) = prefix {
-                self.diagnostics.push(Diagnostic::error(
+                self.diagnostics.report(Diagnostic::error(
                     span,
                     format!("the `{reserved}` prefix is reserved"),
                 ));
@@ -406,7 +404,7 @@ impl<'a> Builder<'a> {
                     Some(prefix) => format!("prefix `{prefix}` is declared twice on this element"),
                     None => "the default namespace is declared twice on this element".to_owned(),
                 };
-                self.diagnostics.push(
+                self.diagnostics.report(
                     Diagnostic::error(span, message).with_secondary(first, "first declared here"),
                 );
                 continue;
@@ -417,7 +415,7 @@ impl<'a> Builder<'a> {
             let len = uri.text.len();
             let max = self.limits.max_namespace_len();
             if len > max {
-                return Err(self.fatal(
+                return Err(self.diagnostics.fatal(
                     Diagnostic::error(
                         self.span_of(attribute.value),
                         format!("this namespace is {len} bytes, more than the limit of {max}"),
@@ -449,7 +447,7 @@ impl<'a> Builder<'a> {
         let decoded = self.decode_value(value)?;
         let value_node = if decoded.text.starts_with('{') {
             let mut node = markup::parse(&decoded, self.file, self.limits, &mut self.diagnostics)?;
-            self.resolve_node(&mut node);
+            self.resolve_node(&mut node).ok()?;
             node
         } else {
             XamlNode::value(decoded.text, self.span_of(value))
@@ -478,7 +476,7 @@ impl<'a> Builder<'a> {
                 let is_markup = prefix != "xml"
                     && self.resolve_prefix(Some(prefix), prefix_span)? == XamlNamespace::Markup;
                 if !is_markup {
-                    self.diagnostics.push(
+                    self.diagnostics.report(
                         Diagnostic::error(name_span, format!("`{prefix}:{name}` names no property")).with_help(format!(
                             "a prefixed attribute must name an attached property, like `{prefix}:Owner.{name}`"
                         )),
@@ -487,7 +485,7 @@ impl<'a> Builder<'a> {
                 }
                 let Some(directive) = Directive::from_name(name) else {
                     let problem = unsupported::markup_problem(Some(prefix), name, name_span);
-                    self.diagnostics.push(problem);
+                    self.diagnostics.report(problem);
                     return None;
                 };
                 MemberKey::Directive(directive)
@@ -507,14 +505,14 @@ impl<'a> Builder<'a> {
             Err(error) => {
                 let span = self.span(error.start, error.end);
                 self.diagnostics
-                    .push(Diagnostic::error(span, error.message));
+                    .report(Diagnostic::error(span, error.message));
                 None
             }
         }
     }
 
     /// Resolves the namespaces of the markup extensions in `node`.
-    fn resolve_node(&mut self, node: &mut XamlNode) {
+    fn resolve_node(&mut self, node: &mut XamlNode) -> Result<(), Fatal> {
         if let XamlNode::MarkupExtension {
             ty,
             positional,
@@ -523,13 +521,15 @@ impl<'a> Builder<'a> {
         } = node
         {
             self.resolve_type(ty);
+            self.diagnostics.check()?;
             for argument in positional
                 .iter_mut()
                 .chain(named.iter_mut().flat_map(|member| member.value.iter_mut()))
             {
-                self.resolve_node(argument);
+                self.resolve_node(argument)?;
             }
         }
+        Ok(())
     }
 
     /// Resolves the type in the current scope and reports it if artic doesn't support it.
@@ -542,7 +542,7 @@ impl<'a> Builder<'a> {
             ty.namespace = namespace;
         }
         if let Some(problem) = unsupported::type_problem(ty) {
-            self.diagnostics.push(problem);
+            self.diagnostics.report(problem);
         }
     }
 
@@ -557,7 +557,7 @@ impl<'a> Builder<'a> {
                 None => Diagnostic::error(span, "no default namespace is declared")
                     .with_help(format!("add `xmlns=\"{ARTIC_UI}\"` to the root element")),
             };
-            self.diagnostics.push(diagnostic);
+            self.diagnostics.report(diagnostic);
         }
         bound
     }
@@ -568,7 +568,7 @@ impl<'a> Builder<'a> {
             return Err(self.out_of_order(self.span_of(span), "an end tag"));
         };
         if open.tag != tag {
-            return Err(self.fatal(
+            return Err(self.diagnostics.fatal(
                 Diagnostic::error(
                     self.span_of(span),
                     format!("expected `</{}>`, found `</{tag}>`", open.tag),
@@ -655,7 +655,7 @@ impl<'a> Builder<'a> {
             Err(error) => {
                 let span = self.span(error.start, error.end);
                 self.diagnostics
-                    .push(Diagnostic::error(span, error.message));
+                    .report(Diagnostic::error(span, error.message));
                 Ok(())
             }
         }
@@ -722,37 +722,27 @@ impl<'a> Builder<'a> {
                 format!("`<{}>` is never closed", open.tag),
             )
             .with_secondary(open.tag_span, "opened here");
-            let _ = self.fatal(diagnostic);
-            return Err(self.diagnostics);
+            let _ = self.diagnostics.fatal(diagnostic);
+            return Err(self.diagnostics.finish());
         }
         let Some(root) = self.root else {
-            let _ = self.fatal(Diagnostic::error(
+            let _ = self.diagnostics.fatal(Diagnostic::error(
                 self.span(0, end),
                 "expected one root element",
             ));
-            return Err(self.diagnostics);
+            return Err(self.diagnostics.finish());
         };
-        if !self.diagnostics.is_empty() {
-            return Err(self.diagnostics);
-        }
-        Ok(XamlDocument {
+        self.diagnostics.finish().into_result(XamlDocument {
             source: self.file,
             root,
         })
     }
 
     pub(super) fn out_of_order(&mut self, span: Span, what: &str) -> Fatal {
-        self.fatal(Diagnostic::error(
+        self.diagnostics.fatal(Diagnostic::error(
             span,
             format!("malformed XML: {what} out of order"),
         ))
-    }
-
-    fn fatal(&mut self, diagnostic: Diagnostic) -> Fatal {
-        self.diagnostics
-            .truncate(self.limits.max_errors().saturating_sub(1));
-        self.diagnostics.push(diagnostic);
-        Fatal
     }
 
     fn span(&self, start: usize, end: usize) -> Span {
@@ -762,21 +752,6 @@ impl<'a> Builder<'a> {
     fn span_of(&self, text: StrSpan) -> Span {
         self.span(text.start(), text.end())
     }
-}
-
-/// Keeps the first errors and locates the summary at the last one kept, or the first for zero.
-fn capped_errors(mut errors: Diagnostics, max: usize) -> Diagnostics {
-    let span = errors
-        .iter()
-        .nth(max.saturating_sub(1))
-        .expect("the error cap was exceeded")
-        .span;
-    errors.truncate(max);
-    errors.push(Diagnostic::error(
-        span,
-        format!("too many errors; parsing stopped after {max}"),
-    ));
-    errors
 }
 
 /// A tag name as written: `prefix:local` or `local`.

@@ -627,6 +627,22 @@ fn exact_error_cap_keeps_every_error() {
     );
 }
 
+// A later error on the same tag cannot replace a summary or add a second one.
+#[test]
+fn the_first_error_location_survives_other_errors_on_the_same_tag() {
+    let source = r#"<R xmlns:xml="u"/>"#;
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.xaml", source);
+    let errors = parse_with(&sources, file, &Limits::default().with_max_errors(0)).unwrap_err();
+    assert_eq!(errors.len(), 1);
+    let summary = errors.iter().next().unwrap();
+    assert_eq!(summary.message, "too many errors; parsing stopped after 0");
+    assert_eq!(
+        &source[summary.span.start..summary.span.end],
+        r#"xmlns:xml="u""#
+    );
+}
+
 // A fatal limit occupies the last retained slot even when earlier diagnostics filled the cap.
 #[test]
 fn fatal_limit_at_error_cap_is_preserved() {
