@@ -48,6 +48,11 @@ pub struct Reload {
 /// file names, or two files do, and a view whose file fails to load, builds through its compiled
 /// `build`.
 ///
+/// Hot reload reads files with the default [`Limits`](crate::xaml::Limits), even if the
+/// compiler used higher limits. An over-limit file found during the initial scan leaves the
+/// view on its compiled `build`. If a load or a save exceeds a limit, `on_reload` receives the
+/// problem. A new view uses its compiled `build` and live views stay unchanged.
+///
 /// The watcher runs on a thread of its own and holds only paths; each burst of writes to a
 /// `.xaml` file, once 100 ms pass with no other, sends the file to the service, which wakes the UI
 /// thread when nothing sent waits there yet, and the file loads there through a
