@@ -128,6 +128,7 @@ impl ElementImpl for Grid {
                 tracks.rows.grow(child.cell.rows, desired.height);
             }
         }
+        tracks.rows.grow_spans();
         tracks.columns.resolve();
         for child in &children {
             if child.horizontal == Kind::Star && child.vertical != Kind::Star {

@@ -99,6 +99,7 @@ pub(super) struct Axis {
     tracks: Vec<Track>,
     available: f32,
     star_requirement: f32,
+    spans: Vec<Vec<(Span, f32)>>,
 }
 
 impl Axis {
@@ -115,6 +116,7 @@ impl Axis {
             tracks,
             available,
             star_requirement: 0.0,
+            spans: Vec::new(),
         }
     }
 
@@ -141,18 +143,47 @@ impl Axis {
             .fold(0.0, finite::add)
     }
 
-    /// Records the largest child in each single Auto track.
+    /// Grows single tracks immediately and groups longer spans by length in document order.
     pub(super) fn grow(&mut self, span: Span, desired: f32) {
-        if span.end == span.start + 1 {
+        let count = span.end - span.start;
+        if count == 1 {
             let track = &mut self.tracks[span.start];
             if track.kind == Kind::Auto {
                 track.minimum = track.minimum.max(desired);
+            }
+        } else {
+            if self.spans.len() < count {
+                self.spans.resize_with(count, Vec::new);
+            }
+            self.spans[count - 1].push((span, desired));
+        }
+    }
+
+    /// Splits each span's unmet demand equally over its Auto tracks, shortest spans first.
+    pub(super) fn grow_spans(&mut self) {
+        for (span, desired) in std::mem::take(&mut self.spans).into_iter().flatten() {
+            let tracks = &mut self.tracks[span.start..span.end];
+            let excess = desired - minimum(tracks);
+            if excess <= 0.0 {
+                continue;
+            }
+            let autos = tracks
+                .iter()
+                .filter(|track| track.kind == Kind::Auto)
+                .count();
+            if autos == 0 {
+                continue;
+            }
+            let share = excess / autos as f32;
+            for track in tracks.iter_mut().filter(|track| track.kind == Kind::Auto) {
+                track.minimum = finite::add(track.minimum, share);
             }
         }
     }
 
     /// Splits the length left after fixed and Auto tracks among the stars.
     pub(super) fn resolve(&mut self) {
+        self.grow_spans();
         if self.available.is_finite() {
             let extra = (self.available - minimum(&self.tracks)).max(0.0);
             for track in &mut self.tracks {

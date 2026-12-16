@@ -1,11 +1,11 @@
 use artic_controls::{ColumnDefinition, ColumnDefinitions, Grid, RowDefinition, RowDefinitions};
-use artic_core::property::PropertyVisitor;
+use artic_core::property::{Precedence, PropertyVisitor};
 use artic_core::tree::UiTree;
 use artic_core::{Object, RustExpr, ToRust};
 use artic_element::{AccessCx, ElementTypes};
 use artic_layout::geometry::{Rect, Size};
 use artic_layout::{ArrangeCx, GridLength, LayoutManager, Layoutable, MeasureCx};
-use artic_registry::{ContentInfo, TypeKind, UiType};
+use artic_registry::{ContentInfo, TypeKind, UiType, ValueError};
 use artic_render::{Color, Command};
 use artic_test::layout::{Fixed, Headless, Invariants, strategy};
 use pretty_assertions::assert_eq;
@@ -406,4 +406,103 @@ fn only_the_cycle_child_measures_twice() {
     assert_eq!(measured(cycle), 2);
     assert_eq!(measured(other), 1);
     assert_eq!(stats.measured, 4);
+}
+
+// A span grows both Auto tracks equally after their individual minimums are known.
+#[test]
+fn span_shares_excess_over_auto_columns() {
+    let mut layout = Headless::new();
+    let wide = layout.add("wide", Fixed::new(120.0, 10.0));
+    let a = layout.add("a", Fixed::new(50.0, 20.0));
+    let b = layout.add("b", Fixed::new(30.0, 20.0));
+    Grid::set_column_span(layout.tree(), wide, span(2));
+    Grid::set_column(layout.tree(), b, 1);
+    let root = layout.parent("grid", grid("Auto,Auto", "20"), &[wide, a, b]);
+    layout.run(root, WINDOW, 1.0);
+    layout.assert_desired(root, Size::new(120.0, 20.0));
+    layout.assert_rect(a, Rect::new(0.0, 0.0, 70.0, 20.0));
+    layout.assert_rect(b, Rect::new(70.0, 0.0, 50.0, 20.0));
+    layout.assert_rect(wide, Rect::new(0.0, 0.0, 120.0, 20.0));
+}
+
+// Fixed and finite star tracks never grow. An unbounded star acts like Auto.
+#[test]
+fn span_grows_only_auto_tracks() {
+    for (columns, available, desired, first, second) in [
+        ("40,*", 100.0, 100.0, 40.0, 60.0),
+        ("40,*", f32::INFINITY, 120.0, 40.0, 80.0),
+        ("*,Auto", 100.0, 120.0, 0.0, 120.0),
+        ("0*,Auto", f32::INFINITY, 120.0, 60.0, 60.0),
+    ] {
+        let mut layout = Headless::new();
+        let wide = layout.add("wide", Fixed::new(120.0, 10.0));
+        let marker = layout.add("second", Fixed::new(0.0, 0.0));
+        Grid::set_column_span(layout.tree(), wide, span(2));
+        Grid::set_column(layout.tree(), marker, 1);
+        let root = layout.parent("grid", grid(columns, "Auto"), &[wide, marker]);
+        layout.run(root, Size::new(available, 10.0), 1.0);
+        layout.assert_desired(root, Size::new(desired, 10.0));
+        layout.assert_rect(marker, Rect::new(first, 0.0, second, 10.0));
+    }
+}
+
+// Shorter spans grow first, then equal spans in document order, even in star columns.
+#[test]
+fn row_spans_grow_in_order() {
+    let mut layout = Headless::new();
+    let tall = layout.add("all", Fixed::new(10.0, 150.0));
+    let first = layout.add("first pair", Fixed::new(10.0, 60.0));
+    let next = layout.add("second pair", Fixed::new(10.0, 90.0));
+    let marker = layout.add("middle", Fixed::new(0.0, 0.0));
+    Grid::set_row_span(layout.tree(), tall, span(3));
+    Grid::set_row_span(layout.tree(), first, span(2));
+    Grid::set_row_span(layout.tree(), next, span(2));
+    Grid::set_row(layout.tree(), next, 1);
+    Grid::set_row(layout.tree(), marker, 1);
+    let root = layout.parent(
+        "grid",
+        grid("*", "Auto,Auto,Auto"),
+        &[tall, first, next, marker],
+    );
+    layout.run(root, WINDOW, 1.0);
+    layout.assert_desired(root, Size::new(10.0, 150.0));
+    layout.assert_rect(marker, Rect::new(0.0, 40.0, 400.0, 70.0));
+}
+
+// Both the start and the end stay in range even at the largest index or span.
+#[test]
+fn clamps_out_of_range_cells() {
+    for row in [9, usize::MAX] {
+        let mut layout = Headless::new();
+        let child = layout.add("child", Fixed::new(5.0, 12.0));
+        Grid::set_row(layout.tree(), child, row);
+        Grid::set_row_span(layout.tree(), child, span(2));
+        Grid::set_column(layout.tree(), child, 1);
+        Grid::set_column_span(layout.tree(), child, span(usize::MAX));
+        let root = layout.parent("grid", grid("10,20,30", "30,Auto"), &[child]);
+        layout.run(root, WINDOW, 1.0);
+        layout.assert_rect(child, Rect::new(10.0, 30.0, 50.0, 12.0));
+    }
+}
+
+// A written zero is a parse error and leaves the default span intact.
+#[test]
+fn zero_row_span_is_refused() {
+    let mut tree = UiTree::new();
+    let child = tree.alloc(Box::new(Grid::default()));
+    let access = Grid::TYPE_INFO
+        .attached_properties
+        .iter()
+        .find(|key| key.name == "RowSpan")
+        .and_then(|key| key.access)
+        .expect("RowSpan access");
+    let error = (access.set_text)(&mut tree, child, "0", Precedence::Local).expect_err("zero span");
+    assert_eq!(
+        error,
+        ValueError::Parse {
+            expected: "NonZeroUsize",
+            message: "0".parse::<NonZeroUsize>().expect_err("zero").to_string(),
+        }
+    );
+    assert_eq!(Grid::row_span(&tree, child), span(1));
 }
