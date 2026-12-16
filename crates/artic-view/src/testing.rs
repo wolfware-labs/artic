@@ -72,6 +72,15 @@ pub fn add_child(_tree: &mut UiTree, _parent: NodeId, _child: NodeId) -> Result<
     unreachable!("these tests never add a child")
 }
 
+/// Adds no children because these tests never build a tree.
+pub fn add_children(
+    _tree: &mut UiTree,
+    _parent: NodeId,
+    _children: &[NodeId],
+) -> Result<(), ValueError> {
+    unreachable!("these tests never add children")
+}
+
 /// A node type named `name` at `rust_path` with no content, properties, groups or events, which
 /// markup can create.
 pub const fn info(name: &'static str, rust_path: &'static str) -> TypeInfo {
@@ -119,6 +128,7 @@ pub static PANEL: TypeInfo = info("Panel", "test_ui::panel::Panel")
         takes: || None,
         text_wrapper: || None,
         add_child,
+        add_children,
     })
     .with_properties(&WIDTH)
     .with_groups(&LAYOUT)
@@ -149,6 +159,7 @@ pub static HOST: TypeInfo = info("Host", "test_ui::host::Host")
         takes: || None,
         text_wrapper: || None,
         add_child,
+        add_children,
     })
     .with_groups(&LAYOUT)
     .with_code_type_root(true);

@@ -201,9 +201,8 @@ fn descriptors(ident: &Ident, members: &Members, attached: &[Attached]) -> Token
     }
 }
 
-/// For a type whose content is a collection, `__content_field`, which reaches the field, and
-/// `__add_child`, which its `ContentInfo` calls to add a child to it. A value's collection must be
-/// a `ValueCollection`; `UiCollection::add_child` orders the checks.
+/// The collection field accessor and the operation for adding one child. A value's collection
+/// must be a `ValueCollection`. Both operations on its `ContentInfo` use the same accessor.
 fn content_functions(ident: &Ident, members: &Members, is_value: bool) -> Option<TokenStream> {
     let Some(Content::Collection {
         ident: field_ident,
@@ -261,6 +260,11 @@ fn content_info(members: &Members) -> TokenStream {
                 takes: <#ty as __artic::UiCollection>::takes,
                 text_wrapper: <#ty as __artic::UiCollection>::text_wrapper,
                 add_child: __add_child,
+                add_children: |tree, owner, children| {
+                    <#ty as __artic::UiCollection>::add_children(
+                        tree, owner, children, __content_field,
+                    )
+                },
             }))
         }
     };

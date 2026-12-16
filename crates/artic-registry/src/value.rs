@@ -5,6 +5,7 @@
 use crate::{TypeInfo, UiCollection, UiType, ValueError};
 use artic_core::Object;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 /// A UI type that is a value: immutable data a property holds, such as a brush, copied into each
@@ -58,6 +59,10 @@ impl<T: UiValue> FromUiObject for T {
 
 /// A collection of values, in the order they're written.
 impl<T: FromUiObject> UiCollection for Vec<T> {
+    fn takes() -> Option<&'static [&'static TypeInfo]> {
+        Some(T::objects())
+    }
+
     fn push_child(
         tree: &mut UiTree,
         owner: NodeId,
@@ -79,9 +84,12 @@ impl<T: FromUiObject> UiCollection for Vec<T> {
 }
 
 /// A shared collection of values, such as a gradient's stops, which a brush clones cheaply into
-/// each draw. Each value written makes a new slice one longer; a collection written in markup is
-/// short, and only a UI language's loader fills one this way.
+/// each draw. A loader fills the whole collection at once so it only builds one shared slice.
 impl<T: FromUiObject + Clone> UiCollection for Arc<[T]> {
+    fn takes() -> Option<&'static [&'static TypeInfo]> {
+        Some(T::objects())
+    }
+
     fn push_child(
         tree: &mut UiTree,
         owner: NodeId,
@@ -89,7 +97,7 @@ impl<T: FromUiObject + Clone> UiCollection for Arc<[T]> {
         field: for<'a> fn(&'a mut UiTree, NodeId) -> Option<&'a mut Self>,
     ) -> Result<(), ValueError> {
         push_value(tree, owner, child, field, |values, value| {
-            *values = values.iter().cloned().chain([value]).collect();
+            append(values, [value]);
         })
     }
 
@@ -102,6 +110,42 @@ impl<T: FromUiObject + Clone> UiCollection for Arc<[T]> {
     ) -> Result<(), ValueError> {
         Self::push_child(tree, owner, child, field)
     }
+
+    fn add_children(
+        tree: &mut UiTree,
+        owner: NodeId,
+        children: &[NodeId],
+        field: for<'a> fn(&'a mut UiTree, NodeId) -> Option<&'a mut Self>,
+    ) -> Result<(), ValueError> {
+        if children.is_empty() {
+            return Ok(());
+        }
+        check_batch(tree, owner, children)?;
+        let mut items = children.iter().map(|&id| T::from_object(tree, id));
+        let added = items.by_ref().collect::<Result<Vec<_>, _>>();
+        items.for_each(drop);
+        let added = added?;
+        let values = field(tree, owner).ok_or(ValueError::WrongNode)?;
+        append(values, added);
+        Ok(())
+    }
+}
+
+/// Copies only the existing values when extending a shared slice.
+fn append<T: Clone>(values: &mut Arc<[T]>, added: impl IntoIterator<Item = T>) {
+    *values = values.iter().cloned().chain(added).collect();
+}
+
+/// Every item must be safe to take, and taking one must leave every later id valid.
+fn check_batch(tree: &UiTree, owner: NodeId, children: &[NodeId]) -> Result<(), ValueError> {
+    let mut seen = HashSet::with_capacity(children.len());
+    for &child in children {
+        check_staged(tree, owner, child)?;
+        if !seen.insert(child) {
+            return Err(ValueError::NotStaged(child));
+        }
+    }
+    Ok(())
 }
 
 /// Refuses an `object` that isn't a staged value for `owner`: a stale id, the owner itself, or a

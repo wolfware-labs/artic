@@ -426,7 +426,7 @@ pub enum ContentInfo {
         /// The collection field.
         field: &'static str,
         /// What the builder method named after the field takes, or `None` for a collection of
-        /// values, which has no builder method, so only `add_child` fills it.
+        /// values, which has no builder method.
         method: Option<ContentMethod>,
         /// The types of child the collection takes, or `None` for any: `UiCollection::takes`.
         takes: fn() -> Option<&'static [&'static TypeInfo]>,
@@ -437,6 +437,8 @@ pub enum ContentInfo {
         /// an accessor to the field. See [`UiCollection`](crate::UiCollection) for what the
         /// callback may read and change.
         add_child: fn(&mut UiTree, NodeId, NodeId) -> Result<(), ValueError>,
+        /// Adds several children through the field's `UiCollection::add_children`.
+        add_children: fn(&mut UiTree, NodeId, &[NodeId]) -> Result<(), ValueError>,
     },
 }
 

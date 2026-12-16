@@ -6,7 +6,7 @@ use artic_registry::{
     TypeKind, Whitespace,
 };
 use artic_view::document::{Content, Element, Member, Problem};
-use artic_view::testing::{LABEL, TEXT, add_child, from_view, info, no_object, span};
+use artic_view::testing::{LABEL, TEXT, add_child, add_children, from_view, info, no_object, span};
 use artic_view::{CheckedView, Document};
 
 /// Checks a document and returns all its problems in source order.
@@ -24,6 +24,7 @@ pub static FRAME: TypeInfo =
         takes: || None,
         text_wrapper: || None,
         add_child,
+        add_children,
     });
 
 /// Its content sets `Text`; its whitespace is significant.
@@ -43,6 +44,7 @@ pub static PARAGRAPH: TypeInfo = info("Paragraph", "test_ui::Paragraph")
         takes: || None,
         text_wrapper: || Some(&CODE),
         add_child,
+        add_children,
     })
     .with_whitespace(Whitespace::Significant);
 
@@ -55,6 +57,7 @@ pub static SHELF: TypeInfo = info("Shelf", "test_ui::Shelf")
         takes: || None,
         text_wrapper: || Some(&IMAGE),
         add_child,
+        add_children,
     })
     .with_whitespace(Whitespace::Significant);
 
@@ -74,6 +77,7 @@ pub static PINBOARD: TypeInfo =
         takes: || None,
         text_wrapper: || Some(&DRAFT),
         add_child,
+        add_children,
     });
 
 static GALLERY_TAKES: [&TypeInfo; 1] = [&IMAGE];
@@ -86,6 +90,7 @@ pub static GALLERY: TypeInfo =
         takes: || Some(&GALLERY_TAKES),
         text_wrapper: || Some(&LABEL),
         add_child,
+        add_children,
     });
 
 static RACK_ATTACHED: [AttachedPropertyInfo; 2] = [
@@ -102,6 +107,7 @@ pub static RACK: TypeInfo = info("Rack", "test_ui::Rack")
         takes: || None,
         text_wrapper: || None,
         add_child,
+        add_children,
     })
     .with_attached_properties(&RACK_ATTACHED);
 
@@ -123,6 +129,7 @@ pub static BAG: TypeInfo = info("Bag", "test_ui::Bag")
         takes: || None,
         text_wrapper: || None,
         add_child,
+        add_children,
     })
     .with_code_type_root(true);
 
@@ -148,6 +155,7 @@ pub static STOPS: TypeInfo =
         takes: || None,
         text_wrapper: || None,
         add_child,
+        add_children,
     });
 
 /// An element at `at` in an undeclared namespace, a problem reported once per view.

@@ -567,6 +567,14 @@ const _: () = {
                     takes: <Children as __artic::UiCollection>::takes,
                     text_wrapper: <Children as __artic::UiCollection>::text_wrapper,
                     add_child: __add_child,
+                    add_children: |tree, owner, children| {
+                        <Children as __artic::UiCollection>::add_children(
+                            tree,
+                            owner,
+                            children,
+                            __content_field,
+                        )
+                    },
                 }),
                 __artic::group_content(
                     "layout",
