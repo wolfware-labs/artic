@@ -459,3 +459,21 @@ fn attached_properties_are_set_on_their_nodes() {
     assert_eq!(TextElement::font_size(&tree, view.root), 16.0);
     assert_eq!(view.top.get(&tree).format.font_size.get(), 16.0);
 }
+
+// The compiler writes optional fields and converts each brush to the collection's item type.
+#[test]
+fn palette_fields_and_brush_items_are_concrete() {
+    use artic::render::{Brush, Color};
+
+    let mut tree = UiTree::new();
+    let view = docking::build(&mut tree);
+    let palette = view.root.get(&tree).palette.get();
+    assert_eq!(palette.weight, Some(0.75));
+    assert_eq!(palette.tint, None);
+    assert_eq!(palette.accent, Some(Brush::from(Color::rgb(255, 0, 0))));
+    let [solid, radial] = &palette.items[..] else {
+        panic!("two brushes")
+    };
+    assert_eq!(*solid, Brush::from(Color::rgb(0, 0, 255)));
+    assert!(matches!(radial, Brush::Radial(brush) if brush.opacity == 0.5));
+}

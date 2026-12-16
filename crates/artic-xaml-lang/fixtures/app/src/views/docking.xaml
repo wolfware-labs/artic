@@ -1,6 +1,15 @@
 <!-- A dock whose children carry its attached Slot, in both forms, under an inherited font size. -->
 <Dock xmlns="https://fixture.example/docking" xmlns:ui="https://artic.rs/ui" xmlns:x="https://artic.rs/markup"
       ui:TextElement.FontSize="16">
+  <Dock.Palette>
+    <Palette Weight="0.75" Tint="{x:Null}">
+      <Palette.Accent>
+        <ui:SolidColorBrush Color="#FF0000"/>
+      </Palette.Accent>
+      <ui:SolidColorBrush Color="#0000FF"/>
+      <ui:RadialGradientBrush Opacity="0.5"/>
+    </Palette>
+  </Dock.Palette>
   <ui:TextBlock x:Name="top" Dock.Slot="1" Text="Top"/>
   <ui:TextBlock x:Name="rest" Text="Rest">
     <Dock.Slot>2</Dock.Slot>

@@ -258,6 +258,7 @@ fn content_info(members: &Members) -> TokenStream {
                 field: #name,
                 method: #method,
                 takes: <#ty as __artic::UiCollection>::takes,
+                convert_items: <#ty as __artic::UiCollection>::CONVERT_ITEMS,
                 text_wrapper: <#ty as __artic::UiCollection>::text_wrapper,
                 add_child: __add_child,
                 add_children: |tree, owner, children| {

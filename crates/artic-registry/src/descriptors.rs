@@ -283,6 +283,8 @@ pub struct PropertyInfo {
     pub inherits: bool,
     /// The staged object types the property takes. Empty for a text or node property.
     pub objects: fn() -> &'static [&'static TypeInfo],
+    /// Whether a concrete field needs an `Into` conversion for an object it accepts.
+    pub convert_object: bool,
     /// Parses text for the property and writes the Rust expression that builds the value, or
     /// returns why the text doesn't parse. For a `Property<Option<V>>` it writes a `V`, which is
     /// what the builder method takes. `Some` only when this crate's `literals` feature is on, which
@@ -308,6 +310,7 @@ impl PropertyInfo {
             affects: Affects::NONE,
             inherits: false,
             objects: || &[],
+            convert_object: false,
             literal: None,
             access: None,
         }
@@ -324,6 +327,13 @@ impl PropertyInfo {
     #[must_use]
     pub const fn with_objects(mut self, objects: fn() -> &'static [&'static TypeInfo]) -> Self {
         self.objects = objects;
+        self
+    }
+
+    /// The property, converting a staged member to its family in a concrete field.
+    #[must_use]
+    pub const fn with_object_conversion(mut self) -> Self {
+        self.convert_object = true;
         self
     }
 
@@ -430,6 +440,8 @@ pub enum ContentInfo {
         method: Option<ContentMethod>,
         /// The types of child the collection takes, or `None` for any: `UiCollection::takes`.
         takes: fn() -> Option<&'static [&'static TypeInfo]>,
+        /// Whether the concrete collection converts its items: `UiCollection::CONVERT_ITEMS`.
+        convert_items: bool,
         /// The type text written inside the collection becomes, or `None` when it takes no text:
         /// `UiCollection::text_wrapper`.
         text_wrapper: fn() -> Option<&'static TypeInfo>,

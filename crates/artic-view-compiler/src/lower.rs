@@ -4,7 +4,9 @@
 use crate::CratePaths;
 use artic_diagnostics::{Diagnostic, Diagnostics, Span};
 use artic_ident::{attached_setter, is_path_keyword};
-use artic_registry::{ContentInfo, ContentMethod, PropertyRef, RustExpr, TypeInfo, WriteLiteral};
+use artic_registry::{
+    ContentInfo, ContentMethod, PropertyInfo, RustExpr, TypeInfo, TypeKind, WriteLiteral,
+};
 use artic_view::document::{Text, TypeUse, Value};
 use artic_view::{
     CheckedAttached, CheckedContent, CheckedElement, CheckedName, CheckedValue, CheckedView,
@@ -18,7 +20,7 @@ use syn::{Expr, Ident, Path, PathSegment, Visibility, parse_quote};
 pub(crate) struct View {
     /// The path of `artic_core`'s tree module.
     pub tree: Path,
-    /// Every element, children before their parent, so element `i` is the local `__e{i}`.
+    /// Every node, children before their parent, so node `i` is the local `__e{i}`.
     pub elements: Vec<Element>,
     /// The root's index.
     pub root: usize,
@@ -125,11 +127,14 @@ pub(crate) fn lower(
         traits: BTreeMap::new(),
         diagnostics: Diagnostics::new(),
     };
-    let elements: Vec<Option<Element>> = view
-        .elements
-        .iter()
-        .map(|element| lower.element(view, element))
-        .collect();
+    let mut locals = Vec::with_capacity(view.elements.len());
+    let mut elements = Vec::new();
+    for element in &view.elements {
+        locals.push(elements.len());
+        if element.ty.info.kind != TypeKind::Value {
+            elements.push(lower.element(view, element, &locals));
+        }
+    }
     let tree = parse_path(
         &paths.module("artic_core::tree"),
         view.span,
@@ -169,7 +174,7 @@ pub(crate) fn lower(
     let names = view
         .names
         .iter()
-        .map(|name| field(name, code_type.is_some()))
+        .map(|name| field(name, code_type.is_some(), &locals))
         .collect();
     let elements: Option<Vec<Element>> = elements.into_iter().collect();
     let links: Option<Vec<Path>> = links.into_iter().collect();
@@ -181,7 +186,7 @@ pub(crate) fn lower(
         (Some(root), Some(tree), Some(elements), Some(links), Some(code_type)) => Some(View {
             tree,
             elements,
-            root,
+            root: locals[root],
             names,
             code_type,
             traits: lower.traits,
@@ -194,7 +199,7 @@ pub(crate) fn lower(
 
 /// The `View` field `name` gives: `pub(super)` by default in a view with a code type, so the
 /// field is visible to the code type's module, and `pub` by default in one without.
-fn field(name: &CheckedName, has_code_type: bool) -> Name {
+fn field(name: &CheckedName, has_code_type: bool, locals: &[usize]) -> Name {
     let visibility = match (name.visibility, has_code_type) {
         (Some(FieldVisibility::Public), _) | (None, false) => parse_quote!(pub),
         (Some(FieldVisibility::Crate), _) => parse_quote!(pub(crate)),
@@ -202,7 +207,7 @@ fn field(name: &CheckedName, has_code_type: bool) -> Name {
     };
     Name {
         field: syn::parse_str(&name.field).expect("a field name is an identifier"),
-        element: name.element,
+        element: locals[name.element],
         visibility,
     }
 }
@@ -259,13 +264,19 @@ fn root_content(
 
 /// The content call of `element`, a method named after its type's content field, or `None` when
 /// the content isn't a collection.
-fn content_call(element: &CheckedElement) -> Option<ContentCall> {
+fn content_call(element: &CheckedElement, locals: &[usize]) -> Option<ContentCall> {
     let Some(ContentInfo::Collection { field, .. }) = element.ty.info.content else {
         return None;
     };
     Some(ContentCall {
         method: field_ident(field),
-        children: element.content.clone(),
+        children: match &element.content {
+            CheckedContent::None => CheckedContent::None,
+            CheckedContent::Child(child) => CheckedContent::Child(locals[*child]),
+            CheckedContent::Children(children) => {
+                CheckedContent::Children(children.iter().map(|&i| locals[i]).collect())
+            }
+        },
     })
 }
 
@@ -300,26 +311,49 @@ struct Lower<'a> {
 
 impl Lower<'_> {
     /// Lowers one element, or `None` when its type's path isn't a Rust path.
-    fn element(&mut self, view: &CheckedView, element: &CheckedElement) -> Option<Element> {
+    fn element(
+        &mut self,
+        view: &CheckedView,
+        element: &CheckedElement,
+        locals: &[usize],
+    ) -> Option<Element> {
         let ty = self.type_path(&element.ty);
         let mut setters = Vec::new();
         let mut property_sets = Vec::new();
         for (property, value) in &element.properties {
-            match value {
-                CheckedValue::Object(index) => self.diagnostics.push(Diagnostic::error(
-                    view.elements[*index].ty.span,
-                    "the compiler cannot set an object yet",
-                )),
-                CheckedValue::Value(value) => match value {
-                    Value::Text(text) => {
-                        setters.extend(self.setter(element.ty.info, *property, text))
-                    }
-                    Value::Null { .. } => property_sets.push(PropertySet {
-                        group: property.group.map(field_ident),
-                        field: field_ident(property.info.field),
-                        value: parse_quote!(::core::option::Option::None),
-                    }),
-                },
+            let null = matches!(value, CheckedValue::Value(Value::Null { .. }));
+            if let Some(group) = property.group
+                && !null
+            {
+                let span = match value {
+                    CheckedValue::Object(index) => view.elements[*index].ty.span,
+                    CheckedValue::Value(value) => value.span(),
+                };
+                self.import_group(element.ty.info, group, span);
+            }
+            let Some(mut argument) = self.value(view, property.info, value) else {
+                continue;
+            };
+            let field = field_ident(property.info.field);
+            if null {
+                property_sets.push(PropertySet {
+                    group: property.group.map(field_ident),
+                    field,
+                    value: argument,
+                });
+            } else {
+                if let (CheckedValue::Object(_), Expr::Struct(literal)) = (value, &mut argument) {
+                    literal.attrs.push(parse_quote! {
+                        #[allow(
+                            clippy::needless_update,
+                            reason = "a value can have unregistered fields"
+                        )]
+                    });
+                }
+                setters.push(Setter {
+                    method: field,
+                    value: argument,
+                });
             }
         }
         let attached = element
@@ -332,7 +366,7 @@ impl Lower<'_> {
             span: element.ty.span,
             setters,
             property_sets,
-            content: content_call(element),
+            content: content_call(element, locals),
             attached,
         })
     }
@@ -347,21 +381,63 @@ impl Lower<'_> {
         parse_path(&text, ty.span, &mut self.diagnostics)
     }
 
-    /// The setter for `property` of `info`, set to `value`, or `None` after reporting a value that
-    /// can't be written.
-    fn setter(&mut self, info: &TypeInfo, property: PropertyRef, value: &Text) -> Option<Setter> {
-        if let Some(group) = property.group {
-            self.import_group(info, group, value.span);
+    /// A builder takes the bare expression. A plain field can require a conversion and an
+    /// optional wrapper.
+    fn value(
+        &mut self,
+        view: &CheckedView,
+        info: &PropertyInfo,
+        value: &CheckedValue,
+    ) -> Option<Expr> {
+        match value {
+            CheckedValue::Object(index) => self.object(view, *index),
+            CheckedValue::Value(value) => match value {
+                Value::Text(text) => self.literal(info.name, info.value_type, info.literal, text),
+                Value::Null { .. } => Some(parse_quote!(::core::option::Option::None)),
+            },
         }
-        let value = self.literal(
-            property.info.name,
-            property.info.value_type,
-            property.info.literal,
-            value,
-        )?;
-        let method =
-            syn::parse_str(property.info.field).expect("a registry field is an identifier");
-        Some(Setter { method, value })
+    }
+
+    /// Writes a struct literal in place of an element. Its collection takes an array in
+    /// document order. Only a concrete field or item type can be the target of `Into`.
+    fn object(&mut self, view: &CheckedView, index: usize) -> Option<Expr> {
+        let element = &view.elements[index];
+        let ty = self.type_path(&element.ty);
+        let mut fields: Vec<syn::FieldValue> = Vec::new();
+        for (property, value) in &element.properties {
+            let info = property.info;
+            let Some(mut expr) = self.value(view, info, value) else {
+                continue;
+            };
+            if info.convert_object && matches!(value, CheckedValue::Object(_)) {
+                expr = parse_quote!(#expr.into());
+            }
+            if info.nullable && !matches!(value, CheckedValue::Value(Value::Null { .. })) {
+                expr = parse_quote!(::core::option::Option::Some(#expr));
+            }
+            let field = field_ident(info.field);
+            fields.push(parse_quote!(#field: #expr));
+        }
+        if let CheckedContent::Children(children) = &element.content
+            && let Some(ContentInfo::Collection {
+                field,
+                convert_items,
+                ..
+            }) = element.ty.info.content
+        {
+            let field = field_ident(field);
+            let items = children.iter().filter_map(|&index| {
+                let item = self.object(view, index)?;
+                Some(if convert_items {
+                    parse_quote!(#item.into())
+                } else {
+                    item
+                })
+            });
+            fields.push(parse_quote!(#field: [#(#items),*].into()));
+        }
+        let ty = ty?;
+        Some(parse_quote!(#ty { #(#fields,)* ..::core::default::Default::default() }))
     }
 
     /// Records the methods trait of `info`'s group `field`, which its properties' setters call.
@@ -439,5 +515,224 @@ impl Lower<'_> {
             setter,
             value,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use artic_diagnostics::CappedDiagnostics;
+    use artic_view::document::{Document, Element as Input};
+    use artic_view::testing::*;
+    use quote::ToTokens;
+
+    static SOLID: TypeInfo = info("SolidColorBrush", "paint::SolidColorBrush")
+        .with_kind(TypeKind::Value)
+        .with_properties(&[PropertyInfo::new("Opacity", "opacity", "f32").with_literal(number)]);
+    static SOLIDS: &[&TypeInfo] = &[&SOLID];
+
+    /// A collection of either concrete brushes or family members.
+    const fn items(convert_items: bool) -> ContentInfo {
+        ContentInfo::Collection {
+            field: "items",
+            method: None,
+            takes: || Some(SOLIDS),
+            convert_items,
+            text_wrapper: || None,
+            add_child,
+            add_children,
+        }
+    }
+
+    static SET: TypeInfo = info("Set", "paint::Set")
+        .with_kind(TypeKind::Value)
+        .with_content(items(false));
+    static PALETTE: TypeInfo = info("Palette", "paint::Palette")
+        .with_kind(TypeKind::Value)
+        .with_properties(&[
+            PropertyInfo::new("Paint", "paint", "Option<Brush>")
+                .with_nullable()
+                .with_objects(|| SOLIDS)
+                .with_object_conversion(),
+            PropertyInfo::new("Weight", "weight", "Option<f32>")
+                .with_nullable()
+                .with_literal(number),
+        ])
+        .with_content(items(true));
+    static PALETTES: &[&TypeInfo] = &[&PALETTE];
+    static SETS: &[&TypeInfo] = &[&SET];
+    static OWNER: TypeInfo = info("Owner", "paint::Owner")
+        .with_properties(&[
+            PropertyInfo::new("Set", "set", "Set").with_objects(|| SETS),
+            PropertyInfo::new("Palette", "palette", "Palette").with_objects(|| PALETTES),
+        ])
+        .with_groups(&[artic_registry::PropertyGroupInfo {
+            field: "finish",
+            methods: "paint::FinishMethods",
+            properties: &[PropertyInfo::new("Paint", "paint", "Brush")
+                .with_objects(|| SOLIDS)
+                .with_object_conversion()],
+        }]);
+
+    /// Checks the input before lowering it, keeping every diagnostic.
+    fn checked(root: Input) -> (CheckedView, Diagnostics) {
+        let mut diagnostics = CappedDiagnostics::new(usize::MAX);
+        let view = artic_view::check(&Document { root }, &mut diagnostics);
+        (view, diagnostics.finish())
+    }
+
+    /// Lowers one property of a node and returns its only setter's argument.
+    fn argument(name: &str, values: Vec<Input>) -> Expr {
+        let property = property_elements(file(), name, 10, values);
+        let (view, errors) = checked(element(file(), &OWNER, 0, vec![property]));
+        assert!(!errors.has_errors(), "{errors}");
+        let (view, errors) = lower(&view, &CratePaths::new(), &[]);
+        assert!(!errors.has_errors(), "{errors}");
+        let view = view.unwrap();
+        assert_eq!(
+            view.traits.contains_key("::paint::FinishMethods"),
+            name == "Paint"
+        );
+        let [node] = &view.elements[..] else {
+            panic!("only the owner")
+        };
+        let [setter] = &node.setters[..] else {
+            panic!("one setter")
+        };
+        setter.value.clone()
+    }
+
+    /// A solid brush with one written field.
+    fn solid() -> Input {
+        element(
+            file(),
+            &SOLID,
+            20,
+            vec![property(file(), "Opacity", 22, "0.5")],
+        )
+    }
+
+    // The generic builder accepts a bare struct. An outer conversion would have no target.
+    #[test]
+    fn builder_takes_the_bare_value() {
+        let value = argument("Paint", vec![solid()]);
+        let Expr::Struct(value) = value else {
+            panic!("a bare struct literal")
+        };
+        assert_eq!(value.path.segments.last().unwrap().ident, "SolidColorBrush");
+        assert!(value.rest.is_some());
+        assert_eq!(
+            value.fields[0].member.to_token_stream().to_string(),
+            "opacity"
+        );
+    }
+
+    // A concrete collection field does have a target for the array conversion.
+    #[test]
+    fn collection_field_converts_the_array() {
+        let value = argument("Set", vec![solid()]);
+        let Expr::Struct(value) = value else {
+            panic!("a bare collection literal")
+        };
+        let field = &value.fields[0];
+        assert_eq!(field.member.to_token_stream().to_string(), "items");
+        let Expr::MethodCall(call) = &field.expr else {
+            panic!("an array conversion")
+        };
+        assert_eq!(call.method, "into");
+        let Expr::Array(array) = &*call.receiver else {
+            panic!("the collection's items")
+        };
+        assert!(matches!(array.elems[0], Expr::Struct(_)));
+    }
+
+    // Both a nested optional field and each item require conversion, even for one accepted type.
+    #[test]
+    fn family_conversions_have_concrete_targets() {
+        let brush = element(file(), &SOLID, 30, vec![]);
+        let palette = element(
+            file(),
+            &PALETTE,
+            20,
+            vec![
+                property_elements(file(), "Paint", 25, vec![brush.clone()]),
+                null(file(), None, "Weight", 40),
+                children(file(), 50, vec![brush]),
+            ],
+        );
+        let value = argument("Palette", vec![palette]);
+        let item = quote::quote! {
+            ::paint::SolidColorBrush { ..::core::default::Default::default() }.into()
+        };
+        let expected = quote::quote! {
+            #[allow(clippy::needless_update, reason = "a value can have unregistered fields")]
+            ::paint::Palette {
+                paint: ::core::option::Option::Some(#item),
+                weight: ::core::option::Option::None,
+                items: [#item].into(),
+                ..::core::default::Default::default()
+            }
+        };
+        assert_eq!(value.to_token_stream().to_string(), expected.to_string());
+    }
+
+    // The group path and literal are independent diagnostics, even when both are invalid.
+    #[test]
+    fn a_bad_literal_does_not_hide_the_group_path() {
+        let (view, _) = checked(element(
+            file(),
+            &PANEL,
+            0,
+            vec![property(file(), "Margin", 10, "wide")],
+        ));
+        let mut paths = CratePaths::new();
+        paths.path("test_ui", "not a path");
+        let (_, errors) = lower(&view, &paths, &[]);
+        assert!(reported(&errors).contains(&at("`wide` isn't a number", 11)));
+        assert!(
+            reported(&errors).contains(&at("`not a path::LayoutMethods` isn't a Rust path", 11))
+        );
+    }
+
+    // A bad item still leaves the next item to be checked at its own span.
+    #[test]
+    fn collection_reports_each_bad_literal() {
+        let items = [20, 30].map(|at| {
+            element(
+                file(),
+                &SOLID,
+                at,
+                vec![property(file(), "Opacity", at + 2, "bad")],
+            )
+        });
+        let property = property_elements(file(), "Set", 10, items.into());
+        let (view, _) = checked(element(file(), &OWNER, 0, vec![property]));
+        let (_, errors) = lower(&view, &CratePaths::new(), &[]);
+        assert_eq!(
+            reported(&errors),
+            [23, 33].map(|pos| at("`bad` isn't a number", pos))
+        );
+    }
+
+    // Optional text is written as the inner literal wrapped in Some.
+    #[test]
+    fn optional_field_wraps_a_literal() {
+        let palette = element(
+            file(),
+            &PALETTE,
+            20,
+            vec![property(file(), "Weight", 30, "2")],
+        );
+        let Expr::Struct(value) = argument("Palette", vec![palette]) else {
+            panic!("a bare palette")
+        };
+        let Expr::Call(call) = &value.fields[0].expr else {
+            panic!("an optional literal")
+        };
+        assert_eq!(
+            call.func.to_token_stream().to_string(),
+            ":: core :: option :: Option :: Some"
+        );
+        assert_eq!(call.args.len(), 1);
     }
 }

@@ -3,6 +3,12 @@
             Spacing="8" TextElement.FontSize="20">
   <Border Padding="4" ToolTip="{x:Null}">
     <Border.Margin>8,4</Border.Margin>
+    <Border.Background>
+      <LinearGradientBrush>
+        <GradientStop Color="#3B82F6"/>
+        <GradientStop Offset="1" Color="#FFFFFF"/>
+      </LinearGradientBrush>
+    </Border.Background>
     <TextBlock Text="Child"/>
   </Border>
   <TextBlock>

@@ -1,12 +1,35 @@
 //! A test-only owner for checking attached properties on children of an app-defined type.
 
+use artic_core::property::Property;
 use artic_element::Children;
 use artic_macros::UiType;
+use artic_render::Brush;
+
+/// The panel's optional accents and its ordered collection of brushes.
+#[derive(Debug, Clone, Default, PartialEq, UiType)]
+#[ui(value)]
+pub struct Palette {
+    /// A number written as text.
+    #[ui]
+    pub weight: Option<f32>,
+    /// An explicitly nullable brush.
+    #[ui]
+    pub tint: Option<Brush>,
+    /// A brush written as an object.
+    #[ui]
+    pub accent: Option<Brush>,
+    /// One item for each brush element in the collection.
+    #[ui(content)]
+    pub items: Vec<Brush>,
+}
 
 /// Holds children, each placed in the slot its attached `Dock.Slot` gives.
 #[derive(Debug, UiType)]
 #[ui(attached(name = "Slot", ty = usize, target = children))]
 pub struct Dock {
+    /// The panel's palette.
+    #[ui]
+    pub palette: Property<Palette>,
     /// The children.
     #[ui(content)]
     pub children: Children,

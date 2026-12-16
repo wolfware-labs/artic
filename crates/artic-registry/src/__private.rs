@@ -255,6 +255,9 @@ impl<V> PlainRoute<V> for AsObject where AsObject: Route<V> {}
 /// struct Gauge;
 /// ```
 pub trait ObjectRoute<V> {
+    /// Whether a concrete field needs an object conversion.
+    const CONVERT: bool = false;
+
     /// The object types the checker can accept as a value of this type.
     fn objects() -> &'static [&'static TypeInfo];
 
@@ -264,6 +267,8 @@ pub trait ObjectRoute<V> {
 }
 
 impl<V: FromUiObject> ObjectRoute<V> for TakesObject {
+    const CONVERT: bool = V::CONVERT;
+
     fn objects() -> &'static [&'static TypeInfo] {
         V::objects()
     }

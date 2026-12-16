@@ -1,0 +1,21 @@
+<!-- Three brush kinds in the default namespace. -->
+<StackPanel xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup">
+  <Border x:Name="solid">
+    <Border.Background>
+      <SolidColorBrush Color="#3B82F6"/>
+    </Border.Background>
+  </Border>
+  <Border x:Name="linear">
+    <Border.Background>
+      <LinearGradientBrush>
+        <GradientStop Offset="0.25" Color="#FF0000"/>
+        <GradientStop Offset="0.75" Color="#0000FF"/>
+      </LinearGradientBrush>
+    </Border.Background>
+  </Border>
+  <Border x:Name="radial">
+    <Border.Background>
+      <RadialGradientBrush Opacity="0.5"/>
+    </Border.Background>
+  </Border>
+</StackPanel>

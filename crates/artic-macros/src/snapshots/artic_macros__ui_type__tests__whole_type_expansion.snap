@@ -96,6 +96,9 @@ const _: () = {
             objects: <<f32 as __artic::Written>::FromObject as __artic::ObjectRoute<
                 f32,
             >>::objects,
+            convert_object: <<f32 as __artic::Written>::FromObject as __artic::ObjectRoute<
+                f32,
+            >>::CONVERT,
             literal: __artic::literal!(f32),
             access: __artic::access!(
                 &__artic::PropertyAccess {
@@ -142,6 +145,9 @@ const _: () = {
             objects: <<bool as __artic::Written>::FromObject as __artic::ObjectRoute<
                 bool,
             >>::objects,
+            convert_object: <<bool as __artic::Written>::FromObject as __artic::ObjectRoute<
+                bool,
+            >>::CONVERT,
             literal: __artic::literal!(bool),
             access: __artic::access!(
                 &__artic::PropertyAccess {
@@ -188,6 +194,9 @@ const _: () = {
             objects: <<i32 as __artic::Written>::FromObject as __artic::ObjectRoute<
                 i32,
             >>::objects,
+            convert_object: <<i32 as __artic::Written>::FromObject as __artic::ObjectRoute<
+                i32,
+            >>::CONVERT,
             literal: __artic::literal!(i32),
             access: __artic::access!(
                 &__artic::PropertyAccess {
@@ -234,6 +243,9 @@ const _: () = {
             objects: <<String as __artic::Written>::FromObject as __artic::ObjectRoute<
                 String,
             >>::objects,
+            convert_object: <<String as __artic::Written>::FromObject as __artic::ObjectRoute<
+                String,
+            >>::CONVERT,
             literal: __artic::literal!(String),
             access: __artic::access!(
                 &__artic::PropertyAccess {
@@ -565,6 +577,7 @@ const _: () = {
                         __artic::ContentMethod::Children,
                     ),
                     takes: <Children as __artic::UiCollection>::takes,
+                    convert_items: <Children as __artic::UiCollection>::CONVERT_ITEMS,
                     text_wrapper: <Children as __artic::UiCollection>::text_wrapper,
                     add_child: __add_child,
                     add_children: |tree, owner, children| {

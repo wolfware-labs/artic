@@ -96,6 +96,7 @@ const RESOLVES: &[&str] = &[
     "artic-xaml-lang/tests/fixtures/names.xaml",
     "artic-xaml-lang/tests/fixtures/stack_panel.xaml",
     "artic-xaml-lang/tests/fixtures/uniform_grid.xaml",
+    "artic-xaml-lang/tests/fixtures/values_objects.xaml",
     "artic-xaml-lang/tests/fixtures/wrap_panel.xaml",
 ];
 

@@ -641,9 +641,11 @@ dependencies = [
 name = "artic-xaml-compiler-fixture-docking"
 version = "0.1.0"
 dependencies = [
+ "artic-core",
  "artic-element",
  "artic-macros",
  "artic-registry",
+ "artic-render",
 ]
 
 [[package]]

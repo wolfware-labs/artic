@@ -23,6 +23,7 @@ const fn points(takes: fn() -> Option<&'static [&'static TypeInfo]>) -> TypeInfo
             field: "items",
             method: None,
             takes,
+            convert_items: false,
             text_wrapper: || None,
             add_child,
             add_children,

@@ -21,6 +21,10 @@ use artic_core::tree::{NodeId, UiTree};
     note = "to make this field a property, declare it as `Property<{Self}>`"
 )]
 pub trait UiCollection: Sized {
+    /// Whether a compiled view must convert each value object into the collection's item type.
+    /// Collections of nodes and collections of a concrete value use their items directly.
+    const CONVERT_ITEMS: bool = false;
+
     /// The types of child the collection takes, or `None` for any. A UI language reports a child of
     /// another type where it's written. A collection of nodes rejects it with
     /// [`ValueError::UnexpectedChild`] before changing anything. A value collection takes the

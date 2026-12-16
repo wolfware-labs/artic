@@ -288,6 +288,7 @@ pub use crate::__hot_reload as hot_reload;
 // these keep the crates `ARTIC_UI` names in every app that uses this module.
 use artic_controls as _;
 use artic_element as _;
+use artic_render as _;
 
 pub use artic_xaml::namespaces::ARTIC_UI;
 
@@ -295,7 +296,10 @@ pub use artic_xaml::namespaces::ARTIC_UI;
 #[must_use]
 pub fn namespaces() -> NamespaceMap {
     let mut map = NamespaceMap::new();
-    map.alias(ARTIC_UI, &["artic_element", "artic_controls"]);
+    map.alias(
+        ARTIC_UI,
+        &["artic_element", "artic_controls", "artic_render"],
+    );
     map
 }
 
@@ -322,6 +326,11 @@ mod tests {
                 .iter()
                 .any(|name| name == <artic_element::Surface as UiType>::TYPE_INFO.namespace())
         );
+        assert!(
+            crates.iter().any(
+                |name| name == <artic_render::SolidColorBrush as UiType>::TYPE_INFO.namespace()
+            )
+        );
     }
 
     // artic's URI stands for the crates that define its UI types, the same each time.
@@ -332,7 +341,7 @@ mod tests {
         assert_eq!(
             map.crates(ARTIC_UI)
                 .map(|crates| crates.iter().map(String::as_str).collect::<Vec<_>>()),
-            Some(vec!["artic_element", "artic_controls"])
+            Some(vec!["artic_element", "artic_controls", "artic_render"])
         );
         assert_eq!(namespaces(), map);
     }

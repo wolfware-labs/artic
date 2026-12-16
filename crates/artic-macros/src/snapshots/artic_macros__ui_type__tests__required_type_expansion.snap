@@ -26,6 +26,9 @@ const _: () = {
             objects: <<f32 as __artic::Written>::FromObject as __artic::ObjectRoute<
                 f32,
             >>::objects,
+            convert_object: <<f32 as __artic::Written>::FromObject as __artic::ObjectRoute<
+                f32,
+            >>::CONVERT,
             literal: __artic::literal!(f32),
             access: __artic::access!(
                 &__artic::PropertyAccess {

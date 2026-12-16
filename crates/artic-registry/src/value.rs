@@ -20,6 +20,11 @@ pub trait UiValue: UiType + Object + Clone {}
 /// Every [`UiValue`] takes itself. A family of values takes its members, as `Brush` takes each
 /// kind of brush through its `From` impls, so a markup element and Rust code convert the same way.
 pub trait FromUiObject: Sized {
+    /// Whether a compiled view must convert an object to this concrete type with `Into`.
+    /// A family converts each member, even when only one member is registered. A value that
+    /// takes itself uses the bare object.
+    const CONVERT: bool = true;
+
     /// The types [`from_object`](Self::from_object) accepts, for checking an element before
     /// staging it.
     #[must_use]
@@ -42,6 +47,8 @@ pub trait FromUiObject: Sized {
 pub const ANOTHER_OBJECT: &str = "an object of another type";
 
 impl<T: UiValue> FromUiObject for T {
+    const CONVERT: bool = false;
+
     fn objects() -> &'static [&'static TypeInfo] {
         const { &[T::TYPE_INFO] as &[_] }
     }
@@ -59,6 +66,8 @@ impl<T: UiValue> FromUiObject for T {
 
 /// A collection of values, in the order they're written.
 impl<T: FromUiObject> UiCollection for Vec<T> {
+    const CONVERT_ITEMS: bool = T::CONVERT;
+
     fn takes() -> Option<&'static [&'static TypeInfo]> {
         Some(T::objects())
     }
@@ -86,6 +95,8 @@ impl<T: FromUiObject> UiCollection for Vec<T> {
 /// A shared collection of values, such as a gradient's stops, which a brush clones cheaply into
 /// each draw. A loader fills the whole collection at once so it only builds one shared slice.
 impl<T: FromUiObject + Clone> UiCollection for Arc<[T]> {
+    const CONVERT_ITEMS: bool = T::CONVERT;
+
     fn takes() -> Option<&'static [&'static TypeInfo]> {
         Some(T::objects())
     }

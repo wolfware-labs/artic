@@ -14,6 +14,7 @@ struct Panel {
 #[test]
 fn background_takes_each_kind_of_brush() {
     let background = Panel::TYPE_INFO.property("Background").unwrap().info;
+    assert!(background.convert_object);
     assert_eq!(
         (background.objects)()
             .iter()

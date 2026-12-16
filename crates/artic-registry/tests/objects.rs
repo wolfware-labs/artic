@@ -1,7 +1,10 @@
 use artic_core::property::Property;
-use artic_core::tree::NodeId;
+use artic_core::tree::{NodeId, UiTree};
 use artic_macros::UiType;
-use artic_registry::{FromUiObject, PropertyInfo, UiType};
+use artic_registry::{
+    ContentInfo, FromUiObject, PropertyInfo, TypeInfo, UiCollection, UiType, ValueError,
+};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Default, UiType)]
 #[ui(value)]
@@ -50,4 +53,61 @@ fn a_hand_written_property_can_list_objects() {
     assert!((needle.objects)().is_empty());
     let needle = needle.with_objects(Needle::objects);
     assert_eq!((needle.objects)()[0].name, "Needle");
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Pointer(Needle);
+
+impl From<Needle> for Pointer {
+    fn from(needle: Needle) -> Self {
+        Pointer(needle)
+    }
+}
+
+impl FromUiObject for Pointer {
+    fn objects() -> &'static [&'static TypeInfo] {
+        Needle::objects()
+    }
+
+    fn from_object(tree: &mut UiTree, object: NodeId) -> Result<Self, ValueError> {
+        Needle::from_object(tree, object).map(Self::from)
+    }
+}
+
+#[derive(Debug, Clone, Default, UiType)]
+#[ui(value)]
+struct Pointers {
+    #[ui(content)]
+    items: Vec<Pointer>,
+}
+
+// A single accepted type can still be a member of a family.
+#[test]
+fn a_single_member_family_converts_its_items() {
+    let Some(ContentInfo::Collection {
+        takes,
+        convert_items,
+        ..
+    }) = Pointers::TYPE_INFO.content
+    else {
+        panic!("expected a collection")
+    };
+    let needle = Gauge::TYPE_INFO.property("Needle").unwrap().info;
+    assert!(std::ptr::eq(takes().unwrap()[0], (needle.objects)()[0]));
+    assert!(convert_items);
+    assert!(!needle.convert_object);
+    let collection = PropertyInfo::new("Pointer", "pointer", "Pointer")
+        .with_objects(Pointer::objects)
+        .with_object_conversion();
+    assert!(collection.convert_object);
+}
+
+// Both collection forms use the concrete item's route, including identity.
+#[test]
+fn shared_and_owned_items_use_the_same_conversion() {
+    fn conversions<T: FromUiObject + Clone>() -> [bool; 2] {
+        [Vec::<T>::CONVERT_ITEMS, Arc::<[T]>::CONVERT_ITEMS]
+    }
+    assert_eq!(conversions::<Needle>(), [false; 2]);
+    assert_eq!(conversions::<Pointer>(), [true; 2]);
 }
