@@ -6,6 +6,12 @@
 /// a deeper trusted file can raise the limit with [`Limits::with_max_depth`] and must allow
 /// enough stack for the resulting tree. These limits apply to the view's source text. Resource
 /// dictionaries and images referenced by a view will have their own limits when supported.
+///
+/// Each limit is inclusive. Setting one to [`usize::MAX`] removes that bound alone. A zero
+/// size or depth limit rules out every document. An attribute limit of zero permits a tag
+/// without attributes but rules out even namespace declarations. A namespace length of zero
+/// rules out every nonempty namespace declaration. Zero markup depth still allows plain text.
+/// A zero error limit accepts valid files and reports one diagnostic for a failed parse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     max_size: usize,
@@ -102,7 +108,7 @@ impl Limits {
     }
 
     /// Sets the maximum number of errors to keep after the file size check. At zero, valid
-    /// files parse normally and the first error produces a summary at its location.
+    /// files parse normally. A failure returns the fatal error or a summary at the first error.
     #[must_use]
     pub const fn with_max_errors(mut self, max: usize) -> Self {
         self.max_errors = max;

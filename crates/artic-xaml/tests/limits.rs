@@ -20,6 +20,62 @@ fn defaults_are_documented_values() {
     assert_eq!(limits.max_namespace_len(), 256);
 }
 
+// Each input limit rejects this view at zero and accepts it at the exact count and usize::MAX.
+#[test]
+fn zero_and_unlimited_limits() {
+    type Setter = fn(Limits, usize) -> Limits;
+    let source = r#"<R xmlns="urn:ui" A="{X}"/>"#;
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.xaml", source);
+    let defaults = Limits::default();
+    let size_error = format!(
+        "the file is {} bytes, more than the limit of 0",
+        source.len()
+    );
+    let cases: [(Setter, usize, &str); 5] = [
+        (Limits::with_max_size, source.len(), &size_error),
+        (
+            Limits::with_max_depth,
+            1,
+            "elements are nested more than 0 deep",
+        ),
+        (
+            Limits::with_max_attributes,
+            2,
+            "this element has more than 0 attributes",
+        ),
+        (
+            Limits::with_max_markup_depth,
+            1,
+            "markup extensions are nested more than 0 deep",
+        ),
+        (
+            Limits::with_max_namespace_len,
+            6,
+            "this namespace is 6 bytes, more than the limit of 0",
+        ),
+    ];
+    for (set, count, message) in cases {
+        let errors = parse_with(&sources, file, &set(defaults, 0)).expect_err(message);
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors.iter().next().unwrap().message, message);
+        for limit in [count, usize::MAX] {
+            parse_with(&sources, file, &set(defaults, limit)).expect("within the limit");
+        }
+    }
+
+    let bare = sources.add("bare.xaml", "<R/>");
+    let errors = parse_with(&sources, bare, &defaults.with_max_attributes(0))
+        .expect_err("the name still needs a namespace");
+    assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors.iter().next().unwrap().message,
+        "no default namespace is declared"
+    );
+    let plain = sources.add("plain.xaml", r#"<R xmlns="urn:ui" A="text"/>"#);
+    parse_with(&sources, plain, &defaults.with_max_markup_depth(0)).expect("no extensions");
+}
+
 // One byte over the default size returns one diagnostic at the start of the file.
 #[test]
 fn a_file_over_the_size_limit_is_refused() {
