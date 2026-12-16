@@ -1,5 +1,5 @@
-//! [`load`]: a view read and checked by [`check`], then built in a tree, element by element,
-//! children first.
+//! [`load`]: a view read and checked by [`check`], then built in a tree. The loader sets values
+//! from the leaves up and links children from the root down.
 
 use crate::{LoadedView, Names};
 use artic_core::error::Chain;
@@ -18,13 +18,12 @@ use artic_view::{
 /// a view without one. A mismatch comes back with the checker's problems in source order,
 /// before looking up the code type or building any node.
 ///
-/// The document is checked as the compiler checks it, then built: each element's node created by
-/// its type's descriptor, children before their parent, each property set from its text at
-/// `Precedence::Local`, each child added through its parent's content, then each attached
-/// property set. A view with a code type builds every element but the root, then the code type in
-/// the root's place: `registry` finds it by its Rust path, its descriptor's
-/// [`from_view`](TypeInfo::from_view) creates it from the named nodes, and the root's members are
-/// set on it, its children added through the code type's own content.
+/// After the same checks the compiler runs, the loader creates each node before its parent.
+/// It sets the node's properties and then its attached properties at `Precedence::Local`.
+/// For a view with a code type, `registry` finds the type by its Rust path. Its descriptor's
+/// [`from_view`](TypeInfo::from_view) creates the root from the named nodes.
+/// The loader then links each parent's children in document order, starting at the root and
+/// using the code type's own content when it replaces the root.
 ///
 /// # Errors
 ///
@@ -231,7 +230,7 @@ impl Checked<'_> {
             check_passed: true,
             diagnostics: Diagnostics::new(),
         };
-        build.members(&view, &view.elements[root], into, info, &[]);
+        build.values(&view.elements[root], into);
         assert!(
             !build.diagnostics.has_errors(),
             "the root's values were set on the fresh node of the same type"
@@ -271,7 +270,7 @@ impl Checked<'_> {
             let node = if code_type_root == Some(index) {
                 None
             } else {
-                build.element(&view, element, children(element))
+                build.element(element)
             };
             build.nodes.push(node);
         }
@@ -282,6 +281,7 @@ impl Checked<'_> {
             }
             built
         });
+        build.link_children(&view, code_type);
         let Build {
             tree,
             nodes,
@@ -440,17 +440,11 @@ struct Build<'a> {
 }
 
 impl Build<'_> {
-    /// Creates `element`'s node and sets its members, adding the view's elements `children`, or
-    /// `None` when markup can't create its type, which the checker reported.
-    fn element(
-        &mut self,
-        view: &CheckedView,
-        element: &CheckedElement,
-        children: &[usize],
-    ) -> Option<NodeId> {
+    /// Creates a node and sets its values, or returns `None` for a type markup can't create.
+    fn element(&mut self, element: &CheckedElement) -> Option<NodeId> {
         let new = element.ty.info.new?;
         let node = new(self.tree);
-        self.members(view, element, node, element.ty.info, children);
+        self.values(element, node);
         Some(node)
     }
 
@@ -462,7 +456,7 @@ impl Build<'_> {
         let Some(root) = view.root else {
             return;
         };
-        if let Some(stand_in) = self.element(view, &view.elements[root], &[]) {
+        if let Some(stand_in) = self.element(&view.elements[root]) {
             self.tree.free(stand_in);
         }
     }
@@ -490,8 +484,7 @@ impl Build<'_> {
         match from_view(self.tree, &lookup) {
             Ok(node) => {
                 self.nodes[root] = Some(node);
-                let element = &view.elements[root];
-                self.members(view, element, node, info, children(element));
+                self.values(&view.elements[root], node);
                 Some(info)
             }
             Err(errors) => {
@@ -510,21 +503,28 @@ impl Build<'_> {
         }
     }
 
-    /// Sets `element`'s properties on `node`, adds the view's elements `children` through the
-    /// content of `owner`, the type of `node`, then sets its attached properties.
-    fn members(
-        &mut self,
-        view: &CheckedView,
-        element: &CheckedElement,
-        node: NodeId,
-        owner: &'static TypeInfo,
-        children: &[usize],
-    ) {
+    /// The checker lists children before their parent. In reverse, every child is still a
+    /// leaf when linked, so its descendants do not need to inherit through the same link again.
+    fn link_children(&mut self, view: &CheckedView, code_type: Option<&'static TypeInfo>) {
+        for (index, element) in view.elements.iter().enumerate().rev() {
+            let Some(node) = self.nodes[index] else {
+                continue;
+            };
+            let owner = if view.root == Some(index) {
+                code_type.unwrap_or(element.ty.info)
+            } else {
+                element.ty.info
+            };
+            for &child in children(element) {
+                self.add_child(view, owner, node, child);
+            }
+        }
+    }
+
+    /// Sets the node's ordinary properties followed by its attached properties.
+    fn values(&mut self, element: &CheckedElement, node: NodeId) {
         for (property, value) in &element.properties {
             self.set_value(node, property.info.name, property.info.access, value);
-        }
-        for &child in children {
-            self.add_child(view, owner, node, child);
         }
         for attached in &element.attached {
             self.set_value(
