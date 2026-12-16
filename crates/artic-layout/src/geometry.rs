@@ -7,6 +7,7 @@ mod transform;
 
 use crate::finite;
 use artic_core::input::PhysicalPoint;
+pub(crate) use parse::values;
 pub use parse::{GeometryProblem, ParseGeometryError};
 pub use path::{FillRule, Path, PathBuilder, PathElement};
 pub use relative::{RelativePoint, RelativeScalar, Scaling};

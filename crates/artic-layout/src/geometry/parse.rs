@@ -378,7 +378,8 @@ fn read_numbers(text: &str, sign: Sign) -> Result<Vec<f32>, GeometryProblem> {
         .collect()
 }
 
-fn values(text: &str) -> Result<Vec<&str>, GeometryProblem> {
+/// Comma or whitespace separated values, with no empty segments.
+pub(crate) fn values(text: &str) -> Result<Vec<&str>, GeometryProblem> {
     let mut values = Vec::new();
     for segment in text.split(',') {
         let before = values.len();
