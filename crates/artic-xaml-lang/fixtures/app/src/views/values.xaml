@@ -1,0 +1,10 @@
+<!-- Nulls on group, attached and own properties alongside the four primitive literals. -->
+<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup"
+        ToolTip="{x:Null}" Width="{x:Null}" Desktop.Width="{x:Null}">
+  <Border.ZIndex><x:Int32>3</x:Int32></Border.ZIndex>
+  <Border.Opacity><x:Double>0.75</x:Double></Border.Opacity>
+  <Border.IsEnabled><x:Boolean>false</x:Boolean></Border.IsEnabled>
+  <TextBlock x:Name="label" LineHeight="{x:Null}">
+    <TextBlock.Text><x:String>Welcome</x:String></TextBlock.Text>
+  </TextBlock>
+</Border>
