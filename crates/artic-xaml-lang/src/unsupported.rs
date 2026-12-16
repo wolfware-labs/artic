@@ -18,11 +18,17 @@ pub(crate) fn markup_element(ty: &TypeRef) -> Diagnostic {
 
 /// A value provider written as an element.
 pub(crate) fn provider_as_element(ty: &TypeRef) -> Diagnostic {
+    let arguments = match ty.markup_type() {
+        Some(MarkupType::Null) => "",
+        _ => " …",
+    };
     Diagnostic::error(
         ty.span,
         format!("`{ty}` is a value provider, not an element"),
     )
-    .with_help(format!("write it as an attribute value: `{{{ty} …}}`"))
+    .with_help(format!(
+        "write it as an attribute value: `{{{ty}{arguments}}}`"
+    ))
 }
 
 /// `x:Key`, which only a resource dictionary gives meaning to.
