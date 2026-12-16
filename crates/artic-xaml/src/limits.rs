@@ -1,21 +1,28 @@
-/// Limits for reading a XAML file. The defaults allow 1 MiB of text, 64 nested elements,
-/// 256 attributes per element, 32 nested markup extensions, 256 bytes per namespace and 100
-/// errors. These bounds leave room above the sizes of the bundled views. The element limit
-/// accounts for the stack each level needs to load, lay out and draw a view on a 512 KiB
-/// thread in a debug build. A view added below other nodes adds to their depth. A caller with
-/// a deeper trusted file can raise the limit with [`Limits::with_max_depth`] and must allow
-/// enough stack for the resulting tree. These limits apply to the view's source text. Resource
+/// Seven limits for reading a XAML file. The defaults allow 1 MiB of text, 4,096 elements,
+/// 64 levels of nesting, 256 attributes per element, 32 nested markup extensions, 256 bytes
+/// per decoded namespace and 100 errors.
+///
+/// Each XML start tag counts once, including the root and property elements. Markup extensions
+/// will count when they can build nodes. Wrapping text adds at most `k + 1` nodes for a parent
+/// with `k` direct XML child elements. A document with `n` elements therefore adds at most
+/// `2n - 1` text wrappers.
+///
+/// The depth limit accounts for the stack each level needs to load, lay out and draw a view
+/// on a 512 KiB thread in a debug build. A view added below other nodes adds to their depth.
+/// For a deeper trusted file, raise the limit with [`Limits::with_max_depth`] and allow enough
+/// stack for the resulting tree. These limits apply to the view's source text. Resource
 /// dictionaries and images referenced by a view will have their own limits when supported.
 ///
 /// Each limit is inclusive. Setting one to [`usize::MAX`] removes that bound alone. A zero
-/// size or depth limit rules out every document. An attribute limit of zero permits a tag
-/// without attributes but rules out even namespace declarations. A namespace length of zero
+/// size, depth or element limit rules out every document. An attribute limit of zero permits
+/// a tag without attributes but rules out even namespace declarations. A namespace length of zero
 /// rules out every nonempty namespace declaration. Zero markup depth still allows plain text.
 /// A zero error limit accepts valid files and reports one diagnostic for a failed parse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     max_size: usize,
     max_depth: usize,
+    max_elements: usize,
     max_attributes: usize,
     max_markup_depth: usize,
     max_errors: usize,
@@ -27,6 +34,7 @@ impl Default for Limits {
         Self {
             max_size: 1_048_576,
             max_depth: 64,
+            max_elements: 4_096,
             max_attributes: 256,
             max_markup_depth: 32,
             max_errors: 100,
@@ -59,6 +67,19 @@ impl Limits {
     #[must_use]
     pub const fn with_max_depth(mut self, max: usize) -> Self {
         self.max_depth = max;
+        self
+    }
+
+    /// The maximum number of XML elements in a file, including the root and property elements.
+    #[must_use]
+    pub const fn max_elements(&self) -> usize {
+        self.max_elements
+    }
+
+    /// Sets the maximum number of XML elements in a file. Zero refuses the root.
+    #[must_use]
+    pub const fn with_max_elements(mut self, max: usize) -> Self {
+        self.max_elements = max;
         self
     }
 

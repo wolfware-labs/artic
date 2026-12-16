@@ -209,7 +209,7 @@ fn refusal_cases(group: &mut BenchmarkGroup<'_, WallTime>) {
         plain.len()
     );
     let space_error = "`xml:space` must be `default` or `preserve`";
-    let cases: [(&str, &str, Limits, &[&str]); 5] = [
+    let cases: [(&str, &str, Limits, &[&str]); 6] = [
         (
             "refused/too_large",
             plain,
@@ -221,6 +221,12 @@ fn refusal_cases(group: &mut BenchmarkGroup<'_, WallTime>) {
             r#"<Border xmlns="https://artic.rs/ui"><Border/></Border>"#,
             defaults.with_max_depth(1),
             &["elements are nested more than 1 deep"],
+        ),
+        (
+            "refused/too_many_elements",
+            STACK_PANEL,
+            defaults.with_max_elements(4),
+            &["this file has more than 4 elements"],
         ),
         (
             "refused/too_many_attributes",
@@ -273,21 +279,27 @@ fn boundary_cases(group: &mut BenchmarkGroup<'_, WallTime>, loader: &Loader) {
             "</Border>".repeat(depth - 2)
         ),
     );
-    let mut tree = UiTree::new();
-    loader
-        .load(&mut tree, &sources, nested)
-        .expect("supported depth");
-    assert_eq!(tree.len(), depth);
-    group.bench_function("at_depth_limit", |b| {
-        b.iter_batched(
-            UiTree::new,
-            |mut tree| {
-                loader.load(&mut tree, &sources, black_box(nested)).unwrap();
-                tree
-            },
-            BatchSize::SmallInput,
-        );
-    });
+    let panel = sources.add("panel.xaml", STACK_PANEL);
+    let limits = Limits::default().with_max_elements(5);
+    let capped = Loader::new(namespaces()).unwrap().with_limits(limits);
+    for (name, file, loader, count) in [
+        ("at_depth_limit", nested, loader, depth),
+        ("at_element_limit", panel, &capped, limits.max_elements()),
+    ] {
+        let mut tree = UiTree::new();
+        loader.load(&mut tree, &sources, file).expect(name);
+        assert_eq!(tree.len(), count, "{name}");
+        group.bench_function(name, |b| {
+            b.iter_batched(
+                UiTree::new,
+                |mut tree| {
+                    loader.load(&mut tree, &sources, black_box(file)).unwrap();
+                    tree
+                },
+                BatchSize::SmallInput,
+            );
+        });
+    }
 
     let space = " ".repeat(140);
     let long = sources.add(

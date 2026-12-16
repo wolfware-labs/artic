@@ -80,11 +80,11 @@ pub fn compile_dir(
 /// and keeps that registry for every load. [`Loader::load`] refuses a view with an `x:Class`.
 /// Use [`Loader::load_as`] to name the one code type that this load can build.
 ///
-/// The default [`Limits`] allow 1 MiB of source text, 64 nested elements (including the root),
-/// 256 attributes per element (including namespace declarations), 32 nested markup extensions,
-/// and 256 UTF-8 bytes per decoded namespace URI (including any `using:` prefix).
-/// By default, each failed load shows up to 100 diagnostics and one note counting any
-/// additional problems. Set different bounds with [`Loader::with_limits`].
+/// The default [`Limits`] allow 1 MiB of source text, 4,096 elements (including the root and
+/// property elements), 64 levels of nesting, 256 attributes per element (including namespace
+/// declarations), 32 nested markup extensions and 256 UTF-8 bytes per decoded namespace URI
+/// (including any `using:` prefix). A failed load shows up to 100 diagnostics before a summary.
+/// Set different bounds with [`Loader::with_limits`].
 ///
 /// [`SourceMap`] already holds the text when the loader checks its size. When reading an
 /// untrusted file, read at most `max_size + 1` bytes, for example with [`std::io::Read::take`],

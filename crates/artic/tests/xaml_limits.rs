@@ -72,6 +72,35 @@ fn a_view_one_level_deeper_is_refused() {
     assert!(tree.is_empty());
 }
 
+// Loading at the element limit and refusing the next sibling leave no nodes after disposal.
+#[test]
+fn the_element_limit_applies_to_each_load() {
+    let limits = Limits::default().with_max_elements(4);
+    let max = limits.max_elements();
+    let loader = Loader::new(namespaces()).unwrap().with_limits(limits);
+    let mut sources = SourceMap::new();
+    let mut tree = UiTree::new();
+    for count in [max, max + 1, max] {
+        let children = "<Border/>".repeat(count - 1);
+        let source = format!(r#"<StackPanel xmlns="https://artic.rs/ui">{children}</StackPanel>"#);
+        let file = sources.add("view.xaml", source);
+        let result = loader.load(&mut tree, &sources, file);
+        if count == max {
+            let view = result.expect("exactly the configured count");
+            assert_eq!(tree.len(), count);
+            tree.free(view.root);
+        } else {
+            let errors = result.expect_err("one extra element");
+            assert_eq!(errors.len(), 1);
+            assert_eq!(
+                errors.iter().next().unwrap().message,
+                format!("this file has more than {max} elements")
+            );
+        }
+        assert!(tree.is_empty());
+    }
+}
+
 // The default loader refuses an oversized namespace before building a node.
 #[test]
 fn a_namespace_of_257_bytes_is_refused_by_default() {

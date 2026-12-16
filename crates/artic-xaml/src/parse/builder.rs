@@ -75,6 +75,8 @@ pub(super) struct Builder<'a> {
     limits: Limits,
     diagnostics: Diagnostics,
     stack: Vec<Open>,
+    /// Start tags accepted so far, including property elements and elements already closed.
+    elements: usize,
     scopes: Scopes<'a>,
     root: Option<XamlNode>,
     start_tag: Option<StartTag<'a>>,
@@ -91,6 +93,7 @@ impl<'a> Builder<'a> {
             limits,
             diagnostics: Diagnostics::new(),
             stack: Vec::new(),
+            elements: 0,
             scopes: Scopes::default(),
             root: None,
             start_tag: None,
@@ -277,6 +280,14 @@ impl<'a> Builder<'a> {
                 )),
             ));
         }
+        let max = self.limits.max_elements();
+        if self.elements >= max {
+            return Err(self.fatal(
+                Diagnostic::error(tag_span, format!("this file has more than {max} elements"))
+                    .with_help("a caller that trusts the file raises `Limits::max_elements`"),
+            ));
+        }
+        self.elements += 1;
         let type_prefix = (!prefix.as_str().is_empty()).then(|| prefix.as_str().to_owned());
         let mut space = self.stack.last().map_or(Space::Default, |open| open.space);
         let kind = if let Some((owner, name)) = local.as_str().split_once('.') {

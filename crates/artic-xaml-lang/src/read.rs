@@ -15,7 +15,8 @@ use artic_xaml::infoset::{
 use artic_xaml::namespaces::NamespaceMap;
 
 /// XAML as a [`Language`]: reads `.xaml` files, finding types through the URIs `namespaces`
-/// declares or a `using:` module.
+/// declares or a `using:` module. Each file uses the default [`Limits`], including 4,096
+/// elements, unless the caller uses [`Xaml::with_limits`].
 #[derive(Debug, Clone)]
 pub struct Xaml {
     namespaces: NamespaceMap,
