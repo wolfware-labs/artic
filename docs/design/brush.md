@@ -73,7 +73,15 @@ pub struct GradientStop { pub offset: f32, pub color: Color }
 | Two radii | A radial gradient fills a box that isn't square as an ellipse, as in Avalonia |
 | Out-of-range values are clamped when drawn, not rejected | A brush built in code or animated can pass through odd values; drawing never fails |
 
-The structs are value types of the [value objects](value-objects.md) design: each derives `UiType` with `#[ui(value)]`, so a UI language writes `<SolidColorBrush Color="#3B82F6"/>` or a gradient with its stops as elements, and `Brush` takes each from its staged object through the `From` impls above. A staged gradient's `stops` grow by one slice for each `GradientStop` written inside it. The public fields and constructors stay as they are.
+Each brush struct derives `UiType` with `#[ui(value)]`. A property element can hold
+`<SolidColorBrush Color="#3B82F6"/>` or a gradient with its stops as elements. The default
+UI namespace includes all three brushes and `GradientStop`.
+
+`Brush::objects` lists the three accepted types. The loader converts each staged brush
+through the same `From` implementations as Rust code. For a gradient it stages the stops in
+written order and calls `add_children` once to build a shared slice. A compiled view passes
+the [brush literal](value-objects.md#compiled-output) to the builder and converts the array
+of stops to `Arc<[GradientStop]>`.
 
 ## 3. Relative units
 
@@ -106,7 +114,8 @@ A renderer maps the `Paint` to its own paint without checking anything. `artic-v
 
 ## 5. What waits
 
-A compiled view writes a brush element once the view compiler emits value objects (#438); the runtime loader takes them already (#57). A gradient spread mode (pad, reflect, repeat) and a gradient origin apart from the center are additive and wait for a need.
+A gradient spread mode (pad, reflect, repeat) and a gradient origin apart from the center
+can be added when needed.
 
 ## 6. Testing
 

@@ -305,7 +305,9 @@ pub fn build(tree: &mut UiTree) -> Handle<LoginView> {
 - Elements are emitted in post-order: each child is built before the element that holds it.
 - `Accent` isn't used in the example. A use such as `Background="{StaticResource Accent}"` would emit `.background(resource_accent())`.
 - How a code-behind method becomes a click handler belongs to the code-behind design (§9); the comment marks that spot.
-- `TextBox` and `Button` aren't built yet, and the compiler writes a value such as `SolidColorBrush` with its own constructor once it emits value objects (#438). The example shows the shape the compiler emits once they exist.
+- The example anticipates `TextBox`, `Button` and resource support. For an inline brush the
+  compiler already passes a [struct literal](value-objects.md#compiled-output) directly to
+  `.background(…)`. The setter's `impl Into<Brush>` handles the conversion.
 
 ## Changes to other issues and to the spec
 

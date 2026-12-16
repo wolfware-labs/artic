@@ -44,7 +44,7 @@ pub struct TypeInfo {
 
 A single `fn` pointer type can't return a `Brush` for one entry and a `RowDefinition` for another, so a value constructor that returns the value is impossible without erasing its type. Instead, `new` **stages** a value: it allocates the value struct in the tree with its defaults, the loader sets its members through the usual thunks, and the target property then moves it out (below). The tree serves as a typed construction site; only what happens after construction depends on the kind.
 
-A value type uses the same derive with a `value` flag. Its fields are plain, not `Property`:
+A value type uses the same derive with a `value` flag. Its fields hold plain values.
 
 ```rust,ignore
 #[derive(Debug, Clone, PartialEq, UiType)]
@@ -61,39 +61,74 @@ pub struct SolidColorBrush {
 | `TypeInfo.kind` is `TypeKind::Value` | Both back ends can tell nodes from values |
 | `Event<A>` fields are a compile error | Values aren't in the tree, so they raise no events |
 | A `NodeId` field, optional or not, is a compile error | A value taken out of the tree would leave the node there with no owner, and each copy would point at it. The derive refuses a field written `NodeId`; an alias fails the field's check, since a plain field's routes (`PlainRoute`) are text and objects, not a child |
-| A content collection of values is allowed | `LinearGradientBrush` holds its `GradientStop`s; each child is a staged value moved in by `add_child`. `Vec<T>` keeps them in order; `Arc<[T]>`, which a brush clones cheaply into each draw, grows by one for each |
+| A content collection of values is allowed | `LinearGradientBrush` holds its `GradientStop`s in order. The loader fills a `Vec<T>` or `Arc<[T]>` with one call to `add_children`. |
 | The type must be `Clone` and implement `Default` itself | Each use gets its own copy; `new` stages the default |
 | It implements `UiValue` and gets no builder methods | `UiValue` is how a value takes itself (below); the type keeps its own constructors, such as `SolidColorBrush::new(color)` |
 
+A type that accepts both text and elements can use `#[ui(value, text)]` with `FromStr` and
+`ToRust`. Grid's definition lists use this form. A text assignment parses the list, while the
+element form builds the same value from individual definitions. A value declared with just
+`#[ui(value)]` accepts its object form.
+
 ## From a staged object to the property's type
 
-A property's value type may be a family rather than the element's type: #35 plans `Brush` as an enum with a variant per brush, while `<SolidColorBrush>` maps 1:1 to the struct `SolidColorBrush` (§3 rule 1). The **target type** decides what it accepts:
+A property can hold a family of values. For example, `Border.Background` holds an optional
+`Brush`, and each brush element names a concrete struct. The target type declares which
+objects it accepts and how to take them from the tree.
 
 ```rust,ignore
-// artic-registry
-/// A property value type that can be taken from a staged object.
 pub trait FromUiObject: Sized {
-    /// Takes the staged object `object` out of the tree as `Self`.
+    const CONVERT: bool = true;
+    fn objects() -> &'static [&'static TypeInfo];
     fn from_object(tree: &mut UiTree, object: NodeId) -> Result<Self, ValueError>;
 }
-
-/// Every value takes itself: take the staged object out of the tree and check it is a `T`.
-impl<T: UiValue> FromUiObject for T { /* … */ }
-
-// In #35's crate: a family accepts its members, written in terms of its `From` impls.
-impl FromUiObject for Brush {
-    fn from_object(tree: &mut UiTree, object: NodeId) -> Result<Brush, ValueError> {
-        // a SolidColorBrush becomes Brush::from(solid), a LinearGradientBrush Brush::from(linear),
-        // anything else ValueError::WrongType
-    }
-}
 ```
+
+The blanket implementation for `T: UiValue` lists only `T::TYPE_INFO` and sets `CONVERT` to
+`false`. A family such as `Brush` lists its members and keeps `CONVERT` true even if it accepts
+only one type. It implements `From` for each member so code can use the same conversions.
 
 The blanket impl and a family's impl don't conflict: only the crate that owns `Brush` could make it a `UiValue`, so Rust's coherence rules accept both. Both check the object's type with `downcast` on `dyn Object` in `artic-core`, which gives back an object of another type unchanged, so `Brush` tries its kinds in turn and no `Box<dyn Any>` leaves the tree. A `UiValue` is an `Object` for that reason: its object is staged as a node.
 
 Only values take themselves. Taking an object out of the tree (`UiTree::take`) disposes its properties, as freeing it does, so a node type's object would come out with dead `Property` fields; a value's fields are plain data, and lose nothing. A property whose value type is a node type refuses an object with `WrongType`, as it refuses text.
 
 The [loader values](loader-values.md) thunk `set_object` for `Property<V>` or `Property<Option<V>>` is then `V::from_object(tree, object)?` followed by `set_at(level, value)`. The derive can't know at macro time whether `V` implements `FromUiObject`, so `set_object` is generated for every property and converts through the route the value type's `Written::FromObject` names: `TakesObject` calls `from_object`, and `RefusesObject` takes the object out of the tree and returns `ValueError::WrongType { expected, found: "an object" }`. `#[derive(UiType)]` writes `TakesObject` for a `#[ui(value)]` type and `RefusesObject` otherwise; `Brush` implements it by hand with `TakesObject`. A type that implements `UiType` by hand implements `Written` too: for a node type, `artic_core::node_type_value!(T)` writes `AsObject` with `RefusesObject`; a hand-written value type, taken through `FromUiObject`, writes `AsObject` with `TakesObject` out. Each property a derive declares with an object type checks at compile time that the type's `TypeInfo::kind` fits its route (`Value` with `TakesObject`, `Node` with `RefusesObject`), so a value type written with `node_type_value!` fails to compile at that property instead of refusing every staged value at run time. `PropertyAccess.set_object` is therefore always present, not an `Option` (the loader values design is updated accordingly).
+
+## Checking a property element
+
+`PropertyInfo::objects` is a function that returns the types a property accepts. The derive
+uses `ObjectRoute::objects` and `ObjectRoute::CONVERT` for plain fields and properties,
+including the inner type of an `Option`. Hand-written descriptors use `with_objects` to list
+accepted types. The list is available even without runtime setters or literal writers.
+
+For one or more elements in an ordinary property member, the checker applies these rules in
+order.
+
+1. An empty list of accepted types rules out every element. The error points at the first one.
+2. A single element of an accepted value type supplies the property directly.
+3. If the property accepts exactly one type, and that type is a constructible value with a
+   collection as its content and no builder method, the checker can supply the collection
+   implicitly. Every item must be a value that the collection's `takes` accepts. The checker
+   inserts the collection around the items in their written order. This lets
+   `<Grid.RowDefinitions>` hold individual `RowDefinition` elements.
+4. Otherwise the first unacceptable element gets an error. A second direct object where the
+   property takes only one value also points back to the first.
+
+A value's own collection follows the same item rule. Write `GradientStop` elements inside
+`LinearGradientBrush`. Writing a separate `LinearGradientBrush.Stops` property element gives
+an error at that member. The checker also rejects nonblank text in a value collection, elements
+on an attached property and attached properties on a value. A value cannot serve as a view's
+root or as a child node.
+
+The reader and checker reject all six XAML directives on a value at the attribute.
+
+| Directive | Reason |
+| --- | --- |
+| `x:Name` | Only a node can provide a handle. |
+| `x:Key` | Resource keys require dictionary support (#111). |
+| `x:Class` | A value has no code type. |
+| `x:FieldModifier` | A value has no named field in the view. |
+| `x:Uid`, `x:DataType` | These apply to elements of the tree. |
 
 ## Loader steps
 
@@ -107,26 +142,50 @@ For `<Border.Background><SolidColorBrush Color="#3B82F6"/></Border.Background>`:
 
 `set_object` always takes the staging node out of the tree, on success and on error, so no value is left there. It refuses, with `ValueError::NotStaged` and the tree untouched, an object that isn't a staged value: a stale id, the owner itself, or a node linked in either tree. A staged value is a detached leaf, so taking it out frees nothing else.
 
+For a collection, the loader stages the items and calls `ContentInfo::Collection`'s
+`add_children` once. The default `UiCollection::add_children` calls `add_child` in order and
+stops at the first error. A `Vec<T>` uses that default. An `Arc<[T]>` first checks that each
+id is distinct and staged. It takes the items into a vector and builds one shared slice, copying
+any previous items only once. On failure the loader frees the remaining staged nodes.
+
+When a reload keeps the root, `build_into` builds the fresh view first. A failure leaves the
+kept node unchanged. After success, each object property on the kept root gets a newly staged
+value because the first write consumed the previous one.
+
 ## Compiled output
 
-The compiled path knows every type at build time, so it stages nothing and never calls `FromUiObject`. A value type gets no builder methods: it keeps its own constructors and `Default`, so the compiler (#438) builds a value from its default with its fields set, or writes it whole with `ToRust`, and converts it with `Into`:
+The compiler writes a struct literal where the builder expects the value. Unwritten fields
+come from `Default`. The builder accepts `impl Into<Brush>`, so the argument stays a
+`SolidColorBrush`. An outer `.into()` would leave its target ambiguous (E0283).
 
 ```rust,ignore
-border.background.set(Some(
-    ::artic::render::SolidColorBrush {
-        // parsed at build time and written by `ToRust` (#49)
+::artic::controls::Border::new()
+    .background(::artic::render::SolidColorBrush {
         color: ::artic::render::Color::rgb(0x3B, 0x82, 0xF6),
         ..::core::default::Default::default()
-    }
-    .into(),               // SolidColorBrush → Brush through `From`
-));
+    })
+    .build(tree)
 ```
 
-Because a family's `FromUiObject` is written in terms of its `From` impls, the two paths can't convert differently.
+A plain field has a concrete type. The compiler wraps a supplied optional field in `Some`
+and writes `None` for an explicit null. It converts a nested family member with `.into()`
+when `PropertyInfo::convert_object` is true. A hand-written descriptor can request that
+conversion with `with_object_conversion()`.
+
+For a collection the compiler writes `items: [first, second].into()` to construct the
+`Vec<T>` or `Arc<[T]>`. The descriptor's `convert_items` comes from
+`UiCollection::CONVERT_ITEMS`. If true, each member converts before the array does. An
+ordinary gradient uses its `GradientStop` literals directly.
+
+A descriptor can omit fields that still need defaults. The compiler keeps the struct update
+and allows `clippy::needless_update` only on the generated object expression passed to the
+builder. This also covers the case where markup supplies every field.
 
 ## Resources
 
-For `<SolidColorBrush x:Key="Accent" Color="#3B82F6"/>` used as `Background="{StaticResource Accent}"`:
+The following resource examples describe the planned dictionary and lookup behavior (#111
+and #112). They use a brush keyed by `Accent` and a reference
+`Background="{StaticResource Accent}"`.
 
 | Path | Storage | At each use |
 | --- | --- | --- |
@@ -146,7 +205,9 @@ A node written as a resource (`<Button x:Key="…"/>`) is built anew at each use
 
 ## `x:Name` on values
 
-`x:Name` on a value is an error in both paths: a `Handle<T>` (§9) points at a node, and a value has none once it is moved into its property. Both report ``x:Name names an element; `SolidColorBrush` is a value`` at the attribute's span. `x:Key` remains the way to refer to a value.
+Both paths report ``x:Name names an element; `SolidColorBrush` is a value`` at the attribute.
+A `Handle<T>` (§9) points at a node. The brush lives in the property after the write, so
+there is no node to name.
 
 ## Walkthrough: the §4 brush resource
 
