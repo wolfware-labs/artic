@@ -2,7 +2,9 @@ use super::*;
 use crate::infoset::{Directive, Member, MemberKey, TypeRef, XamlNamespace, XamlNode};
 use artic_diagnostics::Span;
 use pretty_assertions::assert_eq;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
+use xmlparser::{Token, Tokenizer};
 
 /// Parses `text`, panicking on errors, and returns the root node.
 fn root(text: &str) -> XamlNode {
@@ -419,6 +421,102 @@ fn out_of_order_diagnostic_keeps_the_token_kind_and_span() {
         .map(|diagnostic| (diagnostic.message.as_str(), diagnostic.span))
         .collect();
     assert_eq!(errors, [("malformed XML: an attribute out of order", span)]);
+}
+
+/// Gives a new builder the tokens of `source` at `order`, a sequence the tokenizer never produces,
+/// and returns the first error's message and the source text it points at. Only the last token may
+/// be refused.
+fn refused_token<'a>(source: &'a str, order: &[usize]) -> (String, &'a str) {
+    let tokens: Vec<Token> = Tokenizer::from(source)
+        .map(|token| token.expect("a token"))
+        .collect();
+    let mut sources = SourceMap::new();
+    let file = sources.add("test.xaml", "");
+    let mut builder = Builder::new(file, sources.get(file), Limits::default());
+    let (&last, earlier) = order.split_last().expect("at least one token");
+    for &index in earlier {
+        assert!(builder.token(tokens[index]).is_ok(), "token {index}");
+    }
+
+    let refused = catch_unwind(AssertUnwindSafe(|| builder.token(tokens[last]).is_err()));
+
+    assert!(refused.expect("the builder doesn't panic"), "token {last}");
+    let diagnostics = builder.run().expect_err("a recorded error");
+    let error = diagnostics.iter().next().expect("one error");
+    (
+        error.message.clone(),
+        &source[error.span.start..error.span.end],
+    )
+}
+
+// An attribute outside a start tag is reported at the attribute.
+#[test]
+fn an_attribute_without_a_start_tag_is_reported() {
+    let (message, at) = refused_token(r#"<R A="1"/>"#, &[1]);
+
+    assert_eq!(message, "malformed XML: an attribute out of order");
+    assert_eq!(at, r#"A="1""#);
+}
+
+// The end of a start tag that never started is reported at that end.
+#[test]
+fn a_terminator_without_a_start_tag_is_reported() {
+    let (message, at) = refused_token("<R/>", &[1]);
+
+    assert_eq!(
+        message,
+        "malformed XML: a start-tag terminator out of order"
+    );
+    assert_eq!(at, "/>");
+}
+
+// An end tag with no open element is reported at the end tag.
+#[test]
+fn an_end_tag_without_an_open_element_is_reported() {
+    let (message, at) = refused_token("<R></R>", &[2]);
+
+    assert_eq!(message, "malformed XML: an end tag out of order");
+    assert_eq!(at, "</R>");
+}
+
+// Closing with no open element is reported; no token alone gets this far, so this calls `close`.
+#[test]
+fn closing_without_an_open_element_is_reported() {
+    let source = "<R/>";
+    let Some(Ok(Token::ElementEnd { span: end, .. })) = Tokenizer::from(source).nth(1) else {
+        panic!("an element end");
+    };
+    let mut sources = SourceMap::new();
+    let file = sources.add("test.xaml", "");
+    let mut builder = Builder::new(file, sources.get(file), Limits::default());
+
+    let refused = catch_unwind(AssertUnwindSafe(|| builder.close(end).is_err()));
+
+    assert!(refused.expect("the builder doesn't panic"));
+    let diagnostics = builder.run().expect_err("a recorded error");
+    let error = diagnostics.iter().next().expect("one error");
+    assert_eq!(error.message, "malformed XML: an end tag out of order");
+    assert_eq!(&source[error.span.start..error.span.end], "/>");
+}
+
+// Text outside every element is reported at the text.
+#[test]
+fn text_without_an_open_element_is_reported() {
+    let (message, at) = refused_token("<R>words</R>", &[2]);
+
+    assert_eq!(message, "malformed XML: text out of order");
+    assert_eq!(at, "words");
+}
+
+// A property element left inside another, its parent closed early, is reported where it closes.
+#[test]
+fn a_property_element_closing_into_a_property_element_is_reported() {
+    let source = r#"<R xmlns="urn:ui"><R.X><A><A.Y></A><e/>"#;
+
+    let (message, at) = refused_token(source, &[0, 1, 2, 3, 4, 5, 6, 7, 9, 11]);
+
+    assert_eq!(message, "malformed XML: a property element out of order");
+    assert_eq!(at, "/>");
 }
 
 // Text after a complete root produces one error about the extra content.

@@ -154,7 +154,7 @@ impl<'a> Builder<'a> {
 
     /// Handles one token. A fatal error stops parsing: the document's structure can't be trusted
     /// after it.
-    fn token(&mut self, token: Token<'a>) -> Result<(), Fatal> {
+    pub(super) fn token(&mut self, token: Token<'a>) -> Result<(), Fatal> {
         match token {
             Token::ElementStart {
                 prefix,
@@ -580,7 +580,7 @@ impl<'a> Builder<'a> {
     }
 
     /// Closes the innermost open element and hands it to its parent.
-    fn close(&mut self, end: StrSpan) -> Result<(), Fatal> {
+    pub(super) fn close(&mut self, end: StrSpan) -> Result<(), Fatal> {
         self.flush_text();
         let Some(open) = self.stack.pop() else {
             return Err(self.out_of_order(self.span_of(end), "an end tag"));
