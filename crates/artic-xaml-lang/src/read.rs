@@ -1,13 +1,16 @@
 //! The XAML front end: reading a file into a [`Document`], each type looked up and each member
 //! as written.
 
+use crate::primitive;
 use crate::resolve::resolve;
 use crate::unsupported;
 use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap};
 use artic_registry::Registry;
 use artic_view::Language;
 use artic_view::document::{Content, Document, Element, Member, Problem, Text, TypeUse, Value};
-use artic_xaml::infoset::{Directive, Member as XamlMember, MemberKey, TypeRef, XamlNode};
+use artic_xaml::infoset::{
+    Directive, MarkupType, Member as XamlMember, MemberKey, TypeRef, XamlNode,
+};
 use artic_xaml::namespaces::NamespaceMap;
 
 /// XAML as a [`Language`]: reads `.xaml` files, finding types through the URIs `namespaces`
@@ -103,18 +106,18 @@ impl Reader<'_> {
             unreachable!("only object elements are read as elements")
         };
         let resolved = resolve(ty, self.registry, self.namespaces, self.app_crate);
-        let members = members
-            .iter()
-            .filter_map(|member| self.member(member, ty, &resolved))
-            .collect();
+        let mut read = Vec::with_capacity(members.len());
+        for member in members {
+            self.member(member, ty, &resolved, &mut read);
+        }
         Element {
             ty: resolved,
             span: *span,
-            members,
+            members: read,
         }
     }
 
-    /// Reads one member of an element written as `written` and resolved to `ty`, or `None` for a
+    /// Reads one member of an element written as `written` and resolved to `ty`, skipping a
     /// directive the document doesn't hold yet: `x:DataType` (#94) and `x:Uid` (#168). A dotted
     /// member is the element's own when its owner is the element's type, compared as resolved, or
     /// as written when either isn't found.
@@ -123,8 +126,9 @@ impl Reader<'_> {
         member: &XamlMember,
         written: &TypeRef,
         ty: &Result<TypeUse, Problem>,
-    ) -> Option<Member> {
-        match &member.key {
+        read: &mut Vec<Member>,
+    ) {
+        let found = match &member.key {
             MemberKey::Property(name) => Some(property(name, member)),
             MemberKey::Attached { owner, name } => {
                 let resolved = resolve(owner, self.registry, self.namespaces, self.app_crate);
@@ -161,14 +165,30 @@ impl Reader<'_> {
             MemberKey::Directive(Directive::DataType | Directive::Uid) => None,
             MemberKey::Content | MemberKey::Items => Some(Member::Content {
                 span: member.span,
-                nodes: member.value.iter().map(|node| self.content(node)).collect(),
+                nodes: member
+                    .value
+                    .iter()
+                    .filter_map(|node| self.content(node, read))
+                    .collect(),
             }),
-        }
+        };
+        read.extend(found);
     }
 
-    /// Reads one node written inside an element.
-    fn content(&self, node: &XamlNode) -> Content {
-        match node {
+    /// Reads one content node, recording a misplaced primitive directly on its parent.
+    fn content(&self, node: &XamlNode, read: &mut Vec<Member>) -> Option<Content> {
+        if let Some((ty, _, members)) = primitive::object(node) {
+            read.push(Member::Unsupported(primitive::misplaced(ty).into()));
+            for member in members {
+                if member.key == MemberKey::Directive(Directive::Key) {
+                    read.push(Member::Unsupported(
+                        unsupported::resource_key(member.span).into(),
+                    ));
+                }
+            }
+            return None;
+        }
+        Some(match node {
             XamlNode::Value {
                 text, raw, trimmed, ..
             } => Content::Text {
@@ -180,13 +200,31 @@ impl Reader<'_> {
             XamlNode::MarkupExtension { ty, span, .. } => {
                 Content::Unsupported(unsupported::markup_extension(ty, *span).into())
             }
-        }
+        })
     }
 }
 
-/// The text a property member holds, or the problem with its first node that isn't text. The
+/// The value a property member holds, or the problem with its first node that isn't text. The
 /// span is the only node's, or the member's for several nodes or none.
 fn value(member: &XamlMember) -> Result<Value, Problem> {
+    if let [
+        XamlNode::MarkupExtension {
+            ty,
+            positional,
+            named,
+            span,
+        },
+    ] = member.value.as_slice()
+        && ty.markup_type() == Some(MarkupType::Null)
+    {
+        if positional.is_empty() && named.is_empty() {
+            return Ok(Value::Null { span: *span });
+        }
+        return Err(Diagnostic::error(*span, format!("`{ty}` takes no arguments")).into());
+    }
+    if let Some(literal) = primitive::literal(&member.value) {
+        return literal.map(Value::Text);
+    }
     let mut text = String::new();
     for node in &member.value {
         match node {

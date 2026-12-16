@@ -6,7 +6,7 @@ mod common;
 use artic_core::property::Property;
 use artic_macros::UiType;
 use artic_xaml_lang::Xaml;
-use common::{TEST_UI, compile, compile_as, compile_with};
+use common::{TEST_UI, compile, compile_as, compile_with, messages};
 
 /// A test type sharing `Border`'s name, so a URI standing for both crates finds two.
 #[derive(Debug, UiType)]
@@ -161,12 +161,23 @@ fn test_crate_type_resolves() {
     assert!(rust.contains("::elements::Border::new()"), "{rust}");
 }
 
-// An `x:` primitive written as an element comes with #62.
+// A primitive at the root or in element content reports its required property-element position.
 #[test]
-fn primitive_element_reports_error() {
-    let errors = compile(r#"<x:String xmlns:x="https://artic.rs/markup">a</x:String>"#)
-        .expect_err("a primitive");
-    assert!(errors.contains("XAML primitives come with #62"), "{errors}");
+fn a_primitive_outside_a_property_reports_its_required_position() {
+    for source in [
+        r#"<x:Int32 xmlns:x="https://artic.rs/markup">3</x:Int32>"#,
+        r#"<StackPanel xmlns="https://artic.rs/ui"
+             xmlns:x="https://artic.rs/markup"><x:Int32>3</x:Int32></StackPanel>"#,
+        r#"<Run xmlns="https://artic.rs/ui"
+             xmlns:x="https://artic.rs/markup"><x:Int32>3</x:Int32></Run>"#,
+    ] {
+        let errors = compile(source).expect_err("a misplaced primitive");
+        assert_eq!(
+            messages(&errors),
+            ["`x:Int32` is a value: write it as a property's value"]
+        );
+        assert!(errors.contains("property element"), "{errors}");
+    }
 }
 
 // An `x:` value provider can't be an element either.
