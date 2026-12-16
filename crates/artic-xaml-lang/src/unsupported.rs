@@ -1,6 +1,6 @@
 //! The XAML constructs a later issue adds, each reported with that issue.
 
-use crate::primitive;
+use crate::primitive::{self, Primitive};
 use artic_diagnostics::{Diagnostic, Span};
 use artic_xaml::infoset::{MarkupType, TypeRef};
 
@@ -36,20 +36,16 @@ pub(crate) fn markup_extension(ty: &TypeRef, span: Span) -> Diagnostic {
     let comes_with =
         |issue: &str| Diagnostic::error(span, format!("`{{{ty}}}` comes with {issue}"));
     match ty.markup_type() {
-        Some(markup) if markup.is_markup_extension() => comes_with("#62"),
-        Some(kind) => {
-            let example = match kind {
-                MarkupType::String => "text",
-                MarkupType::Int32 => "3",
-                MarkupType::Double => "1.5",
-                MarkupType::Boolean => "true",
-                _ => unreachable!("value providers have their own message"),
-            };
-            Diagnostic::error(
-                span,
-                format!("a primitive is written as an element, `<{ty}>{example}</{ty}>`"),
-            )
-        }
+        Some(kind) => match Primitive::of(kind) {
+            None => comes_with("#62"),
+            Some(primitive) => {
+                let example = primitive.example();
+                Diagnostic::error(
+                    span,
+                    format!("a primitive is written as an element, `<{ty}>{example}</{ty}>`"),
+                )
+            }
+        },
         None => match ty.name.as_str() {
             "StaticResource" => comes_with("#112"),
             "Binding" => comes_with("#94"),
