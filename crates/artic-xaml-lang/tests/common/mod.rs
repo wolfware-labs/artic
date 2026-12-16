@@ -11,6 +11,14 @@ use artic_diagnostics::SourceMap;
 use artic_registry::{Registry, UiCollection, ValueError};
 use artic_xaml_lang::Xaml;
 
+/// Reads each complete error message from a rendered diagnostic.
+pub fn messages(errors: &str) -> Vec<&str> {
+    errors
+        .lines()
+        .filter_map(|line| line.split_once(": error: ").map(|(_, message)| message))
+        .collect()
+}
+
 /// A URI standing for the test crate, whose own `#[derive(UiType)]` types it names.
 pub const TEST_UI: &str = "https://test.example/ui";
 

@@ -8,7 +8,7 @@ use artic_core::event::Event;
 use artic_core::property::Property;
 use artic_macros::UiType;
 use artic_registry::{RustExpr, ToRust};
-use common::{TEST_UI, compile, joined};
+use common::{TEST_UI, compile, joined, messages};
 use std::str::FromStr;
 
 /// What a test event passes its handlers.
@@ -161,17 +161,215 @@ fn markup_extensions_report_their_issue() {
             "{TemplateBinding Padding}",
             "`{TemplateBinding}` comes with #85",
         ),
-        ("{x:Null}", "`{x:Null}` comes with #62"),
         ("{x:Static a::B}", "`{x:Static}` comes with #62"),
         ("{x:Type Border}", "`{x:Type}` comes with #62"),
         ("{Localize Hello}", "unknown value provider `Localize`"),
-        ("{x:String a}", "XAML primitives come with #62"),
     ] {
         let xaml = format!(
             r#"<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup" Padding="{value}"/>"#
         );
         let errors = compile(&xaml).expect_err(value);
         assert!(errors.contains(message), "{value}: {errors}");
+    }
+}
+
+/// The namespaces for a border with primitives or null values.
+const NAMESPACES: &str = r#"xmlns="https://artic.rs/ui" xmlns:m="https://artic.rs/markup""#;
+
+/// A border whose property element holds `content`.
+fn primitive_property(property: &str, content: &str) -> String {
+    let owner = if property.contains('.') {
+        property.to_owned()
+    } else {
+        format!("Border.{property}")
+    };
+    format!(r#"<Border {NAMESPACES}><{owner}>{content}</{owner}></Border>"#)
+}
+
+// Each primitive checks its own spelling and then supplies the same text as an attribute.
+#[test]
+fn primitives_supply_attribute_text_to_ordinary_and_attached_properties() {
+    for (property, content, text) in [
+        ("ToolTip", "<m:String/>", ""),
+        ("ToolTip", "<m:String></m:String>", ""),
+        (
+            "ToolTip",
+            r#"<m:String xml:space="preserve">  a  b  </m:String>"#,
+            "  a  b  ",
+        ),
+        (
+            "ToolTip",
+            "<m:String><![CDATA[a < b]]></m:String>",
+            "a &lt; b",
+        ),
+        ("ToolTip", "<m:Boolean>true</m:Boolean>", "true"),
+        ("ZIndex", "  <m:Int32>3</m:Int32>  ", "3"),
+        ("Width", "<m:Int32>3</m:Int32>", "3"),
+        ("Desktop.Width", "<m:Int32>7</m:Int32>", "7"),
+        ("Opacity", "<m:Double>1.5</m:Double>", "1.5"),
+        ("Opacity", "<m:Double>NaN</m:Double>", "NaN"),
+        ("Opacity", "<m:Double>inf</m:Double>", "inf"),
+        ("Opacity", "<m:Double>1e40</m:Double>", "1e40"),
+        ("IsEnabled", "<m:Boolean>false</m:Boolean>", "false"),
+    ] {
+        let attribute = format!(r#"<Border {NAMESPACES} {property}="{text}"/>"#);
+        let expected = compile(&attribute).expect("valid attribute text");
+        assert_eq!(
+            compile(&primitive_property(property, content)),
+            Ok(expected),
+            "{content}"
+        );
+    }
+}
+
+// A primitive with invalid text reports its own parser's message and names the primitive.
+#[test]
+fn invalid_primitive_literals_report_their_typed_conversion_error() {
+    for (ty, text, message) in [
+        (
+            "Int32",
+            "3.5",
+            "3.5".parse::<i32>().unwrap_err().to_string(),
+        ),
+        (
+            "Int32",
+            "99999999999",
+            "99999999999".parse::<i32>().unwrap_err().to_string(),
+        ),
+        ("Int32", " ", "".parse::<i32>().unwrap_err().to_string()),
+        (
+            "Boolean",
+            "True",
+            "True".parse::<bool>().unwrap_err().to_string(),
+        ),
+        (
+            "Double",
+            "many",
+            "many".parse::<f64>().unwrap_err().to_string(),
+        ),
+    ] {
+        let content = format!("<m:{ty}>{text}</m:{ty}>");
+        let errors = compile(&primitive_property("ToolTip", &content)).expect_err("a bad literal");
+        assert_eq!(messages(&errors), [message.as_str()]);
+        assert!(
+            errors
+                .lines()
+                .any(|line| line.ends_with(&format!("for `m:{ty}`"))),
+            "{errors}"
+        );
+    }
+}
+
+// A property can still refuse text that the primitive accepts, at the primitive's text.
+#[test]
+fn a_property_refusal_points_at_the_primitives_text() {
+    let source = primitive_property("Visibility", "<m:Double>8</m:Double>");
+    let errors = compile(&source).expect_err("8 is not a visibility");
+    let attribute = compile(r#"<Border xmlns="https://artic.rs/ui" Visibility="8"/>"#).unwrap_err();
+    assert_eq!(messages(&errors), messages(&attribute));
+    let column = source.find(">8<").unwrap() + 2;
+    assert!(
+        errors.starts_with(&format!("view.xaml:1:{column}: error:")),
+        "{errors}"
+    );
+    assert!(
+        errors
+            .lines()
+            .any(|line| line.ends_with("for `Visibility`")),
+        "{errors}"
+    );
+}
+
+// A primitive must be the whole property value and contain only literal text.
+#[test]
+fn mixed_primitives_and_nonliteral_primitive_contents_are_refused() {
+    for (content, message) in [
+        (
+            "<m:Int32>1</m:Int32><m:Int32>2</m:Int32>",
+            "`m:Int32` is a value: write it as a property's value",
+        ),
+        (
+            "x<m:Int32>1</m:Int32>",
+            "`m:Int32` is a value: write it as a property's value",
+        ),
+        (
+            "<m:Int32>1</m:Int32>x",
+            "`m:Int32` is a value: write it as a property's value",
+        ),
+        (
+            "<Border/><m:Int32>1</m:Int32>",
+            "`m:Int32` is a value: write it as a property's value",
+        ),
+        (
+            "<m:String><Border/></m:String>",
+            "`m:String` takes only literal text",
+        ),
+        (
+            "<m:String><m:Int32>8</m:Int32></m:String>",
+            "`m:Int32` is a value: write it as a property's value",
+        ),
+        (
+            "<m:String><m:Null/></m:String>",
+            "`m:String` takes only literal text",
+        ),
+        (
+            r#"<m:String Width="8">hello</m:String>"#,
+            "`m:String` takes only literal text",
+        ),
+        (
+            r#"<m:String m:Key="title">hello</m:String>"#,
+            "resources come with #111",
+        ),
+    ] {
+        let errors = compile(&primitive_property("ToolTip", content)).expect_err("invalid content");
+        assert_eq!(messages(&errors), [message], "{content}");
+    }
+}
+
+// Null applies to an optional ordinary or attached attribute, with any markup namespace prefix.
+#[test]
+fn the_whole_null_extension_sets_an_optional_property() {
+    for value in ["{m:Null}", "{m:Null }"] {
+        let source = format!(r#"<Border {NAMESPACES} ToolTip="{value}" Desktop.Width="{value}"/>"#);
+        let rust = joined(&compile(&source).expect("valid nulls"));
+        assert!(
+            rust.contains(".interaction.tool_tip.set(::core::option::Option::None)"),
+            "{rust}"
+        );
+        assert!(
+            rust.contains("Desktop::set_width(tree,__e0.id(),::core::option::Option::None)"),
+            "{rust}"
+        );
+    }
+}
+
+// Escaped braces in an attribute and braces written in element content remain literal text.
+#[test]
+fn escaped_and_content_null_spellings_remain_text() {
+    let property = primitive_property("ToolTip", "{m:Null}");
+    let escaped = "{}{m:Null}";
+    let attribute = format!(r#"<Border {NAMESPACES} ToolTip="{escaped}"/>"#);
+    let rust = compile(&attribute).expect("escaped text");
+    assert!(rust.contains(r#"String::from("{m:Null}")"#), "{rust}");
+    assert_eq!(compile(&property), Ok(rust));
+}
+
+// Null takes no arguments, and a nested null leaves the outer extension's diagnostic in charge.
+#[test]
+fn null_arguments_and_unsupported_outer_extensions_are_reported() {
+    for (value, message) in [
+        ("{ m:Null }", "expected a markup extension name"),
+        ("{m:Null a}", "`m:Null` takes no arguments"),
+        ("{m:Null A=b}", "`m:Null` takes no arguments"),
+        ("{Binding Path={m:Null}}", "`{Binding}` comes with #94"),
+        (
+            "{m:Int32 3}",
+            "a primitive is written as an element, `<m:Int32>3</m:Int32>`",
+        ),
+    ] {
+        let source = format!(r#"<Border {NAMESPACES} ToolTip="{value}"/>"#);
+        let errors = compile(&source).expect_err("invalid extension");
+        assert_eq!(messages(&errors), [message]);
     }
 }
 

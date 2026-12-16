@@ -1,5 +1,6 @@
 //! The XAML constructs a later issue adds, each reported with that issue.
 
+use crate::primitive;
 use artic_diagnostics::{Diagnostic, Span};
 use artic_xaml::infoset::{MarkupType, TypeRef};
 
@@ -11,13 +12,8 @@ pub(crate) fn markup_element(ty: &TypeRef) -> Diagnostic {
     {
         provider_as_element(ty)
     } else {
-        primitive(ty.span)
+        primitive::misplaced(ty)
     }
-}
-
-/// An `x:` primitive, written at `span`.
-fn primitive(span: Span) -> Diagnostic {
-    Diagnostic::error(span, "XAML primitives come with #62")
 }
 
 /// A value provider written as an element.
@@ -35,13 +31,25 @@ pub(crate) fn resource_key(span: Span) -> Diagnostic {
 }
 
 /// A markup extension as a value: the issue that adds it, or an unknown value provider. An `x:`
-/// primitive written as one comes with #62, as it does written as an element.
+/// primitive written as one names the element form it takes.
 pub(crate) fn markup_extension(ty: &TypeRef, span: Span) -> Diagnostic {
     let comes_with =
         |issue: &str| Diagnostic::error(span, format!("`{{{ty}}}` comes with {issue}"));
     match ty.markup_type() {
         Some(markup) if markup.is_markup_extension() => comes_with("#62"),
-        Some(_) => primitive(span),
+        Some(kind) => {
+            let example = match kind {
+                MarkupType::String => "text",
+                MarkupType::Int32 => "3",
+                MarkupType::Double => "1.5",
+                MarkupType::Boolean => "true",
+                _ => unreachable!("value providers have their own message"),
+            };
+            Diagnostic::error(
+                span,
+                format!("a primitive is written as an element, `<{ty}>{example}</{ty}>`"),
+            )
+        }
         None => match ty.name.as_str() {
             "StaticResource" => comes_with("#112"),
             "Binding" => comes_with("#94"),

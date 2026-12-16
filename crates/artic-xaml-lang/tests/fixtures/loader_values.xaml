@@ -1,7 +1,7 @@
-<!-- Each value source the compiler supports: attribute text, an attached property, a property
-     element with text, a child, a content collection, text content and a wrapped text piece. -->
-<StackPanel xmlns="https://artic.rs/ui" Spacing="8" TextElement.FontSize="20">
-  <Border Padding="4">
+<!-- Attribute, attached and element values, a null, a child and a mix of text and runs. -->
+<StackPanel xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup"
+            Spacing="8" TextElement.FontSize="20">
+  <Border Padding="4" ToolTip="{x:Null}">
     <Border.Margin>8,4</Border.Margin>
     <TextBlock Text="Child"/>
   </Border>
