@@ -169,22 +169,19 @@ fn run_fresh_measures_every_node_again() {
     assert_eq!(layout.run_fresh(root, WINDOW, 1.0).measured, 3);
 }
 
-// Invalidating one leaf measures it again and leaves its sibling alone.
+// Invalidating the stack and one leaf measures both again and leaves the other leaf alone.
 #[test]
 fn invalidate_measure_measures_the_given_nodes_again() {
     let (mut layout, [root, first, second]) = two_in_a_stack();
 
-    layout.invalidate_measure([first]);
+    layout.invalidate_measure([root, first]);
     layout.run(root, WINDOW, 1.0);
 
-    let counts = [first, second].map(|node| {
-        layout
-            .tree()
-            .get_as::<Fixed>(node)
-            .expect("a fixed")
-            .measured()
-    });
-    assert_eq!(counts, [2, 1]);
+    let tree = layout.tree();
+    let stack = tree.get_as::<Stack>(root).expect("a stack").measured();
+    let [first, second] =
+        [first, second].map(|node| tree.get_as::<Fixed>(node).expect("a fixed").measured());
+    assert_eq!([stack, first, second], [2, 2, 1]);
 }
 
 // Matching sizes and rectangles pass.
