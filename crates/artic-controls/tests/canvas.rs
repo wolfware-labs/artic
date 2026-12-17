@@ -1,6 +1,6 @@
 use artic_controls::Canvas;
 use artic_core::tree::{NodeId, UiTree};
-use artic_element::{AccessCx, Element, Visibility};
+use artic_element::{AccessCx, ElementTypes, Visibility};
 use artic_layout::geometry::{Rect, Size};
 use artic_registry::{AttachedTarget, UiType};
 use artic_render::{Color, Command};
@@ -38,8 +38,11 @@ fn offsets_are_attached_to_children() {
 fn canvas_accesskit_node() {
     let mut tree = UiTree::new();
     let node = tree.alloc(Box::new(Canvas::default()));
-    let canvas = tree.get_as::<Canvas>(node).expect("canvas");
-    let access = canvas.accessibility(&AccessCx::new(&tree, node, WINDOW));
+    let types = ElementTypes::from_link_time();
+    let element = types
+        .element(tree.get(node).expect("a canvas"))
+        .expect("an element");
+    let access = element.accessibility(&AccessCx::new(&tree, node, WINDOW));
 
     assert_eq!(access.role(), accesskit::Role::GenericContainer);
     assert_eq!(access.label(), None);
@@ -272,20 +275,44 @@ fn changed_left_arranges_without_measuring() {
     }
 }
 
-// Changing the only vertical offset moves the child relative to the bottom edge.
+// Changing any one edge moves the child and arranges just the canvas and the child.
 #[test]
-fn changed_bottom_moves_child() {
-    let mut layout = Headless::new();
-    let child = layout.add("child", Fixed::new(50.0, 30.0));
-    let root = layout.parent("canvas", Canvas::default(), &[child]);
-    Canvas::set_bottom(layout.tree(), child, Some(10.0));
-    layout.run(root, WINDOW, 1.0);
-    layout.assert_rect(child, Rect::new(0.0, 160.0, 50.0, 30.0));
+fn each_offset_change_arranges_without_measuring() {
+    type SetOffset = fn(&mut UiTree, NodeId, Option<f32>);
+    let cases: [(&str, SetOffset, _, _); 4] = [
+        (
+            "Left",
+            Canvas::set_left,
+            (10.0, 10.0, 0.0),
+            (50.0, 50.0, 0.0),
+        ),
+        ("Top", Canvas::set_top, (10.0, 0.0, 10.0), (40.0, 0.0, 40.0)),
+        (
+            "Right",
+            Canvas::set_right,
+            (20.0, 330.0, 0.0),
+            (60.0, 290.0, 0.0),
+        ),
+        (
+            "Bottom",
+            Canvas::set_bottom,
+            (10.0, 0.0, 160.0),
+            (40.0, 0.0, 130.0),
+        ),
+    ];
+    for (name, set, (first, x, y), (second, new_x, new_y)) in cases {
+        let mut layout = Headless::new();
+        let child = layout.add(name, Fixed::new(50.0, 30.0));
+        let root = layout.parent("canvas", Canvas::default(), &[child]);
+        set(layout.tree(), child, Some(first));
+        layout.run(root, WINDOW, 1.0);
+        layout.assert_rect(child, Rect::new(x, y, 50.0, 30.0));
 
-    Canvas::set_bottom(layout.tree(), child, Some(40.0));
-    let stats = layout.run(root, WINDOW, 1.0);
+        set(layout.tree(), child, Some(second));
+        let stats = layout.run(root, WINDOW, 1.0);
 
-    layout.assert_rect(child, Rect::new(0.0, 130.0, 50.0, 30.0));
-    assert_eq!(stats.measured, 0);
-    assert_eq!(stats.arranged, 2);
+        layout.assert_rect(child, Rect::new(new_x, new_y, 50.0, 30.0));
+        assert_eq!(stats.measured, 0, "{name}");
+        assert_eq!(stats.arranged, 2, "{name}");
+    }
 }
