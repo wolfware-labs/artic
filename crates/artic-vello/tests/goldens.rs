@@ -5,10 +5,11 @@
 mod common;
 
 use artic_controls::{
-    Bold, Border, Italic, PanelMethods, Run, StackPanel, TextBlock, TextFormatMethods,
+    Bold, Border, Dock, DockPanel, Italic, PanelMethods, Run, StackPanel, TextBlock,
+    TextFormatMethods,
 };
 use artic_core::tree::UiTree;
-use artic_element::{Child, Children, ElementTypes};
+use artic_element::{Child, Children, ElementTypes, LayoutMethods};
 use artic_layout::HorizontalAlignment;
 use artic_layout::geometry::{CornerRadius, Point, Thickness};
 use artic_layout::text::{TextAlignment, TextTrimming, TextWrapping};
@@ -105,6 +106,59 @@ fn path_clip() {
 #[test]
 fn nested_opacity() {
     check("nested_opacity", scenes::nested_opacity);
+}
+
+// Top and bottom span the panel. The fill's margin exposes the panel background.
+#[test]
+fn dock_panel_docks_four_borders() {
+    with_renderer(|renderer| {
+        let mut tree = UiTree::new();
+        let [top, bottom, left, right] = [
+            (
+                Dock::Top,
+                Border::new().height(12.0),
+                Color::rgb(45, 92, 170),
+            ),
+            (
+                Dock::Bottom,
+                Border::new().height(8.0),
+                Color::rgb(32, 56, 84),
+            ),
+            (
+                Dock::Left,
+                Border::new().width(14.0),
+                Color::rgb(40, 158, 145),
+            ),
+            (
+                Dock::Right,
+                Border::new().width(10.0),
+                Color::rgb(224, 94, 71),
+            ),
+        ]
+        .map(|(edge, border, color)| {
+            let child = border.background(color).build(&mut tree);
+            DockPanel::set_dock(&mut tree, child, edge);
+            child
+        });
+        let fill = Border::new()
+            .background(Color::rgb(255, 192, 80))
+            .margin(2.0)
+            .build(&mut tree);
+        let root = DockPanel::new()
+            .background(Color::rgb(245, 248, 250))
+            .children([top, bottom, left, right, fill])
+            .build(&mut tree);
+        let image = render_tree(
+            renderer,
+            &mut tree,
+            root.id(),
+            &ElementTypes::from_link_time(),
+            scenes::SIZE,
+            1.0,
+        )
+        .expect("renders");
+        golden!("dock_panel_docks_four_borders").assert(&image);
+    });
 }
 
 // A vertical stack panel with a light background and three fixed-size children, each a stack panel
