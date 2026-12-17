@@ -449,6 +449,11 @@ jobs:
       - name: Clippy, an app with only xaml
         if: ${{ !cancelled() }}
         run: cargo clippy --locked -p artic-xaml-hot-reload-caller --all-targets -- -D warnings
+      # In a debug build an app can enable hot reload without `testing`. The fixture app turns
+      # both on, so its build cannot check this combination.
+      - name: Clippy, the caller with hot reload on in debug
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked -p artic-xaml-hot-reload-caller --all-targets --features hot-reload -- -D warnings
       # The fixture app without its default `hot-reload` feature builds the facade without
       # `xaml-hot-reload`, as an app does by default, so `hot_reload!` drops its callback there, and
       # what only the callback uses warns. The workspace run above lints it with the feature on.

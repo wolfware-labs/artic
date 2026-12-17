@@ -9,6 +9,9 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+hot-reload = ["artic/xaml-hot-reload"]
+
 [dependencies]
 artic = { workspace = true, features = ["xaml"] }
 
