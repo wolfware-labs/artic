@@ -9,7 +9,9 @@ use artic_macros::element;
 use artic_render::SceneBuilder;
 
 /// Places children in rows or columns. A child that doesn't fit starts a new line.
-/// Each line is as thick as its largest child. An oversized child gets a line of its own.
+/// Each line is as thick as its largest slot. An oversized child gets a line of its own.
+/// A fixed item size sets both the offer and the slot on that axis, even at zero.
+/// A negative or nonfinite value acts like an unset size and lets each child size its slot.
 #[element]
 #[derive(Debug)]
 pub struct WrapPanel {
@@ -28,6 +30,15 @@ pub struct WrapPanel {
     /// The height of each slot. Unset by default.
     #[ui(affects = layout)]
     pub item_height: Property<Option<f32>>,
+}
+
+impl WrapPanel {
+    /// Applies the fixed item dimensions to an offer or a child's desired size.
+    fn item(&self) -> impl Fn(Size) -> Size {
+        let width = self.item_width.get().and_then(finite::length);
+        let height = self.item_height.get().and_then(finite::length);
+        move |size| Size::new(width.unwrap_or(size.width), height.unwrap_or(size.height))
+    }
 }
 
 /// A row or column spanning slots in `start..end`.
@@ -66,9 +77,11 @@ impl ElementImpl for WrapPanel {
     fn measure_override(&self, cx: &mut MeasureCx<'_>, available: Size) -> Size {
         let axis = Axis(self.orientation.get());
         let (extent, _) = axis.split(available);
+        let item = self.item();
+        let offer = item(available);
         let slots = cx
             .children()
-            .map(|child| axis.split(cx.measure(child, available)));
+            .map(|child| axis.split(item(cx.measure(child, offer))));
         let mut widest = 0.0_f32;
         let mut thickness = 0.0;
         for line in lines(slots, extent) {
@@ -81,9 +94,10 @@ impl ElementImpl for WrapPanel {
     fn arrange_override(&self, cx: &mut ArrangeCx<'_>, size: Size) {
         let axis = Axis(self.orientation.get());
         let (extent, _) = axis.split(size);
+        let item = self.item();
         let children: Vec<_> = cx
             .children()
-            .map(|child| (child, axis.split(cx.desired(child))))
+            .map(|child| (child, axis.split(item(cx.desired(child)))))
             .collect();
         let slots = children.iter().map(|&(_, slot)| slot);
         let mut across = 0.0;

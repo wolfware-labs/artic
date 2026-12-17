@@ -38,6 +38,17 @@ pub fn span(start: f32, length: f32) -> f32 {
     }
 }
 
+/// `value` if it's finite and at least 0, else `None`. Use this for an optional length
+/// where zero sets a size of its own.
+#[must_use]
+pub fn length(value: f32) -> Option<f32> {
+    if value.is_finite() && value >= 0.0 {
+        Some(value)
+    } else {
+        None
+    }
+}
+
 /// `value` if it's finite and above 0, else `None`: a length that only draws or shapes when it's
 /// there, such as a stroke's width or a font size.
 #[must_use]
@@ -96,6 +107,17 @@ mod tests {
     #[test]
     fn infinite_operands_stay_infinite() {
         assert_eq!(add(f32::INFINITY, -10.0), f32::INFINITY);
+    }
+
+    // A set length can be zero, but cannot be negative or unbounded.
+    #[test]
+    fn length_keeps_finite_values_of_zero_or_more() {
+        for value in [0.0, -0.0, 1.25, f32::MAX] {
+            assert_eq!(length(value), Some(value), "length({value})");
+        }
+        for value in [-1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(length(value), None, "length({value})");
+        }
     }
 
     // `usable` keeps a finite value above 0 and makes everything else 0.
