@@ -1,6 +1,8 @@
 use crate::Panel;
 use artic_core::property::Property;
 use artic_element::{Children, ElementImpl, RenderCx};
+use artic_layout::geometry::{Rect, Size, Thickness};
+use artic_layout::{ArrangeCx, finite};
 use artic_macros::{UiEnum, element};
 use artic_render::SceneBuilder;
 
@@ -37,6 +39,52 @@ pub struct DockPanel {
 }
 
 impl ElementImpl for DockPanel {
+    fn arrange_override(&self, cx: &mut ArrangeCx<'_>, size: Size) {
+        let fill = self.last_child_fill.get();
+        let mut remaining = Rect::from_size(size);
+        let mut children = cx.children().peekable();
+        while let Some(child) = children.next() {
+            if fill && children.peek().is_none() {
+                cx.arrange(child, remaining);
+                break;
+            }
+            let desired = cx.desired(child);
+            let width = desired.width.min(remaining.width);
+            let height = desired.height.min(remaining.height);
+            let (strip, taken) = match Self::dock(cx.tree(), child) {
+                Dock::Left => (
+                    Rect { width, ..remaining },
+                    Thickness::new(width, 0.0, 0.0, 0.0),
+                ),
+                Dock::Top => (
+                    Rect {
+                        height,
+                        ..remaining
+                    },
+                    Thickness::new(0.0, height, 0.0, 0.0),
+                ),
+                Dock::Right => (
+                    Rect {
+                        x: finite::add(remaining.x, remaining.width - width),
+                        width,
+                        ..remaining
+                    },
+                    Thickness::new(0.0, 0.0, width, 0.0),
+                ),
+                Dock::Bottom => (
+                    Rect {
+                        y: finite::add(remaining.y, remaining.height - height),
+                        height,
+                        ..remaining
+                    },
+                    Thickness::new(0.0, 0.0, 0.0, height),
+                ),
+            };
+            cx.arrange(child, strip);
+            remaining = remaining.deflate(taken);
+        }
+    }
+
     fn render(&self, cx: &mut RenderCx<'_>, scene: &mut SceneBuilder) {
         self.panel.render(cx, scene);
     }
