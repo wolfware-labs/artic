@@ -56,29 +56,56 @@ pub fn build(tree: &mut UiTree) -> View {
     );
     // canvas.xaml:7:4
     let __e3 = ::artic::controls::Border::new().build(tree);
-    // canvas.xaml:9:6
-    let __e4 = ::artic::controls::TextBlock::new()
+    // canvas.xaml:8:4
+    let __e4 = ::artic::controls::Border::new().build(tree);
+    ::artic::controls::Canvas::set_left(
+        tree,
+        __e4.id(),
+        ::core::option::Option::Some(f32::NAN),
+    );
+    ::artic::controls::Canvas::set_right(
+        tree,
+        __e4.id(),
+        ::core::option::Option::Some(12.0_f32),
+    );
+    // canvas.xaml:9:4
+    let __e5 = ::artic::controls::Border::new().build(tree);
+    ::artic::controls::Canvas::set_top(
+        tree,
+        __e5.id(),
+        ::core::option::Option::Some(f32::INFINITY),
+    );
+    // canvas.xaml:11:6
+    let __e6 = ::artic::controls::TextBlock::new()
         .text(::std::string::String::from("Nested"))
         .build(tree);
     ::artic::controls::Canvas::set_bottom(
         tree,
-        __e4.id(),
+        __e6.id(),
         ::core::option::Option::Some(3.0_f32),
     );
-    // canvas.xaml:8:4
-    let __e5 = ::artic::controls::Canvas::new()
+    // canvas.xaml:10:4
+    let __e7 = ::artic::controls::Canvas::new()
         .width(80.0_f32)
         .height(40.0_f32)
-        .children([__e4.id()])
+        .children([__e6.id()])
         .build(tree);
     ::artic::controls::Canvas::set_left(
         tree,
-        __e5.id(),
+        __e7.id(),
         ::core::option::Option::Some(16.0_f32),
     );
     // canvas.xaml:1:2
-    let __e6 = ::artic::controls::Canvas::new()
-        .children([__e0.id(), __e1.id(), __e2.id(), __e3.id(), __e5.id()])
+    let __e8 = ::artic::controls::Canvas::new()
+        .children([
+            __e0.id(),
+            __e1.id(),
+            __e2.id(),
+            __e3.id(),
+            __e4.id(),
+            __e5.id(),
+            __e7.id(),
+        ])
         .build(tree);
-    View { root: __e6 }
+    View { root: __e8 }
 }
