@@ -482,8 +482,7 @@ fn build_and_free(
     checked: artic_view_loader::Checked<'_>,
     tree: &mut UiTree,
 ) -> Result<(), Diagnostics> {
-    let code_type = checked.code_type()?;
-    let view = checked.build(tree, code_type)?;
+    let view = checked.build_as_declared(tree)?;
     tree.free(view.root);
     Ok(())
 }

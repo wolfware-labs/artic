@@ -96,6 +96,14 @@ struct CheckedDocument<'r> {
     diagnostics: CappedDiagnostics,
 }
 
+/// Which code type a build may use for the root.
+enum ExpectedCodeType {
+    /// Use the code type the view names, if any.
+    Declared,
+    /// Require the view to match the caller's choice, including the absence of a code type.
+    Exact(Option<&'static TypeInfo>),
+}
+
 impl Checked<'_> {
     /// Keeps the checked view if the language read a document, even one with problems.
     ///
@@ -115,8 +123,8 @@ impl Checked<'_> {
     ///
     /// Returns the language's diagnostics for a file it can't read as a document, which names no
     /// code type, however the file was meant, and, for a view that names a type the registry
-    /// doesn't hold or can't build from a view, the problem [`build`](Checked::build) reports for
-    /// it.
+    /// doesn't hold or can't build from a view, only the lookup problem. Use
+    /// [`build_as_declared`](Checked::build_as_declared) to report the view's other problems too.
     pub fn code_type(&self) -> Result<Option<&'static TypeInfo>, Diagnostics> {
         let document = self.0.as_ref().map_err(Clone::clone)?;
         let Some(path) = &document.view.code_type else {
@@ -138,7 +146,20 @@ impl Checked<'_> {
         tree: &mut UiTree,
         code_type: Option<&'static TypeInfo>,
     ) -> Result<LoadedView, Diagnostics> {
-        self.build_view(tree, code_type)
+        self.build_view(tree, ExpectedCodeType::Exact(code_type))
+            .map(|(loaded, _, _)| loaded)
+    }
+
+    /// Builds the view as [`build`](Checked::build) does with the code type the view names,
+    /// or with `None` when it names none.
+    ///
+    /// # Errors
+    ///
+    /// As [`build`](Checked::build). If the registry doesn't hold the declared type or can't
+    /// build it from a view, that problem comes back with the checker's problems in source
+    /// order. No node this call created stays in `tree`.
+    pub fn build_as_declared(self, tree: &mut UiTree) -> Result<LoadedView, Diagnostics> {
+        self.build_view(tree, ExpectedCodeType::Declared)
             .map(|(loaded, _, _)| loaded)
     }
 
@@ -196,7 +217,8 @@ impl Checked<'_> {
         into: NodeId,
         expected: &'static TypeInfo,
     ) -> Result<LoadedView, Diagnostics> {
-        let (fresh, view, diagnostics) = self.build_view(tree, Some(expected))?;
+        let (fresh, view, diagnostics) =
+            self.build_view(tree, ExpectedCodeType::Exact(Some(expected)))?;
         let info = fresh
             .code_type
             .expect("the view built the expected code type");
@@ -247,7 +269,7 @@ impl Checked<'_> {
     fn build_view(
         self,
         tree: &mut UiTree,
-        expected: Option<&'static TypeInfo>,
+        expected: ExpectedCodeType,
     ) -> Result<(LoadedView, CheckedView, CappedDiagnostics), Diagnostics> {
         let CheckedDocument {
             registry,
@@ -255,7 +277,9 @@ impl Checked<'_> {
             missing_root_name,
             diagnostics,
         } = self.0?;
-        if let Some(problem) = code_type_refusal(&view, missing_root_name, expected) {
+        if let ExpectedCodeType::Exact(code_type) = expected
+            && let Some(problem) = code_type_refusal(&view, missing_root_name, code_type)
+        {
             return Err(with_refusal(diagnostics, problem));
         }
         let mut build = Build {
