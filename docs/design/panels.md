@@ -453,7 +453,7 @@ Elements return their own node; the tree of nodes is built by #54's walk, which 
 | `artic-layout` | `parent_arrange_arranges_the_parent_without_measuring` and `parent_arrange_survives_a_measure_only_pass` check when the parent arranges. |
 | `artic-controls` | `tests/canvas.rs` covers edge offsets, priority, natural size, collapsed children, offset changes, the background and the accesskit node. `canvas_invariants_hold` compares cached and fresh layout across sizes, offsets and scales. |
 | `artic` | `canvas_children_in_children_order` checks reading order when the second child sits above and to the left of the first. |
-| `artic-xaml-conformance` | `canvas.xaml` checks both spellings of an offset and a nested canvas. Both back ends reject `outside_canvas.xaml` at the same attribute. |
+| `artic-xaml-conformance` | `canvas.xaml` checks both spellings of an offset, a nested canvas, and non-finite offsets. Both back ends reject `outside_canvas.xaml` at the same attribute. |
 | `artic-vello` | `dock_panel_docks_four_borders` shows four edge strips, a fill child and the panel background. |
 | `artic-vello` | the golden `stack_panel_background`: a panel with a background and three fixed-size children |
 
