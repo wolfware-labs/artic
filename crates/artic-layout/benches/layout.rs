@@ -70,17 +70,22 @@ impl Layoutable for Node {
 
     fn arrange(&self, cx: &mut ArrangeCx<'_>, rect: Rect) {
         let Node::Stack { across } = self else { return };
-        let children: Vec<NodeId> = cx.children().collect();
-        let mut offset = 0.0;
-        for child in children {
-            let desired = cx.desired(child);
-            if *across {
-                cx.arrange(child, Rect::new(offset, 0.0, desired.width, rect.height));
-                offset += desired.width;
-            } else {
-                cx.arrange(child, Rect::new(0.0, offset, rect.width, desired.height));
-                offset += desired.height;
-            }
+        stack(cx, rect, *across);
+    }
+}
+
+/// Places the children one after another, top to bottom, or side by side when `across`.
+fn stack(cx: &mut ArrangeCx<'_>, rect: Rect, across: bool) {
+    let children: Vec<NodeId> = cx.children().collect();
+    let mut offset = 0.0;
+    for child in children {
+        let desired = cx.desired(child);
+        if across {
+            cx.arrange(child, Rect::new(offset, 0.0, desired.width, rect.height));
+            offset += desired.width;
+        } else {
+            cx.arrange(child, Rect::new(0.0, offset, rect.width, desired.height));
+            offset += desired.height;
         }
     }
 }
@@ -235,11 +240,9 @@ fn detached(c: &mut Criterion) {
 
 const ITEMS: usize = 1000;
 
-/// The attached value each child holds.
 static SLOT: AttachedKey<usize> =
     AttachedKey::new("Slot", Affects::LAYOUT, Inheritance::None, || 0);
 
-/// The field holding the same value on the same child.
 static VALUE: PropertyKey<usize> = PropertyKey::new("Value", Affects::LAYOUT, Inheritance::None);
 
 /// A fixed-size child with a field for the panel to read.
@@ -304,12 +307,7 @@ impl Layoutable for Reader {
     }
 
     fn arrange(&self, cx: &mut ArrangeCx<'_>, rect: Rect) {
-        let mut offset = 0.0;
-        for child in cx.children() {
-            let desired = cx.desired(child);
-            cx.arrange(child, Rect::new(0.0, offset, rect.width, desired.height));
-            offset += desired.height;
-        }
+        stack(cx, rect, false);
     }
 }
 
@@ -327,7 +325,7 @@ impl LayoutNodes for Readers {
     }
 }
 
-/// A panel whose children each hold their index in both a field and an attached property.
+/// Each child holds its index in a field and twice its index in the attached property.
 fn panel(tree: &mut UiTree, read: Read) -> NodeId {
     let root = tree.alloc(Box::new(Reader {
         read,
@@ -338,7 +336,7 @@ fn panel(tree: &mut UiTree, read: Read) -> NodeId {
             size: Size::new(20.0, 10.0),
             value: Property::new(&VALUE, i),
         }));
-        tree.attached_property(child, &SLOT).set(i);
+        tree.attached_property(child, &SLOT).set(2 * i);
         tree.add_child(TreeKind::Visual, root, child);
     }
     root
@@ -347,7 +345,14 @@ fn panel(tree: &mut UiTree, read: Read) -> NodeId {
 // Measure the panel again while every child answers from its cache.
 fn layout_pass(c: &mut Criterion) {
     let mut group = c.benchmark_group("attached/layout_pass");
-    for (name, read) in [("attached", Read::Attached), ("field", Read::Field)] {
+    for (name, read, expected) in [
+        (
+            "attached",
+            Read::Attached,
+            (0..ITEMS).map(|i| 2 * i).sum::<usize>(),
+        ),
+        ("field", Read::Field, (0..ITEMS).sum::<usize>()),
+    ] {
         let mut tree = UiTree::new();
         let root = panel(&mut tree, read);
         let mut layout = LayoutManager::default();
@@ -358,7 +363,7 @@ fn layout_pass(c: &mut Criterion) {
         };
         assert_eq!(pass(&mut tree).measured, 1);
         let reader = tree.get_as::<Reader>(root).expect("the panel");
-        assert_eq!(reader.total.get(), (0..ITEMS).sum::<usize>());
+        assert_eq!(reader.total.get(), expected, "{name} total");
         group.bench_function(name, |b| b.iter(|| pass(&mut tree)));
     }
     group.finish();
