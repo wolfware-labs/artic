@@ -4,7 +4,9 @@
 
 use accesskit::{Node, Role, TreeUpdate};
 use accesskit_consumer::{NodeRef, TreeChangeHandler};
-use artic::controls::{Border, Dock, DockPanel, Grid, RowDefinitions, StackPanel, TextBlock};
+use artic::controls::{
+    Border, Canvas, Dock, DockPanel, Grid, RowDefinitions, StackPanel, TextBlock,
+};
 use artic::core::testing::wake_turn;
 use artic::element::{Application, Surface, Visibility};
 use artic::prelude::*;
@@ -351,6 +353,32 @@ fn grid_children_in_visual_order() {
         (Role::GenericContainer, None)
     );
     assert_eq!(panel.children(), [id(first.id()), id(last.id())]);
+}
+
+// The second child sits above and to the left of the first but follows it in the reading order.
+#[test]
+fn canvas_children_in_children_order() {
+    let mut tree = UiTree::new();
+    let (first, _) = text_block(&mut tree, "first");
+    let (second, _) = text_block(&mut tree, "second");
+    let canvas = Canvas::new().children([first, second]).build(&mut tree);
+    Canvas::set_left(&mut tree, first, Some(80.0));
+    Canvas::set_top(&mut tree, first, Some(40.0));
+    let mut screen = Screen::new(tree, canvas);
+
+    let update = screen.frame().expect("the whole tree");
+
+    assert_eq!(
+        node(&update, first.id()).transform(),
+        Some(&accesskit::Affine::translate((80.0, 40.0)))
+    );
+    assert_eq!(node(&update, second.id()).transform(), None);
+    let panel = node(&update, canvas.id());
+    assert_eq!(
+        (panel.role(), panel.label()),
+        (Role::GenericContainer, None)
+    );
+    assert_eq!(panel.children(), [id(first.id()), id(second.id())]);
 }
 
 // A freed node leaves its parent's child list, which is how a screen reader learns it is gone.

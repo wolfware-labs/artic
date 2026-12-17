@@ -1,0 +1,11 @@
+<Canvas xmlns="https://artic.rs/ui">
+  <Border Canvas.Left="20" Canvas.Top="-4.5"/>
+  <Border Canvas.Right="12" Canvas.Bottom="6"/>
+  <Border>
+    <Canvas.Left>8</Canvas.Left>
+  </Border>
+  <Border/>
+  <Canvas Canvas.Left="16" Width="80" Height="40">
+    <TextBlock Canvas.Bottom="3" Text="Nested"/>
+  </Canvas>
+</Canvas>

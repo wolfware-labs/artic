@@ -1,0 +1,3 @@
+<StackPanel xmlns="https://artic.rs/ui">
+  <Border Canvas.Left="20"/>
+</StackPanel>
