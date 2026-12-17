@@ -24,6 +24,7 @@ artic-xaml-compiler-fixture-controls = { path = "../controls" }
 artic-xaml-compiler-fixture-docking = { path = "../docking" }
 
 [dev-dependencies]
+artic-registry.workspace = true
 artic-test.workspace = true
 artic-xaml-compiler-fixture-app = { path = "../app", default-features = false }
 similar.workspace = true
