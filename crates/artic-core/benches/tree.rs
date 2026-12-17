@@ -14,6 +14,8 @@
 // free bench checks once, before it's timed, that one free empties the tree. The property visit
 // bench lists every field and attached value in a tree of inheriting nodes, reading and formatting
 // each value untracked, and checks the count once before timing.
+// The attached benches create, write and read an attached value held by the node, inherited from
+// 1, 8 or 32 levels up, or supplied by default. Each checks what it reads or writes before timing.
 
 use artic_core::Object;
 use artic_core::property::{
@@ -28,6 +30,10 @@ static ENABLED: PropertyKey<bool> = PropertyKey::new(
     Affects::RENDER,
     Inheritance::Combine(inherit::and),
 );
+
+static ROW: AttachedKey<usize> = AttachedKey::new("Row", Affects::LAYOUT, Inheritance::None, || 0);
+static SIZE: AttachedKey<usize> =
+    AttachedKey::new("Size", Affects::LAYOUT, Inheritance::Replace, || 14);
 
 /// A node whose enabled flag combines with its ancestors', as an element's does.
 #[derive(Debug)]
@@ -102,8 +108,6 @@ fn build_tree(c: &mut Criterion) {
 
 // Read and format every field and attached value in a tree of inheriting nodes.
 fn visit_properties(c: &mut Criterion) {
-    static ROW: AttachedKey<usize> =
-        AttachedKey::new("Row", Affects::LAYOUT, Inheritance::None, || 0);
     let mut group = c.benchmark_group("tree/visit_properties");
     for count in [100, 1000] {
         let mut tree = UiTree::new();
@@ -277,6 +281,109 @@ fn link(c: &mut Criterion) {
     group.finish();
 }
 
+/// A tree with one toggle and no attached values.
+fn single() -> (UiTree, NodeId) {
+    let mut tree = UiTree::new();
+    let (_, nodes) = build(&mut tree, 0);
+    (tree, nodes[0])
+}
+
+/// A chain of `depth + 1` toggles, each the logical child of the one before it, root first.
+fn chain(tree: &mut UiTree, depth: usize) -> Vec<NodeId> {
+    let (_, mut nodes) = build(tree, 0);
+    for index in 0..depth {
+        let child = tree.alloc(Box::new(Toggle {
+            enabled: Property::new(&ENABLED, true),
+        }));
+        tree.add_child(TreeKind::Logical, nodes[index], child);
+        nodes.push(child);
+    }
+    nodes
+}
+
+// Create the row property on a fresh node, leaving setup and drop outside the timing.
+fn first_write(c: &mut Criterion) {
+    let create = |(mut tree, node): (UiTree, NodeId)| {
+        let row = tree.attached_property(node, &ROW);
+        (tree, row)
+    };
+    let (tree, node) = single();
+    assert!(tree.property(node, ROW.key()).is_none());
+    let (tree, _) = create((tree, node));
+    assert!(tree.property(node, ROW.key()).is_some());
+    c.bench_function("attached/first_write", |b| {
+        b.iter_batched(single, create, BatchSize::SmallInput);
+    });
+}
+
+// Each write changes the row while the node stays dirty for layout.
+fn write(c: &mut Criterion) {
+    let (mut tree, node) = single();
+    let mut value = 2;
+    let mut write = |tree: &mut UiTree| {
+        value = 3 - value;
+        tree.attached_property(node, &ROW).set(value);
+    };
+    for expected in [1, 2] {
+        write(&mut tree);
+        assert_eq!(tree.attached(node, &ROW), expected);
+    }
+    c.bench_function("attached/write", |b| b.iter(|| write(&mut tree)));
+}
+
+// Read a row the node holds.
+fn read_own(c: &mut Criterion) {
+    let (mut tree, node) = single();
+    tree.attached_property(node, &ROW).set(3);
+    assert_eq!(tree.attached(node, &ROW), 3);
+    assert_eq!(ROW.default_value(), 0);
+    c.bench_function("attached/read_own", |b| {
+        b.iter(|| black_box(tree.attached(black_box(node), &ROW)));
+    });
+}
+
+// Read a size inherited from the root at each depth.
+fn read_inherited(c: &mut Criterion) {
+    let mut group = c.benchmark_group("attached/read_inherited");
+    for depth in [1, 8, 32] {
+        let mut tree = UiTree::new();
+        let nodes = chain(&mut tree, depth);
+        let leaf = nodes[depth];
+        tree.attached_property(nodes[0], &SIZE).set(20);
+        assert_eq!(tree.attached(leaf, &SIZE), 20);
+        assert_ne!(SIZE.default_value(), 20);
+        assert!(tree.property(leaf, SIZE.key()).is_none());
+        assert_eq!(
+            std::iter::successors(Some(leaf), |n| tree.parent(TreeKind::Logical, *n)).count(),
+            depth + 1
+        );
+        group.bench_function(BenchmarkId::from_parameter(depth), |b| {
+            b.iter(|| black_box(tree.attached(black_box(leaf), &SIZE)));
+        });
+    }
+    group.finish();
+}
+
+// Read a default with and without a walk up the logical tree.
+fn read_default(c: &mut Criterion) {
+    let mut group = c.benchmark_group("attached/read_default");
+    let mut tree = UiTree::new();
+    let nodes = chain(&mut tree, 32);
+    let leaf = *nodes.last().expect("a leaf");
+    for (name, key) in [("not_inheriting", &ROW), ("inheriting", &SIZE)] {
+        assert_eq!(tree.attached(leaf, key), key.default_value());
+        assert!(
+            nodes
+                .iter()
+                .all(|node| tree.property(*node, key.key()).is_none())
+        );
+        group.bench_function(name, |b| {
+            b.iter(|| black_box(tree.attached(black_box(leaf), key)));
+        });
+    }
+    group.finish();
+}
+
 criterion_group!(
     tree,
     root_write,
@@ -284,6 +391,11 @@ criterion_group!(
     handle,
     visit_properties,
     free_subtree,
-    link
+    link,
+    first_write,
+    write,
+    read_own,
+    read_inherited,
+    read_default
 );
 criterion_main!(tree);
