@@ -35,7 +35,7 @@
 // Each bench checks once, before it's timed, that both ways write the value they say they do.
 
 use artic_controls::{
-    Border, ColumnDefinitions, Dock, DockPanel, Grid, StackPanel, TextBlock, TextElement,
+    Border, Canvas, ColumnDefinitions, Dock, DockPanel, Grid, StackPanel, TextBlock, TextElement,
     UserControl,
 };
 use artic_core::Written;
@@ -150,6 +150,25 @@ fn attached_access(owner: &'static TypeInfo, name: &str) -> &'static PropertyAcc
         .attached_property(name)
         .expect("the attached property is registered");
     info.access.expect("the access feature is on")
+}
+
+/// A signed offset on a child, through the attached access and the typed key.
+fn canvas_attached(c: &mut Criterion) {
+    let texts = ["20", "-4.5"];
+    let (mut tree, node) = one(Border::TYPE_INFO);
+    let left = attached_access(Canvas::TYPE_INFO, "Left");
+    let loaded = |tree: &mut UiTree, text: &str| {
+        (left.set_text)(tree, node, text, Precedence::Local).expect("an offset");
+    };
+    let typed = |tree: &mut UiTree, text: &str| {
+        tree.attached_property(node, Canvas::LEFT)
+            .set_at(Precedence::Local, Some(text.parse().expect("an offset")));
+    };
+    loaded(&mut tree, texts[0]);
+    assert_eq!(Canvas::left(&tree, node), Some(20.0));
+    typed(&mut tree, texts[1]);
+    assert_eq!(Canvas::left(&tree, node), Some(-4.5));
+    compare(c, "loader/canvas_attached", &mut tree, texts, loaded, typed);
 }
 
 /// An edge on a child, through the attached access and the owner's typed setter.
@@ -942,6 +961,7 @@ criterion_group!(
     value_field_clear,
     node_property,
     refused_object,
+    canvas_attached,
     dock_attached,
     attached_property,
     attached_property_clear,
