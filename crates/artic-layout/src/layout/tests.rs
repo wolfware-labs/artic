@@ -1,6 +1,6 @@
 use super::*;
 use artic_core::Object;
-use artic_core::property::PropertyVisitor;
+use artic_core::property::{AttachedKey, Inheritance, PropertyVisitor};
 use pretty_assertions::assert_eq;
 use std::cell::Cell;
 
@@ -165,13 +165,11 @@ fn measure_cached_for_same_available() {
     assert_eq!(manager.desired(root), Some(Size::new(100.0, 20.0)));
 }
 
-// Two child writes require one measurement of their visual parent, leaving clean children cached.
-#[test]
-fn parent_layout_measures_the_parent_once() {
-    use artic_core::property::{AttachedKey, Inheritance};
+static OFFSET: AttachedKey<usize> =
+    AttachedKey::new("Offset", Affects::PARENT_ARRANGE, Inheritance::None, || 0);
 
-    static POSITION: AttachedKey<usize> =
-        AttachedKey::new("Position", Affects::PARENT_LAYOUT, Inheritance::None, || 0);
+/// Counts the work after both children and the root request work on their visual parents.
+fn parent_request_counts(key: &'static AttachedKey<usize>) -> Vec<(u32, u32)> {
     let mut tree = UiTree::new();
     let a = leaf(&mut tree, 100.0, 20.0);
     let b = leaf(&mut tree, 80.0, 10.0);
@@ -179,12 +177,45 @@ fn parent_layout_measures_the_parent_once() {
     let mut manager = LayoutManager::default();
     run(&mut manager, &mut tree, root, WINDOW);
 
-    tree.attached_property(a, &POSITION).set(1);
-    tree.attached_property(b, &POSITION).set(2);
-    tree.attached_property(root, &POSITION).set(3);
+    tree.attached_property(a, key).set(1);
+    tree.attached_property(b, key).set(2);
+    tree.attached_property(root, key).set(3);
     run(&mut manager, &mut tree, root, WINDOW);
     run(&mut manager, &mut tree, root, WINDOW);
-    assert_eq!(counts(&tree, &[root, a, b]), [(2, 2), (1, 1), (1, 1)]);
+    counts(&tree, &[root, a, b])
+}
+
+// Two child writes require one measurement of their visual parent, leaving clean children cached.
+#[test]
+fn parent_layout_measures_the_parent_once() {
+    static POSITION: AttachedKey<usize> =
+        AttachedKey::new("Position", Affects::PARENT_LAYOUT, Inheritance::None, || 0);
+
+    assert_eq!(parent_request_counts(&POSITION), [(2, 2), (1, 1), (1, 1)]);
+}
+
+// Two offset changes require one arrange of the parent and no new measurements.
+#[test]
+fn parent_arrange_arranges_the_parent_without_measuring() {
+    assert_eq!(parent_request_counts(&OFFSET), [(1, 2), (1, 1), (1, 1)]);
+}
+
+// A measure pass takes the child's request and leaves the parent waiting for the next arrange.
+#[test]
+fn parent_arrange_survives_a_measure_only_pass() {
+    let mut tree = UiTree::new();
+    let child = leaf(&mut tree, 100.0, 20.0);
+    let root = stack(&mut tree, &[child]);
+    let mut manager = LayoutManager::default();
+    run(&mut manager, &mut tree, root, WINDOW);
+
+    tree.attached_property(child, &OFFSET).set(1);
+    manager.measure(&mut tree, &Nodes, root, WINDOW, &mut Recorder::default());
+    assert_eq!(counts(&tree, &[root, child]), [(1, 1), (1, 1)]);
+    assert!(!tree.dirty(child).contains(Affects::PARENT_ARRANGE));
+
+    run(&mut manager, &mut tree, root, WINDOW);
+    assert_eq!(counts(&tree, &[root, child]), [(1, 2), (1, 1)]);
 }
 
 // A different available size measures again, and the new results are kept.
