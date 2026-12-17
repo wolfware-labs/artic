@@ -248,3 +248,44 @@ proptest! {
         Invariants::default().assert(&mut layout, root, available, scale);
     }
 }
+
+// Moving one child arranges just that child and the canvas, without measuring either sibling.
+#[test]
+fn changed_left_arranges_without_measuring() {
+    let mut layout = Headless::new();
+    let children = ["moved", "still"].map(|name| layout.add(name, Fixed::new(50.0, 30.0)));
+    let [moved, still] = children;
+    let root = layout.parent("canvas", Canvas::default(), &children);
+    layout.run(root, WINDOW, 1.0);
+    layout.assert_rect(moved, Rect::new(0.0, 0.0, 50.0, 30.0));
+
+    Canvas::set_left(layout.tree(), moved, Some(50.0));
+    let stats = layout.run(root, WINDOW, 1.0);
+
+    layout.assert_rect(moved, Rect::new(50.0, 0.0, 50.0, 30.0));
+    layout.assert_rect(still, Rect::new(0.0, 0.0, 50.0, 30.0));
+    assert_eq!(stats.measured, 0);
+    assert_eq!(stats.arranged, 2);
+    for child in children {
+        let fixed = layout.tree().get_as::<Fixed>(child).expect("fixed child");
+        assert_eq!(fixed.measured(), 1);
+    }
+}
+
+// Changing the only vertical offset moves the child relative to the bottom edge.
+#[test]
+fn changed_bottom_moves_child() {
+    let mut layout = Headless::new();
+    let child = layout.add("child", Fixed::new(50.0, 30.0));
+    let root = layout.parent("canvas", Canvas::default(), &[child]);
+    Canvas::set_bottom(layout.tree(), child, Some(10.0));
+    layout.run(root, WINDOW, 1.0);
+    layout.assert_rect(child, Rect::new(0.0, 160.0, 50.0, 30.0));
+
+    Canvas::set_bottom(layout.tree(), child, Some(40.0));
+    let stats = layout.run(root, WINDOW, 1.0);
+
+    layout.assert_rect(child, Rect::new(0.0, 130.0, 50.0, 30.0));
+    assert_eq!(stats.measured, 0);
+    assert_eq!(stats.arranged, 2);
+}
