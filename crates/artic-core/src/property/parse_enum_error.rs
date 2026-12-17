@@ -1,7 +1,8 @@
-/// The error returned when text names none of an enum's values.
+/// The error for text that names none of the accepted values.
 ///
-/// `#[derive(UiEnum)]` returns it from the enum's `FromStr`. The message repeats what was written
-/// and lists every valid name, so a typo in a view explains its own fix.
+/// `#[derive(UiEnum)]` returns it from the enum's `FromStr`. For `bool`,
+/// [`Written::from_text`](crate::Written::from_text) uses it to describe a refusal. The message
+/// repeats the text and lists every valid name.
 ///
 /// # Examples
 ///
@@ -23,7 +24,7 @@
 pub struct ParseEnumError {
     /// The text that matched no value.
     pub value: String,
-    /// The enum's name, such as `Orientation`.
+    /// The type's name, such as `Orientation` or `bool`.
     pub type_name: &'static str,
     /// Every valid name, in declaration order.
     pub expected: &'static [&'static str],

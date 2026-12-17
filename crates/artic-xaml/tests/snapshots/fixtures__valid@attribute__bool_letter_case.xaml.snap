@@ -1,0 +1,13 @@
+---
+source: crates/artic-xaml/tests/fixtures.rs
+expression: "print(sources.get(file), &document)"
+input_file: crates/artic-xaml/tests/fixtures/valid/attribute/bool_letter_case.xaml
+---
+Object Border [https://artic.rs/ui] 2:2..2:8
+  xmlns "https://artic.rs/ui" 2:9..2:36
+  IsEnabled 2:37..2:46
+    Value "True" 2:48..2:52
+  Focusable 2:54..2:63
+    Value "TRUE" 2:65..2:69
+  IsHitTestVisible 2:71..2:87
+    Value "False" 2:89..2:94

@@ -133,7 +133,7 @@ The block above is a view without a code type. The builder design's sample is a 
 | --- | --- |
 | A type no crate of the namespace has, or found in two of them; a `using:` path with no type | unknown or ambiguous type, naming the namespace; the build-dependency note when the namespace points at the app crate |
 | A property the type and its groups don't have | unknown property, naming the type |
-| A literal its type's `FromStr` refuses | the `FromStr` error, at the attribute |
+| A literal its type's `Written::from_text` refuses | the parser's message at the attribute |
 | Text for a property that takes an element | "this property takes an element, not text" |
 | An event, such as `Click="on_click"` | "event handlers come with #82" |
 | An attached property its owner doesn't declare | "`TextElement` has no attached property `FontColor`", at the name |

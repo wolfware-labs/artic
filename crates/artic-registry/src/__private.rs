@@ -109,16 +109,13 @@ pub trait Route<V> {
 
 impl<V> Route<V> for AsText
 where
-    V: FromStr + ToRust,
+    V: Written + FromStr + ToRust,
     V::Err: Display,
 {
     fn value_ops() -> ValueOps<V> {
         ValueOps {
             parse: |text, expected| {
-                text.parse().map_err(|error: V::Err| ValueError::Parse {
-                    expected,
-                    message: error.to_string(),
-                })
+                V::from_text(text).map_err(|message| ValueError::Parse { expected, message })
             },
             node: not_a_node,
         }
@@ -127,8 +124,7 @@ where
     fn literal_ops() -> LiteralOps<V> {
         LiteralOps {
             write: |text, out| {
-                let value: V = text.parse().map_err(|error: V::Err| error.to_string())?;
-                value.to_rust(out);
+                V::from_text(text)?.to_rust(out);
                 Ok(())
             },
             value: PhantomData,
@@ -824,6 +820,36 @@ mod tests {
                 found: "an element",
             })
         );
+    }
+
+    // Both text routes read bools in any ASCII case and give the same refusal for other text.
+    #[test]
+    fn text_route_reads_bool_in_any_letter_case() {
+        let parse = <<bool as Written>::As as Route<bool>>::value_ops().parse;
+        let write = <<bool as Written>::As as Route<bool>>::literal_ops().write;
+        for (text, expected) in [
+            ("True", true),
+            ("False", false),
+            ("TRUE", true),
+            ("false", false),
+            ("tRuE", true),
+        ] {
+            assert_eq!(parse(text, "bool"), Ok(expected), "{text}");
+            let mut out = RustExpr::new();
+            write(text, &mut out).expect(text);
+            assert_eq!(out.take(), expected.to_string(), "{text}");
+        }
+        for text in ["yes", "1", "", " true", "tru\u{435}", "fal\u{17f}e"] {
+            let message = write(text, &mut RustExpr::new()).expect_err(text);
+            assert_eq!(
+                parse(text, "bool"),
+                Err(ValueError::Parse {
+                    expected: "bool",
+                    message
+                }),
+                "{text:?}"
+            );
+        }
     }
 
     // A node type that refuses objects fits its kind, text and a child have none to check, and a

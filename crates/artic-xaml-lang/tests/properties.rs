@@ -61,6 +61,21 @@ fn attribute_becomes_builder_call() {
     );
 }
 
+// A bool attribute writes the same Rust in every letter case.
+#[test]
+fn bool_attributes_compile_in_any_letter_case() {
+    let mixed = compile(
+        r#"<Border xmlns="https://artic.rs/ui"
+            IsEnabled="True" Focusable="TRUE" IsHitTestVisible="False"/>"#,
+    );
+    let lower = compile(
+        r#"<Border xmlns="https://artic.rs/ui"
+            IsEnabled="true" Focusable="true" IsHitTestVisible="false"/>"#,
+    )
+    .expect("lowercase bools");
+    assert_eq!(mixed, Ok(lower));
+}
+
 // A group's property is called through its methods trait, imported once from its crate's path.
 #[test]
 fn group_property_imports_its_trait() {
@@ -133,7 +148,7 @@ fn unknown_property_reports_error() {
     );
 }
 
-// Text its type's `FromStr` refuses is reported at the attribute with the parser's message.
+// A rejected value is reported at the attribute with the text parser's message.
 #[test]
 fn bad_literal_reports_error() {
     let errors = compile(r#"<Border xmlns="https://artic.rs/ui" Padding="wide"/>"#)

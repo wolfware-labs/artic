@@ -29,8 +29,8 @@ use artic_core::tree::{NodeId, UiTree};
 /// value first returns the error instead. A loader passes `Local` or `StyleSetter`.
 #[derive(Debug)]
 pub struct PropertyAccess {
-    /// Parses `text` with the value type's `FromStr` and sets the value at `level`. For a
-    /// `Property<Option<V>>` it parses a `V`.
+    /// Parses `text` with [`Written::from_text`](crate::Written::from_text) and sets the value at
+    /// `level`. The default parser is `FromStr`. For a `Property<Option<V>>` it parses a `V`.
     pub set_text: fn(&mut UiTree, NodeId, &str, Precedence) -> Result<(), ValueError>,
     /// Sets a node as the value, for a property that holds one, such as `Property<NodeId>` or
     /// `Property<Option<NodeId>>`. A property of another value type refuses it with

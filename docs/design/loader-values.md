@@ -36,7 +36,7 @@ Everything reduces to four inputs: **text**, **a child node**, **an object**, or
 | | Option A: erased values | Option B: typed thunks (chosen) |
 | --- | --- | --- |
 | Where `T` is known | In the value: `Box<dyn Any>` tagged with a `TypeId`, downcast by the setter | In generated functions: each property gets small functions whose signature is type-free and whose body is typed |
-| How text becomes `T` | The loader would need a per-type parse function returning an erased value | The thunk calls `T::from_str` and then `set_at` directly |
+| How text becomes `T` | The loader would need a per-type parse function returning an erased value | The thunk calls `Written::from_text` and then `set_at` directly |
 | How a `{StaticResource}` reaches `Property<T>` | Store erased values in the dictionary, downcast at use | Store the resource's markup, convert it at use through the target property's thunks |
 | Type mismatch | Found by a failed downcast, far from the markup | Found inside the target's thunk, reported at the use site's span |
 | Fits D9 | No | Yes |
@@ -70,7 +70,7 @@ pub struct PropertyInfo {
 
 /// How the loader writes one property. Signatures are type-free; bodies are typed.
 pub struct PropertyAccess {
-    /// Parses `text` with the value type's `FromStr` and sets it at `level`.
+    /// Parses `text` with `Written::from_text` and sets the value at `level`.
     pub set_text: fn(&mut UiTree, NodeId, &str, Precedence) -> Result<(), ValueError>,
     /// Sets a node, for properties that hold one (`Property<NodeId>` / `Property<Option<NodeId>>`,
     /// such as `DataContext`). Present for every property; other value types return
@@ -105,7 +105,7 @@ pub struct TypeInfo {
 
 /// Why a thunk refused a value. Positions are added by the loader.
 pub enum ValueError {
-    /// The text didn't parse. `message` is the value type's `FromStr` error, displayed.
+    /// The text didn't parse. `Written::from_text` supplies `message`.
     Parse { expected: &'static str, message: String },
     /// `x:Null` on a property whose type isn't `Option<T>`.
     NotNullable { property: &'static str },
@@ -136,12 +136,10 @@ fn padding_set_text(
     text: &str,
     level: Precedence,
 ) -> Result<(), ValueError> {
-    let value: Thickness = text
-        .parse()
-        .map_err(|error: <Thickness as FromStr>::Err| ValueError::Parse {
-            expected: "Thickness",
-            message: error.to_string(),
-        })?;
+    let value = Thickness::from_text(text).map_err(|message| ValueError::Parse {
+        expected: "Thickness",
+        message,
+    })?;
     if !tree.contains(node) {
         return Err(ValueError::WrongNode);
     }

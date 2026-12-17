@@ -993,7 +993,7 @@ fn access_of(type_info: &'static TypeInfo, property: &str) -> &'static PropertyA
     info.access.expect("the access feature is on")
 }
 
-// Text parses with the value type's `FromStr` and lands at the level the loader passes.
+// The default text parser reads the thickness and the loader sets it at the given level.
 #[test]
 fn set_text_parses_and_sets_at_the_level() {
     let mut tree = UiTree::new();
