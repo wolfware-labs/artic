@@ -1,0 +1,9 @@
+---
+source: crates/artic-xaml/tests/fixtures.rs
+expression: "print(sources.get(file), &document)"
+input_file: crates/artic-xaml/tests/fixtures/valid/attribute/zero_columns.xaml
+---
+Object UniformGrid [https://artic.rs/ui] 1:2..1:13
+  xmlns "https://artic.rs/ui" 1:14..1:41
+  Columns 1:42..1:49
+    Value "0" 1:51..1:52

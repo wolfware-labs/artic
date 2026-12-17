@@ -1,0 +1,8 @@
+---
+source: crates/artic-xaml-lang/tests/snapshots.rs
+expression: output
+input_file: crates/artic-xaml/tests/fixtures/valid/attribute/zero_columns.xaml
+---
+valid/attribute/zero_columns.xaml:1:51: error: number would be zero for non-zero type
+1 | <UniformGrid xmlns="https://artic.rs/ui" Columns="0"/>
+  |                                                   ^ for `Columns`
