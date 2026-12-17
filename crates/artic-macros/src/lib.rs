@@ -75,6 +75,7 @@ pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
 ///   for the `Default` level (otherwise `T::default()`), `affects` and `inherits` for its generated
 ///   key. Combine stages with `|`, as in `affects = layout | render`. Use `parent_layout` to
 ///   request layout of the current visual parent even if the child's desired size stays the same.
+///   Use `parent_arrange` to have that parent arrange its children again without measuring them.
 ///   Use `key = KEY` to share a key for inheritance across types. It can be a `static PropertyKey`
 ///   or an attached property's key
 ///   such as `TextElement::FONT_SIZE`, which also gives the field its default, so `default` can't

@@ -195,27 +195,39 @@ fn relayout(c: &mut Criterion) {
     group.finish();
 }
 
-// An attached value invalidates one row without changing the leaf's size.
-fn parent_layout(c: &mut Criterion) {
+// Compare requests to lay out a row and to arrange it without a new measure.
+fn parent_requests(c: &mut Criterion) {
     static POSITION: AttachedKey<bool> = AttachedKey::new(
         "Position",
         Affects::PARENT_LAYOUT,
         Inheritance::None,
         || false,
     );
-    let mut group = c.benchmark_group("floor/parent_layout");
+    static OFFSET: AttachedKey<bool> =
+        AttachedKey::new("Offset", Affects::PARENT_ARRANGE, Inheritance::None, || {
+            false
+        });
+    parent_request(c, "floor/parent_layout", &POSITION, 1);
+    parent_request(c, "floor/parent_arrange", &OFFSET, 0);
+}
+
+// An attached value invalidates one row without changing the leaf's size.
+fn parent_request(c: &mut Criterion, group: &str, key: &'static AttachedKey<bool>, measured: u32) {
+    let mut group = c.benchmark_group(group);
     for leaves in [1000, 10_000] {
         let mut tree = UiTree::new();
         let all = build(&mut tree, leaves);
         let root = all[0];
-        let position = tree.attached_property(*all.last().expect("leaf"), &POSITION);
+        let position = tree.attached_property(*all.last().expect("leaf"), key);
         let mut layout = LayoutManager::default();
         run(&mut layout, &mut tree, root);
         let mut pass = || {
             position.set(!position.get());
             run(&mut layout, &mut tree, root)
         };
-        assert_eq!(pass().measured, 1);
+        let stats = pass();
+        assert_eq!(stats.measured, measured);
+        assert_eq!(stats.arranged, 1);
         group.bench_function(BenchmarkId::from_parameter(leaves), |b| b.iter(&mut pass));
     }
     group.finish();
@@ -401,7 +413,7 @@ criterion_group!(
     unchanged,
     relayout,
     one_leaf,
-    parent_layout,
+    parent_requests,
     detached,
     layout_pass
 );
