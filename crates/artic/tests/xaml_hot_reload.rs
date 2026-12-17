@@ -1,6 +1,8 @@
 // `artic::xaml::HotReload` from an app's side: each save of a view file under the watched folder
 // loads it again on the UI thread, once per burst of writes. A code type's `create` builds from the
-// file that names it, which needs a code type, so the fixture app's `tests/hot_reload.rs` tests it.
+// file that names it, and a reload swaps the live views of the code type its file names, which both
+// need a code type, so the fixture app's `tests/hot_reload.rs` tests them, with the tests that read
+// what a reload built; the views here name none, so a reload builds them and frees them.
 //
 // The dispatcher takes one wake hook at a time, process-wide, and a started runner holds it, so
 // this file runs as a process of its own, and its tests that run one or install a hook take their
@@ -12,39 +14,29 @@
 mod common;
 
 use artic::App;
-use artic::controls::Border;
 use artic::core::dispatcher::{Dispatcher, WakeHook};
 use artic::core::testing::{rerun, run_child, wake_turn};
-use artic::core::tree::{Handle, UiTree};
+use artic::core::tree::{Handle, NodeId, UiTree};
 use artic::element::Application;
-use artic::layout::geometry::Thickness;
-use artic::render::TargetKind;
 use artic::xaml::testing::{
-    self, capture_logs, logged, reload_due, report_due, reported_path, watched_folder,
+    self, DEADLINE, QUIET, capture_logs, logged, reload_due, report_due, reported_path, save,
+    watched_folder, write_rapidly,
 };
 use artic::xaml::{HotReload, Reload, namespaces};
-use artic_platform::{AppHandler, Host, Runner, Waker};
-use artic_test::doubles::{Blank, Idle};
+use artic_platform::Runner;
+use artic_test::doubles::{Blank, WakeDriven, WakeLoop};
 use log::Level;
 use notify::event::{CreateKind, DataChange, Event, EventKind, Flag, ModifyKind};
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
-use std::convert::Infallible;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
-
-/// How long a test waits for a reload before it gives up.
-const DEADLINE: Duration = Duration::from_secs(2);
-
-/// How long a test waits after a reload for one it doesn't expect, three times the debounce
-/// interval.
-const QUIET: Duration = testing::INTERVAL.saturating_mul(3);
 
 /// A card with a padding of `padding`.
 fn card(padding: u32) -> String {
@@ -65,38 +57,37 @@ fn folder(files: &[(&str, &str)]) -> (TempDir, PathBuf) {
     (root, views)
 }
 
-/// What one reload reported: the file's name, the root's padding or the rendered problems, and the
-/// tree's node count when it arrived.
+/// What one reload reported: the file's name, the roots it swapped or the rendered problems, and
+/// the tree's node count when it arrived.
 #[derive(Debug, Clone, PartialEq)]
 struct Seen {
     file: String,
-    result: Result<Thickness, String>,
+    result: Result<Vec<NodeId>, String>,
     nodes: usize,
 }
 
 impl Seen {
     /// The reload `reload`, which arrived with `tree`.
     fn new(tree: &UiTree, reload: &Reload) -> Seen {
-        let file = reload
-            .file
-            .file_name()
-            .expect("a file name")
-            .to_string_lossy()
-            .into_owned();
-        let result = match &reload.result {
-            Ok(view) => Ok(tree
-                .get_as::<Border>(view.root)
-                .expect("a border at the root")
-                .padding
-                .get()),
-            Err(diagnostics) => Err(diagnostics.render(&reload.sources)),
-        };
         Seen {
-            file,
-            result,
+            file: file_name(reload),
+            result: reload
+                .result
+                .clone()
+                .map_err(|diagnostics| diagnostics.render(&reload.sources)),
             nodes: tree.len(),
         }
     }
+}
+
+/// The name of the file `reload` loaded.
+fn file_name(reload: &Reload) -> String {
+    reload
+        .file
+        .file_name()
+        .expect("a file name")
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// Fails, showing every line the current thread logged, unless one of them is a warning that starts
@@ -295,8 +286,8 @@ fn a_rescan_watches_the_folder_again_and_reloads_every_view_under_it() {
     ]);
     let heard = Rc::new(RefCell::new(Vec::new()));
     let recorded = Rc::clone(&heard);
-    HotReload::start(namespaces(), Some(&views), move |tree, reload| {
-        recorded.borrow_mut().push(Seen::new(tree, &reload).file);
+    HotReload::start(namespaces(), Some(&views), move |_, reload| {
+        recorded.borrow_mut().push(file_name(&reload));
     });
     let watched = watched_folder(&views);
     let (sender, events) = mpsc::channel();
@@ -344,61 +335,11 @@ fn a_rescan_watches_the_folder_again_and_reloads_every_view_under_it() {
     assert_eq!(*heard.borrow(), ["a.xaml", "b.xaml"]);
 }
 
-/// A host with no windows whose loop calls `woken` each time the waker runs, as `script` asks.
-struct Watching {
-    script: Box<dyn FnOnce(&mut Loop<'_>)>,
-}
-
-/// The loop a script drives: the app, and the wakes its waker sent.
-struct Loop<'a> {
-    app: &'a mut dyn AppHandler,
-    woken: Receiver<()>,
-}
-
-impl Loop<'_> {
-    /// Calls the app's `woken` for each wake until `done` holds or `limit` has passed.
-    fn run_until(&mut self, limit: Duration, done: impl Fn() -> bool) {
-        let deadline = Instant::now() + limit;
-        while !done() {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return;
-            }
-            if self.woken.recv_timeout(left).is_ok() {
-                self.app.woken(&mut Idle);
-            }
-        }
-    }
-}
-
-impl Host for Watching {
-    type Error = Infallible;
-
-    fn targets(&self) -> TargetKind {
-        TargetKind::Pixels
-    }
-
-    fn run(self, mut app: impl AppHandler + 'static) -> Result<(), Infallible> {
-        let (wake, woken) = mpsc::channel();
-        app.started(
-            &mut Idle,
-            Waker::new(move || {
-                let _ = wake.send(());
-            }),
-        );
-        (self.script)(&mut Loop {
-            app: &mut app,
-            woken,
-        });
-        Ok(())
-    }
-}
-
 /// Runs an app that watches `views`, with `on_reload` and `script` driving the loop.
 fn run_watching(
     views: &Path,
     on_reload: impl FnMut(&mut UiTree, &Reload) + 'static,
-    script: impl FnOnce(&mut Loop<'_>, &RefCell<Vec<Seen>>) + 'static,
+    script: impl FnOnce(&mut WakeLoop<'_>, &RefCell<Vec<Seen>>) + 'static,
 ) {
     let _turn = wake_turn();
     let seen = Rc::new(RefCell::new(Vec::new()));
@@ -412,80 +353,8 @@ fn run_watching(
         });
         Application::new().build(tree)
     });
-    let host = Watching {
-        script: Box::new(move |main| script(main, &seen)),
-    };
+    let host = WakeDriven::new(move |main| script(main, &seen));
     artic::run(host, Blank, app).expect("the run ends");
-}
-
-/// Saves `file` as `text` the way editors do: writes a file beside it that isn't a view, then
-/// renames it over `file`. A plain write truncates the file first, which the watcher can report
-/// apart from the write, and the view then loads empty.
-fn save(file: &Path, text: &str) {
-    let mut saving = file.as_os_str().to_owned();
-    saving.push(".saving");
-    std::fs::write(&saving, text).expect("the view's new text");
-    std::fs::rename(&saving, file).expect("the view saved");
-}
-
-/// Writes `file` as `text` in place, as some editors save: truncates it, then writes the text.
-fn write_in_place(file: &Path, text: &str) {
-    std::fs::write(file, text).expect("the view's new text");
-}
-
-/// Writes `file` as `text` with `write` `times` times, 10 ms apart.
-fn write_rapidly(file: &Path, text: &str, times: usize, write: fn(&Path, &str)) {
-    for _ in 0..times {
-        write(file, text);
-        thread::sleep(Duration::from_millis(10));
-    }
-}
-
-/// Writes a view five times in a burst with `write` while the UI thread's loop runs, and checks
-/// that each reload is of that view and the last one has what was written last.
-fn reloads_what_was_written_last(write: fn(&Path, &str)) {
-    let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
-    let card_file = views.join("card.xaml");
-
-    run_watching(
-        &views,
-        |_, _| {},
-        move |main, seen| {
-            let writer = thread::spawn(move || {
-                for padding in 1..=5 {
-                    write_rapidly(&card_file, &card(padding), 1, write);
-                }
-            });
-            let last = Ok(Thickness::uniform(5.0));
-            main.run_until(DEADLINE, || {
-                seen.borrow().last().is_some_and(|seen| seen.result == last)
-            });
-            writer.join().expect("the writes");
-            main.run_until(QUIET, || false);
-
-            let seen = seen.borrow();
-            assert!(seen.iter().all(|seen| seen.file == "card.xaml"), "{seen:?}");
-            assert_eq!(
-                seen.last().map(|seen| &seen.result),
-                Some(&last),
-                "{seen:?}"
-            );
-        },
-    );
-}
-
-// Five saves in a burst, made while the UI thread's loop runs, load the view on the UI thread, the
-// last time with what was written last, however the watcher splits the writes into bursts.
-#[test]
-fn a_burst_of_writes_reloads_what_was_written_last() {
-    reloads_what_was_written_last(save);
-}
-
-// Five writes in place in a burst, as some editors save, load the view, the last time with what was
-// written last, however the watcher splits each truncation and its write.
-#[test]
-fn a_burst_of_in_place_writes_reloads_what_was_written_last() {
-    reloads_what_was_written_last(write_in_place);
 }
 
 /// Whether `seen` reports the problems of `text`, rendered against its own source.
@@ -616,43 +485,6 @@ fn without_a_folder_start_logs_why() {
     );
 }
 
-// A folder of views moved into the folder, here with a view in a subfolder and a file that isn't a
-// view, loads every view under it once, as nothing saves them.
-#[test]
-fn a_folder_moved_in_reloads_every_view_under_it() {
-    let (root, views) = folder(&[
-        ("incoming/a.xaml", &card(1)),
-        ("incoming/notes.txt", ""),
-        ("incoming/sub/b.xaml", &card(2)),
-    ]);
-    let incoming = root.path().join("incoming");
-    let moved = views.join("incoming");
-
-    run_watching(
-        &views,
-        |_, _| {},
-        move |main, seen| {
-            std::fs::rename(&incoming, &moved).expect("the folder moved in");
-            main.run_until(DEADLINE, || seen.borrow().len() == 2);
-            main.run_until(QUIET, || false);
-
-            let mut seen: Vec<(String, Result<Thickness, String>)> = seen
-                .borrow()
-                .iter()
-                .map(|seen| (seen.file.clone(), seen.result.clone()))
-                .collect();
-            seen.sort_by(|a, b| a.0.cmp(&b.0));
-            assert_eq!(
-                seen,
-                [
-                    ("a.xaml".to_owned(), Ok(Thickness::uniform(1.0))),
-                    ("b.xaml".to_owned(), Ok(Thickness::uniform(2.0)))
-                ]
-            );
-        },
-    );
-}
-
 // A file written and removed before it's due isn't loaded: no reload, and no read error.
 #[test]
 fn a_file_removed_before_it_is_due_is_not_loaded() {
@@ -666,62 +498,6 @@ fn a_file_removed_before_it_is_due_is_not_loaded() {
     reload_due(&mut UiTree::new());
 
     assert_eq!(heard.get(), 0);
-}
-
-// A link in the folder to one of its subfolders isn't followed, as the view compiler doesn't follow
-// one: removing the link leaves the subfolder watched, and a save in it reloads.
-#[cfg(unix)]
-#[test]
-fn removing_a_link_to_a_subfolder_keeps_it_watched() {
-    let (_root, views) = folder(&[]);
-    let real = views.join("a");
-    std::fs::create_dir(&real).expect("a subfolder");
-    std::fs::write(real.join("card.xaml"), card(8)).expect("a view file");
-    let link = views.join("b");
-    std::os::unix::fs::symlink(&real, &link).expect("a link to the subfolder");
-
-    run_watching(
-        &views,
-        |_, _| {},
-        move |main, seen| {
-            std::fs::remove_file(&link).expect("the link");
-            thread::sleep(QUIET);
-            save(&real.join("card.xaml"), &card(1));
-            main.run_until(DEADLINE, || !seen.borrow().is_empty());
-
-            let seen = seen.borrow();
-            assert_eq!(seen.len(), 1, "{seen:?}");
-            assert_eq!(seen[0].file, "card.xaml");
-            assert_eq!(seen[0].result, Ok(Thickness::uniform(1.0)));
-        },
-    );
-}
-
-// A subfolder made where the watcher didn't watch it, here one it couldn't read when it was made,
-// is watched once the folder is watched again, as after a rescan on Linux and Android, whose
-// watcher watches folder by folder: a save in it then reloads.
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[test]
-fn watching_the_folder_again_watches_a_subfolder_made_unseen() {
-    let (_root, views) = folder(&[]);
-    let sub = views.join("sub");
-
-    run_watching(
-        &views,
-        |_, _| {},
-        move |main, seen| {
-            testing::make_unseen_subfolder(&sub);
-            testing::report_rescan();
-            reload_due(&mut UiTree::new());
-            save(&sub.join("card.xaml"), &card(1));
-            main.run_until(DEADLINE, || !seen.borrow().is_empty());
-
-            let seen = seen.borrow();
-            assert_eq!(seen.len(), 1, "{seen:?}");
-            assert_eq!(seen[0].file, "card.xaml");
-            assert_eq!(seen[0].result, Ok(Thickness::uniform(1.0)));
-        },
-    );
 }
 
 // A rescan on a folder that can't be watched again, here one removed since the start, wakes the UI
@@ -800,43 +576,6 @@ fn a_path_outside_the_folder_is_not_loaded() {
     assert_eq!(heard.get(), 0);
 }
 
-// An `on_reload` that restarts hot reload leaves the new service with its own callback, which gets
-// the next reload.
-#[test]
-fn on_reload_may_restart_with_a_new_callback() {
-    let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
-    let card_file = views.join("card.xaml");
-    let restart = views.clone();
-    let restarted = Rc::new(RefCell::new(Vec::new()));
-    let into_restarted = Rc::clone(&restarted);
-    let first = Cell::new(true);
-
-    run_watching(
-        &views,
-        move |_, _| {
-            if first.replace(false) {
-                let into = Rc::clone(&into_restarted);
-                HotReload::start(namespaces(), Some(&restart), move |tree, reload| {
-                    into.borrow_mut().push(Seen::new(tree, &reload));
-                });
-            }
-        },
-        move |main, seen| {
-            write_rapidly(&card_file, &card(1), 1, save);
-            main.run_until(DEADLINE, || !seen.borrow().is_empty());
-            write_rapidly(&card_file, &card(2), 1, save);
-            main.run_until(DEADLINE, || false);
-            main.run_until(QUIET, || false);
-
-            assert_eq!(seen.borrow().len(), 1);
-        },
-    );
-
-    let restarted = restarted.borrow();
-    assert_eq!(restarted.len(), 1, "{restarted:?}");
-    assert_eq!(restarted[0].result, Ok(Thickness::uniform(2.0)));
-}
-
 /// Starts hot reload on a folder holding the views `a.xaml` and `b.xaml`, with an `on_reload` that
 /// records each file it hears of and then calls `then` with the folder; reports both files due,
 /// runs the runner's hook twice, and returns the files recorded.
@@ -845,8 +584,8 @@ fn reload_a_and_b_then(then: impl Fn(&Path) + 'static) -> Vec<String> {
     let watched = views.clone();
     let heard = Rc::new(RefCell::new(Vec::new()));
     let recorded = Rc::clone(&heard);
-    HotReload::start(namespaces(), Some(&views), move |tree, reload| {
-        recorded.borrow_mut().push(Seen::new(tree, &reload).file);
+    HotReload::start(namespaces(), Some(&views), move |_, reload| {
+        recorded.borrow_mut().push(file_name(&reload));
         then(&watched);
     });
     let mut tree = UiTree::new();
@@ -949,9 +688,7 @@ fn a_build_that_panics_after_starting_hot_reload_ends_it() {
         HotReload::start(namespaces(), Some(&watched), |_, _| panic!("nothing loads"));
         panic!("the build failed");
     });
-    let host = Watching {
-        script: Box::new(|_| panic!("the host started")),
-    };
+    let host = WakeDriven::new(|_| panic!("the host started"));
 
     let ran = panic::catch_unwind(AssertUnwindSafe(|| artic::run(host, Blank, app)));
     assert!(ran.is_err(), "the build didn't panic");

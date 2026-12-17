@@ -2,6 +2,7 @@ use super::{Control, nodes};
 use crate::property::Affects;
 use crate::tree::{LinkError, NodeId, TreeKind, UiTree};
 use pretty_assertions::assert_eq;
+use std::collections::HashSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// Clears every node's dirty flags.
@@ -202,21 +203,264 @@ fn cycle_insert_is_rejected() {
     assert_eq!(children(&tree, TreeKind::Logical, leaf), []);
 }
 
-// The cycle check is per tree: a logical ancestor can be a visual child.
+// Every link method refuses a cycle across trees before changing either hierarchy.
 #[test]
-fn cycle_check_looks_at_one_tree_only() {
+fn a_cycle_through_both_trees_is_refused() {
+    use TreeKind::{Logical, Visual};
+    let paths: &[&[&[TreeKind]]] = &[
+        &[&[Logical]],
+        &[&[Visual], &[Logical]],
+        &[&[Logical, Visual], &[Logical]],
+        &[&[Logical], &[Visual], &[Logical]],
+    ];
+    for &path in paths {
+        let mut tree = UiTree::new();
+        let ids: Vec<_> = (0..=path.len()).map(|_| nodes::<1>(&mut tree)[0]).collect();
+        let child = ids[0];
+        let parent = *ids.last().unwrap();
+        for (edge, &kinds) in ids.windows(2).zip(path) {
+            for &kind in kinds {
+                tree.add_child(kind, edge[0], edge[1]);
+            }
+        }
+        let snapshot = |tree: &UiTree| {
+            ids.iter()
+                .map(|&id| {
+                    TreeKind::ALL.map(|kind| (tree.parent(kind, id), children(tree, kind, id)))
+                })
+                .collect::<Vec<_>>()
+        };
+        let before = snapshot(&tree);
+        let generation = tree.structure_generation();
+        assert_eq!(
+            tree.link(Visual, parent, None, child),
+            Err(LinkError::Cycle {
+                tree: Visual,
+                parent,
+                child
+            })
+        );
+        assert_eq!(
+            tree.link_both(parent, None, child),
+            Err(LinkError::Cycle {
+                tree: Logical,
+                parent,
+                child
+            })
+        );
+        for insert in [false, true] {
+            let panic = catch_unwind(AssertUnwindSafe(|| {
+                if insert {
+                    tree.insert_child(Visual, parent, 0, child);
+                } else {
+                    tree.add_child(Visual, parent, child);
+                }
+            }))
+            .expect_err("a link that closes a cycle must panic");
+            assert_eq!(
+                panic.downcast_ref::<String>().unwrap(),
+                &format!(
+                    "adding node {child:?} under {parent:?} in the Visual tree would create a \
+                    cycle through the logical and visual trees"
+                )
+            );
+        }
+        assert_eq!(snapshot(&tree), before);
+        assert_eq!(tree.structure_generation(), generation);
+    }
+}
+
+// A visual reparent can leave a logical parent in place when both paths join at the control.
+#[test]
+fn moving_content_between_presenters_preserves_its_logical_parent() {
     let mut tree = UiTree::new();
-    let [root, leaf] = nodes(&mut tree);
-    tree.add_child(TreeKind::Logical, root, leaf);
+    let [control, old, new, content] = nodes(&mut tree);
+    tree.add_child(TreeKind::Logical, control, content);
+    for presenter in [old, new] {
+        tree.add_child(TreeKind::Visual, control, presenter);
+        tree.link(TreeKind::Visual, presenter, None, content)
+            .unwrap();
+        assert_eq!(tree.parent(TreeKind::Logical, content), Some(control));
+        assert_eq!(tree.parent(TreeKind::Visual, content), Some(presenter));
+    }
+    assert!(children(&tree, TreeKind::Visual, old).is_empty());
+}
 
-    tree.add_child(TreeKind::Visual, leaf, root);
+// The upward walk follows a single chain even where the parent links change trees or agree.
+#[test]
+fn reaches_up_follows_one_chain() {
+    let mut tree = UiTree::new();
+    let [root, logical, visual, leaf, other] = nodes(&mut tree);
+    tree.add_child(TreeKind::Logical, root, logical);
+    tree.add_child(TreeKind::Visual, logical, visual);
+    tree.link_both(visual, None, leaf).unwrap();
+    assert!(tree.reaches_up(leaf, root));
+    assert!(tree.reaches_up(leaf, leaf));
+    assert!(!tree.reaches_up(leaf, other));
+}
 
-    assert_eq!(tree.parent(TreeKind::Visual, root), Some(leaf));
+// Both parents are reachable where paths diverge, and rejoining paths can be exhausted.
+#[test]
+fn reaches_up_follows_both_parents_of_a_diamond() {
+    let mut tree = UiTree::new();
+    let [root, left, right, leaf, other] = nodes(&mut tree);
+    tree.add_child(TreeKind::Logical, root, left);
+    tree.add_child(TreeKind::Visual, root, right);
+    tree.add_child(TreeKind::Logical, left, leaf);
+    tree.add_child(TreeKind::Visual, right, leaf);
+    for ancestor in [root, left, right] {
+        assert!(tree.reaches_up(leaf, ancestor));
+    }
+    assert!(!tree.reaches_up(leaf, other));
+}
+
+/// Builds the ladder upward so construction only links nodes with no ancestors yet.
+fn ladder(tree: &mut UiTree, rungs: usize) -> (NodeId, Vec<NodeId>) {
+    let [deepest] = nodes(tree);
+    let mut joint = deepest;
+    let mut ancestors = vec![deepest];
+    for _ in 0..rungs {
+        let [logical, visual, above] = nodes(tree);
+        tree.add_child(TreeKind::Logical, logical, joint);
+        tree.add_child(TreeKind::Visual, visual, joint);
+        tree.add_child(TreeKind::Logical, above, logical);
+        tree.add_child(TreeKind::Visual, above, visual);
+        ancestors.extend([logical, visual, above]);
+        joint = above;
+    }
+    (deepest, ancestors)
+}
+
+// The marks for a finished check name exactly the ancestors of its proposed parent.
+#[test]
+fn a_link_marks_only_the_ladder_ancestors() {
+    let mut tree = UiTree::new();
+    let (parent, ancestors) = ladder(&mut tree, 3);
+    let [child, other] = nodes(&mut tree);
+    tree.check_link(TreeKind::Logical, parent, None, child)
+        .unwrap();
+    for node in ancestors {
+        assert_eq!(tree.walk_marks[node.0.index()], tree.walk_epoch);
+    }
+    for node in [child, other] {
+        assert_ne!(tree.walk_marks[node.0.index()], tree.walk_epoch);
+    }
+}
+
+// Each joint can be reached along both sides of every rung below it.
+#[test]
+fn a_link_finishes_under_a_64_rung_ladder() {
+    let mut tree = UiTree::new();
+    let (parent, _) = ladder(&mut tree, 64);
+    let [child] = nodes(&mut tree);
+    tree.link(TreeKind::Visual, parent, None, child).unwrap();
+    assert_eq!(tree.parent(TreeKind::Visual, child), Some(parent));
+}
+
+// Old marks must be cleared before their epoch can be used for another check.
+#[test]
+fn an_epoch_wrap_preserves_cycle_and_chain_checks() {
+    let mut tree = UiTree::new();
+    let [root, presenter, parent, child, other] = nodes(&mut tree);
+    tree.add_child(TreeKind::Logical, root, parent);
+    tree.add_child(TreeKind::Visual, root, presenter);
+    tree.add_child(TreeKind::Visual, presenter, parent);
+    let cycle = Err(LinkError::Cycle {
+        tree: TreeKind::Visual,
+        parent,
+        child: root,
+    });
+    assert_eq!(tree.check_link(TreeKind::Visual, parent, None, root), cycle);
+    assert_eq!(
+        tree.check_link(TreeKind::Visual, parent, None, child),
+        Ok(())
+    );
+
+    tree.walk_epoch = 0;
+    tree.check_link(TreeKind::Logical, parent, None, other)
+        .unwrap();
+    tree.walk_epoch = u32::MAX;
+    assert_eq!(tree.check_link(TreeKind::Visual, parent, None, root), cycle);
+    assert_eq!(tree.walk_epoch, 1);
+    assert_eq!(tree.walk_marks[root.0.index()], 0);
+    assert_eq!(tree.walk_marks[parent.0.index()], 1);
+    assert_eq!(
+        tree.check_link(TreeKind::Visual, parent, None, child),
+        Ok(())
+    );
+}
+
+// Linking under a root checks for a self-link without starting a marked walk.
+#[test]
+fn a_parentless_link_keeps_the_epoch() {
+    let mut tree = UiTree::new();
+    let [root, child] = nodes(&mut tree);
+    let before = tree.walk_epoch;
+    tree.link_both(root, None, child).unwrap();
+    assert_eq!(tree.walk_epoch, before);
+    assert_eq!(
+        tree.link(TreeKind::Visual, root, None, root),
+        Err(LinkError::Cycle {
+            tree: TreeKind::Visual,
+            parent: root,
+            child: root
+        })
+    );
+    assert_eq!(tree.walk_epoch, before);
+}
+
+// Shared and single parents are both steps on one chain.
+#[test]
+fn a_single_chain_link_keeps_the_epoch() {
+    let mut tree = UiTree::new();
+    let [root, middle, parent, child] = nodes(&mut tree);
+    tree.add_child(TreeKind::Logical, root, middle);
+    tree.link_both(middle, None, parent).unwrap();
+    let before = tree.walk_epoch;
+    tree.link_both(parent, None, child).unwrap();
+    assert_eq!(tree.walk_epoch, before);
+}
+
+// A link below templated content marks from the content's two parents onward.
+#[test]
+fn only_the_branch_and_its_ancestors_get_the_new_epoch() {
+    let mut tree = UiTree::new();
+    let [control, presenter, content, below, child] = nodes(&mut tree);
+    tree.add_child(TreeKind::Visual, control, presenter);
+    tree.add_child(TreeKind::Logical, control, content);
+    tree.add_child(TreeKind::Visual, presenter, content);
+    tree.link_both(content, None, below).unwrap();
+    let before = tree.walk_epoch;
+    tree.link_both(below, None, child).unwrap();
+    assert_eq!(tree.walk_epoch, before + 1);
+    for node in [content, presenter, control] {
+        assert_eq!(tree.walk_marks[node.0.index()], tree.walk_epoch);
+    }
+    for node in [below, child] {
+        assert_ne!(tree.walk_marks[node.0.index()], tree.walk_epoch);
+    }
+}
+
+// Holes below a live ancestor's slot still count when a branching walk sizes its marks.
+#[test]
+fn the_first_branch_sizes_marks_for_all_slots() {
+    let mut tree = UiTree::new();
+    let [unused, child, joint, left, newest] = nodes(&mut tree);
+    tree.add_child(TreeKind::Logical, left, joint);
+    tree.add_child(TreeKind::Visual, newest, joint);
+    tree.free(unused);
+    assert!(tree.walk_marks.is_empty());
+    assert!(tree.len() <= newest.0.index());
+    tree.link_both(joint, None, child).unwrap();
+    assert_eq!(tree.walk_marks.len(), newest.0.index() + 1);
+    assert_eq!(tree.walk_marks[newest.0.index()], tree.walk_epoch);
 }
 
 // The cycle panic names both nodes and the tree.
 #[test]
-#[should_panic(expected = "would create a cycle in the Visual tree")]
+#[should_panic(
+    expected = "in the Visual tree would create a cycle through the logical and visual trees"
+)]
 fn cycle_panic_names_the_tree() {
     let mut tree = UiTree::new();
     let [node] = nodes(&mut tree);
@@ -447,4 +691,115 @@ fn link_places_in_one_tree_and_refuses_a_cycle() {
         Err(LinkError::IndexOutOfRange { index: 1, len: 0 })
     );
     assert_eq!(children(&tree, TreeKind::Logical, block), [run, bold]);
+}
+
+/// The nodes of `ids`, as a set.
+fn set(ids: &[NodeId]) -> HashSet<NodeId> {
+    ids.iter().copied().collect()
+}
+
+// `subtree` holds a node and every node below it in the logical tree.
+#[test]
+fn subtree_follows_a_logical_chain() {
+    let mut tree = UiTree::new();
+    let [root, child, grandchild, outside] = nodes(&mut tree);
+    tree.add_child(TreeKind::Logical, root, child);
+    tree.add_child(TreeKind::Logical, child, grandchild);
+    tree.add_child(TreeKind::Logical, outside, root);
+
+    assert_eq!(tree.subtree(root), set(&[root, child, grandchild]));
+}
+
+// `subtree` holds a node and every node below it in the visual tree.
+#[test]
+fn subtree_follows_a_visual_chain() {
+    let mut tree = UiTree::new();
+    let [root, child, grandchild, outside] = nodes(&mut tree);
+    tree.add_child(TreeKind::Visual, root, child);
+    tree.add_child(TreeKind::Visual, child, grandchild);
+    tree.add_child(TreeKind::Visual, outside, root);
+
+    assert_eq!(tree.subtree(root), set(&[root, child, grandchild]));
+}
+
+// `subtree` follows a chain that changes trees, a logical link then a visual one and the reverse.
+#[test]
+fn subtree_follows_a_chain_through_both_trees() {
+    let mut tree = UiTree::new();
+    let [root, logical, under_logical, visual, under_visual] = nodes(&mut tree);
+    tree.add_child(TreeKind::Logical, root, logical);
+    tree.add_child(TreeKind::Visual, logical, under_logical);
+    tree.add_child(TreeKind::Visual, root, visual);
+    tree.add_child(TreeKind::Logical, visual, under_visual);
+
+    assert_eq!(
+        tree.subtree(root),
+        set(&[root, logical, under_logical, visual, under_visual])
+    );
+}
+
+// A node linked under a different parent in each tree, both inside the subtree, is in it once.
+#[test]
+fn subtree_holds_a_node_with_two_parents_once() {
+    let mut tree = UiTree::new();
+    let [root, first, second, shared] = nodes(&mut tree);
+    tree.add_child(TreeKind::Logical, root, first);
+    tree.add_child(TreeKind::Logical, root, second);
+    tree.add_child(TreeKind::Logical, first, shared);
+    tree.add_child(TreeKind::Visual, second, shared);
+
+    assert_eq!(tree.subtree(root), set(&[root, first, second, shared]));
+}
+
+// A node the tree no longer holds has an empty subtree.
+#[test]
+fn subtree_of_a_stale_id_is_empty() {
+    let mut tree = UiTree::new();
+    let [freed] = nodes(&mut tree);
+    tree.free(freed);
+
+    assert_eq!(tree.subtree(freed), HashSet::new());
+}
+
+/// A tree of the chains above, with a node outside them linked in both trees: its nodes.
+fn chains(tree: &mut UiTree) -> [NodeId; 9] {
+    let all @ [
+        root,
+        logical,
+        under_logical,
+        visual,
+        under_visual,
+        shared,
+        other,
+        outside,
+        popup,
+    ] = nodes(tree);
+    tree.add_child(TreeKind::Logical, outside, root);
+    tree.add_child(TreeKind::Logical, root, logical);
+    tree.add_child(TreeKind::Visual, logical, under_logical);
+    tree.add_child(TreeKind::Visual, root, visual);
+    tree.add_child(TreeKind::Logical, visual, under_visual);
+    tree.add_child(TreeKind::Logical, under_logical, shared);
+    tree.add_child(TreeKind::Visual, under_visual, shared);
+    tree.add_child(TreeKind::Logical, outside, other);
+    tree.add_child(TreeKind::Visual, popup, under_visual);
+    all
+}
+
+// For every node of a tree that mixes both trees, `subtree` is exactly the set `free` removes.
+#[test]
+fn subtree_is_what_free_removes() {
+    for index in 0..9 {
+        let mut tree = UiTree::new();
+        let all = chains(&mut tree);
+        let reached = tree.subtree(all[index]);
+
+        tree.free(all[index]);
+
+        let removed: HashSet<NodeId> = all
+            .into_iter()
+            .filter(|node| !tree.contains(*node))
+            .collect();
+        assert_eq!(reached, removed, "node {index}");
+    }
 }

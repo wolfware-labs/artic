@@ -5,28 +5,34 @@
 //
 // The tests drive the service's UI-thread side directly, with `testing::report_due` and
 // `testing::reload_due`, in place of a runner and a watcher; the watcher and the runner are the
-// facade's own tests, but for the service ending with the runner of the app that started it, which
-// runs apps on a host with no windows. Hot reload runs in debug builds only, so the file builds in
-// them alone. The fixture's default `hot-reload` feature builds it, so `cargo test -p
-// artic-xaml-compiler-fixture-app` runs it, and `--no-default-features` skips it.
+// facade's own tests, but for the service ending with the runner of the app that started it, and
+// for the tests that read what a reload swapped in while a real watcher runs, which run apps on a
+// host with no windows. A reload swaps each live view of the code type its file names in place.
+// Hot reload runs in debug builds only, so the file builds in them alone. The fixture's default
+// `hot-reload` feature builds it, so `cargo test -p artic-xaml-compiler-fixture-app` runs it, and
+// `--no-default-features` skips it.
 
 #![cfg(debug_assertions)]
 
 mod common;
 
 use artic::UiType as _;
-use artic::controls::TextBlock;
+use artic::controls::{StackPanel, TextBlock};
+use artic::core::property::Affects;
+use artic::core::reactive::live_counts;
 use artic::core::testing::wake_turn;
-use artic::core::tree::{Handle, TreeKind, UiTree};
+use artic::core::tree::{Handle, LinkError, NodeId, TreeKind, UiTree};
 use artic::element::Application;
-use artic::render::TargetKind;
+use artic::render::{SurfaceId, TargetKind};
 use artic::xaml::testing::{
-    Debounce, capture_logs, changed_views, logged, reload_due, report_due, reported_path,
-    watched_folder,
+    DEADLINE, Debounce, QUIET, capture_logs, changed_views, logged, recorded, reload_due,
+    report_due, reported_path, save, watched_folder, write_in_place, write_rapidly,
 };
+#[cfg(any(target_os = "linux", target_os = "android"))]
+use artic::xaml::testing::{make_unseen_subfolder, report_rescan};
 use artic::xaml::{HotReload, Reload, namespaces};
-use artic_platform::{AppHandler, Host, Waker};
-use artic_test::doubles::{Blank, Idle};
+use artic_platform::{AppHandler, Host, HostContext, Waker, WindowDesc, Windows};
+use artic_test::doubles::{Blank, Idle, WakeDriven, WakeLoop};
 use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
 use artic_xaml_compiler_fixture_app::views::login::LoginView;
 use common::{COMPILED, login_status, status};
@@ -95,15 +101,12 @@ type Noted<T> = Rc<RefCell<Vec<T>>>;
 type Heard = Noted<(String, bool)>;
 
 /// Starts hot reload on `views`, with an `on_reload` that notes each reload with `note` in the
-/// returned list and frees the view it loaded.
+/// returned list.
 fn start_noting<T: 'static>(views: &Path, note: fn(&Reload) -> T) -> Noted<T> {
     let heard = Noted::default();
     let noted = Rc::clone(&heard);
-    HotReload::start(namespaces(), Some(views), move |tree, reload| {
+    HotReload::start(namespaces(), Some(views), move |_, reload| {
         noted.borrow_mut().push(note(&reload));
-        if let Ok(view) = reload.result {
-            tree.free(view.root);
-        }
     });
     heard
 }
@@ -169,6 +172,72 @@ fn a_code_type_builds_from_the_file_that_names_it() {
     assert_eq!(status(&tree, built), "From file");
     assert_eq!(tree.len(), 5);
     assert_eq!(*heard.borrow(), []);
+}
+
+// The service records each view `create` builds, from its file or compiled, and drops the views the
+// tree no longer holds each time it records one, so a code type created and freed over and over
+// keeps one record, and one created and kept keeps one per view.
+#[test]
+fn the_service_records_only_the_views_the_tree_still_holds() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    start(&views);
+    let mut tree = UiTree::new();
+
+    for _ in 0..100 {
+        let login = LoginView::create(&mut tree);
+        tree.free(login.id());
+    }
+    let once = recorded::<LoginView>();
+    let kept = [(); 3].map(|_| LoginView::create(&mut tree));
+    let app = FixtureApp::create(&mut tree);
+
+    assert_eq!(once, 1);
+    assert_eq!(recorded::<LoginView>(), kept.len());
+    assert_eq!(recorded::<FixtureApp>(), 1);
+    assert!(tree.contains(app.id()));
+}
+
+// A view created in each of many fresh trees, which all hand out the same first ids, is recorded
+// once: the service assumes the app's one tree, and holds each live id once.
+#[test]
+fn the_service_records_each_view_once() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    start(&views);
+
+    for _ in 0..100 {
+        let mut tree = UiTree::new();
+        let _ = LoginView::create(&mut tree);
+    }
+
+    assert_eq!(recorded::<LoginView>(), 1);
+}
+
+// A recorded id that names a text block in the app's tree leaves the real login view free to swap.
+#[test]
+fn a_recorded_id_of_another_type_does_not_block_reload() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let swaps = start_swapping(&views);
+    let (scratch_id, nodes) = {
+        let mut scratch = UiTree::new();
+        let view = LoginView::create(&mut scratch);
+        (view.id(), scratch.len())
+    };
+
+    let mut tree = UiTree::new();
+    for _ in 0..nodes {
+        let _ = TextBlock::new().build(&mut tree);
+    }
+    assert!(tree.contains(scratch_id));
+    assert!(tree.get_as::<LoginView>(scratch_id).is_none());
+    let view = LoginView::create(&mut tree);
+    let count = recorded::<LoginView>();
+
+    std::fs::write(views.join("signin.xaml"), login("Reloaded")).expect("a view file");
+    reload(&mut tree, &views, "signin.xaml");
+
+    assert_eq!(count, 1, "reloads: {:?}", swaps.borrow());
+    assert_eq!(*swaps.borrow(), [Some(vec![view.id()])]);
+    assert_eq!(status(&tree, view), "Reloaded");
 }
 
 // A code type no file under the watched folder names builds through its compiled `build`, as does
@@ -412,7 +481,8 @@ fn remove_and_write_again(tree: &mut UiTree, views: &Path, again: &str) -> Handl
 }
 
 // A removed view file written again at its path, as the watcher reports it, builds its code type
-// from the file again, and only that reload is reported.
+// from the file again, and swaps the view built compiled while it was gone; only that reload is
+// reported.
 #[test]
 fn a_removed_view_written_again_builds_from_it() {
     let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
@@ -423,7 +493,7 @@ fn a_removed_view_written_again_builds_from_it() {
     reload(&mut tree, &views, "signin.xaml");
     let again = LoginView::create(&mut tree);
 
-    assert_eq!(status(&tree, removed), COMPILED);
+    assert_eq!(status(&tree, removed), "Again");
     assert_eq!(status(&tree, again), "Again");
     assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), true)]);
 }
@@ -680,28 +750,25 @@ fn two_links_made_in_one_batch_are_both_kept() {
     assert_eq!(status(&tree, built), "From file");
 }
 
-// A save that makes a file name another code type moves it: the reload is delivered as loaded, with
-// the code type the file builds now, the old code type builds compiled, and the new one builds from
-// the file.
+// A save that makes a file name another code type moves it: the reload swaps the live views of the
+// code type the file builds now, the old code type builds compiled, and the new one builds from the
+// file.
 #[test]
 fn a_reloaded_view_that_names_another_code_type_moves_the_map() {
     let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
-    let loaded = Rc::new(Cell::new(false));
-    let named = Rc::clone(&loaded);
-    HotReload::start(namespaces(), Some(&views), move |tree, reload| {
-        let view = reload.result.expect("the file loads");
-        named.set(
-            view.code_type
-                .is_some_and(|info| std::ptr::eq(info, FixtureApp::TYPE_INFO)),
-        );
-        tree.free(view.root);
-    });
-    std::fs::write(views.join("signin.xaml"), app("From file")).expect("a view file");
+    let swaps = start_swapping(&views);
     let mut tree = UiTree::new();
+    let live = FixtureApp::create(&mut tree);
+    std::fs::write(views.join("signin.xaml"), app("From file")).expect("a view file");
 
     reload(&mut tree, &views, "signin.xaml");
 
-    assert!(loaded.get(), "the reload names the app's code type");
+    assert_eq!(
+        *swaps.borrow(),
+        [Some(vec![live.id()])],
+        "the reload swaps the app's code type"
+    );
+    assert_eq!(greeting(&tree, live), "From file");
     let login = LoginView::create(&mut tree);
     assert_eq!(status(&tree, login), COMPILED);
     let app = FixtureApp::create(&mut tree);
@@ -771,6 +838,494 @@ fn two_files_naming_one_code_type_build_it_compiled() {
     );
 }
 
+/// The roots each reload `on_reload` heard of swapped, or `None` for one that failed.
+type Swaps = Noted<Option<Vec<NodeId>>>;
+
+/// Starts hot reload on `views`, noting the roots each reload swapped, or `None` when it failed.
+fn start_swapping(views: &Path) -> Swaps {
+    start_noting(views, |reload| reload.result.clone().ok())
+}
+
+/// A stack panel holding a text block, `view` and another text block, in `tree`: the panel and its
+/// children's ids, in order.
+fn between_blocks(tree: &mut UiTree, view: NodeId) -> (NodeId, Vec<NodeId>) {
+    let panel = StackPanel::new().build(tree).id();
+    let first = TextBlock::new().text("First").build(tree).id();
+    let last = TextBlock::new().text("Last").build(tree).id();
+    for child in [first, view, last] {
+        tree.link_both(panel, None, child)
+            .expect("a child of the panel");
+    }
+    (panel, vec![first, view, last])
+}
+
+// A save swaps a live view in place: the handle `create` returned still names the view's node,
+// whose named handles now point at the file's new nodes, so its status reads the new text, and text
+// code set on the old status node is gone, rebuilt from the file. The tree has a frame to draw, and
+// the view's node needs layout.
+#[test]
+fn swap_updates_named_handles() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let swaps = start_swapping(&views);
+    let mut tree = UiTree::new();
+    let view = LoginView::create(&mut tree);
+    let old = view.get(&tree).status();
+    old.get(&tree).text.set("Typed".to_owned());
+    let _ = tree.take_pending();
+    tree.clear_dirty(view.id(), Affects::LAYOUT | Affects::RENDER);
+    std::fs::write(views.join("signin.xaml"), login("Reloaded")).expect("a view file");
+
+    reload(&mut tree, &views, "signin.xaml");
+
+    assert_eq!(*swaps.borrow(), [Some(vec![view.id()])]);
+    assert_eq!(status(&tree, view), "Reloaded");
+    assert_ne!(view.get(&tree).status().id(), old.id());
+    assert!(!tree.contains(old.id()));
+    assert!(tree.take_pending());
+    assert!(tree.dirty(view.id()).contains(Affects::LAYOUT));
+}
+
+// A swap leaves as many nodes and reactive nodes as there were: the old content is freed with
+// everything it held.
+#[test]
+fn swap_disposes_old_scope() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let swaps = start_swapping(&views);
+    let mut tree = UiTree::new();
+    let view = LoginView::create(&mut tree);
+    let before = (tree.len(), live_counts());
+    std::fs::write(views.join("signin.xaml"), login("Reloaded")).expect("a view file");
+
+    reload(&mut tree, &views, "signin.xaml");
+
+    assert_eq!(*swaps.borrow(), [Some(vec![view.id()])]);
+    assert_eq!((tree.len(), live_counts()), before);
+}
+
+// A save that leaves the file unreadable, here bytes that aren't UTF-8, fails the reload with the
+// read error, and the live view keeps its content.
+#[test]
+fn a_reload_of_an_unreadable_file_changes_no_view() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let heard = start_noting(&views, problems);
+    let mut tree = UiTree::new();
+    let view = LoginView::create(&mut tree);
+    let before = (tree.len(), live_counts());
+    let file = views.join("signin.xaml");
+    std::fs::write(&file, [0xff, 0xfe]).expect("a view file");
+    let error = std::fs::read_to_string(&file).expect_err("bytes that aren't UTF-8");
+
+    reload(&mut tree, &views, "signin.xaml");
+
+    assert_eq!(
+        *heard.borrow(),
+        [(
+            "signin.xaml".to_owned(),
+            vec![format!("the view can't be read: {error}")]
+        )]
+    );
+    assert_eq!(status(&tree, view), "From file");
+    assert_eq!((tree.len(), live_counts()), before);
+}
+
+// A swapped view keeps its place among its siblings, and they keep their ids.
+#[test]
+fn swap_keeps_sibling_ids() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let swaps = start_swapping(&views);
+    let mut tree = UiTree::new();
+    let view = LoginView::create(&mut tree);
+    let (panel, children) = between_blocks(&mut tree, view.id());
+    std::fs::write(views.join("signin.xaml"), login("Reloaded")).expect("a view file");
+
+    reload(&mut tree, &views, "signin.xaml");
+
+    assert_eq!(*swaps.borrow(), [Some(vec![view.id()])]);
+    for tree_kind in [TreeKind::Logical, TreeKind::Visual] {
+        assert_eq!(
+            tree.children(tree_kind, panel).collect::<Vec<_>>(),
+            children
+        );
+    }
+}
+
+// A swapped view keeps its node: the handle `create` returned still resolves, and the code type's
+// own fields keep what code set on them.
+#[test]
+fn swap_keeps_the_view_node() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let swaps = start_swapping(&views);
+    let mut tree = UiTree::new();
+    let view = LoginView::create(&mut tree);
+    view.get_mut(&mut tree).attempts = 3;
+    std::fs::write(views.join("signin.xaml"), login("Reloaded")).expect("a view file");
+
+    reload(&mut tree, &views, "signin.xaml");
+
+    assert_eq!(*swaps.borrow(), [Some(vec![view.id()])]);
+    assert_eq!(view.get(&tree).attempts, 3);
+}
+
+// A reload that fails leaves the tree as it was: the view, its content, its siblings and the counts
+// of nodes and reactive nodes, and `on_reload` hears of the failure.
+#[test]
+fn a_failed_reload_leaves_the_tree_unchanged() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let swaps = start_swapping(&views);
+    let mut tree = UiTree::new();
+    let view = LoginView::create(&mut tree);
+    let (panel, children) = between_blocks(&mut tree, view.id());
+    let content = |tree: &UiTree| {
+        tree.descendants(TreeKind::Logical, view.id())
+            .collect::<Vec<_>>()
+    };
+    let before = (tree.len(), live_counts(), content(&tree));
+    std::fs::write(views.join("signin.xaml"), with_bad_margin()).expect("a view file");
+
+    reload(&mut tree, &views, "signin.xaml");
+
+    assert_eq!(*swaps.borrow(), [None]);
+    assert_eq!((tree.len(), live_counts(), content(&tree)), before);
+    assert_eq!(
+        tree.children(TreeKind::Logical, panel).collect::<Vec<_>>(),
+        children
+    );
+    assert_eq!(status(&tree, view), "From file");
+}
+
+// A view whose logical and visual children differ, as when code linked a child in one tree only,
+// fails the whole reload before any view changes, though another view of the code type passes its
+// checks, and `on_reload` hears why.
+#[test]
+fn a_view_that_fails_its_checks_fails_the_reload_and_changes_no_view() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let heard = start_noting(&views, problems);
+    let mut tree = UiTree::new();
+    let fine = LoginView::create(&mut tree);
+    let stray_in = LoginView::create(&mut tree);
+    let stray = TextBlock::new().build(&mut tree).id();
+    tree.link(TreeKind::Logical, stray_in.id(), None, stray)
+        .expect("a logical child only");
+    let before = (tree.len(), status(&tree, fine), status(&tree, stray_in));
+    std::fs::write(views.join("signin.xaml"), login("Reloaded")).expect("a view file");
+
+    reload(&mut tree, &views, "signin.xaml");
+
+    assert_eq!(
+        (tree.len(), status(&tree, fine), status(&tree, stray_in)),
+        before
+    );
+    assert_eq!(
+        *heard.borrow(),
+        [(
+            "signin.xaml".to_owned(),
+            vec![
+                "the node to build the view into holds different logical and visual children"
+                    .to_owned()
+            ]
+        )]
+    );
+}
+
+// A failed reload reports the file's problems before the reason a live view cannot take it.
+#[test]
+fn a_bad_file_and_a_bad_view_report_both_problems_without_changing_either_view() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let heard = start_noting(&views, problems);
+    let mut tree = UiTree::new();
+    let [fine, stray_in] = outer_then_inner(&mut tree);
+    let stray = TextBlock::new().build(&mut tree).id();
+    tree.link(TreeKind::Logical, stray_in.id(), None, stray)
+        .unwrap();
+    let before = (tree.len(), live_counts());
+    std::fs::write(views.join("signin.xaml"), with_bad_margin()).expect("a view file");
+
+    reload(&mut tree, &views, "signin.xaml");
+
+    let margin =
+        r#"invalid Thickness 'wide': 'wide' is not a number; expected "4", "4,8" or "1,2,3,4""#;
+    let children = "the node to build the view into holds different logical and visual children";
+    assert_eq!(
+        *heard.borrow(),
+        [(
+            "signin.xaml".to_owned(),
+            vec![margin.to_owned(), children.to_owned()]
+        )]
+    );
+    assert_eq!(
+        [status(&tree, fine), status(&tree, stray_in)],
+        ["From file", "From file"]
+    );
+    assert_eq!((tree.len(), live_counts()), before);
+}
+
+// Every live view of the code type swaps, in the order `create` built them.
+#[test]
+fn every_live_view_of_the_code_type_swaps() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let swaps = start_swapping(&views);
+    let mut tree = UiTree::new();
+    let first = LoginView::create(&mut tree);
+    let second = LoginView::create(&mut tree);
+    std::fs::write(views.join("signin.xaml"), login("Reloaded")).expect("a view file");
+
+    reload(&mut tree, &views, "signin.xaml");
+
+    assert_eq!(*swaps.borrow(), [Some(vec![first.id(), second.id()])]);
+    assert_eq!(
+        [status(&tree, first), status(&tree, second)],
+        ["Reloaded", "Reloaded"]
+    );
+}
+
+/// Creates two login views in `tree`, the outer one first: the outer view and the inner one.
+fn outer_then_inner(tree: &mut UiTree) -> [Handle<LoginView>; 2] {
+    let outer = LoginView::create(tree);
+    [outer, LoginView::create(tree)]
+}
+
+/// Creates two login views in `tree`, the inner one first: the outer view and the inner one.
+fn inner_then_outer(tree: &mut UiTree) -> [Handle<LoginView>; 2] {
+    let inner = LoginView::create(tree);
+    [LoginView::create(tree), inner]
+}
+
+/// Puts `inner` in `panel` in both trees, as a panel's children are.
+fn in_both_trees(tree: &mut UiTree, panel: NodeId, inner: NodeId) {
+    tree.link_both(panel, None, inner)
+        .expect("the inner view in the panel");
+}
+
+/// Puts `inner` in `panel` in the visual tree only, as a template part is.
+fn in_the_visual_tree(tree: &mut UiTree, panel: NodeId, inner: NodeId) {
+    tree.link(TreeKind::Visual, panel, None, inner)
+        .expect("the inner view in the panel's visual tree");
+}
+
+/// Puts `inner` under a block that is a logical child of `panel`, linked to the block in the visual
+/// tree only: a chain that changes trees.
+fn through_both_trees(tree: &mut UiTree, panel: NodeId, inner: NodeId) {
+    let block = TextBlock::new().build(tree).id();
+    tree.link(TreeKind::Logical, panel, None, block)
+        .expect("the block in the panel's logical tree");
+    tree.link(TreeKind::Visual, block, None, inner)
+        .expect("the inner view in the block's visual tree");
+}
+
+/// Creates two login views with `create`, which returns the outer and the inner, puts the inner one
+/// in the outer one's panel with `nest`, as code may, and reloads their file: checks that the
+/// reload returns and swaps the outer view alone, whose swap frees the inner one with its old
+/// content, and logs the inner one as skipped at debug level.
+fn assert_a_view_inside_another_is_skipped(
+    create: fn(&mut UiTree) -> [Handle<LoginView>; 2],
+    nest: fn(&mut UiTree, NodeId, NodeId),
+) {
+    capture_logs();
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let swaps = start_swapping(&views);
+    let mut tree = UiTree::new();
+    let [outer, inner] = create(&mut tree);
+    let panel = login_panel(&tree, outer);
+    nest(&mut tree, panel, inner.id());
+    std::fs::write(views.join("signin.xaml"), login("Reloaded")).expect("a view file");
+
+    reload(&mut tree, &views, "signin.xaml");
+
+    assert_eq!(*swaps.borrow(), [Some(vec![outer.id()])]);
+    assert!(!tree.contains(inner.id()));
+    assert_eq!(status(&tree, outer), "Reloaded");
+    let skipped = format!(
+        "skipped a view of `{}` that the swap of {} frees with another view's content",
+        LoginView::TYPE_INFO.rust_path,
+        reported_path(&views, "signin.xaml").display()
+    );
+    assert!(
+        logged().contains(&(Level::Debug, skipped)),
+        "{:?}",
+        logged()
+    );
+}
+
+// A view that code put inside another view of the same code type, created after it, isn't swapped:
+// the outer view's swap frees it with its old content.
+#[test]
+fn a_view_inside_another_of_its_type_is_skipped() {
+    assert_a_view_inside_another_is_skipped(outer_then_inner, in_both_trees);
+}
+
+// The same for an inner view created before the outer one, which the reload would reach first: it
+// isn't built into and then freed, nor listed among the views swapped.
+#[test]
+fn a_view_inside_another_created_after_it_is_skipped() {
+    assert_a_view_inside_another_is_skipped(inner_then_outer, in_both_trees);
+}
+
+/// The panel that holds a login view's content.
+fn login_panel(tree: &UiTree, view: Handle<LoginView>) -> NodeId {
+    tree.children(TreeKind::Logical, view.id())
+        .next()
+        .expect("the view's panel")
+}
+
+// Linking a view below its own logical content in the visual tree fails before its next swap.
+#[test]
+fn a_view_cannot_be_linked_into_its_own_content() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let swaps = start_swapping(&views);
+    let mut tree = UiTree::new();
+    let view = LoginView::create(&mut tree);
+    let panel = login_panel(&tree, view);
+    let part = TextBlock::new().build(&mut tree).id();
+    tree.link(TreeKind::Logical, panel, None, part).unwrap();
+    let before = tree.structure_generation();
+
+    assert_eq!(
+        tree.link(TreeKind::Visual, part, None, view.id()),
+        Err(LinkError::Cycle {
+            tree: TreeKind::Visual,
+            parent: part,
+            child: view.id()
+        })
+    );
+    assert_eq!(tree.structure_generation(), before);
+    assert_eq!(tree.parent(TreeKind::Visual, view.id()), None);
+
+    std::fs::write(views.join("signin.xaml"), login("Reloaded")).expect("a view file");
+    reload(&mut tree, &views, "signin.xaml");
+    assert_eq!(*swaps.borrow(), [Some(vec![view.id()])]);
+    assert_eq!(status(&tree, view), "Reloaded");
+}
+
+// Refusing the second link leaves the outer view free to swap its nested view with its content.
+#[test]
+fn two_views_cannot_be_linked_into_each_other() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let swaps = start_swapping(&views);
+    let mut tree = UiTree::new();
+    let [outer, inner] = inner_then_outer(&mut tree);
+    let inner_panel = login_panel(&tree, inner);
+    let outer_panel = login_panel(&tree, outer);
+    tree.link(TreeKind::Logical, outer_panel, None, inner.id())
+        .unwrap();
+    let before = tree.structure_generation();
+
+    assert_eq!(
+        tree.link(TreeKind::Visual, inner_panel, None, outer.id()),
+        Err(LinkError::Cycle {
+            tree: TreeKind::Visual,
+            parent: inner_panel,
+            child: outer.id()
+        })
+    );
+    assert_eq!(tree.structure_generation(), before);
+
+    std::fs::write(views.join("signin.xaml"), login("Reloaded")).expect("a view file");
+    reload(&mut tree, &views, "signin.xaml");
+    assert_eq!(*swaps.borrow(), [Some(vec![outer.id()])]);
+    assert_eq!(status(&tree, outer), "Reloaded");
+    assert!(!tree.contains(inner.id()));
+}
+
+// Both views swap when their panels share a descendant through different trees.
+#[test]
+fn two_views_sharing_a_descendant_through_different_trees_both_swap() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let swaps = start_swapping(&views);
+    let mut tree = UiTree::new();
+    let [first, second] = outer_then_inner(&mut tree);
+    let [first_panel, second_panel] = [first, second].map(|view| login_panel(&tree, view));
+    let shared = TextBlock::new().build(&mut tree).id();
+    tree.link(TreeKind::Logical, first_panel, None, shared)
+        .unwrap();
+    tree.link(TreeKind::Visual, second_panel, None, shared)
+        .unwrap();
+    for (view, other) in [(first, second), (second, first)] {
+        let subtree = tree.subtree(view.id());
+        assert!(subtree.contains(&shared));
+        assert!(!subtree.contains(&other.id()));
+    }
+
+    std::fs::write(views.join("signin.xaml"), login("Reloaded")).expect("a view file");
+    reload(&mut tree, &views, "signin.xaml");
+
+    assert_eq!(*swaps.borrow(), [Some(vec![first.id(), second.id()])]);
+    assert_eq!(status(&tree, first), "Reloaded");
+    assert_eq!(status(&tree, second), "Reloaded");
+    assert!(!tree.contains(shared));
+}
+
+// The same for a view inside another in the visual tree only, which the outer view's swap frees
+// too, created after the outer view.
+#[test]
+fn a_view_inside_another_in_the_visual_tree_only_is_skipped() {
+    assert_a_view_inside_another_is_skipped(outer_then_inner, in_the_visual_tree);
+}
+
+// The same, created before the outer view.
+#[test]
+fn a_view_inside_another_in_the_visual_tree_only_created_first_is_skipped() {
+    assert_a_view_inside_another_is_skipped(inner_then_outer, in_the_visual_tree);
+}
+
+// The same for a view inside another through a chain that changes trees, created after the outer
+// view.
+#[test]
+fn a_view_inside_another_through_both_trees_is_skipped() {
+    assert_a_view_inside_another_is_skipped(outer_then_inner, through_both_trees);
+}
+
+// The same, created before the outer view.
+#[test]
+fn a_view_inside_another_through_both_trees_created_first_is_skipped() {
+    assert_a_view_inside_another_is_skipped(inner_then_outer, through_both_trees);
+}
+
+// A file that is one of two naming a code type swaps nothing, as the code type builds compiled: its
+// views keep their content, and `on_reload` hears that it loaded.
+#[test]
+fn a_file_another_file_also_names_swaps_nothing() {
+    let (_root, views) = folder(&[("one.xaml", login("One")), ("two.xaml", login("Two"))]);
+    let swaps = start_swapping(&views);
+    let mut tree = UiTree::new();
+    let view = LoginView::create(&mut tree);
+    std::fs::write(views.join("one.xaml"), login("Reloaded")).expect("a view file");
+
+    reload(&mut tree, &views, "one.xaml");
+
+    assert_eq!(*swaps.borrow(), [Some(Vec::new())]);
+    assert_eq!(status(&tree, view), COMPILED);
+}
+
+// A file whose code type has no live view loads and is freed: it swaps nothing and leaves no node.
+#[test]
+fn a_file_with_no_live_view_swaps_nothing() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let swaps = start_swapping(&views);
+    let mut tree = UiTree::new();
+    let view = LoginView::create(&mut tree);
+    tree.free(view.id());
+
+    reload(&mut tree, &views, "signin.xaml");
+
+    assert_eq!(*swaps.borrow(), [Some(Vec::new())]);
+    assert!(tree.is_empty());
+}
+
+// A view at the root of the tree, an application, swaps too: its windows are rebuilt from the file.
+#[test]
+fn an_application_at_the_root_swaps() {
+    let (_root, views) = folder(&[("app.xaml", app("Hello"))]);
+    let swaps = start_swapping(&views);
+    let mut tree = UiTree::new();
+    let fixture = FixtureApp::create(&mut tree);
+    std::fs::write(views.join("app.xaml"), app("Reloaded")).expect("a view file");
+
+    reload(&mut tree, &views, "app.xaml");
+
+    assert_eq!(*swaps.borrow(), [Some(vec![fixture.id()])]);
+    assert_eq!(greeting(&tree, fixture), "Reloaded");
+}
+
 // `on_reload` may create a watched view itself: it builds from its file, with no reentrant borrow.
 // It creates the view once, so a load that failed and came back to it as a reload would end the
 // test instead of looping.
@@ -780,10 +1335,7 @@ fn on_reload_may_create_a_watched_view() {
     let created = Rc::new(RefCell::new(None));
     let into = Rc::clone(&created);
     let first = Cell::new(true);
-    HotReload::start(namespaces(), Some(&views), move |tree, reload| {
-        if let Ok(view) = reload.result {
-            tree.free(view.root);
-        }
+    HotReload::start(namespaces(), Some(&views), move |tree, _| {
         if first.replace(false) {
             let built = LoginView::create(tree);
             *into.borrow_mut() = Some(status(tree, built));
@@ -917,14 +1469,11 @@ fn assert_run_refused(build: impl FnOnce(&mut UiTree) + 'static) {
     assert!(!built.get(), "the refused app's build closure ran");
 }
 
-/// Starts hot reload on `views`, with an `on_reload` that frees the view it loaded and starts hot
-/// reload on `views` again, putting what the new service hears of in `restarted`.
+/// Starts hot reload on `views`, with an `on_reload` that starts hot reload on `views` again,
+/// putting what the new service hears of in `restarted`.
 fn start_restarting(views: &Path, restarted: Rc<RefCell<Option<Heard>>>) {
     let restart = views.to_path_buf();
-    HotReload::start(namespaces(), Some(views), move |tree, reload| {
-        if let Ok(view) = reload.result {
-            tree.free(view.root);
-        }
+    HotReload::start(namespaces(), Some(views), move |_, _| {
         *restarted.borrow_mut() = Some(start(&restart));
     });
 }
@@ -1071,4 +1620,363 @@ fn a_refused_app_that_would_start_hot_reload_starts_none() {
         (kept.as_str(), login_status().as_str()),
         ("From file", COMPILED)
     );
+}
+
+/// What a view of the fixture's code types at `root` shows: the login view's status line, or the
+/// app's greeting.
+fn shown(tree: &UiTree, root: NodeId) -> String {
+    match (
+        tree.handle::<LoginView>(root),
+        tree.handle::<FixtureApp>(root),
+    ) {
+        (Some(login), _) => status(tree, login),
+        (_, Some(app)) => greeting(tree, app),
+        _ => panic!("a view of the fixture's code types"),
+    }
+}
+
+/// What one reload reported, as the runner-driven tests note it: the file's name, and what each
+/// view it swapped shows or the rendered problems.
+#[derive(Debug, Clone, PartialEq)]
+struct Seen {
+    file: String,
+    result: Result<Vec<String>, String>,
+}
+
+impl Seen {
+    /// The reload `reload`, which arrived with `tree`.
+    fn new(tree: &UiTree, reload: &Reload) -> Seen {
+        let (file, _) = note(reload);
+        let result = match &reload.result {
+            Ok(swapped) => Ok(swapped.iter().map(|root| shown(tree, *root)).collect()),
+            Err(diagnostics) => Err(diagnostics.render(&reload.sources)),
+        };
+        Seen { file, result }
+    }
+}
+
+/// Runs an app that watches `views` and, once hot reload runs, creates a login view and the
+/// fixture's app, which a reload swaps, with `on_reload` and `script` driving the loop, which wakes
+/// the app only when the service's wake arrives.
+fn run_watching(
+    views: &Path,
+    on_reload: impl FnMut(&mut UiTree, &Reload) + 'static,
+    script: impl FnOnce(&mut WakeLoop<'_>, &RefCell<Vec<Seen>>) + 'static,
+) {
+    let _turn = wake_turn();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let reported = Rc::clone(&seen);
+    let mut on_reload = on_reload;
+    let watched = views.to_path_buf();
+    let app = app_building(move |tree| {
+        HotReload::start(namespaces(), Some(&watched), move |tree, reload| {
+            on_reload(tree, &reload);
+            reported.borrow_mut().push(Seen::new(tree, &reload));
+        });
+        let _ = LoginView::create(tree);
+        let _ = FixtureApp::create(tree);
+    });
+    let host = WakeDriven::new(move |main| script(main, &seen));
+    artic::run(host, Blank, app).expect("the run ends");
+}
+
+/// Writes the login view five times in a burst with `write` while the UI thread's loop runs, and
+/// checks that each reload is of that view and the last one swapped in what was written last.
+fn reloads_what_was_written_last(write: fn(&Path, &str)) {
+    let (_root, views) = folder(&[("signin.xaml", login("8"))]);
+    let file = views.join("signin.xaml");
+
+    run_watching(
+        &views,
+        |_, _| {},
+        move |main, seen| {
+            let writer = std::thread::spawn(move || {
+                for status in 1..=5 {
+                    write_rapidly(&file, &login(&status.to_string()), 1, write);
+                }
+            });
+            let last = Ok(vec!["5".to_owned()]);
+            main.run_until(DEADLINE, || {
+                seen.borrow().last().is_some_and(|seen| seen.result == last)
+            });
+            writer.join().expect("the writes");
+            main.run_until(QUIET, || false);
+
+            let seen = seen.borrow();
+            assert!(
+                seen.iter().all(|seen| seen.file == "signin.xaml"),
+                "{seen:?}"
+            );
+            assert_eq!(
+                seen.last().map(|seen| &seen.result),
+                Some(&last),
+                "{seen:?}"
+            );
+        },
+    );
+}
+
+// Five saves in a burst, made while the UI thread's loop runs, load the view on the UI thread, the
+// last time swapping in what was written last, however the watcher splits the writes into bursts.
+#[test]
+fn a_burst_of_writes_reloads_what_was_written_last() {
+    reloads_what_was_written_last(save);
+}
+
+// Five writes in place in a burst, as some editors save, load the view, the last time swapping in
+// what was written last, however the watcher splits each truncation and its write.
+#[test]
+fn a_burst_of_in_place_writes_reloads_what_was_written_last() {
+    reloads_what_was_written_last(write_in_place);
+}
+
+// A folder of views moved into the folder, here with a view in a subfolder and a file that isn't a
+// view, loads every view under it once, as nothing saves them, each swapping its code type's view.
+#[test]
+fn a_folder_moved_in_reloads_every_view_under_it() {
+    let (root, views) = folder(&[]);
+    let incoming = root.path().join("incoming");
+    std::fs::create_dir_all(incoming.join("sub")).expect("the folder to move in");
+    std::fs::write(incoming.join("a.xaml"), login("1")).expect("a view file");
+    std::fs::write(incoming.join("notes.txt"), "").expect("a file");
+    std::fs::write(incoming.join("sub/b.xaml"), app("2")).expect("a view file");
+    let moved = views.join("incoming");
+
+    run_watching(
+        &views,
+        |_, _| {},
+        move |main, seen| {
+            std::fs::rename(&incoming, &moved).expect("the folder moved in");
+            main.run_until(DEADLINE, || seen.borrow().len() == 2);
+            main.run_until(QUIET, || false);
+
+            let mut seen: Vec<(String, Result<Vec<String>, String>)> = seen
+                .borrow()
+                .iter()
+                .map(|seen| (seen.file.clone(), seen.result.clone()))
+                .collect();
+            seen.sort_by(|a, b| a.0.cmp(&b.0));
+            assert_eq!(
+                seen,
+                [
+                    ("a.xaml".to_owned(), Ok(vec!["1".to_owned()])),
+                    ("b.xaml".to_owned(), Ok(vec!["2".to_owned()]))
+                ]
+            );
+        },
+    );
+}
+
+// A link in the folder to one of its subfolders isn't followed, as the view compiler doesn't follow
+// one: removing the link leaves the subfolder watched, and a save in it reloads.
+#[cfg(unix)]
+#[test]
+fn removing_a_link_to_a_subfolder_keeps_it_watched() {
+    let (_root, views) = folder(&[]);
+    let real = views.join("a");
+    std::fs::create_dir(&real).expect("a subfolder");
+    std::fs::write(real.join("signin.xaml"), login("8")).expect("a view file");
+    let link = views.join("b");
+    std::os::unix::fs::symlink(&real, &link).expect("a link to the subfolder");
+
+    run_watching(
+        &views,
+        |_, _| {},
+        move |main, seen| {
+            std::fs::remove_file(&link).expect("the link");
+            std::thread::sleep(QUIET);
+            save(&real.join("signin.xaml"), &login("1"));
+            main.run_until(DEADLINE, || !seen.borrow().is_empty());
+
+            let seen = seen.borrow();
+            assert_eq!(seen.len(), 1, "{seen:?}");
+            assert_eq!(seen[0].file, "signin.xaml");
+            assert_eq!(seen[0].result, Ok(vec!["1".to_owned()]));
+        },
+    );
+}
+
+// A subfolder made where the watcher didn't watch it, here one it couldn't read when it was made,
+// is watched once the folder is watched again, as after a rescan on Linux and Android, whose
+// watcher watches folder by folder: a save in it then reloads.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[test]
+fn watching_the_folder_again_watches_a_subfolder_made_unseen() {
+    let (_root, views) = folder(&[]);
+    let sub = views.join("sub");
+
+    run_watching(
+        &views,
+        |_, _| {},
+        move |main, seen| {
+            make_unseen_subfolder(&sub);
+            report_rescan();
+            reload_due(&mut UiTree::new());
+            save(&sub.join("signin.xaml"), &login("1"));
+            main.run_until(DEADLINE, || !seen.borrow().is_empty());
+
+            let seen = seen.borrow();
+            assert_eq!(seen.len(), 1, "{seen:?}");
+            assert_eq!(seen[0].file, "signin.xaml");
+            assert_eq!(seen[0].result, Ok(vec!["1".to_owned()]));
+        },
+    );
+}
+
+// An `on_reload` that restarts hot reload leaves the new service with its own callback, which gets
+// the next reload: it swaps the view created after the restart, which the new service recorded.
+#[test]
+fn on_reload_may_restart_with_a_new_callback() {
+    let (_root, views) = folder(&[("signin.xaml", login("8"))]);
+    let file = views.join("signin.xaml");
+    let restart = views.clone();
+    let restarted = Rc::new(RefCell::new(Vec::new()));
+    let into_restarted = Rc::clone(&restarted);
+    let first = Cell::new(true);
+
+    run_watching(
+        &views,
+        move |tree, _| {
+            if first.replace(false) {
+                let into = Rc::clone(&into_restarted);
+                HotReload::start(namespaces(), Some(&restart), move |tree, reload| {
+                    into.borrow_mut().push(Seen::new(tree, &reload));
+                });
+                let _ = LoginView::create(tree);
+            }
+        },
+        move |main, seen| {
+            write_rapidly(&file, &login("1"), 1, save);
+            main.run_until(DEADLINE, || !seen.borrow().is_empty());
+            write_rapidly(&file, &login("2"), 1, save);
+            main.run_until(DEADLINE, || false);
+            main.run_until(QUIET, || false);
+
+            assert_eq!(seen.borrow().len(), 1);
+        },
+    );
+
+    let restarted = restarted.borrow();
+    assert_eq!(restarted.len(), 1, "{restarted:?}");
+    assert_eq!(restarted[0].result, Ok(vec!["2".to_owned()]));
+}
+
+/// A host context with windows that records each window opened and closed, and whether the app
+/// asked to exit.
+#[derive(Debug, Default)]
+struct Windowed {
+    opened: Vec<SurfaceId>,
+    closed: Vec<SurfaceId>,
+    exited: bool,
+}
+
+impl HostContext for Windowed {
+    fn request_frame(&mut self, _surface: SurfaceId) {}
+
+    fn exit(&mut self) {
+        self.exited = true;
+    }
+
+    fn windows(&mut self) -> Option<&mut dyn Windows> {
+        Some(self)
+    }
+}
+
+impl Windows for Windowed {
+    fn open(&mut self, _desc: &WindowDesc) -> SurfaceId {
+        let id = SurfaceId::new(self.opened.len() as u64 + 1);
+        self.opened.push(id);
+        id
+    }
+
+    fn update(&mut self, _surface: SurfaceId, _desc: &WindowDesc) {}
+
+    fn close(&mut self, surface: SurfaceId) {
+        self.closed.push(surface);
+    }
+}
+
+/// A host with windows that starts the app on a [`Windowed`] context, then hands `script` the app
+/// and that context.
+struct WithWindows<F> {
+    script: F,
+}
+
+impl<F: FnOnce(&mut dyn AppHandler, &mut Windowed)> Host for WithWindows<F> {
+    type Error = Infallible;
+
+    fn targets(&self) -> TargetKind {
+        TargetKind::Pixels
+    }
+
+    fn run(self, mut app: impl AppHandler + 'static) -> Result<(), Infallible> {
+        let mut cx = Windowed::default();
+        app.started(&mut cx, Waker::new(|| {}));
+        (self.script)(&mut app, &mut cx);
+        Ok(())
+    }
+}
+
+/// Runs an app whose root is the fixture's app, built from `views`' `app.xaml` under hot reload, on
+/// a host with windows; saves `saved` over `app.xaml`, reports it due and settles, then hands
+/// `check` the surface nodes the app held before and after the reload and the host's record.
+fn reload_the_running_app(
+    saved: String,
+    check: impl FnOnce(&[NodeId], &[NodeId], &Windowed) + 'static,
+) {
+    let _turn = wake_turn();
+    let (_root, views) = folder(&[("app.xaml", app("Hello"))]);
+    let before = Rc::new(RefCell::new(Vec::new()));
+    let after = Rc::new(RefCell::new(Vec::new()));
+    let (built, swapped) = (Rc::clone(&before), Rc::clone(&after));
+    let watched = views.clone();
+    let running = artic::App::new(move |tree| {
+        HotReload::start(namespaces(), Some(&watched), move |tree, reload| {
+            let roots = reload.result.as_ref().expect("the app's file loads");
+            for root in roots {
+                swapped
+                    .borrow_mut()
+                    .extend(tree.children(TreeKind::Logical, *root));
+            }
+        });
+        let fixture = FixtureApp::create(tree);
+        built
+            .borrow_mut()
+            .extend(tree.children(TreeKind::Logical, fixture.id()));
+        fixture
+    });
+    let script = move |app: &mut dyn AppHandler, cx: &mut Windowed| {
+        std::fs::write(views.join("app.xaml"), saved).expect("a view file");
+        report_due(reported_path(&views, "app.xaml"));
+        app.woken(cx);
+        check(&before.borrow(), &after.borrow(), cx);
+    };
+
+    artic::run(WithWindows { script }, Blank, running).expect("the run ends");
+}
+
+// The application at the root of a running app swaps too: the runner closes the window of the
+// surface the reload freed and opens one for the surface the file built.
+#[test]
+fn a_reload_of_the_running_application_opens_its_new_surface() {
+    reload_the_running_app(app("Reloaded"), |before, after, host| {
+        assert_eq!((before.len(), after.len()), (1, 1));
+        assert_ne!(before, after);
+        assert_eq!(host.opened, [SurfaceId::new(1), SurfaceId::new(2)]);
+        assert_eq!(host.closed, [SurfaceId::new(1)]);
+        assert!(!host.exited);
+    });
+}
+
+// A reload of the running application that leaves no open surface ends the app, as at start.
+#[test]
+fn a_reload_that_closes_every_surface_ends_the_app() {
+    let closed = app("Reloaded").replace(r#"Title="Fixture""#, r#"Title="Fixture" IsOpen="false""#);
+
+    reload_the_running_app(closed, |_, after, host| {
+        assert_eq!(after.len(), 1);
+        assert_eq!(host.opened, [SurfaceId::new(1)]);
+        assert_eq!(host.closed, [SurfaceId::new(1)]);
+        assert!(host.exited);
+    });
 }

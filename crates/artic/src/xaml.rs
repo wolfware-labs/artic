@@ -207,9 +207,9 @@ macro_rules! __hot_reload {
 /// evaluates `namespaces` and does nothing else, as without the feature, so the binary holds no
 /// path of the machine it was built on.
 ///
-/// `on_reload` owns a loaded view's nodes: until #64 swaps it on screen, it attaches the root to
-/// the tree or frees it with `UiTree::free`, as the example does; a view it drops stays in the
-/// tree.
+/// The service swaps each live view of a saved file in place before `on_reload` hears of it, and
+/// owns every node it built: `on_reload` gets the views swapped, or every problem the file has, as
+/// `Reload::result` says, and frees nothing. The example only shows the problems.
 ///
 /// Without the `xaml-hot-reload` feature it evaluates `namespaces` and does nothing else, so an
 /// app builds with the feature off and every view compiled. `on_reload` isn't compiled then, since
@@ -223,9 +223,9 @@ macro_rules! __hot_reload {
 /// use artic::xaml::{hot_reload, namespaces};
 ///
 /// let app = artic::App::new(|tree| {
-///     hot_reload!(namespaces(), |tree, reload| {
-///         if let Ok(view) = reload.result {
-///             tree.free(view.root);
+///     hot_reload!(namespaces(), |_tree, reload| {
+///         if let Err(problems) = &reload.result {
+///             eprintln!("{}", problems.render(&reload.sources));
 ///         }
 ///     });
 ///     artic::element::Application::new().build(tree)

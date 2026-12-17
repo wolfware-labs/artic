@@ -11,7 +11,10 @@
 //! root's members are set on it. A view that loads comes back as a [`LoadedView`]: its root, in
 //! [`Names`] the node of each name it writes, and its code type's descriptor. [`check()`] reads
 //! and checks a view once, so [`Checked::code_type`] finds the code type it names without building
-//! it, and [`Checked::build`] then builds it from the same read.
+//! it, and [`Checked::build`] then builds it from the same read. [`Checked::build_into`] builds a
+//! view with a code type into a node of that type the tree already holds, in place of its content,
+//! so the node keeps its id, its place and its own fields, as hot reload swaps a view in place;
+//! [`Checked::check_into`] checks a node against the same rules without building anything.
 
 mod load;
 mod loaded;

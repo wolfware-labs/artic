@@ -10,7 +10,13 @@
 //   of it to `on_reload`.
 // - `create_unwatched`: `FixtureApp::create`, which no file in the folder names: the service's
 //   lookup finds nothing and the view builds through its compiled `build`, so what hot reload adds
-//   to a compiled view.
+//   to a compiled view. Both also time the service recording the view, which a reload swaps.
+// - `swap`: a reload of the login view's file with one live login view: the file sent through the
+//   service's channel as its watcher thread sends it, then the after-drain hook, which loads the
+//   file, checks the view, builds the file into it in place of its content
+//   (`Checked::build_into`, which points its named handles at the new nodes through
+//   `TypeInfo::rebind_view`) and frees the old content. The facade's `xaml_hot_reload` bench times
+//   the reload of a view with no code type, which is built and freed.
 //
 // The service is started by `testing::start`, as an app's is by `HotReload::start`, which watches
 // nothing in the `bench` profile, where debug assertions are off. Compare against main as the
@@ -20,9 +26,10 @@
 //   cargo bench -p artic-xaml-compiler-fixture-app --bench hot_reload -- --baseline main
 //
 // The bench checks once, before it's timed, that the login view is built from its file after the
-// scanning start and compiled after the empty one, and that the watched view is built from its
-// file, which says something else than the compiled one does, and the unwatched one is built
-// compiled.
+// scanning start and compiled after the empty one, that the watched view is built from its file,
+// which says something else than the compiled one does, and the unwatched one is built compiled,
+// and that the swap swaps the live view, which then says what the saved file says, with as many
+// nodes in the tree as before.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -33,14 +40,19 @@ use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
 use artic_xaml_compiler_fixture_app::views::login::LoginView;
 use common::{COMPILED, login_status, status};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
+use std::cell::RefCell;
 use std::hint::black_box;
 use std::path::Path;
+use std::rc::Rc;
 
 const LOGIN: &str = include_str!("../src/views/login.xaml");
 const CARD: &str = include_str!("../src/views/card.xaml");
 
 /// What the login view's status line says in the file, and not in the compiled view.
 const FROM_FILE: &str = "From file";
+
+/// What the login view's status line says once its file is saved again.
+const SWAPPED: &str = "Swapped";
 
 /// The number of views in the scanned folder.
 const VIEWS: usize = 100;
@@ -123,5 +135,39 @@ fn create(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, starting, create);
+/// A reload of the login view's file with one live login view: the file sent through the service's
+/// channel as its watcher thread sends it, then the after-drain hook, which loads it, checks the
+/// view and swaps the file's content into it in place.
+fn swap(c: &mut Criterion) {
+    let root = tempfile::tempdir().expect("a temporary folder");
+    let file = root.path().join("login.xaml");
+    std::fs::write(&file, LOGIN.replace(COMPILED, FROM_FILE)).expect("a view file");
+    let swapped = Rc::new(RefCell::new(None));
+    let heard = Rc::clone(&swapped);
+    testing::start(namespaces(), Some(root.path()), move |_, reload| {
+        heard.replace(Some(reload.result.expect("the file loads")));
+    });
+    let mut tree = UiTree::new();
+    let login = LoginView::create(&mut tree);
+    let nodes = tree.len();
+    std::fs::write(&file, LOGIN.replace(COMPILED, SWAPPED)).expect("a view file");
+    let due = testing::reported_path(root.path(), "login.xaml");
+
+    testing::report_due(due.clone());
+    testing::reload_due(&mut tree);
+    assert_eq!(*swapped.borrow(), Some(vec![login.id()]));
+    assert_eq!(status(&tree, login), SWAPPED);
+    assert_eq!(tree.len(), nodes);
+
+    let mut group = c.benchmark_group("hot_reload");
+    group.bench_function("swap", |b| {
+        b.iter(|| {
+            testing::report_due(black_box(due.clone()));
+            testing::reload_due(&mut tree);
+        });
+    });
+    group.finish();
+}
+
+criterion_group!(benches, starting, create, swap);
 criterion_main!(benches);

@@ -32,8 +32,9 @@
 //! also keeps the rules that span parts: a new node gets a place in every part and its properties
 //! share its dirty flags; a freed node leaves every part; a logical edit reconnects inheritance; a
 //! visual edit marks the parent for layout; a new attached value shares its node's dirty flags and,
-//! when its key inherits, joins inheritance. Every link edit goes through two private methods,
-//! `attach` and `unlink`, so those rules hold for each public one.
+//! when its key inherits, joins inheritance. Before linking, `check_link` checks both trees
+//! together for a cycle. A walk that branches first sizes its marks to cover every slot. Every
+//! link edit goes through `attach` or `unlink`, so those rules hold for each public one.
 //!
 //! The tests in `tests` check `UiTree`'s behavior, one file per concern.
 
@@ -50,7 +51,9 @@ use crate::Object;
 use crate::arena::SlotId;
 use crate::arena::SlotMap;
 use crate::object::for_each_property;
-use crate::property::{Affects, AnyProperty, AttachedKey, KeyId, Property, PropertyKey};
+use crate::property::{
+    Affects, AnyProperty, AttachedKey, KeyId, Property, PropertyKey, PropertyView,
+};
 use crate::reactive::SignalId;
 use attached::AttachedValues;
 use dirty::DirtyFlags;
@@ -106,6 +109,9 @@ pub struct UiTree {
     objects: Objects,
     logical: Tree,
     visual: Tree,
+    walk_marks: Vec<u32>,
+    walk_epoch: u32,
+    walk_stack: Vec<NodeId>,
     dirty_flags: DirtyFlags,
     attached_values: AttachedValues,
     /// The properties each node's fields hold, which `free` disposes; its attached values are kept
@@ -179,8 +185,11 @@ pub enum LinkError {
         /// How many children the parent has, not counting the node being moved.
         len: usize,
     },
-    /// The parent is the child or one of its descendants.
-    #[error("adding node {child:?} under {parent:?} would create a cycle in the {tree:?} tree")]
+    /// The child is the parent or an ancestor reached through logical or visual parent links.
+    #[error(
+        "adding node {child:?} under {parent:?} in the {tree:?} tree would create a cycle \
+        through the logical and visual trees"
+    )]
     Cycle {
         /// The tree the link is in.
         tree: TreeKind,
@@ -226,6 +235,9 @@ impl UiTree {
             objects: Objects::new(),
             logical: Tree::new(),
             visual: Tree::new(),
+            walk_marks: Vec::new(),
+            walk_epoch: 0,
+            walk_stack: Vec::new(),
             dirty_flags: DirtyFlags::new(),
             attached_values: AttachedValues::new(),
             listed: SlotMap::new(),
@@ -548,8 +560,8 @@ impl UiTree {
     ///
     /// # Panics
     ///
-    /// Panics if `parent` or `child` is stale, or if `child` is `parent` or one of its ancestors in
-    /// `tree`, because the tree would then contain a cycle.
+    /// Panics if either node is stale or if the link would close a cycle through any mix of
+    /// logical and visual links, including a link from a node to itself.
     ///
     /// # Examples
     ///
@@ -589,8 +601,8 @@ impl UiTree {
     ///
     /// # Panics
     ///
-    /// Panics in the same cases as [`add_child`](UiTree::add_child), and if `index` is greater than
-    /// the number of children.
+    /// Panics on a stale node or a cycle through either or both trees, as
+    /// [`add_child`](UiTree::add_child) does, and if `index` exceeds the number of children.
     #[track_caller]
     pub fn insert_child(&mut self, tree: TreeKind, parent: NodeId, index: usize, child: NodeId) {
         self.check_attach(tree, parent, Some(index), child);
@@ -606,7 +618,9 @@ impl UiTree {
     /// # Errors
     ///
     /// [`LinkError::ChildrenDiffer`] when `parent`'s logical and visual children differ, and every
-    /// case [`insert_child`](UiTree::insert_child) panics on, in either tree.
+    /// case [`insert_child`](UiTree::insert_child) panics on, in either tree. A cycle through
+    /// either or both trees returns [`LinkError::Cycle`] with [`TreeKind::Logical`], the first
+    /// tree checked.
     pub fn link_both(
         &mut self,
         parent: NodeId,
@@ -614,9 +628,8 @@ impl UiTree {
         child: NodeId,
     ) -> Result<(), LinkError> {
         self.shared(parent)?;
-        for tree in TreeKind::ALL {
-            self.check_link(tree, parent, index, child)?;
-        }
+        self.check_link(TreeKind::Logical, parent, index, child)?;
+        self.check_index(TreeKind::Visual, parent, index, child)?;
         for tree in TreeKind::ALL {
             self.place(tree, parent, index, child);
         }
@@ -630,7 +643,8 @@ impl UiTree {
     ///
     /// # Errors
     ///
-    /// Every case [`insert_child`](UiTree::insert_child) panics on. Nothing changes then.
+    /// Every case [`insert_child`](UiTree::insert_child) panics on. A cycle through any mix of
+    /// logical and visual links returns [`LinkError::Cycle`] naming `tree`. Nothing changes then.
     pub fn link(
         &mut self,
         tree: TreeKind,
@@ -739,12 +753,59 @@ impl UiTree {
         self.tree(tree).descendants(id)
     }
 
+    /// Returns the nodes [`free`](UiTree::free) frees for `id`: `id` and every node reachable from
+    /// it through child links of either tree, in any mix, each once.
+    ///
+    /// The two trees together have no cycle, though several paths may reach the same descendant.
+    /// A stale `id` has an empty subtree.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use artic_core::Object;
+    /// use artic_core::property::PropertyVisitor;
+    /// use artic_core::tree::{TreeKind, UiTree};
+    /// use std::collections::HashSet;
+    ///
+    /// #[derive(Debug)]
+    /// struct Stack;
+    /// impl Object for Stack {
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    /// }
+    ///
+    /// let mut tree = UiTree::new();
+    /// let [root, content, part] = [(); 3].map(|_| tree.alloc(Box::new(Stack)));
+    /// tree.add_child(TreeKind::Logical, root, content);
+    /// tree.add_child(TreeKind::Visual, content, part);
+    ///
+    /// assert_eq!(tree.subtree(root), HashSet::from([root, content, part]));
+    /// ```
+    #[must_use]
+    pub fn subtree(&self, id: NodeId) -> HashSet<NodeId> {
+        if !self.contains(id) {
+            return HashSet::new();
+        }
+        let mut subtree = HashSet::from([id]);
+        let mut pending = vec![id];
+        while let Some(node) = pending.pop() {
+            for tree in TreeKind::ALL {
+                for child in self.tree(tree).children(node) {
+                    if subtree.insert(*child) {
+                        pending.push(*child);
+                    }
+                }
+            }
+        }
+        subtree
+    }
+
     /// Frees `id` and everything below it in either tree.
     ///
-    /// The subtree is every node reachable from `id` through child links of either tree, so
-    /// template parts that only exist in the visual tree go too. Any freed node whose parent
-    /// survives is detached from that parent first, so no live node keeps the id of a freed child,
-    /// and every child of a freed node is freed with it.
+    /// The subtree is every node reachable from `id` through child links of either tree
+    /// ([`subtree`](UiTree::subtree)), so template parts that only exist in the visual tree go
+    /// too. Any freed node whose parent survives is detached from that parent first, so no live
+    /// node keeps the id of a freed child, and every child of a freed node is freed with it.
+    /// The two trees together have no cycle, so the subtree cannot reach an ancestor of `id`.
     ///
     /// Each freed node's properties and attached values are disposed with it: a copy of one kept
     /// outside the tree panics when used. An effect or memo that read one stops depending on it,
@@ -832,17 +893,7 @@ impl UiTree {
     fn free_subtree(&mut self, id: NodeId) -> Box<dyn Object> {
         self.check_touched();
         self.check(id);
-        let mut subtree = HashSet::from([id]);
-        let mut pending = vec![id];
-        while let Some(node) = pending.pop() {
-            for tree in TreeKind::ALL {
-                for child in self.tree(tree).children(node) {
-                    if subtree.insert(*child) {
-                        pending.push(*child);
-                    }
-                }
-            }
-        }
+        let mut subtree = self.subtree(id);
         for node in &subtree {
             for tree in TreeKind::ALL {
                 if self
@@ -1023,7 +1074,8 @@ impl UiTree {
     /// its attached value, created at the key's default the first time. A new property is connected
     /// to the node's dirty flags like any of its fields, and its levels let a style value and a
     /// local value compete as usual. An inheriting property follows its nearest logical ancestor
-    /// that holds the key, and the node's descendants that hold it follow the new one.
+    /// that holds the key, and the node's descendants that hold it follow the new one. The value
+    /// implements [`Debug`] so a property visitor can inspect it without knowing its type.
     ///
     /// # Panics
     ///
@@ -1060,7 +1112,7 @@ impl UiTree {
         key: &'static AttachedKey<T>,
     ) -> Property<T>
     where
-        T: PartialEq + 'static,
+        T: PartialEq + Debug + 'static,
     {
         if let Some(property) = self.held(node, key) {
             return property;
@@ -1072,6 +1124,22 @@ impl UiTree {
             inheritance::relink(&self.objects, &self.attached_values, &self.logical, node);
         }
         property
+    }
+
+    /// Visits the node's fields in the order its [`Object`] lists them, then its attached values
+    /// in insertion order. Reading a view leaves the running observer unsubscribed.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `node` is stale.
+    #[track_caller]
+    pub fn visit_properties(&self, node: NodeId, mut visit: impl FnMut(PropertyView<'_>)) {
+        for_each_property(self.objects.object(node), |property| {
+            visit(PropertyView::new(property, false))
+        });
+        for property in self.attached_values.of(node) {
+            visit(PropertyView::new(property, true));
+        }
     }
 
     /// Returns `node`'s property of the kind `key`: its field of that kind, else its attached
@@ -1157,7 +1225,13 @@ impl UiTree {
     }
 
     #[track_caller]
-    fn check_attach(&self, tree: TreeKind, parent: NodeId, index: Option<usize>, child: NodeId) {
+    fn check_attach(
+        &mut self,
+        tree: TreeKind,
+        parent: NodeId,
+        index: Option<usize>,
+        child: NodeId,
+    ) {
         if let Err(error) = self.check_link(tree, parent, index, child) {
             panic!("{error}");
         }
@@ -1165,9 +1239,9 @@ impl UiTree {
 
     /// Whether linking `child` under `parent` in `tree` would succeed, at `index` or at the end:
     /// both nodes in the tree, `index` in range once `child` has left its current parent, and no
-    /// cycle. Changes nothing.
+    /// cycle. Changes no link.
     fn check_link(
-        &self,
+        &mut self,
         tree: TreeKind,
         parent: NodeId,
         index: Option<usize>,
@@ -1178,13 +1252,72 @@ impl UiTree {
                 return Err(LinkError::NotInTree(node));
             }
         }
-        if self.tree(tree).is_within(parent, child) {
+        if self.reaches_up(parent, child) {
             return Err(LinkError::Cycle {
                 tree,
                 parent,
                 child,
             });
         }
+        self.check_index(tree, parent, index, child)
+    }
+
+    /// Whether `target` is `node` or one of its ancestors through any mix of parent links.
+    /// Follows a single chain, then marks from the first node whose parents differ.
+    fn reaches_up(&mut self, mut node: NodeId, target: NodeId) -> bool {
+        loop {
+            if node == target {
+                return true;
+            }
+            match (self.logical.parent(node), self.visual.parent(node)) {
+                (Some(left), Some(right)) if left != right => break,
+                (Some(parent), _) | (_, Some(parent)) => node = parent,
+                (None, None) => return false,
+            }
+        }
+        let slots = self.objects.slot_count();
+        self.walk_marks.resize(slots, 0);
+        self.walk_epoch = self.walk_epoch.wrapping_add(1);
+        if self.walk_epoch == 0 {
+            self.walk_marks.fill(0);
+            self.walk_epoch = 1;
+        }
+        self.walk_stack.clear();
+        loop {
+            if node == target {
+                return true;
+            }
+            let mark = &mut self.walk_marks[node.0.index()];
+            if *mark != self.walk_epoch {
+                *mark = self.walk_epoch;
+                match (self.logical.parent(node), self.visual.parent(node)) {
+                    (Some(logical), Some(visual)) if logical != visual => {
+                        self.walk_stack.push(visual);
+                        node = logical;
+                        continue;
+                    }
+                    (Some(parent), _) | (_, Some(parent)) => {
+                        node = parent;
+                        continue;
+                    }
+                    (None, None) => {}
+                }
+            }
+            let Some(next) = self.walk_stack.pop() else {
+                return false;
+            };
+            node = next;
+        }
+    }
+
+    /// Checks the insertion index after the child leaves its old parent.
+    fn check_index(
+        &self,
+        tree: TreeKind,
+        parent: NodeId,
+        index: Option<usize>,
+        child: NodeId,
+    ) -> Result<(), LinkError> {
         if let Some(index) = index {
             let mut len = self.tree(tree).children(parent).len();
             if self.tree(tree).parent(child) == Some(parent) {

@@ -17,7 +17,8 @@ thiserror.workspace = true
 # Fills `PropertyInfo::literal`, for a build-time code generator. Apps leave it off.
 literals = []
 # Fills `PropertyInfo::access`, `AttachedPropertyInfo::access` and a code type's
-# `TypeInfo::from_view`, for a runtime loader. Apps without one leave it off.
+# `TypeInfo::from_view` and `TypeInfo::rebind_view`, for a runtime loader. Apps without one leave
+# it off.
 access = []
 
 [dev-dependencies]

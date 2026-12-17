@@ -14,10 +14,7 @@ where
     inheritance: Inheritance<T>,
 }
 
-impl<T> Levels<T>
-where
-    T: PartialEq,
-{
+impl<T> Levels<T> {
     pub fn new(default: T, inheritance: Inheritance<T>) -> Self {
         Self {
             values: [const { None }; VALUE_LEVELS],
@@ -34,7 +31,25 @@ where
             .filter(|_| self.combines() || self.values.iter().all(Option::is_none))
     }
 
-    pub fn with_effective<TResult>(&self, function: impl FnOnce(&T) -> TResult) -> TResult {
+    pub fn with_effective<TResult>(&self, function: impl FnOnce(&T) -> TResult) -> TResult
+    where
+        T: PartialEq,
+    {
+        self.with_source(function, |source, read| source.with(read))
+    }
+
+    pub fn with_effective_untracked<TResult>(
+        &self,
+        function: impl FnOnce(&T) -> TResult,
+    ) -> TResult {
+        self.with_source(function, |source, read| source.with_untracked(read))
+    }
+
+    fn with_source<TResult>(
+        &self,
+        function: impl FnOnce(&T) -> TResult,
+        read_source: impl FnOnce(Property<T>, &mut dyn FnMut(&T)),
+    ) -> TResult {
         let own = self.values.iter().rev().find_map(Option::as_ref);
         let Some(source) = self.read_source() else {
             return self
@@ -50,7 +65,7 @@ where
                         .resolve(own, || &self.default, Some(inherited), function),
                 );
         };
-        source.with(read);
+        read_source(source, read);
         result.expect("a property reads its source once")
     }
 
@@ -76,7 +91,10 @@ where
         matches!(self.inheritance, Inheritance::Combine(_))
     }
 
-    pub fn set(&mut self, level: Precedence, value: T) -> Change {
+    pub fn set(&mut self, level: Precedence, value: T) -> Change
+    where
+        T: PartialEq,
+    {
         let winner = self.effective_source();
         match Self::value_index(level) {
             Some(index) => {

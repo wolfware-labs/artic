@@ -10,7 +10,10 @@ updates:
     commit-message:
       prefix: build
       include: scope
-    labels: ["type:infra", "crate:workspace"]
+    labels: ["kind/infra", "area/workspace"]
+    # Update skrifa with vello so both crates read font faces the same way.
+    ignore:
+      - dependency-name: "skrifa"
     groups:
       cargo-minor-and-patch:
         update-types: [minor, patch]
@@ -23,7 +26,7 @@ updates:
       default-days: 14
     commit-message:
       prefix: ci
-    labels: ["type:infra", "crate:workspace"]
+    labels: ["kind/infra", "area/workspace"]
     groups:
       actions:
         patterns: ["*"]

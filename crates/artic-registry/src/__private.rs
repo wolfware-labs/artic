@@ -400,7 +400,7 @@ pub fn set_attached<T>(
     value: T,
 ) -> std::result::Result<(), ValueError>
 where
-    T: PartialEq + 'static,
+    T: PartialEq + std::fmt::Debug + 'static,
 {
     crate::access::live(tree, node)?;
     tree.attached_property(node, key).set_at(level, value);
@@ -541,6 +541,52 @@ macro_rules! __from_view {
 }
 
 pub use crate::__from_view as from_view;
+
+/// What `TypeInfo::rebind_view` holds for the code type `$code_type`, whose view's named nodes are
+/// `$view`: `Some` with the `access` feature, a function that copies the `ui` of one node of the
+/// code type into another, and `None` without, so an app without a runtime loader keeps no thunk.
+#[cfg(feature = "access")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __rebind_view {
+    ($view:ty, $code_type:ty) => {
+        ::core::option::Option::Some({
+            fn rebind_view(
+                tree: &mut $crate::__private::UiTree,
+                from: $crate::__private::NodeId,
+                into: $crate::__private::NodeId,
+            ) -> bool {
+                let ::core::option::Option::Some(ui) = tree
+                    .get_as::<$code_type>(from)
+                    .map(|from| -> $view { from.ui })
+                else {
+                    return false;
+                };
+                match tree.get_as_mut::<$code_type>(into) {
+                    ::core::option::Option::Some(into) => {
+                        into.ui = ui;
+                        true
+                    }
+                    ::core::option::Option::None => false,
+                }
+            }
+            rebind_view as $crate::RebindView
+        })
+    };
+}
+
+/// What `TypeInfo::rebind_view` holds for the code type `$code_type`, whose view's named nodes are
+/// `$view`: `None` without the `access` feature.
+#[cfg(not(feature = "access"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __rebind_view {
+    ($view:ty, $code_type:ty) => {
+        ::core::option::Option::None
+    };
+}
+
+pub use crate::__rebind_view as rebind_view;
 
 /// The function `AttachedPropertyInfo::literal` holds for an attached property of type
 /// `Option<$value>`: it writes the `$value` text gives inside `Some(...)`, since the owner's setter
