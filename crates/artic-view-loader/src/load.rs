@@ -87,6 +87,12 @@ pub fn check<'r>(
 #[derive(Debug)]
 pub struct Checked<'r>(Result<CheckedDocument<'r>, Diagnostics>);
 
+/// The file isn't a readable document, or it names a type the registry doesn't hold or can't
+/// build from a view. [`build`](Checked::build) and
+/// [`build_as_declared`](Checked::build_as_declared) report why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnknownCodeType;
+
 /// A document ready to build with the problems found so far.
 #[derive(Debug, Clone)]
 struct CheckedDocument<'r> {
@@ -116,24 +122,22 @@ impl<'r> Checked<'r> {
         self.0.map(|document| Self(Ok(document)))
     }
 
-    /// The code type the view names, found in the registry without building the view, and no node
-    /// is created. `Ok(None)` for a view without a code type; a view that has other problems still
-    /// names its code type.
+    /// Looks up the view's code type without building the view or reporting its problems.
+    /// Returns `Ok(None)` if the view names no code type. Other problems in the view don't
+    /// prevent a lookup.
     ///
     /// # Errors
     ///
-    /// Returns the language's diagnostics for a file it can't read as a document, which names no
-    /// code type, however the file was meant, and, for a view that names a type the registry
-    /// doesn't hold or can't build from a view, only the lookup problem. Use
-    /// [`build_as_declared`](Checked::build_as_declared) to report the view's other problems too.
-    pub fn code_type(&self) -> Result<Option<&'static TypeInfo>, Diagnostics> {
-        let document = self.0.as_ref().map_err(Clone::clone)?;
+    /// Returns [`UnknownCodeType`] if the file is unreadable or its code type can't be found
+    /// or built from a view. Use [`build_as_declared`](Checked::build_as_declared) for the report.
+    pub fn code_type(&self) -> Result<Option<&'static TypeInfo>, UnknownCodeType> {
+        let document = self.0.as_ref().map_err(|_| UnknownCodeType)?;
         let Some(path) = &document.view.code_type else {
             return Ok(None);
         };
         view_type(document.registry, path)
             .map(|(info, _)| Some(info))
-            .map_err(|problem| Diagnostics::from(*problem))
+            .map_err(|_| UnknownCodeType)
     }
 
     /// Builds the view into `tree`, with the caller's expected `code_type`, as [`load()`] does.
