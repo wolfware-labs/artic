@@ -1,6 +1,7 @@
 use artic::UiTree;
 use artic::view::{Diagnostics, LoadedView, SourceMap};
 use artic::xaml::Loader;
+use artic_registry::Registry;
 use artic_test::serialize_tree;
 use artic_xaml_compiler_fixture_app::views::{
     app::FixtureApp, card, docking, login::LoginView, null_root::NullRootView, values,
@@ -215,6 +216,7 @@ fn tree_problems(loader: &Loader, cases: &[Case]) -> Vec<String> {
 
 /// Reports skips that no longer need an exception for a view with a code type.
 fn skip_problems(loader: &Loader, cases: &[Case], skips: &[(&str, &str)]) -> Vec<String> {
+    let registry = Registry::from_link_time().expect("unique linked types");
     let mut problems = Vec::new();
     for &(path, _) in skips {
         let Some(case) = cases.iter().find(|case| case.path == path) else {
@@ -226,10 +228,17 @@ fn skip_problems(loader: &Loader, cases: &[Case], skips: &[(&str, &str)]) -> Vec
             continue;
         };
         let rendered = errors.render(&sources);
-        if !errors
+        if let Some(refusal) = errors
             .iter()
-            .any(|error| error.message.ends_with(CODE_TYPE_REFUSAL))
+            .find(|error| error.message.ends_with(CODE_TYPE_REFUSAL))
         {
+            let code_type = &case.source[refusal.span.start..refusal.span.end];
+            if registry.type_by_rust_path(code_type).is_some() {
+                problems.push(format!(
+                    "{path}: its code type is linked now; remove its SKIPS entry"
+                ));
+            }
+        } else {
             problems.push(format!(
                 "{path}: no longer fails for its SKIPS reason; remove the entry"
             ));
@@ -527,6 +536,17 @@ fn a_skip_with_another_error_is_stale() {
     assert_eq!(
         skip_problems(&loader(), &[row], &[("sample.xaml", FOREIGN_CODE_TYPE)]),
         ["sample.xaml: no longer fails for its SKIPS reason; remove the entry"]
+    );
+}
+
+// A linked code type needs an app row even though loading it without a type still fails.
+#[test]
+fn a_skip_with_a_linked_code_type_is_stale() {
+    let source = include_str!("../../app/src/views/login.xaml");
+    let row = sample("sample.xaml", source, Compiled::CodeType);
+    assert_eq!(
+        skip_problems(&loader(), &[row], &[("sample.xaml", FOREIGN_CODE_TYPE)]),
+        ["sample.xaml: its code type is linked now; remove its SKIPS entry"]
     );
 }
 
