@@ -24,7 +24,7 @@ macro_rules! reachable {
 
 reachable!(
     artic_controls::{
-        Bold, Border, ColumnDefinition, ColumnDefinitions, Grid, Italic,
+        Bold, Border, ColumnDefinition, ColumnDefinitions, Dock, DockPanel, Grid, Italic,
         PanelMethods, RowDefinition, RowDefinitions, Run, StackPanel, TextBlock, TextElement,
         TextFormatMethods, UserControl,
     },

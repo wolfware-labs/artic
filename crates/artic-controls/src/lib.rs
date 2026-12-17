@@ -1,9 +1,11 @@
 //! artic's controls: [`Border`], [`StackPanel`] and the [`Panel`] group every panel flattens,
+//! [`DockPanel`] and its [`Dock`] edges,
 //! [`Grid`] and its [`RowDefinitions`] and [`ColumnDefinitions`],
 //! [`UserControl`], [`TextBlock`] and the inlines inside it ([`Run`], [`Bold`], [`Italic`]), and
 //! [`TextElement`], the font and brush text inherits, which [`TextFormat`] sets.
 
 mod border;
+mod dock_panel;
 mod grid;
 mod inline;
 mod panel;
@@ -13,6 +15,7 @@ mod text_element;
 mod user_control;
 
 pub use border::Border;
+pub use dock_panel::{Dock, DockPanel};
 pub use grid::{ColumnDefinition, ColumnDefinitions, Grid, RowDefinition, RowDefinitions};
 pub use inline::{Bold, Inlines, Italic, Run};
 pub use panel::{Panel, PanelMethods};
