@@ -5,7 +5,7 @@ use crate::{LoadedView, Names};
 use artic_core::error::Chain;
 use artic_core::property::Precedence;
 use artic_core::tree::{NodeId, UiTree};
-use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap, Span};
+use artic_diagnostics::{CappedDiagnostics, Diagnostic, Diagnostics, SourceId, SourceMap, Span};
 use artic_registry::{ContentInfo, FromView, PropertyAccess, Registry, TypeInfo, ViewError};
 use artic_view::document::{Text, Value};
 use artic_view::{
@@ -27,8 +27,9 @@ use artic_view::{
 ///
 /// # Errors
 ///
-/// Returns the problems found, in source order: the language's errors and, if it reads the file
-/// as a document, every unknown type or property, every value its type refuses, with the
+/// If the language can't read a document, returns its problems unchanged. Otherwise returns up
+/// to `max_errors` problems in source order, followed by a summary of any others. These include
+/// the language's errors, unknown types and properties, values their types refuse with the
 /// compiler's message, a code type the registry doesn't hold or can't build from a view, and each
 /// field of the code type its view names no node for, or a node of another type. When the code
 /// type isn't built, after its own error or an earlier one, the root's values are still checked,
@@ -41,52 +42,58 @@ pub fn load(
     language: &(impl Language + ?Sized),
     registry: &Registry,
     code_type: Option<&'static TypeInfo>,
+    max_errors: usize,
 ) -> Result<LoadedView, Diagnostics> {
-    check(sources, file, language, registry).build(tree, code_type)
+    check(sources, file, language, registry, max_errors).build(tree, code_type)
 }
 
 /// Reads the file `file` of `language` and checks the document as [`load()`] does, once, keeping
 /// the result for [`Checked::code_type`] and [`Checked::build`], so a caller that needs the view's
-/// code type before it builds the view reads the file once.
+/// code type before it builds the view reads the file once. The check and the build share
+/// the same limit of `max_errors` reported problems.
 pub fn check<'r>(
     sources: &SourceMap,
     file: SourceId,
     language: &(impl Language + ?Sized),
     registry: &'r Registry,
+    max_errors: usize,
 ) -> Checked<'r> {
-    let (document, mut diagnostics) = language.read(sources, file, registry);
-    let mut missing_root_name = None;
-    let view = document.map(|document| {
-        let (view, checked) = artic_view::check(&document);
-        if view.root.is_none() {
-            missing_root_name = Some(
-                document
-                    .root
-                    .ty
-                    .as_ref()
-                    .map_or_else(|problem| problem.diagnostic.span, |ty| ty.span),
-            );
-        }
-        diagnostics.extend(checked);
-        view
+    let (document, problems) = language.read(sources, file, registry);
+    let Some(document) = document else {
+        return Checked(Err(problems));
+    };
+    let mut diagnostics = CappedDiagnostics::new(max_errors);
+    diagnostics.extend(problems);
+    let view = artic_view::check(&document, &mut diagnostics);
+    let missing_root_name = view.root.is_none().then(|| {
+        document
+            .root
+            .ty
+            .as_ref()
+            .map_or_else(|problem| problem.diagnostic.span, |ty| ty.span)
     });
-    Checked {
+    Checked(Ok(CheckedDocument {
         registry,
         view,
         missing_root_name,
         diagnostics,
-    }
+    }))
 }
 
-/// A view file read and checked by [`check()`], with the registry it was read with: the checked
-/// view, unless the language couldn't read the file as a document, and the problems found so far.
+/// A file read by [`check()`]. Its private result keeps the checked view together with the
+/// registry and collector it was checked with, or holds the language's problems unchanged
+/// when it couldn't read a document.
 #[derive(Debug)]
-pub struct Checked<'r> {
+pub struct Checked<'r>(Result<CheckedDocument<'r>, Diagnostics>);
+
+/// A document ready to build with the problems found so far.
+#[derive(Debug)]
+struct CheckedDocument<'r> {
     registry: &'r Registry,
-    view: Option<CheckedView>,
+    view: CheckedView,
     /// An unresolved or value root has no checked element to supply its type name's span.
     missing_root_name: Option<Span>,
-    diagnostics: Diagnostics,
+    diagnostics: CappedDiagnostics,
 }
 
 impl Checked<'_> {
@@ -97,11 +104,7 @@ impl Checked<'_> {
     /// If the language could not read a document, returns its diagnostics in the order it
     /// reported them, preserving any final summary.
     pub fn require_document(self) -> Result<Self, Diagnostics> {
-        if self.view.is_some() {
-            Ok(self)
-        } else {
-            Err(self.diagnostics)
-        }
+        self.0.map(|document| Self(Ok(document)))
     }
 
     /// The code type the view names, found in the registry without building the view, and no node
@@ -115,13 +118,11 @@ impl Checked<'_> {
     /// doesn't hold or can't build from a view, the problem [`build`](Checked::build) reports for
     /// it.
     pub fn code_type(&self) -> Result<Option<&'static TypeInfo>, Diagnostics> {
-        let Some(view) = &self.view else {
-            return Err(self.diagnostics.clone());
-        };
-        let Some(path) = &view.code_type else {
+        let document = self.0.as_ref().map_err(Clone::clone)?;
+        let Some(path) = &document.view.code_type else {
             return Ok(None);
         };
-        view_type(self.registry, path)
+        view_type(document.registry, path)
             .map(|(info, _)| Some(info))
             .map_err(|problem| Diagnostics::from(*problem))
     }
@@ -137,7 +138,8 @@ impl Checked<'_> {
         tree: &mut UiTree,
         code_type: Option<&'static TypeInfo>,
     ) -> Result<LoadedView, Diagnostics> {
-        self.build_view(tree, code_type).map(|(loaded, _)| loaded)
+        self.build_view(tree, code_type)
+            .map(|(loaded, _, _)| loaded)
     }
 
     /// Checks whether the view names `expected` and the existing node `into` can take that view.
@@ -156,9 +158,10 @@ impl Checked<'_> {
         into: NodeId,
         expected: &'static TypeInfo,
     ) -> Result<(), Diagnostics> {
-        let view = self.view.as_ref().ok_or_else(|| self.diagnostics.clone())?;
-        if let Some(problem) = code_type_refusal(view, self.missing_root_name, Some(expected)) {
-            return Err(with_refusal(self.diagnostics.clone(), problem));
+        let document = self.0.as_ref().map_err(Clone::clone)?;
+        let view = &document.view;
+        if let Some(problem) = code_type_refusal(view, document.missing_root_name, Some(expected)) {
+            return Err(with_refusal(document.diagnostics.clone(), problem));
         }
         let info = self
             .code_type()?
@@ -193,7 +196,7 @@ impl Checked<'_> {
         into: NodeId,
         expected: &'static TypeInfo,
     ) -> Result<LoadedView, Diagnostics> {
-        let (fresh, view) = self.build_view(tree, Some(expected))?;
+        let (fresh, view, diagnostics) = self.build_view(tree, Some(expected))?;
         let info = fresh
             .code_type
             .expect("the view built the expected code type");
@@ -228,7 +231,7 @@ impl Checked<'_> {
             tree,
             nodes: Vec::new(),
             check_passed: true,
-            diagnostics: Diagnostics::new(),
+            diagnostics,
         };
         build.values(&view.elements[root], into);
         assert!(
@@ -240,22 +243,18 @@ impl Checked<'_> {
     }
 
     /// Builds the view into `tree` as [`build`](Checked::build) does, and returns the loaded view
-    /// with the checked view, its names taken.
+    /// with the checked view, its names taken, and the collector for replaying the root's values.
     fn build_view(
         self,
         tree: &mut UiTree,
         expected: Option<&'static TypeInfo>,
-    ) -> Result<(LoadedView, CheckedView), Diagnostics> {
-        let Checked {
+    ) -> Result<(LoadedView, CheckedView, CappedDiagnostics), Diagnostics> {
+        let CheckedDocument {
             registry,
-            view,
+            mut view,
             missing_root_name,
-            mut diagnostics,
-        } = self;
-        let Some(mut view) = view else {
-            diagnostics.sort_by_start();
-            return Err(diagnostics);
-        };
+            diagnostics,
+        } = self.0?;
         if let Some(problem) = code_type_refusal(&view, missing_root_name, expected) {
             return Err(with_refusal(diagnostics, problem));
         }
@@ -285,10 +284,9 @@ impl Checked<'_> {
         let Build {
             tree,
             nodes,
-            mut diagnostics,
+            diagnostics,
             ..
         } = build;
-        diagnostics.sort_by_start();
         match view.root.and_then(|root| nodes[root]) {
             Some(root) if !diagnostics.has_errors() => {
                 let names = std::mem::take(&mut view.names)
@@ -299,7 +297,11 @@ impl Checked<'_> {
                         (name.name.text, node)
                     })
                     .collect();
-                Ok((LoadedView::new(root, Names::new(names), code_type), view))
+                Ok((
+                    LoadedView::new(root, Names::new(names), code_type),
+                    view,
+                    diagnostics,
+                ))
             }
             _ => {
                 for node in nodes.into_iter().rev().flatten() {
@@ -307,7 +309,7 @@ impl Checked<'_> {
                         tree.free(node);
                     }
                 }
-                Err(diagnostics)
+                Err(diagnostics.finish())
             }
         }
     }
@@ -354,10 +356,9 @@ fn code_type_refusal(
 }
 
 /// Reports the refusal alongside the problems found before looking up the code type.
-fn with_refusal(mut diagnostics: Diagnostics, problem: Diagnostic) -> Diagnostics {
+fn with_refusal(mut diagnostics: CappedDiagnostics, problem: Diagnostic) -> Diagnostics {
     diagnostics.push(problem);
-    diagnostics.sort_by_start();
-    diagnostics
+    diagnostics.finish()
 }
 
 /// Checks that the view's code type can be rebuilt in place and that `into` is a node of that
@@ -436,7 +437,7 @@ struct Build<'a> {
     /// Whether the language and the checker found no error, so a child the content refuses is a
     /// problem of its own.
     check_passed: bool,
-    diagnostics: Diagnostics,
+    diagnostics: CappedDiagnostics,
 }
 
 impl Build<'_> {

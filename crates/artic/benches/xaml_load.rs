@@ -24,6 +24,7 @@ use artic::view::SourceMap;
 use artic::xaml::{Limits, Loader, namespaces};
 use criterion::measurement::WallTime;
 use criterion::{BatchSize, BenchmarkGroup, Criterion, criterion_group, criterion_main};
+use std::fmt::Write as _;
 use std::hint::black_box;
 
 #[path = "../tests/xaml/element_limit.rs"]
@@ -206,7 +207,7 @@ fn xaml_load(c: &mut Criterion) {
     group.finish();
 }
 
-/// Lower each limit to isolate its diagnostic, then check the default element count too.
+/// Checks refusals at configured limits and the default element and problem limits.
 fn refusal_cases(group: &mut BenchmarkGroup<'_, WallTime>) {
     let defaults = Limits::default();
     let plain = r#"<Border xmlns="https://artic.rs/ui"/>"#;
@@ -219,7 +220,19 @@ fn refusal_cases(group: &mut BenchmarkGroup<'_, WallTime>) {
     let max = defaults.max_elements();
     let over = siblings(max + 1, FLAT);
     let element_error = format!("this file has more than {max} elements");
-    let cases: [(&str, &str, Limits, &[&str]); 7] = [
+    let mut problems = String::from(r#"<Border xmlns="https://artic.rs/ui" Margin="wide""#);
+    for i in 0..150 {
+        write!(problems, r#" Unknown{i}="1""#).unwrap();
+    }
+    problems.push_str("/>");
+    let margin =
+        r#"invalid Thickness 'wide': 'wide' is not a number; expected "4", "4,8" or "1,2,3,4""#;
+    let mut kept = vec![margin.to_owned()];
+    kept.extend((0..99).map(|i| format!("`Border` has no property `Unknown{i}`")));
+    kept.push("51 more problems not shown".to_owned());
+    let expected: Vec<_> = kept.iter().map(String::as_str).collect();
+    let cases: [(&str, &str, Limits, &[&str]); 8] = [
+        ("refused/too_many_problems", &problems, defaults, &expected),
         (
             "refused/too_large",
             plain,

@@ -10,7 +10,6 @@ pub use artic_xaml::namespaces::NamespaceMap;
 use {
     crate::view::{Diagnostics, LoadedView, RegistryError, SourceId, SourceMap},
     artic_core::tree::UiTree,
-    artic_diagnostics::Diagnostic,
     artic_registry::{Registry, TypeInfo, UiType},
 };
 
@@ -190,21 +189,9 @@ impl Loader {
         file: SourceId,
         expected: Option<&'static TypeInfo>,
     ) -> Result<LoadedView, Diagnostics> {
-        let checked = self.check(sources, file).require_document()?;
-        checked.build(tree, expected).map_err(|mut errors| {
-            if let Some(span) = errors.iter().nth(self.max_errors).map(|error| error.span) {
-                let omitted = errors.len() - self.max_errors;
-                let noun = if omitted == 1 { "problem" } else { "problems" };
-                errors.truncate(self.max_errors);
-                let message = format!("{omitted} more {noun} not shown");
-                errors.push(if errors.has_errors() {
-                    Diagnostic::note(span, message)
-                } else {
-                    Diagnostic::error(span, message)
-                });
-            }
-            errors
-        })
+        self.check(sources, file)
+            .require_document()?
+            .build(tree, expected)
     }
 
     /// Reads and checks the XAML file `file` of `sources` once, for its code type and then its
@@ -214,7 +201,7 @@ impl Loader {
         sources: &SourceMap,
         file: SourceId,
     ) -> artic_view_loader::Checked<'_> {
-        artic_view_loader::check(sources, file, &self.xaml, &self.registry)
+        artic_view_loader::check(sources, file, &self.xaml, &self.registry, self.max_errors)
     }
 }
 

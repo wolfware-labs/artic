@@ -41,7 +41,7 @@ mod paths;
 pub use dir::{CompileError, Extension, compile_dir, compile_into, find_views};
 pub use paths::CratePaths;
 
-use artic_diagnostics::{Diagnostics, SourceId, SourceMap};
+use artic_diagnostics::{CappedDiagnostics, Diagnostics, SourceId, SourceMap};
 use artic_registry::Registry;
 use artic_view::Language;
 
@@ -68,11 +68,12 @@ pub fn compile_str(
         diagnostics.sort_by_start();
         return Err(diagnostics);
     };
-    let (view, checked) = artic_view::check(&document);
+    let mut report = CappedDiagnostics::new(usize::MAX);
+    report.extend(diagnostics);
+    let view = artic_view::check(&document, &mut report);
     let (view, lowered) = lower::lower(&view, paths, &language.crates());
-    diagnostics.extend(checked);
-    diagnostics.extend(lowered);
-    diagnostics.sort_by_start();
+    report.extend(lowered);
+    let diagnostics = report.finish();
     match view {
         Some(view) if !diagnostics.has_errors() => Ok(emit::emit(&view, sources.get(file))),
         _ => Err(diagnostics),

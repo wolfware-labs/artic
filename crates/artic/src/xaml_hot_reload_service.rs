@@ -369,8 +369,9 @@ impl Service {
     }
 
     /// Swaps the views of the code type the view `source` of `sources`, read from `file`, names,
-    /// as [`swap`](Service::swap) says. Returns the roots swapped or every problem the file has,
-    /// followed by the reason a live view cannot take it if its check fails.
+    /// as [`swap`](Service::swap) says. Returns the roots swapped or up to `max_errors` problems
+    /// with the file, then a summary of any others. If a live view fails its check, its reason
+    /// follows even the summary, for at most `max_errors + 2` entries.
     fn swap_views(
         &mut self,
         tree: &mut UiTree,
