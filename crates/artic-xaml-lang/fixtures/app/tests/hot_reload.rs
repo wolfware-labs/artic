@@ -1025,40 +1025,6 @@ fn a_failed_reload_leaves_the_tree_unchanged() {
     assert_eq!(status(&tree, view), "From file");
 }
 
-// A view whose logical and visual children differ, as when code linked a child in one tree only,
-// fails the whole reload before any view changes, though another view of the code type passes its
-// checks, and `on_reload` hears why.
-#[test]
-fn a_view_that_fails_its_checks_fails_the_reload_and_changes_no_view() {
-    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
-    let heard = start_noting(&views, problems);
-    let mut tree = UiTree::new();
-    let fine = LoginView::create(&mut tree);
-    let stray_in = LoginView::create(&mut tree);
-    let stray = TextBlock::new().build(&mut tree).id();
-    tree.link(TreeKind::Logical, stray_in.id(), None, stray)
-        .expect("a logical child only");
-    let before = (tree.len(), status(&tree, fine), status(&tree, stray_in));
-    std::fs::write(views.join("signin.xaml"), login("Reloaded")).expect("a view file");
-
-    reload(&mut tree, &views, "signin.xaml");
-
-    assert_eq!(
-        (tree.len(), status(&tree, fine), status(&tree, stray_in)),
-        before
-    );
-    assert_eq!(
-        *heard.borrow(),
-        [(
-            "signin.xaml".to_owned(),
-            vec![
-                "the node to build the view into holds different logical and visual children"
-                    .to_owned()
-            ]
-        )]
-    );
-}
-
 /// A login view with more unknown root properties than the report keeps.
 fn with_many_problems() -> String {
     let mut properties = String::new();
@@ -1106,7 +1072,8 @@ fn reload_with_bad_view(source: String) -> Vec<String> {
     let stray = TextBlock::new().build(&mut tree).id();
     tree.link(TreeKind::Logical, stray_in.id(), None, stray)
         .unwrap();
-    let before = (tree.len(), live_counts());
+    let handles = |tree: &UiTree| [fine, stray_in].map(|view| view.get(tree).status().id());
+    let before = (tree.len(), live_counts(), handles(&tree));
     std::fs::write(views.join("signin.xaml"), source).expect("a view file");
 
     reload(&mut tree, &views, "signin.xaml");
@@ -1115,12 +1082,22 @@ fn reload_with_bad_view(source: String) -> Vec<String> {
         [status(&tree, fine), status(&tree, stray_in)],
         ["From file", "From file"]
     );
-    assert_eq!((tree.len(), live_counts()), before);
+    assert_eq!((tree.len(), live_counts(), handles(&tree)), before);
     let mut heard = heard.borrow_mut();
     assert_eq!(heard.len(), 1);
     let (file, messages) = heard.pop().unwrap();
     assert_eq!(file, "signin.xaml");
     messages
+}
+
+// A clean file reports only the second view's refusal and leaves both views intact.
+#[test]
+fn a_second_live_view_that_refuses_changes_neither_view() {
+    let messages = reload_with_bad_view(login("Reloaded"));
+    assert_eq!(
+        messages,
+        ["the node to build the view into holds different logical and visual children"]
+    );
 }
 
 // A live view's own refusal follows the file's summary.

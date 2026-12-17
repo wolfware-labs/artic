@@ -1296,10 +1296,6 @@ fn code_type_refusal_is_independent_of_registration() {
         let before = Kept::of(&tree, into);
         let checked = check(&sources, file, &source, &registry, usize::MAX);
         assert_eq!(
-            checked.check_into(&tree, into, expected).unwrap_err(),
-            errors
-        );
-        assert_eq!(
             checked
                 .build_into(&mut tree, &[into], expected)
                 .unwrap_err(),
@@ -1325,49 +1321,6 @@ fn code_type_refusal_is_independent_of_registration() {
             at("`Card` has no property `Last`", 8),
         ]
     );
-}
-
-// Both calls reject a missing or different code type and leave the target unchanged.
-#[test]
-fn check_into_and_build_into_agree_on_the_expected_type() {
-    let mut tree = UiTree::new();
-    let (_, into, _) = login_between_labels(&mut tree);
-    let before = Kept::of(&tree, into);
-    let expected = Login::TYPE_INFO;
-    let without = Built(|file| stack(file, "1", Vec::new()));
-    let other = Built(|file| login_of(file, Badge::TYPE_INFO));
-    let cases: [(&dyn Language, String, usize); 2] = [
-        (
-            &without,
-            format!(
-                "this view has no code type; the caller loads it as `{}`",
-                expected.rust_path
-            ),
-            1,
-        ),
-        (
-            &other,
-            format!(
-                "this view names the code type `{}`, not `{}`",
-                Badge::TYPE_INFO.rust_path,
-                expected.rust_path
-            ),
-            1,
-        ),
-    ];
-    for (source, message, start) in cases {
-        FROM_NODES_CALLS.set(0);
-        checked_with(source, |checked| {
-            let errors = checked.check_into(&tree, into, expected).unwrap_err();
-            assert_eq!(reported(&errors), [at(&message, start)]);
-            let build = checked
-                .build_into(&mut tree, &[into], expected)
-                .unwrap_err();
-            assert_eq!(build, errors);
-        });
-        assert_eq!(Kept::of(&tree, into), before);
-        assert_eq!(FROM_NODES_CALLS.get(), 0);
-    }
 }
 
 // The code type takes the root's place: it's built from the named nodes, the root's property is set
@@ -2534,83 +2487,6 @@ fn a_code_type_without_rebind_view_is_built_into_no_node() {
         reported,
         [at("`test_ui::Unbound` can't be rebuilt in place", 1)]
     );
-}
-
-/// What `check_into` says of the file `language` reads and the node `into` picks, set up as
-/// `refused_into` sets it up: nothing, or the problems reported.
-fn checked_into(
-    expected: &'static TypeInfo,
-    language: &dyn Language,
-    prepare: fn(&mut UiTree, NodeId),
-    into: fn(&mut UiTree, NodeId, [NodeId; 2]) -> NodeId,
-) -> Result<(), Vec<(String, usize)>> {
-    let mut tree = UiTree::new();
-    let (_, login, labels) = login_between_labels(&mut tree);
-    prepare(&mut tree, login);
-    let target = into(&mut tree, login, labels);
-    checked_with(language, |checked| {
-        checked.check_into(&tree, target, expected)
-    })
-    .map_err(|diagnostics| reported(&diagnostics))
-}
-
-// `check_into` passes the login view's node, and refuses each node `build_into` refuses with the
-// problem `build_into` reports for it.
-#[test]
-fn check_into_refuses_what_build_into_refuses() {
-    let unbound = |file| login_of(file, &UNBOUND);
-    let no_code_type = |file| stack(file, "1", Vec::new());
-    type Prepare = fn(&mut UiTree, NodeId);
-    type Into = fn(&mut UiTree, NodeId, [NodeId; 2]) -> NodeId;
-    let refusals: [(&str, &'static TypeInfo, &dyn Language, Prepare, Into); 5] = [
-        (
-            "a freed node",
-            Login::TYPE_INFO,
-            &Built(new_login),
-            unchanged,
-            a_freed_login,
-        ),
-        (
-            "a node of another type",
-            Login::TYPE_INFO,
-            &Built(new_login),
-            unchanged,
-            a_label,
-        ),
-        (
-            "children that differ",
-            Login::TYPE_INFO,
-            &Built(new_login),
-            a_logical_child_only,
-            the_login,
-        ),
-        (
-            "no code type",
-            Login::TYPE_INFO,
-            &Built(no_code_type),
-            unchanged,
-            the_login,
-        ),
-        (
-            "no rebind_view",
-            &UNBOUND,
-            &Built(unbound),
-            unchanged,
-            the_login,
-        ),
-    ];
-
-    assert_eq!(
-        checked_into(Login::TYPE_INFO, &Built(new_login), unchanged, the_login),
-        Ok(())
-    );
-    for (case, expected, language, prepare, into) in refusals {
-        assert_eq!(
-            checked_into(expected, language, prepare, into),
-            Err(refused_into(expected, language, prepare, into)),
-            "{case}"
-        );
-    }
 }
 
 /// The bare view, its `Gap` set to `gap` and its `Card` root holding nothing.

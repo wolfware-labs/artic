@@ -166,33 +166,6 @@ impl<'r> Checked<'r> {
             .map(|(loaded, _, _)| loaded)
     }
 
-    /// Checks whether the view names `expected` and the existing node `into` can take that view.
-    /// [`build_into`](Checked::build_into) checks the same conditions before changing the node.
-    ///
-    /// # Errors
-    ///
-    /// A missing or different code type comes back with the checker's problems in source order.
-    /// Otherwise, reports the problems [`code_type`](Checked::code_type) and `build_into` find
-    /// when `into` can't take the view: `tree` doesn't hold it, it isn't a node of the view's code
-    /// type, its logical and visual children differ, or the code type can't be rebuilt in place.
-    /// A view that names its code type but has other problems passes. `build_into` reports those.
-    pub fn check_into(
-        &self,
-        tree: &UiTree,
-        into: NodeId,
-        expected: &'static TypeInfo,
-    ) -> Result<(), Diagnostics> {
-        let document = self.0.as_ref().map_err(Clone::clone)?;
-        let view = &document.view;
-        if let Some(problem) = code_type_refusal(view, document.missing_root_name, Some(expected)) {
-            return Err(with_refusal(document.diagnostics.clone(), problem));
-        }
-        let info = self
-            .code_type()?
-            .expect("the view names the expected code type");
-        can_build_into(tree, view, info, into).map_err(|problem| Diagnostics::from(*problem))
-    }
-
     /// Builds the view into every node in `targets`, all of the caller's `expected` code type.
     /// Returns one loaded view per target in the same order, each rooted at its target.
     /// The caller's descriptor names the expected Rust path. The target checks use the registry's

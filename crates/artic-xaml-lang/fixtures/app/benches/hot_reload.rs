@@ -17,6 +17,7 @@
 //   (`Checked::build_into`, which points its named handles at the new nodes through
 //   `TypeInfo::rebind_view`) and frees the old content. The facade's `xaml_hot_reload` bench times
 //   the reload of a view with no code type, which is built and freed.
+// - `swap_two_views` reloads the same file into two live views in one call.
 //
 // The service is started by `testing::start`, as an app's is by `HotReload::start`, which watches
 // nothing in the `bench` profile, where debug assertions are off. Compare against main as the
@@ -135,10 +136,14 @@ fn create(c: &mut Criterion) {
     group.finish();
 }
 
-/// A reload of the login view's file with one live login view: the file sent through the service's
-/// channel as its watcher thread sends it, then the after-drain hook, which loads it, checks the
-/// view and swaps the file's content into it in place.
+/// Reloads a saved file with one or two live login views.
 fn swap(c: &mut Criterion) {
+    swap_views(c, "swap", 1);
+    swap_views(c, "swap_two_views", 2);
+}
+
+/// Sends the saved file through the service's channel and drains it as the watcher does.
+fn swap_views(c: &mut Criterion, name: &str, count: usize) {
     let root = tempfile::tempdir().expect("a temporary folder");
     let file = root.path().join("login.xaml");
     std::fs::write(&file, LOGIN.replace(COMPILED, FROM_FILE)).expect("a view file");
@@ -148,19 +153,22 @@ fn swap(c: &mut Criterion) {
         heard.replace(Some(reload.result.expect("the file loads")));
     });
     let mut tree = UiTree::new();
-    let login = LoginView::create(&mut tree);
+    let logins: Vec<_> = (0..count).map(|_| LoginView::create(&mut tree)).collect();
     let nodes = tree.len();
     std::fs::write(&file, LOGIN.replace(COMPILED, SWAPPED)).expect("a view file");
     let due = testing::reported_path(root.path(), "login.xaml");
 
     testing::report_due(due.clone());
     testing::reload_due(&mut tree);
-    assert_eq!(*swapped.borrow(), Some(vec![login.id()]));
-    assert_eq!(status(&tree, login), SWAPPED);
+    let expected = logins.iter().map(|login| login.id()).collect();
+    assert_eq!(*swapped.borrow(), Some(expected));
+    for login in logins {
+        assert_eq!(status(&tree, login), SWAPPED);
+    }
     assert_eq!(tree.len(), nodes);
 
     let mut group = c.benchmark_group("hot_reload");
-    group.bench_function("swap", |b| {
+    group.bench_function(name, |b| {
         b.iter(|| {
             testing::report_due(black_box(due.clone()));
             testing::reload_due(&mut tree);
