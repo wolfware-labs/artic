@@ -6,6 +6,8 @@ use artic_registry::Registry;
 use artic_view::{CheckedView, Language};
 use artic_view_compiler::{CompileError, Extension, compile_str, find_views};
 use artic_xaml_compiler_fixture_app::namespaces;
+use artic_xaml_compiler_fixture_controls as _;
+use artic_xaml_compiler_fixture_docking as _;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
