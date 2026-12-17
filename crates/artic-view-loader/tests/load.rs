@@ -15,7 +15,7 @@ use artic_view::testing::{
     Built, Faulty, Silent, Unreadable, at, attached, children, code_type, content, element, name,
     null, property, reported, text, unknown,
 };
-use artic_view_loader::{Checked, LoadedView, check, load};
+use artic_view_loader::{Checked, LoadedView, UnknownCodeType, check, load};
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
 use std::sync::LazyLock;
@@ -1352,14 +1352,21 @@ fn code_type_takes_the_roots_place() {
     assert_eq!(tree.len(), 4);
 }
 
-/// The code type the document `build` makes names, read with the registry of `Login`, `Badge` and
-/// `Label`.
-fn read_code_type_of(language: &dyn Language) -> Result<Option<&'static TypeInfo>, Diagnostics> {
-    let mut sources = SourceMap::new();
-    let file = sources.add("view.view", "");
-    let registry = Registry::from_types(&[Login::TYPE_INFO, Badge::TYPE_INFO, Label::TYPE_INFO])
-        .expect("no duplicates");
-    check(&sources, file, language, &registry, usize::MAX).code_type()
+/// The code type the file names, if any, without a build or a report.
+fn read_code_type_of(
+    language: &dyn Language,
+) -> Result<Option<&'static TypeInfo>, UnknownCodeType> {
+    checked_with(language, |checked| checked.code_type())
+}
+
+/// A failed lookup gives no report. Building the file as declared reports why it failed.
+fn refused_code_type(language: &dyn Language) -> Vec<(String, usize)> {
+    assert_eq!(read_code_type_of(language).unwrap_err(), UnknownCodeType);
+    let mut tree = UiTree::new();
+    let errors =
+        checked_with(language, |checked| checked.build_as_declared(&mut tree)).unwrap_err();
+    assert!(tree.is_empty());
+    reported(&errors)
 }
 
 // The code type a view names is found without building the view: its descriptor comes back.
@@ -1420,22 +1427,21 @@ fn a_checked_view_is_read_once_for_its_code_type_and_its_build() {
     );
 }
 
-// A view without a code type has none to find. One that names an unregistered type, or a type that
-// isn't built from a view, has a code type it can't build, which is reported as `load` reports it,
-// and a file the language can't read is an error, not a view without one.
+// A readable view can name no code type. An unreadable file fails the lookup.
 #[test]
 fn a_view_without_a_code_type_has_none_to_find() {
     assert!(matches!(
         read_code_type_of(&Built(|file| stack(file, "1", Vec::new()))),
         Ok(None)
     ));
-    assert!(read_code_type_of(&Unreadable).is_err());
-    assert!(read_code_type_of(&Silent).is_err());
+    assert_eq!(
+        refused_code_type(&Unreadable),
+        [at("expected `>`", 4), at("expected an element", 0)]
+    );
+    assert!(refused_code_type(&Silent).is_empty());
 }
 
-// A code type the registry doesn't hold, or can't build from a view, is the view's problem, not
-// the absence of a code type, so a caller can tell a view that names no type from one that names a
-// type it can't find.
+// The build explains why the registry can't supply the code type the file names.
 #[test]
 fn a_code_type_the_registry_cannot_build_is_reported() {
     let unregistered = |file| {
@@ -1457,16 +1463,12 @@ fn a_code_type_the_registry_cannot_build_is_reported() {
         )
     };
 
-    let missing = read_code_type_of(&Built(unregistered)).expect_err("an unregistered code type");
-    let element =
-        read_code_type_of(&Built(element_type)).expect_err("a type that isn't a code type");
-
     assert_eq!(
-        reported(&missing),
+        refused_code_type(&Built(unregistered)),
         [at("`app::views::Missing` isn't a registered type", 1)]
     );
     assert_eq!(
-        reported(&element),
+        refused_code_type(&Built(element_type)),
         [at(
             &format!("`{}` isn't a view's code type", Label::TYPE_INFO.rust_path),
             1

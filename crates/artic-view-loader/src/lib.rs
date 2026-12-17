@@ -19,5 +19,5 @@
 mod load;
 mod loaded;
 
-pub use load::{Checked, check, load};
+pub use load::{Checked, UnknownCodeType, check, load};
 pub use loaded::{LoadedView, Names};

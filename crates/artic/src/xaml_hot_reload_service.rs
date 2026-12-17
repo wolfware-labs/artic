@@ -38,6 +38,7 @@ use artic_element::ElementKind;
 use artic_platform::Runner;
 use artic_registry::UiType;
 use artic_render::Renderer;
+use artic_view_loader::UnknownCodeType;
 use artic_xaml_lang::Xaml;
 use notify::event::{ModifyKind, RenameMode};
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
@@ -381,9 +382,8 @@ impl Service {
     ) -> Result<Vec<NodeId>, Diagnostics> {
         let checked = self.loader.check(sources, source);
         let read = checked.code_type();
-        let code_type = read.as_ref().ok().copied().flatten();
         self.code_types.map(file, read);
-        let only_file = code_type.filter(|info| {
+        let only_file = read.ok().flatten().filter(|info| {
             self.code_types
                 .file_of(info.rust_path)
                 .is_some_and(|only| canonical(&only) == canonical(file))
@@ -541,7 +541,7 @@ impl CodeTypes {
     /// Records what reading `file` found: its code type, or none. A file that can't be read as a
     /// view, or whose code type the registry doesn't hold, keeps the code type it had, so a type is
     /// still built from it, and the problems reported, until a save fixes it.
-    fn map(&mut self, file: &Path, read: Result<Option<&'static TypeInfo>, Diagnostics>) {
+    fn map(&mut self, file: &Path, read: Result<Option<&'static TypeInfo>, UnknownCodeType>) {
         if let Ok(code_type) = read {
             self.set(file, code_type);
         }
