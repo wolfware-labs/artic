@@ -370,3 +370,40 @@ proptest! {
         Invariants::default().contained().assert(&mut layout, root, available, scale);
     }
 }
+
+// A new edge moves the child even though its desired size stays the same.
+#[test]
+fn changed_dock_moves_child() {
+    let mut layout = Headless::new();
+    let child = docked(&mut layout, "child", Dock::Left, 30.0, 10.0);
+    let fill = layout.add("fill", Fixed::new(40.0, 50.0));
+    let root = layout.parent("panel", DockPanel::default(), &[child, fill]);
+    layout.run(root, WINDOW, 1.0);
+    layout.assert_rect(child, Rect::new(0.0, 0.0, 30.0, 200.0));
+    layout.assert_rect(fill, Rect::new(30.0, 0.0, 370.0, 200.0));
+
+    DockPanel::set_dock(layout.tree(), child, Dock::Top);
+    let stats = layout.run(root, WINDOW, 1.0);
+
+    layout.assert_rect(child, Rect::new(0.0, 0.0, 400.0, 10.0));
+    layout.assert_rect(fill, Rect::new(0.0, 10.0, 400.0, 190.0));
+    layout.assert_desired(root, Size::new(40.0, 60.0));
+    assert_eq!(stats.measured, 2);
+}
+
+// Turning off fill remeasures the panel and leaves its child's measure cached.
+#[test]
+fn changed_last_child_fill_rearranges() {
+    let mut layout = Headless::new();
+    let child = docked(&mut layout, "child", Dock::Right, 30.0, 10.0);
+    let root = layout.parent("panel", DockPanel::default(), &[child]);
+    layout.run(root, WINDOW, 1.0);
+    layout.assert_rect(child, Rect::from_size(WINDOW));
+
+    let panel = layout.tree().get_as::<DockPanel>(root).expect("panel");
+    panel.last_child_fill.set(false);
+    let stats = layout.run(root, WINDOW, 1.0);
+
+    layout.assert_rect(child, Rect::new(370.0, 0.0, 30.0, 200.0));
+    assert_eq!(stats.measured, 1);
+}
