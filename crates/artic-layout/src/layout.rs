@@ -218,6 +218,14 @@ impl State {
         Self::wait(&mut self.waiting, node, record);
     }
 
+    /// Marks `node` to be arranged again, even in the same rectangle, when layout has a record
+    /// of it. A node with none is arranged with its first layout anyway.
+    fn arrange_known_later(&mut self, node: NodeId) {
+        if let Some(record) = self.records.get_mut(node) {
+            Self::wait(&mut self.waiting, node, record);
+        }
+    }
+
     /// Marks every node to be arranged again, even in the same rectangle.
     fn arrange_all_later(&mut self) {
         for (node, record) in self.records.iter_mut() {
@@ -509,9 +517,7 @@ impl LayoutManager {
     /// rectangle, for a change that moves its children without changing its size. A node not laid
     /// out yet is arranged with its first layout anyway.
     pub fn invalidate_arrange(&mut self, node: NodeId) {
-        if let Some(record) = self.state.records.get_mut(node) {
-            State::wait(&mut self.state.waiting, node, record);
-        }
+        self.state.arrange_known_later(node);
     }
 
     /// The size `node` last asked for, if it was measured.
@@ -1028,10 +1034,8 @@ fn mark_parents(tree: &mut UiTree, state: &mut State, root: NodeId) {
         }
     }
     for child in tree.take_dirty(Affects::PARENT_ARRANGE, TreeKind::Visual, root) {
-        if let Some(parent) = tree.parent(TreeKind::Visual, child)
-            && let Some(record) = state.records.get_mut(parent)
-        {
-            State::wait(&mut state.waiting, parent, record);
+        if let Some(parent) = tree.parent(TreeKind::Visual, child) {
+            state.arrange_known_later(parent);
         }
     }
 }
