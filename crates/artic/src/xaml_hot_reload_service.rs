@@ -353,8 +353,8 @@ impl Service {
     /// names no code type, shares its type with another file, or has no live view of its type,
     /// the service builds it to find its problems and frees the root. A view the swap of another
     /// view of its type frees with that view's content, one code put anywhere under it in either
-    /// tree, is skipped and logged at debug level. Before the first swap every other view is
-    /// checked, so a file or a view that fails changes no view.
+    /// tree, is skipped and logged at debug level. One loader call checks the file and all
+    /// remaining views before the first swap and supplies the whole report on failure.
     fn swap(&mut self, tree: &mut UiTree, file: PathBuf) -> Reload {
         let started = Instant::now();
         let mut sources = SourceMap::new();
@@ -369,9 +369,9 @@ impl Service {
     }
 
     /// Swaps the views of the code type the view `source` of `sources`, read from `file`, names,
-    /// as [`swap`](Service::swap) says. Returns the roots swapped or up to `max_errors` problems
-    /// with the file, then a summary of any others. If a live view fails its check, its reason
-    /// follows even the summary, for at most `max_errors + 2` entries.
+    /// as [`swap`](Service::swap) says. Returns the roots swapped or the loader's report of up
+    /// to `max_errors` problems with the file, then a summary of any others. If a live view fails
+    /// its check, its reason follows even the summary, for at most `max_errors + 2` entries.
     fn swap_views(
         &mut self,
         tree: &mut UiTree,
@@ -388,52 +388,34 @@ impl Service {
                 .file_of(info.rust_path)
                 .is_some_and(|only| canonical(&only) == canonical(file))
         });
-        let views = only_file.map_or_else(Vec::new, |info| {
-            live_views(&mut self.views, tree, info).clone()
-        });
-        let Some(info) = only_file.filter(|_| !views.is_empty()) else {
-            build_and_free(checked, tree)?;
-            return Ok(Vec::new());
-        };
-        let freed: HashSet<NodeId> = views
-            .iter()
-            .flat_map(|view| freed_by_swap(tree, *view))
-            .collect();
-        let (inner, outer): (Vec<NodeId>, Vec<NodeId>) =
-            views.iter().partition(|view| freed.contains(view));
-        for view in &outer {
-            if let Err(view_problems) = checked.check_into(tree, *view, info) {
-                let file = self.loader.check(sources, source);
-                let mut problems = build_and_free(file, tree).err().unwrap_or_default();
-                problems.extend(view_problems);
-                return Err(problems);
+        if let Some(info) = only_file {
+            let mut outer = live_views(&mut self.views, tree, info).clone();
+            if outer.len() > 1 {
+                let freed: HashSet<NodeId> = outer
+                    .iter()
+                    .flat_map(|view| freed_by_swap(tree, *view))
+                    .collect();
+                outer.retain(|view| {
+                    if freed.contains(view) {
+                        log::debug!(
+                            "skipped a view of `{}` that the swap of {} frees with \
+                             another view's content",
+                            info.rust_path,
+                            file.display()
+                        );
+                        return false;
+                    }
+                    true
+                });
+            }
+            if !outer.is_empty() {
+                return checked
+                    .build_into(tree, &outer, info)
+                    .map(|views| views.into_iter().map(|view| view.root).collect());
             }
         }
-        for _ in &inner {
-            log::debug!(
-                "skipped a view of `{}` that the swap of {} frees with another view's content",
-                info.rust_path,
-                file.display()
-            );
-        }
-        let mut checked = Some(checked);
-        let mut swapped = Vec::new();
-        for view in outer {
-            let checked = checked
-                .take()
-                .unwrap_or_else(|| self.loader.check(sources, source));
-            match checked.build_into(tree, &[view], info) {
-                Ok(mut loaded) => swapped.push(loaded.pop().expect("one target").root),
-                Err(problems) => {
-                    assert!(
-                        swapped.is_empty(),
-                        "the file built into an earlier view, and this one passed its checks"
-                    );
-                    return Err(problems);
-                }
-            }
-        }
-        Ok(swapped)
+        build_and_free(checked, tree)?;
+        Ok(Vec::new())
     }
 
     /// Records the root of a view of type `info` built in `tree`. An id from another tree that
