@@ -1,6 +1,7 @@
 use std::ops::{BitOr, BitOrAssign};
 
-/// The work a change triggers on the node (layout or rendering) or its visual parent (layout).
+/// The work a change triggers on the node (layout or rendering) or its visual parent (layout or
+/// arrange only).
 /// [`Affects::NONE`] requests no work.
 ///
 /// A [`PropertyKey`](crate::property::PropertyKey) declares what a change to its property affects,
@@ -29,6 +30,8 @@ impl Affects {
     pub const RENDER: Affects = Affects(1 << 1);
     /// The visual parent must lay out its children again, even if this node's size is unchanged.
     pub const PARENT_LAYOUT: Affects = Affects(1 << 2);
+    /// The visual parent must arrange its children again without measuring them.
+    pub const PARENT_ARRANGE: Affects = Affects(1 << 3);
 
     /// Returns `true` if every stage in `other` is also in `self`.
     #[must_use]

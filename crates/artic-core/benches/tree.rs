@@ -68,9 +68,9 @@ fn build(tree: &mut UiTree, count: usize) -> (Property<bool>, Vec<NodeId>) {
     (enabled, nodes)
 }
 
-// Mark every child and drain the parent layout queue under a single root.
-fn parent_layout_queue(c: &mut Criterion) {
-    let mut group = c.benchmark_group("tree/parent_layout_queue");
+// Mark every child and drain the given parent queue under a single root.
+fn parent_queue(c: &mut Criterion, group: &str, stage: Affects) {
+    let mut group = c.benchmark_group(group);
     for count in [100, 1000] {
         let mut tree = UiTree::new();
         let (_, nodes) = build(&mut tree, count);
@@ -81,14 +81,20 @@ fn parent_layout_queue(c: &mut Criterion) {
         }
         let mut pass = || {
             for &child in children {
-                tree.mark_dirty(child, Affects::PARENT_LAYOUT);
+                tree.mark_dirty(child, stage);
             }
-            tree.take_dirty(Affects::PARENT_LAYOUT, TreeKind::Visual, root)
+            tree.take_dirty(stage, TreeKind::Visual, root)
         };
         assert_eq!(pass().len(), count);
         group.bench_function(BenchmarkId::from_parameter(count), |b| b.iter(&mut pass));
     }
     group.finish();
+}
+
+// Compare the two parent queues on the same tree shape.
+fn parent_queues(c: &mut Criterion) {
+    parent_queue(c, "tree/parent_layout_queue", Affects::PARENT_LAYOUT);
+    parent_queue(c, "tree/parent_arrange_queue", Affects::PARENT_ARRANGE);
 }
 
 // A write to the root's flag, which every node inherits: each is marked render-dirty.
@@ -429,7 +435,7 @@ fn read_default(c: &mut Criterion) {
 criterion_group!(
     tree,
     root_write,
-    parent_layout_queue,
+    parent_queues,
     build_tree,
     handle,
     visit_properties,

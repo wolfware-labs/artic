@@ -987,8 +987,8 @@ impl UiTree {
     /// The tree queues a node when a mark adds `stage` to it, so this costs what was marked, not
     /// the size of the tree. A queued node every root asking for `stage` has found outside it
     /// leaves the queue, and comes back when the structure of a tree changes or a root asks for the
-    /// first time since it did. The queued stages are [`Affects::LAYOUT`] and
-    /// [`Affects::PARENT_LAYOUT`], each with its own queue.
+    /// first time since it did. Each of [`Affects::LAYOUT`], [`Affects::PARENT_LAYOUT`] and
+    /// [`Affects::PARENT_ARRANGE`] has its own queue.
     ///
     /// # Panics
     ///
