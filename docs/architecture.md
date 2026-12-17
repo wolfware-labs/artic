@@ -28,7 +28,7 @@ A crate's layer is its depth: one more than the deepest artic crate it depends o
 | 5 | `artic-controls`, `artic-platform`, `artic-cli` | Controls, the `Host` seam and frame pipeline, and the CLI |
 | 6 | `artic-theme`, `artic-test`, `artic-winit` | The default theme, test utilities, and the default host adapter |
 | 7 | `artic` | The facade that apps depend on |
-| outside | `artic-examples`, `artic-registry-fixture-a`, `artic-registry-fixture-b`, `artic-registry-linking`, `artic-xaml-compiler-fixture-app`, `artic-xaml-compiler-fixture-controls`, `artic-xaml-compiler-fixture-docking`, `docs-check` | Test-only packages, `publish = false`: the examples, the fixtures and docs-check |
+| outside | `artic-examples`, `artic-registry-fixture-a`, `artic-registry-fixture-b`, `artic-registry-linking`, `artic-xaml-compiler-fixture-app`, `artic-xaml-compiler-fixture-controls`, `artic-xaml-compiler-fixture-docking`, `artic-xaml-hot-reload-caller`, `docs-check` | Test-only packages, `publish = false`: the examples, the fixtures and docs-check |
 
 ## Dependency graph
 
@@ -131,7 +131,7 @@ The graph omits edges that a lower edge already implies (for example `artic-cont
 - Test data that a crate below `artic-test` needs too, such as the test font, lives in a data-only crate with no dependencies (`artic-test-fonts`), not in `artic-test`, so the crate's tests can use it without a cycle.
 - The crates under `crates/artic-registry/fixtures/` are test-only (`publish = false`) and sit outside the layers. Two register two UI types each (`Alpha` or `Beta`, and `Twin`); `artic-registry-linking` holds the tests that check which of them reach the registry.
 - `crates/artic-examples` is test-only (`publish = false`) and sits outside the layers: its examples (`frames`, `smoke`, `primitives`, `hello`) run artic through the `winit` host and the `vello` renderer, which no crate in the layers may depend on.
-- The crates under `crates/artic-xaml-lang/fixtures/` are test-only (`publish = false`) and sit outside the layers: `app` compiles its views from its build script through the facade, and `controls` is a control crate its map names and no view uses.
+- The crates under `crates/artic-xaml-lang/fixtures/` are test-only (`publish = false`) and sit outside the layers: `app` compiles its views from its build script through the facade, and `controls` is a control crate its map names and no view uses. `hot-reload-caller` calls `hot_reload!` with only the facade's `xaml` feature and no dev-dependencies. Building it alone checks the feature set an app gets by following the docs.
 - `artic-macros` is a proc-macro crate that depends only on `artic-ident`. The code it generates names `artic::__private`, `artic_registry::__private` or, for `UiEnum`, `artic_core::__private`, whichever the calling crate depends on.
 - Dev-dependencies follow the layers too, except the edges in the table below.
 - Rust identifier rules (snake, screaming snake and Pascal case, keywords, what an identifier is, and how a name is written as one) live in `artic-ident`, below every crate that writes Rust from a name, so each converts and checks a name the same way.
