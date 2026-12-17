@@ -105,28 +105,51 @@ fn the_element_limit_applies_to_each_load() {
     }
 }
 
-// Both views load and free within 100 times the deep view's warm release median, rounded up
-// to whole seconds to allow for debug builds and shared runners.
-#[test]
-fn a_view_at_the_element_limit_loads_and_frees_in_time() {
-    let max = Limits::default().max_elements();
-    let loader = Loader::new(namespaces()).expect("registered types");
-    for (name, source, nodes) in [
-        ("siblings.xaml", siblings(max, FLAT), max),
-        ("mixed.xaml", mixed_text(max, DEEP), mixed_node_count(max)),
-    ] {
-        let mut sources = SourceMap::new();
-        let file = sources.add(name, source);
+/// Compares the best of three alternating loads and frees of the same shape at two depths.
+fn deep_to_flat_ratio(loader: &Loader, name: &str, views: [String; 2], nodes: usize) -> f64 {
+    let mut sources = SourceMap::new();
+    let [flat, deep] = views.map(|view| sources.add(name, view));
+    let measure = |file| {
         let mut tree = UiTree::new();
         let started = Instant::now();
         let root = loader.load(&mut tree, &sources, file).expect(name).root;
         assert_eq!(tree.len(), nodes, "{name}");
         tree.free(root);
         let elapsed = started.elapsed();
-
         assert!(tree.is_empty(), "{name}");
-        assert!(elapsed < Duration::from_secs(14), "{name} took {elapsed:?}");
+        elapsed
+    };
+    let mut best_flat = Duration::MAX;
+    let mut best_deep = Duration::MAX;
+    for _ in 0..3 {
+        best_flat = best_flat.min(measure(flat));
+        best_deep = best_deep.min(measure(deep));
     }
+    best_deep.div_duration_f64(best_flat)
+}
+
+// Linking children first gave deep / flat ratios between 7 and 14. With parents first the
+// ratios are about 1, so a limit of 3 allows for noise and catches the old order.
+#[test]
+fn a_view_at_the_element_limit_loads_and_frees_in_time() {
+    let max = Limits::default().max_elements();
+    let loader = Loader::new(namespaces()).expect("registered types");
+    let siblings_ratio = deep_to_flat_ratio(
+        &loader,
+        "siblings.xaml",
+        [FLAT, DEEP].map(|depth| siblings(max, depth)),
+        max,
+    );
+    let mixed_ratio = deep_to_flat_ratio(
+        &loader,
+        "mixed.xaml",
+        [FLAT, DEEP].map(|depth| mixed_text(max, depth)),
+        mixed_node_count(max),
+    );
+
+    eprintln!("deep / flat ratios: siblings {siblings_ratio:.6}, mixed text {mixed_ratio:.6}");
+    assert!(siblings_ratio < 3.0, "siblings ratio {siblings_ratio}");
+    assert!(mixed_ratio < 3.0, "mixed text ratio {mixed_ratio}");
 }
 
 // The default loader refuses an oversized namespace before building a node.
