@@ -10,6 +10,7 @@ use artic_render::SceneBuilder;
 
 /// Places children in rows or columns. A child that doesn't fit starts a new line.
 /// Each line is as thick as its largest slot. An oversized child gets a line of its own.
+/// Arrange lets a line overrun by at most one device pixel to account for rounded edges.
 /// A fixed item size sets both the offer and the slot on that axis, even at zero.
 /// A negative or nonfinite value acts like an unset size and lets each child size its slot.
 #[element]
@@ -49,7 +50,12 @@ struct Line {
     across: f32,
 }
 
-fn lines(slots: impl Iterator<Item = (f32, f32)>, extent: f32) -> impl Iterator<Item = Line> {
+fn lines(
+    slots: impl Iterator<Item = (f32, f32)>,
+    extent: f32,
+    slack: f32,
+) -> impl Iterator<Item = Line> {
+    let limit = finite::add(extent, slack);
     let mut slots = slots.enumerate().peekable();
     std::iter::from_fn(move || {
         let (start, (along, across)) = slots.next()?;
@@ -61,7 +67,7 @@ fn lines(slots: impl Iterator<Item = (f32, f32)>, extent: f32) -> impl Iterator<
         };
         while let Some(&(_, (along, across))) = slots.peek() {
             let length = finite::add(line.along, along);
-            if length > extent {
+            if length > limit {
                 break;
             }
             slots.next();
@@ -84,7 +90,7 @@ impl ElementImpl for WrapPanel {
             .map(|child| axis.split(item(cx.measure(child, offer))));
         let mut widest = 0.0_f32;
         let mut thickness = 0.0;
-        for line in lines(slots, extent) {
+        for line in lines(slots, extent, 0.0) {
             widest = widest.max(line.along);
             thickness = finite::add(thickness, line.across);
         }
@@ -100,8 +106,9 @@ impl ElementImpl for WrapPanel {
             .map(|child| (child, axis.split(item(cx.desired(child)))))
             .collect();
         let slots = children.iter().map(|&(_, slot)| slot);
+        let slack = finite::usable(1.0 / cx.scale());
         let mut across = 0.0;
-        for line in lines(slots, extent) {
+        for line in lines(slots, extent, slack) {
             let mut along = 0.0;
             for &(child, (length, _)) in &children[line.start..line.end] {
                 cx.arrange(child, axis.rect(along, across, length, line.across));

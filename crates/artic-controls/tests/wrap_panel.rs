@@ -2,12 +2,13 @@ mod common;
 
 use artic_controls::WrapPanel;
 use artic_element::Visibility;
-use artic_layout::Orientation;
 use artic_layout::geometry::{Rect, Size};
+use artic_layout::{HorizontalAlignment, Orientation};
 use artic_render::Color;
-use artic_test::layout::{Fixed, Headless};
+use artic_test::layout::{Fixed, Headless, Invariants, strategy};
 use common::{WINDOW, assert_offered};
 use pretty_assertions::assert_eq;
+use proptest::prelude::*;
 
 /// A panel that fills columns from top to bottom.
 fn vertical() -> WrapPanel {
@@ -264,5 +265,148 @@ fn unusable_item_sizes_count_as_unset() {
         layout.assert_desired(root, Size::new(60.0, 40.0));
         assert_offered(&mut layout, child, WINDOW);
         layout.assert_rect(child, Rect::new(0.0, 0.0, 60.0, 40.0));
+    }
+}
+
+// The panel's width rounds down but the last child still fits in the measured row.
+#[test]
+fn snapped_width_keeps_the_last_child() {
+    let mut layout = Headless::new();
+    let a = layout.add("a", Fixed::new(125.15, 20.0));
+    let b = layout.add("b", Fixed::new(125.15, 20.0));
+    let panel = WrapPanel::default();
+    panel
+        .layout
+        .horizontal_alignment
+        .set(HorizontalAlignment::Left);
+    let root = layout.parent("panel", panel, &[a, b]);
+
+    layout.run(root, Size::new(300.0, 100.0), 1.0);
+
+    layout.assert_desired(root, Size::new(250.3, 20.0));
+    layout.assert_rect(root, Rect::new(0.0, 0.0, 250.0, 100.0));
+    layout.assert_rect(b, Rect::new(125.0, 0.0, 125.0, 20.0));
+}
+
+// At scale two a half logical pixel is the most arrange allows. Measure has no slack.
+#[test]
+fn arrange_allows_at_most_one_device_pixel() {
+    for (width, x, y) in [(125.5, 125.0, 0.0), (125.75, 0.0, 20.0)] {
+        let mut layout = Headless::new();
+        layout.set_snap(false);
+        let a = layout.add("a", Fixed::new(125.0, 20.0));
+        let b = layout.add("b", Fixed::new(width, 20.0));
+        let root = layout.parent("panel", WrapPanel::default(), &[a, b]);
+
+        layout.run(root, WINDOW, 2.0);
+
+        layout.assert_desired(root, Size::new(width, 40.0));
+        layout.assert_rect(b, Rect::new(x, y, width, 20.0));
+    }
+}
+
+// A display with no usable scale cannot give an overfull line any extra room.
+#[test]
+fn unusable_scale_gives_no_slack() {
+    let mut layout = Headless::new();
+    let a = layout.add("a", Fixed::new(125.0, 20.0));
+    let b = layout.add("b", Fixed::new(127.0, 20.0));
+    let root = layout.parent("panel", WrapPanel::default(), &[a, b]);
+
+    for (scale, snap, x, y) in [
+        (1.0, false, 125.0, 0.0),
+        (0.0, true, 0.0, 20.0),
+        (f32::NAN, true, 0.0, 20.0),
+        (f32::INFINITY, true, 0.0, 20.0),
+    ] {
+        layout.set_snap(snap);
+        layout.run_fresh(root, WINDOW, scale);
+
+        layout.assert_rect(a, Rect::new(0.0, 0.0, 125.0, 20.0));
+        layout.assert_rect(b, Rect::new(0.0, 20.0, 127.0, 20.0));
+
+        layout.run_fresh(root, Size::new(251.5, WINDOW.height), scale);
+
+        layout.assert_rect(b, Rect::new(x, y, 127.0, 20.0));
+    }
+}
+
+// Without a limit along the flow all children fit on one finite line.
+#[test]
+fn infinite_wrap_axis_is_one_line() {
+    for (panel, available, desired, second) in [
+        (
+            WrapPanel::default(),
+            Size::new(f32::INFINITY, 100.0),
+            Size::new(90.0, 30.0),
+            Rect::new(50.0, 0.0, 40.0, 30.0),
+        ),
+        (
+            vertical(),
+            Size::new(100.0, f32::INFINITY),
+            Size::new(50.0, 50.0),
+            Rect::new(0.0, 20.0, 50.0, 30.0),
+        ),
+    ] {
+        let mut layout = Headless::new();
+        let a = layout.add("a", Fixed::new(50.0, 20.0));
+        let b = layout.add("b", Fixed::new(40.0, 30.0));
+        let root = layout.parent("panel", panel, &[a, b]);
+
+        layout.run(root, available, 1.0);
+
+        layout.assert_desired(root, desired);
+        layout.assert_rect(b, second);
+        assert_offered(&mut layout, a, available);
+    }
+}
+
+// An unlimited height leaves each row as tall as its own children.
+#[test]
+fn infinite_cross_axis_sums_lines() {
+    let mut layout = Headless::new();
+    let a = layout.add("a", Fixed::new(160.0, 20.0));
+    let b = layout.add("b", Fixed::new(100.0, 30.0));
+    let root = layout.parent("panel", WrapPanel::default(), &[a, b]);
+
+    layout.run(root, Size::new(250.0, f32::INFINITY), 1.0);
+
+    layout.assert_desired(root, Size::new(160.0, 50.0));
+    layout.assert_rect(b, Rect::new(0.0, 20.0, 100.0, 30.0));
+}
+
+// The second slot starts at the largest finite coordinate and has no room left.
+#[test]
+fn huge_slots_stay_finite() {
+    let mut layout = Headless::new();
+    let a = layout.add("a", Fixed::new(f32::MAX, 1.0));
+    let b = layout.add("b", Fixed::new(f32::MAX, 1.0));
+    let root = layout.parent("panel", WrapPanel::default(), &[a, b]);
+
+    layout.run(root, Size::INFINITY, 1.0);
+
+    layout.assert_desired(root, Size::new(f32::MAX, 1.0));
+    layout.assert_rect(b, Rect::new(f32::MAX, 0.0, 0.0, 1.0));
+}
+
+proptest! {
+    // A fresh manager finds the same lines in both directions with fixed or free dimensions.
+    #[test]
+    fn wrap_invariants_hold(
+        sizes in proptest::collection::vec((0.0..300.0f32, 0.0..300.0f32), 0..12),
+        width in proptest::option::of(-1.0..300.0f32),
+        height in proptest::option::of(-1.0..300.0f32),
+        available in strategy::available(),
+        scale in strategy::scale(),
+        horizontal in any::<bool>(),
+    ) {
+        let mut layout = Headless::new();
+        let children = common::leaves(&mut layout, &sizes);
+        let panel = if horizontal { WrapPanel::default() } else { vertical() };
+        panel.item_width.set(width);
+        panel.item_height.set(height);
+        let root = layout.parent("panel", panel, &children);
+
+        Invariants::default().assert(&mut layout, root, available, scale);
     }
 }

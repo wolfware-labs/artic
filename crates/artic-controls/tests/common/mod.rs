@@ -42,3 +42,14 @@ pub(super) fn assert_offered(layout: &mut Headless, child: NodeId, expected: Siz
     let leaf = layout.tree().get_as::<Fixed>(child).expect("a fixed leaf");
     assert_eq!(leaf.offered(), Some(expected), "{label}");
 }
+
+/// A sequence of fixed leaves labeled by index for invariant failures.
+pub(super) fn leaves(layout: &mut Headless, sizes: &[(f32, f32)]) -> Vec<NodeId> {
+    sizes
+        .iter()
+        .enumerate()
+        .map(|(index, &(width, height))| {
+            layout.add(&format!("child {index}"), Fixed::new(width, height))
+        })
+        .collect()
+}
