@@ -105,6 +105,11 @@ fn the_element_limit_applies_to_each_load() {
     }
 }
 
+/// With four debug runs at once, each best flat time was at most 4.1 s after rounding.
+/// This ceiling is about 6 times the mixed text median (3.2 s) and 38 times the siblings
+/// median (0.52 s) in three runs alone, so the benchmarks still check for smaller changes.
+const FLAT_CEILING: Duration = Duration::from_secs(20);
+
 /// Compares the best of three alternating loads and frees of the same shape at two depths.
 fn deep_to_flat_ratio(loader: &Loader, name: &str, views: [String; 2], nodes: usize) -> f64 {
     let mut sources = SourceMap::new();
@@ -125,11 +130,18 @@ fn deep_to_flat_ratio(loader: &Loader, name: &str, views: [String; 2], nodes: us
         best_flat = best_flat.min(measure(flat));
         best_deep = best_deep.min(measure(deep));
     }
-    best_deep.div_duration_f64(best_flat)
+    let ratio = best_deep.div_duration_f64(best_flat);
+    eprintln!("{name} best flat {best_flat:?}, best deep {best_deep:?}, deep / flat {ratio:.6}");
+    assert!(
+        best_flat < FLAT_CEILING,
+        "{name} best flat took {best_flat:?}"
+    );
+    ratio
 }
 
-// Linking children first gave deep / flat ratios between 7 and 14. With parents first the
-// ratios are about 1, so a limit of 3 allows for noise and catches the old order.
+// Linking children first took about 7 to 14 times as many instructions for deep views as for
+// flat ones. The time ratios were 6.70 for siblings and 4.14 for mixed text. With parents first
+// they are near 1, so a limit of 3 allows for noise and catches the old order.
 #[test]
 fn a_view_at_the_element_limit_loads_and_frees_in_time() {
     let max = Limits::default().max_elements();
@@ -147,7 +159,6 @@ fn a_view_at_the_element_limit_loads_and_frees_in_time() {
         mixed_node_count(max),
     );
 
-    eprintln!("deep / flat ratios: siblings {siblings_ratio:.6}, mixed text {mixed_ratio:.6}");
     assert!(siblings_ratio < 3.0, "siblings ratio {siblings_ratio}");
     assert!(mixed_ratio < 3.0, "mixed text ratio {mixed_ratio}");
 }
