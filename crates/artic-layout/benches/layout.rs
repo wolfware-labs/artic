@@ -11,9 +11,13 @@
 //   cargo bench -p artic-layout --bench layout -- --baseline main
 //
 // Each bench checks once, before it's timed, that a pass measures the nodes it says it does.
+// `attached/layout_pass` times a panel reading one attached value per child during measure
+// beside the same panel reading a field on each of its 1,000 children.
 
 use artic_core::Object;
-use artic_core::property::PropertyVisitor;
+use artic_core::property::{
+    Affects, AttachedKey, Inheritance, Property, PropertyKey, PropertyVisitor,
+};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_layout::geometry::{Rect, Size};
 use artic_layout::text::{Paragraph, ParagraphStyle, StyledText, TextEngine, TextLimits};
@@ -229,5 +233,144 @@ fn detached(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, cold, unchanged, relayout, one_leaf, detached);
+const ITEMS: usize = 1000;
+
+/// The attached value each child holds.
+static SLOT: AttachedKey<usize> =
+    AttachedKey::new("Slot", Affects::LAYOUT, Inheritance::None, || 0);
+
+/// The field holding the same value on the same child.
+static VALUE: PropertyKey<usize> = PropertyKey::new("Value", Affects::LAYOUT, Inheritance::None);
+
+/// A fixed-size child with a field for the panel to read.
+#[derive(Debug)]
+struct Item {
+    size: Size,
+    value: Property<usize>,
+}
+
+impl Object for Item {
+    fn visit_properties(&self, visitor: &mut PropertyVisitor<'_>) {
+        visitor.visit(&self.value);
+    }
+}
+
+impl Layoutable for Item {
+    fn measure(&self, _: &mut MeasureCx<'_>, _: Size) -> Size {
+        self.size
+    }
+
+    fn arrange(&self, _: &mut ArrangeCx<'_>, _: Rect) {}
+}
+
+/// Where the panel reads each child's value.
+#[derive(Debug)]
+enum Read {
+    Attached,
+    Field,
+}
+
+/// A vertical stack that sums the values it reads during measure.
+#[derive(Debug)]
+struct Reader {
+    read: Read,
+    total: Cell<usize>,
+}
+
+impl Object for Reader {
+    fn visit_properties(&self, _: &mut PropertyVisitor<'_>) {}
+}
+
+impl Layoutable for Reader {
+    fn measure(&self, cx: &mut MeasureCx<'_>, available: Size) -> Size {
+        let mut total = 0;
+        let mut size = Size::ZERO;
+        for child in cx.children() {
+            total += match self.read {
+                Read::Attached => cx.tree().attached(child, &SLOT),
+                Read::Field => cx
+                    .tree()
+                    .get_as::<Item>(child)
+                    .expect("an item")
+                    .value
+                    .get(),
+            };
+            let desired = cx.measure(child, available);
+            size.width = size.width.max(desired.width);
+            size.height += desired.height;
+        }
+        self.total.set(total);
+        size
+    }
+
+    fn arrange(&self, cx: &mut ArrangeCx<'_>, rect: Rect) {
+        let mut offset = 0.0;
+        for child in cx.children() {
+            let desired = cx.desired(child);
+            cx.arrange(child, Rect::new(0.0, offset, rect.width, desired.height));
+            offset += desired.height;
+        }
+    }
+}
+
+/// Finds the panel and its items for layout.
+struct Readers;
+
+impl LayoutNodes for Readers {
+    fn layoutable<'a>(&self, tree: &'a UiTree, node: NodeId) -> Option<&'a dyn Layoutable> {
+        tree.get_as::<Reader>(node)
+            .map(|reader| reader as &dyn Layoutable)
+            .or_else(|| {
+                tree.get_as::<Item>(node)
+                    .map(|item| item as &dyn Layoutable)
+            })
+    }
+}
+
+/// A panel whose children each hold their index in both a field and an attached property.
+fn panel(tree: &mut UiTree, read: Read) -> NodeId {
+    let root = tree.alloc(Box::new(Reader {
+        read,
+        total: Cell::new(0),
+    }));
+    for i in 0..ITEMS {
+        let child = tree.alloc(Box::new(Item {
+            size: Size::new(20.0, 10.0),
+            value: Property::new(&VALUE, i),
+        }));
+        tree.attached_property(child, &SLOT).set(i);
+        tree.add_child(TreeKind::Visual, root, child);
+    }
+    root
+}
+
+// Measure the panel again while every child answers from its cache.
+fn layout_pass(c: &mut Criterion) {
+    let mut group = c.benchmark_group("attached/layout_pass");
+    for (name, read) in [("attached", Read::Attached), ("field", Read::Field)] {
+        let mut tree = UiTree::new();
+        let root = panel(&mut tree, read);
+        let mut layout = LayoutManager::default();
+        layout.run(&mut tree, &Readers, root, WINDOW, GRID, &mut NoText);
+        let mut pass = |tree: &mut UiTree| {
+            LayoutManager::invalidate_measure(tree, root);
+            layout.run(tree, &Readers, root, WINDOW, GRID, &mut NoText)
+        };
+        assert_eq!(pass(&mut tree).measured, 1);
+        let reader = tree.get_as::<Reader>(root).expect("the panel");
+        assert_eq!(reader.total.get(), (0..ITEMS).sum::<usize>());
+        group.bench_function(name, |b| b.iter(|| pass(&mut tree)));
+    }
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    cold,
+    unchanged,
+    relayout,
+    one_leaf,
+    detached,
+    layout_pass
+);
 criterion_main!(benches);
