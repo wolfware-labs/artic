@@ -160,6 +160,33 @@ fn two_in_a_stack() -> (Headless, [NodeId; 3]) {
     (layout, [root, first, second])
 }
 
+// A fresh run measures the whole stack again even when the window stays the same.
+#[test]
+fn run_fresh_measures_every_node_again() {
+    let (mut layout, [root, _, _]) = two_in_a_stack();
+
+    assert_eq!(layout.run(root, WINDOW, 1.0).measured, 0);
+    assert_eq!(layout.run_fresh(root, WINDOW, 1.0).measured, 3);
+}
+
+// Invalidating one leaf measures it again and leaves its sibling alone.
+#[test]
+fn invalidate_measure_measures_the_given_nodes_again() {
+    let (mut layout, [root, first, second]) = two_in_a_stack();
+
+    layout.invalidate_measure([first]);
+    layout.run(root, WINDOW, 1.0);
+
+    let counts = [first, second].map(|node| {
+        layout
+            .tree()
+            .get_as::<Fixed>(node)
+            .expect("a fixed")
+            .measured()
+    });
+    assert_eq!(counts, [2, 1]);
+}
+
 // Matching sizes and rectangles pass.
 #[test]
 fn matching_assertions_pass() {
