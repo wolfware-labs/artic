@@ -315,6 +315,14 @@ fn the_lists_match_the_fixtures() {
 const TEXT: &str = r#"<TextBlock xmlns="https://artic.rs/ui" Text="loaded"/>"#;
 /// A view that the loader refuses at its root type.
 const UNKNOWN: &str = r#"<Gizmo xmlns="https://artic.rs/ui"/>"#;
+/// A view with errors before and after its unregistered code type.
+const FOREIGN_VIEW: &str = concat!(
+    "<UserControl xmlns=\"https://artic.rs/ui\" xmlns:x=\"https://artic.rs/markup\"\n",
+    "Glow=\"1\"\n",
+    "x:Class=\"app::Missing\">\n",
+    "<Gizmo/>\n",
+    "</UserControl>"
+);
 /// The complete diagnostic for the unknown root in sample.xaml.
 const UNKNOWN_ERROR: &str = concat!(
     "sample.xaml:1:2: error: no type `Gizmo` in `https://artic.rs/ui`\n",
@@ -387,13 +395,6 @@ fn different_diagnostics_report_both_texts() {
 // A skip preserves errors on both sides of the code type, even when only a column differs.
 #[test]
 fn a_skip_still_reports_other_diagnostic_differences() {
-    let source = concat!(
-        "<UserControl xmlns=\"https://artic.rs/ui\" xmlns:x=\"https://artic.rs/markup\"\n",
-        "Glow=\"1\"\n",
-        "x:Class=\"app::Missing\">\n",
-        "<Gizmo/>\n",
-        "</UserControl>"
-    );
     let compiled = concat!(
         "sample.xaml:2:1: error: `UserControl` has no property `Glow`\n",
         "2 | Glow=\"1\"\n  | ^^^^ unknown property\n\n",
@@ -401,13 +402,45 @@ fn a_skip_still_reports_other_diagnostic_differences() {
         "4 | <Gizmo/>\n  |  ^^^^^ unknown type"
     );
     let loaded = compiled.replacen("4:1:", "4:2:", 1);
-    let row = sample("sample.xaml", source, Compiled::Refused(compiled));
+    let row = sample("sample.xaml", FOREIGN_VIEW, Compiled::Refused(compiled));
     assert_eq!(
         diagnostic_problems(&loader(), &[row], &[("sample.xaml", FOREIGN_CODE_TYPE)]),
         [format!(
             "sample.xaml\ncompiled:\n{compiled}\nloaded:\n{loaded}"
         )]
     );
+}
+
+// Only a skip for this fixture removes its code type error from the comparison.
+#[test]
+fn the_code_type_exemption_applies_only_to_listed_skips() {
+    let compiled = concat!(
+        "sample.xaml:2:1: error: `UserControl` has no property `Glow`\n",
+        "2 | Glow=\"1\"\n  | ^^^^ unknown property\n\n",
+        "sample.xaml:4:2: error: no type `Gizmo` in `https://artic.rs/ui`\n",
+        "4 | <Gizmo/>\n  |  ^^^^^ unknown type"
+    );
+    let missing = concat!(
+        "sample.xaml:3:10: error: `app::Missing` isn't a registered type\n",
+        "3 | x:Class=\"app::Missing\">\n  |          ^^^^^^^^^^^^\n",
+        "help: the code type's crate must be linked into the app"
+    );
+    let loaded = compiled.replacen("\n\n", &format!("\n\n{missing}\n\n"), 1);
+    let expected = [format!(
+        "sample.xaml\ncompiled:\n{compiled}\nloaded:\n{loaded}"
+    )];
+    let rows = [sample(
+        "sample.xaml",
+        FOREIGN_VIEW,
+        Compiled::Refused(compiled),
+    )];
+    let loader = loader();
+    assert_eq!(diagnostic_problems(&loader, &rows, &[]), expected);
+    assert_eq!(
+        diagnostic_problems(&loader, &rows, &[("other.xaml", FOREIGN_CODE_TYPE)]),
+        expected
+    );
+    assert!(diagnostic_problems(&loader, &rows, &[("sample.xaml", FOREIGN_CODE_TYPE)]).is_empty());
 }
 
 // A row that only the loader builds identifies the successful load.
