@@ -410,8 +410,8 @@ jobs:
       - name: Hot reload dependencies only with their feature
         if: ${{ !cancelled() }}
         run: |
-          scripts/test-check-hot-reload-deps.sh
-          scripts/check-hot-reload-deps.sh
+          scripts/test-check-normal-deps.sh
+          scripts/check-normal-deps.sh
       # The facade built for release with `xaml-hot-reload` alone holds none of the service.
       - name: Hot reload compiled out of release builds
         if: ${{ !cancelled() }}

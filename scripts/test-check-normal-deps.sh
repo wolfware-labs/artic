@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs check-hot-reload-deps.sh on its fixtures, each a folder of scripts/testdata/hot-reload-deps
+# Runs check-normal-deps.sh on its fixtures, each a folder of scripts/testdata/normal-deps
 # copied into a workspace of its own with a lockfile made offline (manifests are kept as
 # Cargo.toml.in, so no tool takes them for packages): it passes clean, whose facade pulls notify and
 # log only with `xaml-hot-reload`; names both for leaks, whose `xaml-runtime` pulls notify and whose
@@ -9,7 +9,7 @@
 set -uo pipefail
 source "$(dirname "$0")/fixture-case.sh"
 cd "$(dirname "$0")/.."
-data=scripts/testdata/hot-reload-deps
+data=scripts/testdata/normal-deps
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 failed=0
@@ -19,7 +19,7 @@ prepare_case() {
 }
 
 run_check() {
-  scripts/check-hot-reload-deps.sh "$1/Cargo.toml" 2>/dev/null
+  scripts/check-normal-deps.sh "$1/Cargo.toml" 2>/dev/null
 }
 
 check clean 0 ""
@@ -30,7 +30,7 @@ check testing-leaks 1 "The facade pulls these hot reload dependencies without \`
 notify"
 check no-feature 2 "cargo tree failed with status 101"
 
-scripts/check-hot-reload-deps.sh "$work/missing/Cargo.toml" >/dev/null 2>&1
+scripts/check-normal-deps.sh "$work/missing/Cargo.toml" >/dev/null 2>&1
 status=$?
 if [ "$status" -ne 2 ]; then
   echo "a missing workspace: expected exit 2, got exit $status"

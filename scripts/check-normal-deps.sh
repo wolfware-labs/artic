@@ -5,7 +5,7 @@
 # `--no-default-features --features xaml-runtime,testing`, for every target platform, and names
 # each hot reload dependency it holds. Fails closed: a cargo or grep error, or a list without the
 # facade itself, exits 2. Reads the workspace of the manifest given as the first argument, or the
-# repository's (scripts/test-check-hot-reload-deps.sh passes its fixtures).
+# repository's (scripts/test-check-normal-deps.sh passes its fixtures).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 manifest=${1:-Cargo.toml}
