@@ -29,6 +29,10 @@ proptest.workspace = true
 pretty_assertions.workspace = true
 
 [[bench]]
+name = "canvas"
+harness = false
+
+[[bench]]
 name = "dock_panel"
 harness = false
 
