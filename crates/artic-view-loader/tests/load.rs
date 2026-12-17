@@ -1300,7 +1300,9 @@ fn code_type_refusal_is_independent_of_registration() {
             errors
         );
         assert_eq!(
-            checked.build_into(&mut tree, into, expected).unwrap_err(),
+            checked
+                .build_into(&mut tree, &[into], expected)
+                .unwrap_err(),
             errors
         );
         assert_eq!(Kept::of(&tree, into), before);
@@ -1358,7 +1360,9 @@ fn check_into_and_build_into_agree_on_the_expected_type() {
         checked_with(source, |checked| {
             let errors = checked.check_into(&tree, into, expected).unwrap_err();
             assert_eq!(reported(&errors), [at(&message, start)]);
-            let build = checked.build_into(&mut tree, into, expected).unwrap_err();
+            let build = checked
+                .build_into(&mut tree, &[into], expected)
+                .unwrap_err();
             assert_eq!(build, errors);
         });
         assert_eq!(Kept::of(&tree, into), before);
@@ -1980,6 +1984,15 @@ static UNBOUND: LazyLock<TypeInfo> = LazyLock::new(|| {
 /// Hands `use_checked` the file `language` reads, checked with the registry `load_file` uses and
 /// `UNBOUND`, and returns what it returns.
 fn checked_with<R>(language: &dyn Language, use_checked: impl FnOnce(Checked<'_>) -> R) -> R {
+    checked_capped(language, usize::MAX, use_checked)
+}
+
+/// Checks the same file with a limit on the number of problems shown before the summary.
+fn checked_capped<R>(
+    language: &dyn Language,
+    limit: usize,
+    use_checked: impl FnOnce(Checked<'_>) -> R,
+) -> R {
     let mut sources = SourceMap::new();
     let file = sources.add("view.view", "");
     let registry = Registry::from_types(&[
@@ -1990,7 +2003,7 @@ fn checked_with<R>(language: &dyn Language, use_checked: impl FnOnce(Checked<'_>
         &UNBOUND,
     ])
     .expect("no duplicates");
-    use_checked(check(&sources, file, language, &registry, usize::MAX))
+    use_checked(check(&sources, file, language, &registry, limit))
 }
 
 /// Builds the file `language` reads into `into` in `tree`, with the registry `checked_with` uses:
@@ -2001,7 +2014,11 @@ fn build_into(
     expected: &'static TypeInfo,
     language: &dyn Language,
 ) -> Result<LoadedView, Diagnostics> {
-    checked_with(language, |checked| checked.build_into(tree, into, expected))
+    checked_with(language, |checked| {
+        let mut views = checked.build_into(tree, &[into], expected)?;
+        assert_eq!(views.len(), 1);
+        Ok(views.pop().expect("one target"))
+    })
 }
 
 /// What a failed build into the login view's node must leave as it was: the tree's size and
@@ -2081,20 +2098,20 @@ fn a_view_built_into_a_kept_node_takes_its_place() {
     let (parent, login, labels) = login_between_labels(&mut tree);
     let before = Kept::of(&tree, login);
 
-    let loaded = build_into(
-        &mut tree,
-        login,
-        Login::TYPE_INFO,
-        &Built(|file| login_with(file, "12", "New", "3")),
-    )
-    .expect("a valid view");
+    let loaded =
+        build_into(&mut tree, login, Login::TYPE_INFO, &Built(new_login)).expect("a valid view");
 
     assert_eq!(loaded.root, login);
     assert_eq!(
         tree.children(TreeKind::Logical, parent).collect::<Vec<_>>(),
         [labels[0], login, labels[1]]
     );
-    let after = Kept::of(&tree, login);
+    assert_new_login(&tree, login, before, loaded);
+}
+
+/// Checks the new root values and named nodes and that no old content or temporary nodes remain.
+fn assert_new_login(tree: &UiTree, login: NodeId, before: Kept, loaded: LoadedView) {
+    let after = Kept::of(tree, login);
     assert_eq!((after.nodes, after.live), (before.nodes, before.live));
     assert_eq!(after.logical, after.visual);
     assert!(
@@ -2117,6 +2134,122 @@ fn a_view_built_into_a_kept_node_takes_its_place() {
             .code_type
             .is_some_and(|info| std::ptr::eq(info, Login::TYPE_INFO))
     );
+}
+
+// A caller's descriptor names the expected path. The registry decides how to rebuild that type.
+#[test]
+fn build_into_checks_targets_with_the_registered_descriptor() {
+    static EXPECTED: LazyLock<TypeInfo> =
+        LazyLock::new(|| TypeInfo::node("Login", Login::TYPE_INFO.rust_path, is_a::<Login>));
+    let mut tree = UiTree::new();
+    let (_, login, _) = login_between_labels(&mut tree);
+    let before = Kept::of(&tree, login);
+
+    let loaded = build_into(&mut tree, login, &EXPECTED, &Built(new_login))
+        .expect("the registered login type can be rebuilt");
+
+    assert_new_login(&tree, login, before, loaded);
+}
+
+// Both targets keep their ids and get separate copies of the new content in target order.
+#[test]
+fn build_into_replaces_both_logins() {
+    let mut tree = UiTree::new();
+    let targets = [(); 2].map(|_| login_between_labels(&mut tree).1);
+    let before = targets.map(|target| Kept::of(&tree, target));
+
+    let loaded = checked_with(&Built(new_login), |checked| {
+        checked.build_into(&mut tree, &targets, Login::TYPE_INFO)
+    })
+    .expect("both views take the file");
+
+    assert_eq!(loaded.len(), targets.len());
+    assert_ne!(loaded[0].names.get("title"), loaded[1].names.get("title"));
+    for ((target, old), view) in targets.into_iter().zip(before).zip(loaded) {
+        assert_eq!(view.root, target);
+        assert_new_login(&tree, target, old, view);
+    }
+}
+
+/// Checks that a label refuses the login view without changing it or the first target.
+fn refused_second(language: &dyn Language) -> Vec<(String, usize)> {
+    let mut tree = UiTree::new();
+    let (parent, login, [label, last]) = login_between_labels(&mut tree);
+    let before = Kept::of(&tree, login);
+    let text = tree.get_as::<Label>(label).unwrap().text.get();
+
+    let errors = checked_capped(language, 1, |checked| {
+        checked.build_into(&mut tree, &[login, label], Login::TYPE_INFO)
+    })
+    .expect_err("the label can't take a login view");
+
+    assert_eq!(Kept::of(&tree, login), before);
+    assert_eq!(tree.shared_children(parent).unwrap(), [label, login, last]);
+    assert_eq!(tree.get_as::<Label>(label).unwrap().text.get(), text);
+    reported(&errors)
+}
+
+// The first target refusal follows the capped file report, even after its summary.
+#[test]
+fn build_into_appends_the_second_refusal_after_the_file_summary() {
+    let file = Built(|file| {
+        let mut view = new_login(file);
+        view.root.members.push(property(file, "First", 60, "1"));
+        view.root.members.push(property(file, "Last", 70, "2"));
+        view
+    });
+
+    assert_eq!(
+        refused_second(&file),
+        [
+            at("`Card` has no property `First`", 60),
+            at("1 more problem not shown", 70),
+            wrong_login_type(),
+        ]
+    );
+}
+
+// A clean file and a refusing second target leave the first intact and no fresh nodes behind.
+#[test]
+fn build_into_checks_the_second_target_before_changing_the_first() {
+    assert_eq!(refused_second(&Built(new_login)), [wrong_login_type()]);
+}
+
+/// Tries to replace a set of targets that violates a precondition of building in place.
+fn invalid_targets(tree: &mut UiTree, targets: &[NodeId]) {
+    checked_with(&Built(new_login), |checked| {
+        let _ = checked.build_into(tree, targets, Login::TYPE_INFO);
+    });
+}
+
+// Building in place requires at least one target.
+#[test]
+#[should_panic(expected = "build_into requires at least one target")]
+fn build_into_requires_a_target() {
+    invalid_targets(&mut UiTree::new(), &[]);
+}
+
+// Replacing the same node twice would invalidate the first view's named nodes.
+#[test]
+#[should_panic(expected = "build_into requires distinct targets")]
+fn build_into_requires_distinct_targets() {
+    let mut tree = UiTree::new();
+    let (_, login, _) = login_between_labels(&mut tree);
+
+    invalid_targets(&mut tree, &[login, login]);
+}
+
+// The inner target comes first so that a check while swapping would miss the overlap.
+#[test]
+#[should_panic(expected = "the file built into an earlier view, and this one passed its checks")]
+fn build_into_requires_separate_targets() {
+    let mut tree = UiTree::new();
+    let (_, outer, _) = login_between_labels(&mut tree);
+    let (parent, inner, _) = login_between_labels(&mut tree);
+    let content = tree.shared_children(outer).unwrap()[0];
+    tree.link(TreeKind::Visual, content, None, parent).unwrap();
+
+    invalid_targets(&mut tree, &[inner, outer]);
 }
 
 // Replacing content frees a logical descendant and detaches it from its outside visual parent.
@@ -2329,16 +2462,18 @@ fn a_build_into_a_freed_node_changes_nothing() {
 fn a_build_into_a_node_of_another_type_changes_nothing() {
     let reported = refused_into(Login::TYPE_INFO, &Built(new_login), unchanged, a_label);
 
-    assert_eq!(
-        reported,
-        [at(
-            &format!(
-                "the node to build the view into isn't a `{}`",
-                Login::TYPE_INFO.rust_path
-            ),
-            1
-        )]
-    );
+    assert_eq!(reported, [wrong_login_type()]);
+}
+
+/// The refusal of a node that isn't a login view, at the code type's span.
+fn wrong_login_type() -> (String, usize) {
+    at(
+        &format!(
+            "the node to build the view into isn't a `{}`",
+            Login::TYPE_INFO.rust_path
+        ),
+        1,
+    )
 }
 
 // A view without a code type has no node to build into: it changes nothing, and is reported at its

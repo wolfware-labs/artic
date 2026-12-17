@@ -422,14 +422,16 @@ impl Service {
             let checked = checked
                 .take()
                 .unwrap_or_else(|| self.loader.check(sources, source));
-            if let Err(problems) = checked.build_into(tree, view, info) {
-                assert!(
-                    swapped.is_empty(),
-                    "the file built into an earlier view, and this one passed its checks"
-                );
-                return Err(problems);
+            match checked.build_into(tree, &[view], info) {
+                Ok(mut loaded) => swapped.push(loaded.pop().expect("one target").root),
+                Err(problems) => {
+                    assert!(
+                        swapped.is_empty(),
+                        "the file built into an earlier view, and this one passed its checks"
+                    );
+                    return Err(problems);
+                }
             }
-            swapped.push(view);
         }
         Ok(swapped)
     }
