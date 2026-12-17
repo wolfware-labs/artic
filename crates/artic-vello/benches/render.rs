@@ -1,4 +1,4 @@
-// What a frame drawn into CPU pixels costs at 4K and 5K: the box shadow golden scene scaled to the
+// What a frame drawn into CPU pixels costs at 4K and 5K: two box shadow scenes scaled to the
 // frame's width, drawn by vello and read back. A 5K frame takes more than one vello pass, so this
 // is the bench that shows what the band split costs.
 //
@@ -9,9 +9,11 @@
 //   cargo bench -p artic-vello --bench render -- --save-baseline main
 //   cargo bench -p artic-vello --bench render -- --baseline main
 //
-// Each size checks once, before it's timed, that the frame's corner is the scene's white.
+// Each scene checks once at each size, before timing, that the background is white, the shadow
+// is visible and the two top corners cast different shadows only for unequal radii.
 
 use artic_core::error::Chain;
+use artic_layout::geometry::CornerRadius;
 use artic_render::{
     PhysicalSize, PixelBuffer, PixelFormat, Renderer as _, Scene, SurfaceId, SurfaceView, Target,
 };
@@ -52,27 +54,55 @@ fn draw(renderer: &mut Renderer, scene: &Scene, size: PhysicalSize, data: &mut [
     renderer.render(scene, view).expect("renders");
 }
 
+/// Samples the shadow just outside the card's left and right edges near its top corners.
+fn check_frame(data: &[u8], size: PhysicalSize, unequal: bool) {
+    assert_eq!(
+        data[..4],
+        [255; 4],
+        "the top left pixel is the scene's white"
+    );
+    let scale = size.width / scenes::SIZE.width;
+    let row = 16 * scale * size.width;
+    let blue = |x: u32| data[(row + x) as usize * 4 + 2];
+    let x = 15 * scale;
+    let left = blue(x);
+    let right = blue(size.width - 1 - x);
+    assert!(
+        left < 246 && right < 246,
+        "the shadow must be darker than the blue card and the white background"
+    );
+    assert_eq!(
+        left.abs_diff(right) > 1,
+        unequal,
+        "the shadow must follow the corner radii, got {left} and {right}"
+    );
+}
+
 fn render_to_pixels(c: &mut Criterion) {
     let Some(mut renderer) = renderer() else {
         return;
     };
-    let scene = scenes::box_shadow();
+    let uniform = scenes::box_shadow();
+    let unequal = scenes::box_shadow_with_radii(CornerRadius::new(0.0, 4.0, 8.0, 12.0));
     let mut group = c.benchmark_group("render_to_pixels");
     group.sample_size(20);
     for size in SIZES {
         let mut data = vec![0; size.width as usize * size.height as usize * 4];
-        draw(&mut renderer, &scene, size, &mut data);
-        assert_eq!(
-            data[..4],
-            [255; 4],
-            "the top left pixel is the scene's white"
-        );
-        group.bench_function(
-            BenchmarkId::from_parameter(format!("{}x{}", size.width, size.height)),
-            |b| {
-                b.iter(|| draw(&mut renderer, &scene, black_box(size), black_box(&mut data)));
-            },
-        );
+        let dimensions = format!("{}x{}", size.width, size.height);
+        for (id, scene, unequal_corners) in [
+            (BenchmarkId::from_parameter(&dimensions), &uniform, false),
+            (
+                BenchmarkId::new("unequal_radii", &dimensions),
+                &unequal,
+                true,
+            ),
+        ] {
+            draw(&mut renderer, scene, size, &mut data);
+            check_frame(&data, size, unequal_corners);
+            group.bench_function(id, |b| {
+                b.iter(|| draw(&mut renderer, scene, black_box(size), black_box(&mut data)));
+            });
+        }
     }
     group.finish();
 }

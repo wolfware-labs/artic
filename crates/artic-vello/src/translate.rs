@@ -233,6 +233,7 @@ impl Translation<'_> {
                 color,
                 blur.radius,
                 blur.std_dev,
+                false,
             );
             return;
         }
@@ -254,6 +255,7 @@ impl Translation<'_> {
                 color,
                 blur.radius,
                 blur.std_dev,
+                false,
             );
             self.out.pop_layer();
         }
