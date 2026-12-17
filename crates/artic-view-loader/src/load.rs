@@ -12,6 +12,7 @@ use artic_view::{
     CheckedContent, CheckedElement, CheckedName, CheckedView, Language, conversion_error,
     null_error,
 };
+use std::collections::HashSet;
 
 /// Loads one document of `language` into `tree` and returns the loaded view: its root, the node of
 /// each name it writes, and its code type. Pass the code type the caller expects, or `None` for
@@ -87,7 +88,7 @@ pub fn check<'r>(
 pub struct Checked<'r>(Result<CheckedDocument<'r>, Diagnostics>);
 
 /// A document ready to build with the problems found so far.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct CheckedDocument<'r> {
     registry: &'r Registry,
     view: CheckedView,
@@ -104,7 +105,7 @@ enum ExpectedCodeType {
     Exact(Option<&'static TypeInfo>),
 }
 
-impl Checked<'_> {
+impl<'r> Checked<'r> {
     /// Keeps the checked view if the language read a document, even one with problems.
     ///
     /// # Errors
@@ -146,7 +147,8 @@ impl Checked<'_> {
         tree: &mut UiTree,
         code_type: Option<&'static TypeInfo>,
     ) -> Result<LoadedView, Diagnostics> {
-        self.build_view(tree, ExpectedCodeType::Exact(code_type))
+        self.for_build(ExpectedCodeType::Exact(code_type))?
+            .build_view(tree)
             .map(|(loaded, _, _)| loaded)
     }
 
@@ -159,7 +161,8 @@ impl Checked<'_> {
     /// build it from a view, that problem comes back with the checker's problems in source
     /// order. No node this call created stays in `tree`.
     pub fn build_as_declared(self, tree: &mut UiTree) -> Result<LoadedView, Diagnostics> {
-        self.build_view(tree, ExpectedCodeType::Declared)
+        self.for_build(ExpectedCodeType::Declared)?
+            .build_view(tree)
             .map(|(loaded, _, _)| loaded)
     }
 
@@ -190,98 +193,96 @@ impl Checked<'_> {
         can_build_into(tree, view, info, into).map_err(|problem| Diagnostics::from(*problem))
     }
 
-    /// Builds the view into `into`, an existing node of the caller's `expected` code type.
-    /// Returns the loaded view, whose root is `into`.
+    /// Builds the view into every node in `targets`, all of the caller's `expected` code type.
+    /// Returns one loaded view per target in the same order, each rooted at its target.
+    /// The caller's descriptor names the expected Rust path. The target checks use the registry's
+    /// descriptor for that path when present, just as the build does.
     ///
-    /// The view is built first as [`build`](Checked::build) builds it, on a fresh node of its code
-    /// type, so every problem it has is found before `into` changes. Then [`UiTree::free`] frees
-    /// `into`'s children and every node they reach through child links of either tree, detaching
-    /// each freed node from any surviving parent outside the view. The fresh node's children move
-    /// under `into` through the code type's content. The code type's
-    /// [`rebind_view`](TypeInfo::rebind_view) points `into` at the view's named nodes, the root's
-    /// property and attached values are set on it, and the fresh node is freed. `into` keeps its
-    /// id, its parent and its place there, the code type's own fields, and the values set on it
-    /// that the view doesn't write. A code type whose content isn't a collection gets no children
-    /// on the fresh node, which only that collection adds, so it has none to move.
+    /// Checks all targets and builds the view on a fresh node before changing any target. Each
+    /// target gets its own copy of the content. [`UiTree::free`] frees the old children and every
+    /// node they reach through child links of either tree, detaching them from surviving parents.
+    /// The fresh node's children move under the target through the code type's content. Its
+    /// [`rebind_view`](TypeInfo::rebind_view) points the target at the new named nodes. The
+    /// root's property and attached values are set on the target and the fresh node is freed.
+    /// The target keeps its id, parent, place, own fields and values the view doesn't write.
+    /// A code type whose content isn't a collection has no children to move.
     ///
     /// # Errors
     ///
     /// As [`build`](Checked::build), including the checker's problems alongside a code-type
-    /// mismatch. After the view builds, this also reports what
-    /// [`check_into`](Checked::check_into) refuses: `tree` no longer holds `into`, `into` isn't a
-    /// node of the view's code type, its logical and visual children differ, or the code type
-    /// has no [`rebind_view`](TypeInfo::rebind_view). The tree stays unchanged.
+    /// mismatch. When the code type matches, the first target refusal follows the file's problems
+    /// and any summary, for at most `max_errors + 2` entries. A target must be in `tree`, have
+    /// the view's code type with [`rebind_view`](TypeInfo::rebind_view), and have the same
+    /// logical and visual children. On error, the tree stays unchanged.
+    ///
+    /// # Panics
+    ///
+    /// `targets` must be nonempty and distinct. No target may be in another target's content
+    /// through child links of either tree.
     pub fn build_into(
         self,
         tree: &mut UiTree,
-        into: NodeId,
+        targets: &[NodeId],
         expected: &'static TypeInfo,
-    ) -> Result<LoadedView, Diagnostics> {
-        let (fresh, view, diagnostics) =
-            self.build_view(tree, ExpectedCodeType::Exact(Some(expected)))?;
-        let info = fresh
-            .code_type
-            .expect("the view built the expected code type");
-        if let Err(problem) = can_build_into(tree, &view, info, into) {
-            tree.free(fresh.root);
-            return Err(Diagnostics::from(*problem));
-        }
-        for child in tree
-            .shared_children(into)
-            .expect("the kept node's children were checked")
+    ) -> Result<Vec<LoadedView>, Diagnostics> {
+        assert_targets(tree, targets);
+        let document = self.for_build(ExpectedCodeType::Exact(Some(expected)))?;
+        let info = document
+            .registry
+            .type_by_rust_path(expected.rust_path)
+            .unwrap_or(expected);
+        let refusal = targets
+            .iter()
+            .find_map(|&target| can_build_into(tree, &document.view, info, target).err());
+        let mut loaded = Vec::with_capacity(targets.len());
+        for (&target, copy) in targets
+            .iter()
+            .zip(std::iter::repeat_n(document, targets.len()))
         {
-            tree.free(child);
-        }
-        if let Some(ContentInfo::Collection { add_child, .. }) = info.content {
-            for child in tree
-                .shared_children(fresh.root)
-                .expect("the view's root holds its content in both trees")
-            {
-                add_child(tree, into, child)
-                    .expect("the code type's content takes back what it took on the fresh node");
+            let (fresh, view, diagnostics) = match copy.build_view(tree) {
+                Ok(built) => built,
+                Err(mut problems) => {
+                    assert!(loaded.is_empty(), "{EARLIER_VIEW}");
+                    if let Some(problem) = refusal {
+                        problems.push(*problem);
+                    }
+                    return Err(problems);
+                }
+            };
+            if let Some(problem) = refusal {
+                tree.free(fresh.root);
+                return Err(Diagnostics::from(*problem));
             }
+            loaded.push(swap_into(tree, target, fresh, view, diagnostics));
         }
-        let rebind_view = info
-            .rebind_view
-            .expect("the code type's rebind_view was checked");
-        assert!(
-            rebind_view(tree, fresh.root, into),
-            "both nodes are of the code type"
-        );
-        let root = view.root.expect("a view that builds has a root");
-        let mut build = Build {
-            tree,
-            nodes: Vec::new(),
-            check_passed: true,
-            diagnostics,
-        };
-        build.values(&view.elements[root], into);
-        assert!(
-            !build.diagnostics.has_errors(),
-            "the root's values were set on the fresh node of the same type"
-        );
-        tree.free(fresh.root);
-        Ok(LoadedView::new(into, fresh.names, fresh.code_type))
+        Ok(loaded)
     }
 
-    /// Builds the view into `tree` as [`build`](Checked::build) does, and returns the loaded view
-    /// with the checked view, its names taken, and the collector for replaying the root's values.
+    /// Checks the caller's choice before looking up the code type or building any nodes.
+    fn for_build(self, expected: ExpectedCodeType) -> Result<CheckedDocument<'r>, Diagnostics> {
+        let document = self.0?;
+        if let ExpectedCodeType::Exact(code_type) = expected
+            && let Some(problem) =
+                code_type_refusal(&document.view, document.missing_root_name, code_type)
+        {
+            return Err(with_refusal(document.diagnostics, problem));
+        }
+        Ok(document)
+    }
+}
+
+impl CheckedDocument<'_> {
+    /// Builds on a fresh node, returning the checked view and collector to replay root values.
     fn build_view(
         self,
         tree: &mut UiTree,
-        expected: ExpectedCodeType,
     ) -> Result<(LoadedView, CheckedView, CappedDiagnostics), Diagnostics> {
         let CheckedDocument {
             registry,
             mut view,
-            missing_root_name,
             diagnostics,
-        } = self.0?;
-        if let ExpectedCodeType::Exact(code_type) = expected
-            && let Some(problem) = code_type_refusal(&view, missing_root_name, code_type)
-        {
-            return Err(with_refusal(diagnostics, problem));
-        }
+            ..
+        } = self;
         let mut build = Build {
             tree,
             nodes: Vec::with_capacity(view.elements.len()),
@@ -337,6 +338,78 @@ impl Checked<'_> {
             }
         }
     }
+}
+
+const EARLIER_VIEW: &str = "the file built into an earlier view, and this one passed its checks";
+
+/// Checks that no swap can free another target or its replacement.
+fn assert_targets(tree: &UiTree, targets: &[NodeId]) {
+    assert!(
+        !targets.is_empty(),
+        "build_into requires at least one target"
+    );
+    if targets.len() > 1 {
+        let unique: HashSet<_> = targets.iter().copied().collect();
+        assert_eq!(
+            unique.len(),
+            targets.len(),
+            "build_into requires distinct targets"
+        );
+        for &target in targets {
+            let mut content = tree.subtree(target);
+            content.remove(&target);
+            assert!(unique.is_disjoint(&content), "{EARLIER_VIEW}");
+        }
+    }
+}
+
+/// Moves a freshly built view into a checked target and frees the temporary root.
+fn swap_into(
+    tree: &mut UiTree,
+    into: NodeId,
+    fresh: LoadedView,
+    view: CheckedView,
+    diagnostics: CappedDiagnostics,
+) -> LoadedView {
+    let info = fresh
+        .code_type
+        .expect("the view built the expected code type");
+    for child in tree
+        .shared_children(into)
+        .expect("the kept node's children were checked")
+    {
+        tree.free(child);
+    }
+    if let Some(ContentInfo::Collection { add_child, .. }) = info.content {
+        for child in tree
+            .shared_children(fresh.root)
+            .expect("the view's root holds its content in both trees")
+        {
+            add_child(tree, into, child)
+                .expect("the code type's content takes back what it took on the fresh node");
+        }
+    }
+    let rebind_view = info
+        .rebind_view
+        .expect("the code type's rebind_view was checked");
+    assert!(
+        rebind_view(tree, fresh.root, into),
+        "both nodes are of the code type"
+    );
+    let root = view.root.expect("a view that builds has a root");
+    let mut build = Build {
+        tree,
+        nodes: Vec::new(),
+        check_passed: true,
+        diagnostics,
+    };
+    build.values(&view.elements[root], into);
+    assert!(
+        !build.diagnostics.has_errors(),
+        "the root's values were set on the fresh node of the same type"
+    );
+    tree.free(fresh.root);
+    LoadedView::new(into, fresh.names, fresh.code_type)
 }
 
 /// Checks the declared code type before looking it up or creating any part of the view.
