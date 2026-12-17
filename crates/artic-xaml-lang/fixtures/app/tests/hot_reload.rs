@@ -353,26 +353,34 @@ fn a_view_that_now_names_another_code_type_builds_compiled() {
     assert_eq!(greeting(&tree, app), "From file");
 }
 
-// Saving a view with an unknown code type reports the missing registration for that file.
-#[test]
-fn a_save_naming_an_unregistered_code_type_reports_it() {
+/// Saves a login view with an unknown code type and checks the whole report without a live view.
+fn assert_unregistered_reload(view: &str, other: &[&str]) {
     let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
     let heard = start_noting(&views, problems);
     let unknown = "app::views::AnotherView";
-    let view = login("From file").replace(LoginView::TYPE_INFO.rust_path, unknown);
+    let view = view.replace(LoginView::TYPE_INFO.rust_path, unknown);
     std::fs::write(views.join("signin.xaml"), view).expect("a view file");
     let mut tree = UiTree::new();
 
     reload(&mut tree, &views, "signin.xaml");
 
-    assert_eq!(
-        *heard.borrow(),
-        [(
-            "signin.xaml".to_owned(),
-            vec![format!("`{unknown}` isn't a registered type")]
-        )]
-    );
+    let mut expected = vec![format!("`{unknown}` isn't a registered type")];
+    expected.extend(other.iter().map(|message| (*message).to_owned()));
+    assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), expected)]);
     assert!(tree.is_empty());
+}
+
+// Saving a view with an unknown code type reports the missing registration for that file.
+#[test]
+fn a_save_naming_an_unregistered_code_type_reports_it() {
+    assert_unregistered_reload(&login("From file"), &[]);
+}
+
+// A missing registration and a later unknown child property appear together in source order.
+#[test]
+fn a_save_naming_an_unregistered_code_type_reports_its_other_problems() {
+    let view = login("From file").replace("Spacing=", "Unknown=");
+    assert_unregistered_reload(&view, &["`StackPanel` has no property `Unknown`"]);
 }
 
 // A mapped file saved with an `x:Class` that names a type the registry doesn't hold keeps its

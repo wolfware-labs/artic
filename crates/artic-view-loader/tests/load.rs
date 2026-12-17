@@ -1239,6 +1239,32 @@ fn an_unregistered_code_type_gets_the_same_refusal() {
     assert!(tree.is_empty());
 }
 
+// Building as declared reports the unknown code type before a later child property error.
+#[test]
+fn build_as_declared_reports_the_code_type_and_checker_problems() {
+    let mut tree = UiTree::new();
+    let source = Built(|file| {
+        let child = element(
+            file,
+            Label::TYPE_INFO,
+            20,
+            vec![property(file, "Hue", 21, "red")],
+        );
+        coded(file, Card::TYPE_INFO, MISSING.rust_path, "8", vec![child])
+    });
+
+    let errors = checked_with(&source, |checked| checked.build_as_declared(&mut tree)).unwrap_err();
+
+    assert_eq!(
+        reported(&errors),
+        [
+            at("`app::views::Missing` isn't a registered type", 1),
+            at("`Label` has no property `Hue`", 21)
+        ]
+    );
+    assert!(tree.is_empty());
+}
+
 // A refusal and the other checker problems are identical whether the named type is linked or not.
 #[test]
 fn code_type_refusal_is_independent_of_registration() {

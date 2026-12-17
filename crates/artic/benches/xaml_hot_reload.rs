@@ -7,7 +7,9 @@
 //   it, which posts a wake, through the `testing` feature's `report_due`, then a settle that runs
 //   the wake, and whose after-drain hook takes the card from the channel, loads it, frees it, since
 //   a card names no code type and swaps no view, and hands the result to `on_reload`.
-// - `reload_reported_twice`: the same with the card sent twice before the settle, as two saves the
+// - `reload_unknown_code_type`: a card naming an unregistered code type, whose lookup problem
+//   reaches `on_reload` after the problem with using a border as a code type root.
+// - `reload_reported_twice`: the plain card sent twice before the settle, as two saves the
 //   watcher thread sends before the UI thread drains, so the second posts no wake and the hook
 //   loads the card once and maps the second path to it.
 // - `reload_rescanned`: the same for every view of a folder of 100 cards, sent before one settle,
@@ -134,7 +136,14 @@ fn time_settles(
     step: Box<dyn FnMut()>,
     reloads: u32,
 ) {
-    time_checked(c, views, name, step, reloading(name, reloads));
+    time_checked(
+        c,
+        views,
+        name,
+        step,
+        reloading(name, reloads),
+        start_counting,
+    );
 }
 
 /// Runs an app that runs hot reload on `views` and times `step` and a settle as `name`, after
@@ -145,12 +154,13 @@ fn time_checked(
     name: &'static str,
     step: Box<dyn FnMut()>,
     check: Check,
+    start: fn(&Path, Rc<Cell<u32>>),
 ) {
     let heard = Rc::new(Cell::new(0_u32));
     let counted = Rc::clone(&heard);
     let views = views.to_path_buf();
     let app = artic::App::new(move |tree| {
-        start_counting(&views, counted);
+        start(&views, counted);
         Application::new().build(tree)
     });
     let host = Timing {
@@ -172,9 +182,9 @@ fn start_counting(views: &Path, heard: Rc<Cell<u32>>) {
 }
 
 /// A temporary views folder holding the card, and the card's path as the watcher reports it.
-fn card_folder() -> (TempDir, PathBuf) {
+fn card_folder(source: &str) -> (TempDir, PathBuf) {
     let root = tempfile::tempdir().expect("a temporary folder");
-    std::fs::write(root.path().join("card.xaml"), BORDER).expect("a view file");
+    std::fs::write(root.path().join("card.xaml"), source).expect("a view file");
     let card = reported_path(root.path(), "card.xaml");
     (root, card)
 }
@@ -185,21 +195,49 @@ fn idle_settle(c: &mut Criterion) {
     time_settles(c, root.path(), "idle_settle", Box::new(|| {}), 0);
 }
 
-/// A reload of the card: sent through the service's channel, then loaded by the settle's hook.
-fn reload(c: &mut Criterion) {
-    let (root, card) = card_folder();
-    time_settles(
+/// Sends the card through the service's channel and reloads it in the settle's hook.
+fn reload_card(
+    c: &mut Criterion,
+    name: &'static str,
+    source: &str,
+    start: fn(&Path, Rc<Cell<u32>>),
+) {
+    let (root, card) = card_folder(source);
+    time_checked(
         c,
         root.path(),
-        "reload",
+        name,
         Box::new(move || report_due(card.clone())),
-        1,
+        reloading(name, 1),
+        start,
     );
+}
+
+/// Reloads a plain card and one whose declared code type the registry doesn't hold.
+fn reload(c: &mut Criterion) {
+    reload_card(c, "reload", BORDER, start_counting);
+    let source = BORDER.replace("<Border ", r#"<Border x:Class="app::Missing" "#);
+    reload_card(c, "reload_unknown_code_type", &source, |views, heard| {
+        testing::start(namespaces(), Some(views), move |_, reload| {
+            if heard.get() == 0 {
+                let errors = reload.result.expect_err("the code type is unregistered");
+                let messages: Vec<_> = errors.iter().map(|error| error.message.as_str()).collect();
+                assert_eq!(
+                    messages,
+                    [
+                        "`Border` can't be the root of a view with a code type",
+                        "`app::Missing` isn't a registered type"
+                    ]
+                );
+            }
+            heard.set(heard.get() + 1);
+        });
+    });
 }
 
 /// A reload of the card sent twice before the settle, which loads it once.
 fn reload_reported_twice(c: &mut Criterion) {
-    let (root, card) = card_folder();
+    let (root, card) = card_folder(BORDER);
     let step = move || {
         report_due(card.clone());
         report_due(card.clone());
@@ -248,6 +286,7 @@ fn rewatch(c: &mut Criterion) {
         "rewatch",
         Box::new(testing::report_rescan),
         check,
+        start_counting,
     );
 }
 
@@ -304,7 +343,7 @@ fn reloads(card: &Path, heard: &Cell<u32>) -> bool {
 /// Registering the hook on the runner of an app whose build started hot reload, then dropping it,
 /// which ends the service.
 fn register_held(c: &mut Criterion) {
-    let (root, card) = card_folder();
+    let (root, card) = card_folder(BORDER);
     let heard = Rc::new(Cell::new(0_u32));
     start_counting(root.path(), Rc::clone(&heard));
     let mut held = runner();
@@ -336,7 +375,7 @@ fn register_held(c: &mut Criterion) {
 /// Registering the hook on the runner of an app whose build started no hot reload, then dropping
 /// it, while an earlier app's runner holds a running service, which the drop leaves alone.
 fn register_unheld(c: &mut Criterion) {
-    let (root, card) = card_folder();
+    let (root, card) = card_folder(BORDER);
     let heard = Rc::new(Cell::new(0_u32));
     start_counting(root.path(), Rc::clone(&heard));
     let mut holder = runner();
