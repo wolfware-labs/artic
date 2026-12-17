@@ -142,12 +142,15 @@ fn without_code_type_error(errors: Diagnostics, source: &str) -> Diagnostics {
     remaining
 }
 
-/// Reports cases where the loader's outcome differs from the compiler's rendered diagnostics.
+/// Compares loader errors with the compiler's diagnostics for refused fixtures and with
+/// an empty report for `CodeType` fixtures.
 fn diagnostic_problems(loader: &Loader, cases: &[Case], skips: &[(&str, &str)]) -> Vec<String> {
     let mut problems = Vec::new();
     for case in cases {
-        let Compiled::Refused(compiled) = case.compiled else {
-            continue;
+        let compiled = match case.compiled {
+            Compiled::Refused(text) => text,
+            Compiled::CodeType => "",
+            Compiled::Built(_) => continue,
         };
         let (sources, outcome) = load(loader, case, &mut UiTree::new());
         let loaded = match outcome {
@@ -323,6 +326,18 @@ const FOREIGN_VIEW: &str = concat!(
     "<Gizmo/>\n",
     "</UserControl>"
 );
+/// A view whose only loader error is its unregistered code type.
+const UNLINKED_VIEW: &str = concat!(
+    "<UserControl xmlns=\"https://artic.rs/ui\" xmlns:x=\"https://artic.rs/markup\"\n",
+    "x:Class=\"app::Missing\"/>"
+);
+/// The errors in FOREIGN_VIEW that remain after removing the code type error.
+const FOREIGN_VIEW_ERRORS: &str = concat!(
+    "sample.xaml:2:1: error: `UserControl` has no property `Glow`\n",
+    "2 | Glow=\"1\"\n  | ^^^^ unknown property\n\n",
+    "sample.xaml:4:2: error: no type `Gizmo` in `https://artic.rs/ui`\n",
+    "4 | <Gizmo/>\n  |  ^^^^^ unknown type"
+);
 /// The complete diagnostic for the unknown root in sample.xaml.
 const UNKNOWN_ERROR: &str = concat!(
     "sample.xaml:1:2: error: no type `Gizmo` in `https://artic.rs/ui`\n",
@@ -414,12 +429,7 @@ fn a_skip_still_reports_other_diagnostic_differences() {
 // Only a skip for this fixture removes its code type error from the comparison.
 #[test]
 fn the_code_type_exemption_applies_only_to_listed_skips() {
-    let compiled = concat!(
-        "sample.xaml:2:1: error: `UserControl` has no property `Glow`\n",
-        "2 | Glow=\"1\"\n  | ^^^^ unknown property\n\n",
-        "sample.xaml:4:2: error: no type `Gizmo` in `https://artic.rs/ui`\n",
-        "4 | <Gizmo/>\n  |  ^^^^^ unknown type"
-    );
+    let compiled = FOREIGN_VIEW_ERRORS;
     let missing = concat!(
         "sample.xaml:3:10: error: `app::Missing` isn't a registered type\n",
         "3 | x:Class=\"app::Missing\">\n  |          ^^^^^^^^^^^^\n",
@@ -441,6 +451,23 @@ fn the_code_type_exemption_applies_only_to_listed_skips() {
         expected
     );
     assert!(diagnostic_problems(&loader, &rows, &[("sample.xaml", FOREIGN_CODE_TYPE)]).is_empty());
+}
+
+// A skipped code type excuses only its own error when the compiler reported nothing.
+#[test]
+fn a_skipped_code_type_reports_other_loader_errors() {
+    let loader = loader();
+    let skips = &[("sample.xaml", FOREIGN_CODE_TYPE)];
+    let row = sample("sample.xaml", FOREIGN_VIEW, Compiled::CodeType);
+    assert_eq!(
+        diagnostic_problems(&loader, &[row], skips),
+        [format!(
+            "sample.xaml\ncompiled:\n\nloaded:\n{FOREIGN_VIEW_ERRORS}"
+        )]
+    );
+
+    let row = sample("sample.xaml", UNLINKED_VIEW, Compiled::CodeType);
+    assert!(diagnostic_problems(&loader, &[row], skips).is_empty());
 }
 
 // A row that only the loader builds identifies the successful load.
@@ -547,16 +574,12 @@ fn a_skip_with_another_error_is_stale() {
 // Even an unregistered type no longer needs a skip when both diagnostics agree.
 #[test]
 fn a_skip_with_matching_diagnostics_is_stale() {
-    let text = concat!(
-        "<UserControl xmlns=\"https://artic.rs/ui\" xmlns:x=\"https://artic.rs/markup\"\n",
-        "x:Class=\"app::Missing\"/>"
-    );
     let error = concat!(
         "sample.xaml:2:10: error: `app::Missing` isn't a registered type\n",
         "2 | x:Class=\"app::Missing\"/>\n  |          ^^^^^^^^^^^^\n",
         "help: the code type's crate must be linked into the app"
     );
-    let row = sample("sample.xaml", text, Compiled::Refused(error));
+    let row = sample("sample.xaml", UNLINKED_VIEW, Compiled::Refused(error));
     assert_eq!(
         skip_problems(&loader(), &[row], &[("sample.xaml", FOREIGN_CODE_TYPE)]),
         ["sample.xaml: both back ends agree now; remove its SKIPS entry"]
