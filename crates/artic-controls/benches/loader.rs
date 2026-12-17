@@ -35,7 +35,8 @@
 // Each bench checks once, before it's timed, that both ways write the value they say they do.
 
 use artic_controls::{
-    Border, ColumnDefinitions, Grid, StackPanel, TextBlock, TextElement, UserControl,
+    Border, ColumnDefinitions, Dock, DockPanel, Grid, StackPanel, TextBlock, TextElement,
+    UserControl,
 };
 use artic_core::Written;
 use artic_core::property::{Precedence, Property};
@@ -149,6 +150,25 @@ fn attached_access(owner: &'static TypeInfo, name: &str) -> &'static PropertyAcc
         .attached_property(name)
         .expect("the attached property is registered");
     info.access.expect("the access feature is on")
+}
+
+/// An edge on a child, through the attached access and the typed key.
+fn dock_attached(c: &mut Criterion) {
+    let texts = ["Top", "Bottom"];
+    let (mut tree, node) = one(Border::TYPE_INFO);
+    let dock = attached_access(DockPanel::TYPE_INFO, "Dock");
+    let loaded = |tree: &mut UiTree, text: &str| {
+        (dock.set_text)(tree, node, text, Precedence::Local).expect("an edge");
+    };
+    let typed = |tree: &mut UiTree, text: &str| {
+        tree.attached_property(node, DockPanel::DOCK)
+            .set_at(Precedence::Local, text.parse().expect("an edge"));
+    };
+    loaded(&mut tree, texts[0]);
+    assert_eq!(DockPanel::dock(&tree, node), Dock::Top);
+    typed(&mut tree, texts[1]);
+    assert_eq!(DockPanel::dock(&tree, node), Dock::Bottom);
+    compare(c, "loader/dock_attached", &mut tree, texts, loaded, typed);
 }
 
 /// The same grid tracks through the registry and the typed parser.
@@ -923,6 +943,7 @@ criterion_group!(
     value_field_clear,
     node_property,
     refused_object,
+    dock_attached,
     attached_property,
     attached_property_clear,
     load_view,
