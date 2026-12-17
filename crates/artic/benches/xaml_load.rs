@@ -155,8 +155,10 @@ fn xaml_load(c: &mut Criterion) {
         .load(&mut UiTree::new(), &sources, colliding_names)
         .expect_err("the names share a field");
     assert_eq!(errors.len(), 1);
+    let error = errors.iter().next().unwrap();
+    assert_eq!(error.message, "`first_name` names two elements");
     assert_eq!(
-        errors.iter().next().unwrap().help.as_deref(),
+        error.help.as_deref(),
         Some("both names give the field `first_name`")
     );
 
@@ -337,6 +339,10 @@ fn boundary_cases(group: &mut BenchmarkGroup<'_, WallTime>, loader: &Loader) {
         .load(&mut UiTree::new(), &sources, long)
         .expect_err("unknown property");
     assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors.iter().next().unwrap().message,
+        "`Border` has no property `Other`"
+    );
     let rendered = errors.render(&sources);
     let shown = rendered
         .lines()
