@@ -14,7 +14,8 @@ use artic_layout::text::{
 };
 use artic_layout::{ArrangeCx, Layoutable, MeasureCx};
 use artic_platform::{
-    Accessibility, Clock, DisplayId, HostContext, Runner, SurfaceInfo, Waker, WindowDesc, Windows,
+    Accessibility, Clock, DisplayId, FrameStats, HostContext, Runner, SurfaceInfo, Waker,
+    WindowDesc, Windows,
 };
 use artic_render::{
     Color, Layers, PhysicalSize, PixelBuffer, PixelFormat, RenderError, Renderer, Scene,
@@ -24,6 +25,16 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The work counts and presentation flag, independent of the clock.
+pub fn counts(stats: FrameStats) -> (u32, u32, u32, bool) {
+    (
+        stats.measured,
+        stats.arranged,
+        stats.recorded,
+        stats.rendered,
+    )
+}
 
 static VISIBLE: PropertyKey<bool> = PropertyKey::new("Visible", Affects::RENDER, Inheritance::None);
 static HEIGHT: PropertyKey<f32> = PropertyKey::new("Height", Affects::LAYOUT, Inheritance::None);
@@ -217,12 +228,17 @@ pub fn leaf(tree: &mut UiTree, height: f32) -> LeafHandles {
 /// A renderer for pixel buffers that counts renders and lost surfaces, and fails once on demand.
 #[derive(Debug, Clone, Default)]
 pub struct Counter {
+    pub clock: Rc<RefCell<Option<Clock>>>,
     pub rendered: Rc<Cell<u32>>,
     pub lost: Rc<RefCell<Vec<SurfaceId>>>,
     pub fail: Rc<RefCell<Option<RenderError>>>,
 }
 
 impl Renderer for Counter {
+    fn set_clock(&mut self, clock: Option<Clock>) {
+        *self.clock.borrow_mut() = clock;
+    }
+
     fn accepts(&self, kind: TargetKind) -> bool {
         kind == TargetKind::Pixels
     }

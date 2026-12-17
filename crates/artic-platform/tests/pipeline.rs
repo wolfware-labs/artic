@@ -3,17 +3,21 @@
 
 mod common;
 
+use artic_core::testing::scripted;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_element::{ElementTypes, SizeToContent};
 use artic_layout::geometry::{Size, Transform};
-use artic_platform::{Axes, Frame, FrameServices, FrameStats, Pipeline};
-use artic_render::{Layer, SceneItem, SurfaceId};
+use artic_platform::{Axes, Frame, FrameServices, Pipeline, StageTimes};
+use artic_render::{
+    Layer, RenderError, Renderer, Scene, SceneItem, SurfaceId, SurfaceView, TargetKind,
+};
 use common::{
-    Context, Counter, Label, Recorder, column, engine, id, ids, info, label, leaf, pixels, sent,
-    target,
+    Context, Counter, Label, Recorder, column, counts, engine, id, ids, info, label, leaf, pixels,
+    sent, target,
 };
 use pretty_assertions::assert_eq;
 use static_assertions::assert_impl_all;
+use std::time::Duration;
 
 assert_impl_all!(Frame: Send);
 
@@ -111,15 +115,76 @@ fn first_frame_does_all_the_work() {
         .present(&mut Counter::default(), frame, target(&mut buffer))
         .unwrap();
 
-    assert_eq!(
-        stats,
-        FrameStats {
-            measured: 2,
-            arranged: 2,
-            recorded: 2,
-            rendered: true
-        }
-    );
+    assert_eq!(counts(stats), (2, 2, 2, true));
+    assert_eq!(stats.times, StageTimes::default());
+}
+
+/// Reports a fixed target wait once the renderer has drawn.
+struct Waiting {
+    counter: Counter,
+    wait: Duration,
+}
+
+impl Renderer for Waiting {
+    fn accepts(&self, kind: TargetKind) -> bool {
+        self.counter.accepts(kind)
+    }
+
+    fn render(&mut self, scene: &Scene, surface: SurfaceView<'_>) -> Result<(), RenderError> {
+        self.counter.render(scene, surface)
+    }
+
+    fn waited(&self) -> Duration {
+        assert_eq!(self.counter.rendered.get(), 1);
+        self.wait
+    }
+}
+
+// Only layout, composition and rendering are timed, and rendering excludes the target wait.
+#[test]
+fn stage_times_exclude_the_target_wait() {
+    let ms = Duration::from_millis;
+    for (wait, expected) in [(3, 4), (9, 0)] {
+        let mut tree = UiTree::new();
+        let root = leaf(&mut tree, 20.0).id;
+        let types = ElementTypes::from_link_time();
+        let mut text = engine();
+        let mut services = FrameServices::new(&types, &mut text);
+        let clock = scripted(&[0, 2, 10, 15, 20, 27]);
+        services.clock = Some(&clock);
+        let mut pipeline = Pipeline::new();
+        let frame = pipeline.prepare(
+            &mut tree,
+            root,
+            SURFACE,
+            &info(64, 64, 1.0),
+            &mut services,
+            Axes::NONE,
+        );
+        assert_eq!(
+            frame.stats().times,
+            StageTimes {
+                layout: ms(2),
+                record: ms(5),
+                render: Duration::ZERO,
+            }
+        );
+        let mut renderer = Waiting {
+            counter: Counter::default(),
+            wait: ms(wait),
+        };
+        let stats = pipeline
+            .present(&mut renderer, frame, target(&mut pixels()))
+            .unwrap();
+        assert_eq!(
+            stats.times,
+            StageTimes {
+                layout: ms(2),
+                record: ms(5),
+                render: ms(expected),
+            }
+        );
+    }
 }
 
 // Redrawing presents the last scene again without layout or recording, and there's nothing to
@@ -163,13 +228,8 @@ fn redraw_presents_the_last_scene() {
         .unwrap()
         .unwrap();
 
-    assert_eq!(
-        stats,
-        FrameStats {
-            rendered: true,
-            ..FrameStats::default()
-        }
-    );
+    assert_eq!(counts(stats), (0, 0, 0, true));
+    assert_eq!(stats.times, StageTimes::default());
     assert_eq!(renderer.rendered.get(), 2);
 }
 

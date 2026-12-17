@@ -5,19 +5,19 @@ mod common;
 use artic_core::dispatcher::{Dispatcher, Priority};
 use artic_core::property::Property;
 use artic_core::reactive::{Signal, effect};
-use artic_core::testing::{ManualClock, wake_turn};
+use artic_core::testing::{ManualClock, scripted, wake_turn};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_element::{Desktop, SizeToContent};
 use artic_layout::geometry::Size;
 use artic_platform::{
     AppHandler, Axes, Chrome, Code, FrameStats, Key, KeyState, KeyValue, LogicalSize, Modifiers,
     PhysicalPoint, Pointer, PointerButtons, PointerId, PointerKind, PointerPhase, PointerWheel,
-    Runner, SurfaceInfo, TextInput, Waker, WheelDelta, WindowDesc,
+    Runner, StageTimes, SurfaceInfo, TextInput, Waker, WheelDelta, WindowDesc,
 };
 use artic_render::SurfaceId;
 use common::{
     Context, Counter, Leaf, LeafHandles, Recorder, Wrap, application, column, count_after_drain,
-    engine, info, label, leaf, one_window, pixels, surface, target,
+    counts, engine, info, label, leaf, one_window, pixels, surface, target,
 };
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
@@ -62,6 +62,11 @@ struct Fixture {
 
 impl Fixture {
     fn new(configure: impl FnOnce(&mut Runner<Counter>)) -> Fixture {
+        Self::start(Context::default(), configure)
+    }
+
+    /// Starts the window with the given host capabilities.
+    fn start(mut cx: Context, configure: impl FnOnce(&mut Runner<Counter>)) -> Fixture {
         let mut tree = UiTree::new();
         let top = leaf(&mut tree, 20.0);
         let bottom = leaf(&mut tree, 20.0);
@@ -75,7 +80,6 @@ impl Fixture {
         let mut runner = Runner::new(tree, renderer.clone(), Box::new(engine()), application);
         let stats = StatsLog::attach(&mut runner);
         configure(&mut runner);
-        let mut cx = Context::default();
         runner.started(&mut cx, Waker::new(|| {}));
         runner.surface_changed(&mut cx, FIRST, info(64, 64, 1.0));
         let mut fixture = Fixture {
@@ -107,6 +111,32 @@ impl Fixture {
     }
 }
 
+// The renderer gets the host's clock at startup and a redraw consumes no stage readings.
+#[test]
+fn host_clock_reaches_the_pipeline_and_renderer() {
+    let _turn = wake_turn();
+    let cx = Context {
+        clock: Some(scripted(&[0, 2, 10, 15, 20, 27, 31])),
+        ..Context::default()
+    };
+    let mut fixture = Fixture::start(cx, |_| {});
+    let first = fixture.stats.last(fixture.surface).expect("first frame");
+    assert_eq!(
+        first.times,
+        StageTimes {
+            layout: Duration::from_millis(2),
+            record: Duration::from_millis(5),
+            render: Duration::from_millis(7),
+        }
+    );
+    assert_eq!(fixture.frame().times, StageTimes::default());
+    let clock = fixture.renderer.clock.borrow();
+    assert_eq!(
+        clock.as_ref().expect("renderer clock").now(),
+        Duration::from_millis(31)
+    );
+}
+
 // After a frame with nothing changed, an unrequested frame measures and records nothing, presents
 // the last scene, and asks for no further frame, so the loop sleeps.
 #[test]
@@ -117,13 +147,7 @@ fn clean_frame_is_skipped() {
     let first = fixture.frame();
     let second = fixture.frame();
 
-    assert_eq!(
-        [first, second],
-        [FrameStats {
-            rendered: true,
-            ..FrameStats::default()
-        }; 2]
-    );
+    assert_eq!([first, second].map(counts), [(0, 0, 0, true); 2]);
     assert!(fixture.cx.frames.is_empty());
 }
 
@@ -150,15 +174,7 @@ fn render_only_change_skips_layout() {
     let stats = fixture.frame();
 
     assert_eq!(fixture.cx.frames, [FIRST]);
-    assert_eq!(
-        stats,
-        FrameStats {
-            measured: 0,
-            arranged: 0,
-            recorded: 1,
-            rendered: true
-        }
-    );
+    assert_eq!(counts(stats), (0, 0, 1, true));
 }
 
 // A layout change measures the changed node and its ancestors up to the surface, arranges them
@@ -172,15 +188,7 @@ fn layout_change_remeasures_subtree() {
     fixture.settle();
     let stats = fixture.frame();
 
-    assert_eq!(
-        stats,
-        FrameStats {
-            measured: 3,
-            arranged: 4,
-            recorded: 1,
-            rendered: true
-        }
-    );
+    assert_eq!(counts(stats), (3, 4, 1, true));
 }
 
 // A resize lays out the whole window again.

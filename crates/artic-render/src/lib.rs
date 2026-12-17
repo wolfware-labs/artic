@@ -24,6 +24,7 @@ mod stroke;
 pub mod testing;
 mod text_brushes;
 
+pub use artic_core::time::Clock;
 pub use artic_layout::finite::NumberProblem;
 pub use brush::{Brush, GradientStop, LinearGradientBrush, RadialGradientBrush, SolidColorBrush};
 pub use builder::SceneBuilder;
