@@ -1,5 +1,5 @@
 //! artic's controls: [`Border`], [`StackPanel`] and the [`Panel`] group every panel flattens,
-//! [`DockPanel`] and its [`Dock`] edges,
+//! [`Canvas`] and its edge offsets, [`DockPanel`] and its [`Dock`] edges,
 //! [`Grid`] and its [`RowDefinitions`] and [`ColumnDefinitions`],
 //! [`UserControl`], [`TextBlock`] and the inlines inside it ([`Run`], [`Bold`], [`Italic`]), and
 //! [`TextElement`], the font and brush text inherits, which [`TextFormat`] sets.
