@@ -1,11 +1,12 @@
 use artic_controls::Canvas;
-use artic_core::tree::UiTree;
-use artic_element::{AccessCx, Element};
-use artic_layout::geometry::Size;
+use artic_core::tree::{NodeId, UiTree};
+use artic_element::{AccessCx, Element, Visibility};
+use artic_layout::geometry::{Rect, Size};
 use artic_registry::{AttachedTarget, UiType};
 use artic_render::{Color, Command};
-use artic_test::layout::{Fixed, Headless};
+use artic_test::layout::{Fixed, Headless, Invariants, strategy};
 use pretty_assertions::assert_eq;
+use proptest::prelude::*;
 
 const WINDOW: Size = Size::new(400.0, 200.0);
 
@@ -85,5 +86,165 @@ fn children_are_measured_with_infinite_size() {
     for child in children {
         let fixed = layout.tree().get_as::<Fixed>(child).expect("fixed child");
         assert_eq!(fixed.offered(), Some(Size::INFINITY));
+    }
+}
+
+/// Checks the position and natural size of a child with the given offsets.
+#[track_caller]
+fn assert_position(set: impl FnOnce(&mut UiTree, NodeId), x: f32, y: f32) {
+    let mut layout = Headless::new();
+    let child = layout.add("child", Fixed::new(50.0, 30.0));
+    let root = layout.parent("canvas", Canvas::default(), &[child]);
+    set(layout.tree(), child);
+
+    layout.run(root, WINDOW, 1.0);
+
+    layout.assert_rect(child, Rect::new(x, y, 50.0, 30.0));
+}
+
+// Without offsets the child starts at the origin and keeps its natural size.
+#[test]
+fn unset_offsets_place_at_origin_at_natural_size() {
+    assert_position(|_, _| {}, 0.0, 0.0);
+}
+
+// Left sets the distance from the left edge.
+#[test]
+fn left_alone() {
+    assert_position(
+        |tree, child| Canvas::set_left(tree, child, Some(20.0)),
+        20.0,
+        0.0,
+    );
+}
+
+// Top sets the distance from the top edge.
+#[test]
+fn top_alone() {
+    assert_position(
+        |tree, child| Canvas::set_top(tree, child, Some(10.0)),
+        0.0,
+        10.0,
+    );
+}
+
+// Right leaves 20 units between the child's right edge and the canvas's.
+#[test]
+fn right_alone() {
+    assert_position(
+        |tree, child| Canvas::set_right(tree, child, Some(20.0)),
+        330.0,
+        0.0,
+    );
+}
+
+// Bottom leaves 10 units below the child.
+#[test]
+fn bottom_alone() {
+    assert_position(
+        |tree, child| Canvas::set_bottom(tree, child, Some(10.0)),
+        0.0,
+        160.0,
+    );
+}
+
+// A left offset of zero still takes precedence over a right offset.
+#[test]
+fn left_wins_over_right() {
+    assert_position(
+        |tree, child| {
+            Canvas::set_left(tree, child, Some(0.0));
+            Canvas::set_right(tree, child, Some(20.0));
+        },
+        0.0,
+        0.0,
+    );
+}
+
+// Setting both vertical offsets keeps the top offset and the child's height.
+#[test]
+fn top_wins_over_bottom() {
+    assert_position(
+        |tree, child| {
+            Canvas::set_top(tree, child, Some(15.0));
+            Canvas::set_bottom(tree, child, Some(20.0));
+        },
+        0.0,
+        15.0,
+    );
+}
+
+// A negative offset can move the child outside. Two huge subtractions saturate.
+#[test]
+fn negative_and_huge_offsets_stay_finite() {
+    let mut layout = Headless::new();
+    let child = layout.add("wide", Fixed::new(f32::MAX, 30.0));
+    let root = layout.parent("canvas", Canvas::default(), &[child]);
+    Canvas::set_top(layout.tree(), child, Some(-10.0));
+    Canvas::set_right(layout.tree(), child, Some(f32::MAX));
+
+    layout.run(root, WINDOW, 1.0);
+
+    layout.assert_rect(child, Rect::new(f32::MIN, -10.0, f32::MAX, 30.0));
+}
+
+// A non-finite start lets the end win. A non-finite offset alone leaves the origin.
+#[test]
+fn non_finite_offsets_count_as_unset() {
+    assert_position(
+        |tree, child| {
+            Canvas::set_left(tree, child, Some(f32::NAN));
+            Canvas::set_right(tree, child, Some(10.0));
+            Canvas::set_top(tree, child, Some(f32::INFINITY));
+        },
+        340.0,
+        0.0,
+    );
+    assert_position(
+        |tree, child| Canvas::set_bottom(tree, child, Some(f32::NEG_INFINITY)),
+        0.0,
+        0.0,
+    );
+}
+
+// A collapsed child has no measurement or rectangle and leaves its neighbor in place.
+#[test]
+fn collapsed_children_are_skipped() {
+    let mut layout = Headless::new();
+    let hidden = Canvas::default();
+    hidden.appearance.visibility.set(Visibility::Collapsed);
+    let first = layout.add("hidden", hidden);
+    let child = layout.add("visible", Fixed::new(50.0, 30.0));
+    let root = layout.parent("canvas", Canvas::default(), &[first, child]);
+    Canvas::set_top(layout.tree(), child, Some(10.0));
+
+    layout.run(root, WINDOW, 1.0);
+
+    assert_eq!(layout.manager().desired(first), None);
+    assert_eq!(layout.manager().rect(first), None);
+    layout.assert_rect(child, Rect::new(0.0, 10.0, 50.0, 30.0));
+}
+
+proptest! {
+    // Cached placement after a left offset change agrees with a fresh layout, even outside.
+    #[test]
+    fn canvas_invariants_hold(
+        [left, top, right, bottom] in prop::array::uniform4(prop::option::of(-500.0..500.0f32)),
+        width in 0.0..250.0f32,
+        height in 0.0..250.0f32,
+        available in strategy::available(),
+        scale in strategy::scale(),
+    ) {
+        let mut layout = Headless::new();
+        let child = layout.add("child", Fixed::new(width, height));
+        let root = layout.parent("canvas", Canvas::default(), &[child]);
+        Canvas::set_top(layout.tree(), child, top);
+        Canvas::set_right(layout.tree(), child, right);
+        Canvas::set_bottom(layout.tree(), child, bottom);
+        layout.run(root, available, scale);
+
+        Canvas::set_left(layout.tree(), child, left);
+
+        Invariants::default().assert(&mut layout, root, available, scale);
     }
 }
