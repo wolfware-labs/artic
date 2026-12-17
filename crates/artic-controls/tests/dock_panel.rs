@@ -1,16 +1,13 @@
 use artic_controls::{Dock, DockPanel};
-use artic_core::property::PropertyVisitor;
 use artic_core::tree::{NodeId, UiTree};
-use artic_core::{Object, RustExpr, ToRust};
+use artic_core::{RustExpr, ToRust};
 use artic_element::{AccessCx, ElementTypes, Visibility};
 use artic_layout::geometry::{Rect, Size};
-use artic_layout::{ArrangeCx, Layoutable, MeasureCx};
 use artic_registry::{AttachedTarget, UiType};
 use artic_render::{Color, Command};
 use artic_test::layout::{Fixed, Headless, Invariants, strategy};
 use pretty_assertions::assert_eq;
 use proptest::prelude::*;
-use std::cell::Cell;
 
 const WINDOW: Size = Size::new(400.0, 200.0);
 
@@ -229,28 +226,6 @@ fn desired_interleaves_horizontal_and_vertical_docks() {
     }
 }
 
-/// Records its measure constraint and asks for its own size.
-#[derive(Debug)]
-struct Probe {
-    size: Size,
-    offered: Cell<Option<Size>>,
-}
-
-impl Object for Probe {
-    fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
-}
-
-artic_test::layout_element!(Probe);
-
-impl Layoutable for Probe {
-    fn measure(&self, _cx: &mut MeasureCx<'_>, available: Size) -> Size {
-        self.offered.set(Some(available));
-        self.size
-    }
-
-    fn arrange(&self, _cx: &mut ArrangeCx<'_>, _rect: Rect) {}
-}
-
 /// Checks the size offered to each of the three children and the panel's desired size.
 fn check_offers(available: Size, second: Size, third: Size) {
     let mut layout = Headless::new();
@@ -259,24 +234,14 @@ fn check_offers(available: Size, second: Size, third: Size) {
         ("bottom", Dock::Bottom, Size::new(200.0, 30.0)),
         ("right", Dock::Right, Size::new(80.0, 75.0)),
     ]
-    .map(|(label, edge, size)| {
-        let child = layout.add(
-            label,
-            Probe {
-                size,
-                offered: Cell::new(None),
-            },
-        );
-        DockPanel::set_dock(layout.tree(), child, edge);
-        child
-    });
+    .map(|(label, edge, size)| docked(&mut layout, label, edge, size.width, size.height));
     let root = layout.parent("panel", DockPanel::default(), &children);
 
     layout.run(root, available, 1.0);
 
     for (child, expected) in children.into_iter().zip([available, second, third]) {
-        let probe = layout.tree().get_as::<Probe>(child).expect("probe");
-        assert_eq!(probe.offered.get(), Some(expected));
+        let fixed = layout.tree().get_as::<Fixed>(child).expect("fixed child");
+        assert_eq!(fixed.offered(), Some(expected));
     }
     layout.assert_desired(root, Size::new(240.0, 105.0));
 }

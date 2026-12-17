@@ -5,6 +5,7 @@
 //! [`TextElement`], the font and brush text inherits, which [`TextFormat`] sets.
 
 mod border;
+mod canvas;
 mod dock_panel;
 mod grid;
 mod inline;
@@ -15,6 +16,7 @@ mod text_element;
 mod user_control;
 
 pub use border::Border;
+pub use canvas::Canvas;
 pub use dock_panel::{Dock, DockPanel};
 pub use grid::{ColumnDefinition, ColumnDefinitions, Grid, RowDefinition, RowDefinitions};
 pub use inline::{Bold, Inlines, Italic, Run};
