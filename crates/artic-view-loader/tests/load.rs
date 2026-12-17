@@ -4,7 +4,7 @@
 use artic_core::property::{Precedence, Property};
 use artic_core::reactive::{LiveCounts, live_counts};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
-use artic_diagnostics::{Diagnostics, SourceId, SourceMap};
+use artic_diagnostics::{Diagnostics, Severity, SourceId, SourceMap};
 use artic_macros::{UiProperties, UiType};
 use artic_registry::{
     PropertyInfo, Registry, TypeInfo, UiCollection, UiType as _, ValueError, ViewError, is_a,
@@ -405,18 +405,22 @@ fn load_file(
     expected: Option<&'static TypeInfo>,
     language: &dyn Language,
 ) -> Result<LoadedView, Diagnostics> {
+    load_capped(tree, expected, language, usize::MAX)
+}
+
+/// Loads a file with a limit on the number of problems shown before the summary.
+fn load_capped(
+    tree: &mut UiTree,
+    expected: Option<&'static TypeInfo>,
+    language: &dyn Language,
+    max_errors: usize,
+) -> Result<LoadedView, Diagnostics> {
     let mut sources = SourceMap::new();
     let file = sources.add("view.view", "");
     let registry = Registry::from_types(&[Login::TYPE_INFO, Badge::TYPE_INFO, Label::TYPE_INFO])
         .expect("no duplicates");
     load(
-        tree,
-        &sources,
-        file,
-        language,
-        &registry,
-        expected,
-        usize::MAX,
+        tree, &sources, file, language, &registry, expected, max_errors,
     )
 }
 
@@ -1035,11 +1039,9 @@ fn child_refused_after_a_clean_check_is_reported() {
     assert!(tree.is_empty());
 }
 
-// A child refused after the check already failed adds nothing: the check's problem is the one
-// to fix.
-#[test]
-fn child_refused_after_a_failed_check_adds_nothing() {
-    let reported = refused(|file| Document {
+/// A collection with an unknown property and a child it refuses.
+fn jam_with_unknown_property(file: SourceId) -> Document {
+    Document {
         root: element(
             file,
             Jam::TYPE_INFO,
@@ -1053,9 +1055,68 @@ fn child_refused_after_a_failed_check_adds_nothing() {
                 ),
             ],
         ),
-    });
+    }
+}
+
+// A child refused after the check already failed adds nothing: the check's problem is the one
+// to fix.
+#[test]
+fn child_refused_after_a_failed_check_adds_nothing() {
+    let reported = refused(jam_with_unknown_property);
 
     assert_eq!(reported, [at("`Jam` has no property `Height`", 5)]);
+}
+
+/// Checks the single error summary and the full byte range of the omitted problem.
+fn assert_one_omitted_error(errors: &Diagnostics, start: usize) {
+    assert_eq!(errors.len(), 1);
+    let error = errors.iter().next().unwrap();
+    assert_eq!(error.severity, Severity::Error);
+    assert_eq!(error.message, "1 more problem not shown");
+    assert_eq!(error.span.start..error.span.end, start..start + 1);
+}
+
+// A refused width still fails the load when only its summary can be shown.
+#[test]
+fn a_zero_cap_still_refuses_a_bad_value() {
+    let mut tree = UiTree::new();
+    let view = Built(|file| stack(file, "wide", Vec::new()));
+
+    let errors = load_capped(&mut tree, None, &view, 0).expect_err("a refused width");
+
+    assert_one_omitted_error(&errors, 2);
+    assert!(tree.is_empty());
+}
+
+// The failed check still suppresses the collection's refusal of its child.
+#[test]
+fn a_zero_cap_still_suppresses_a_refused_child_after_a_failed_check() {
+    let mut tree = UiTree::new();
+    let view = Built(jam_with_unknown_property);
+
+    let errors = load_capped(&mut tree, None, &view, 0).expect_err("an unknown property");
+
+    assert_one_omitted_error(&errors, 5);
+    assert!(tree.is_empty());
+}
+
+// A checker error still prevents the code type from being built from the named nodes.
+#[test]
+fn a_zero_cap_still_skips_the_code_type_after_a_failed_check() {
+    let mut tree = UiTree::new();
+    let view = Built(|file| {
+        let mut view = login(file);
+        view.root.members.push(property(file, "Height", 60, "1"));
+        view
+    });
+    FROM_NODES_CALLS.set(0);
+
+    let errors =
+        load_capped(&mut tree, Some(Login::TYPE_INFO), &view, 0).expect_err("an unknown property");
+
+    assert_eq!(FROM_NODES_CALLS.get(), 0);
+    assert_one_omitted_error(&errors, 60);
+    assert!(tree.is_empty());
 }
 
 /// A view of `root` with the code type `path`, its `Gap` set to `gap`, and `elements` as its
