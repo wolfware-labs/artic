@@ -23,7 +23,7 @@
 // text a `Run` wraps, the same view with the stack panel and both text blocks named, whose names
 // are mapped to their nodes, the same view with two values its types refuse, whose errors are
 // built, sorted, and whose nodes are all freed again, and a file the language reads no document
-// from, whose two errors are sorted. Each run loads into a tree of its own.
+// from, whose two errors keep the language's order. Each run loads into a tree of its own.
 //
 // Compare against main as the core benches do:
 //
@@ -670,9 +670,17 @@ fn load_view(c: &mut Criterion) {
     let refused = Built(|file| view(file, "wide", "big", false));
 
     let mut tree = UiTree::new();
-    let root = load(&mut tree, &sources, file, &valid, &registry, None)
-        .expect("a valid view")
-        .root;
+    let root = load(
+        &mut tree,
+        &sources,
+        file,
+        &valid,
+        &registry,
+        None,
+        usize::MAX,
+    )
+    .expect("a valid view")
+    .root;
     assert_eq!(
         tree.get_as::<Border>(root)
             .map(|border| border.padding.get()),
@@ -680,7 +688,16 @@ fn load_view(c: &mut Criterion) {
     );
     assert_eq!(tree.len(), 5);
     let mut tree = UiTree::new();
-    let loaded = load(&mut tree, &sources, file, &named, &registry, None).expect("a valid view");
+    let loaded = load(
+        &mut tree,
+        &sources,
+        file,
+        &named,
+        &registry,
+        None,
+        usize::MAX,
+    )
+    .expect("a valid view");
     let names: Vec<(&str, bool)> = loaded
         .names
         .iter()
@@ -695,17 +712,33 @@ fn load_view(c: &mut Criterion) {
             .is_some()
     );
     let mut tree = UiTree::new();
-    let diagnostics =
-        load(&mut tree, &sources, file, &refused, &registry, None).expect_err("two refused values");
+    let diagnostics = load(
+        &mut tree,
+        &sources,
+        file,
+        &refused,
+        &registry,
+        None,
+        usize::MAX,
+    )
+    .expect_err("two refused values");
     assert_eq!(diagnostics.len(), 2);
     assert!(tree.is_empty());
-    let diagnostics =
-        load(&mut tree, &sources, file, &Unreadable, &registry, None).expect_err("no document");
+    let diagnostics = load(
+        &mut tree,
+        &sources,
+        file,
+        &Unreadable,
+        &registry,
+        None,
+        usize::MAX,
+    )
+    .expect_err("no document");
     let starts: Vec<usize> = diagnostics
         .iter()
         .map(|diagnostic| diagnostic.span.start)
         .collect();
-    assert_eq!(starts, [0, 4]);
+    assert_eq!(starts, [4, 0]);
     assert!(tree.is_empty());
 
     let mut group = c.benchmark_group("load");
@@ -720,6 +753,7 @@ fn load_view(c: &mut Criterion) {
                     black_box(&valid),
                     &registry,
                     None,
+                    usize::MAX,
                 ))
                 .expect("a valid view");
                 tree
@@ -738,6 +772,7 @@ fn load_view(c: &mut Criterion) {
                     black_box(&named),
                     &registry,
                     None,
+                    usize::MAX,
                 ))
                 .expect("a valid view");
                 tree
@@ -756,6 +791,7 @@ fn load_view(c: &mut Criterion) {
                     black_box(&refused),
                     &registry,
                     None,
+                    usize::MAX,
                 ))
                 .expect_err("two refused values");
                 tree
@@ -774,6 +810,7 @@ fn load_view(c: &mut Criterion) {
                     black_box(&Unreadable),
                     &registry,
                     None,
+                    usize::MAX,
                 ))
                 .expect_err("no document");
                 tree

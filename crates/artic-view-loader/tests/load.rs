@@ -409,7 +409,15 @@ fn load_file(
     let file = sources.add("view.view", "");
     let registry = Registry::from_types(&[Login::TYPE_INFO, Badge::TYPE_INFO, Label::TYPE_INFO])
         .expect("no duplicates");
-    load(tree, &sources, file, language, &registry, expected)
+    load(
+        tree,
+        &sources,
+        file,
+        language,
+        &registry,
+        expected,
+        usize::MAX,
+    )
 }
 
 /// Loads the document `build` makes into `tree`: the loaded view, or every diagnostic.
@@ -756,15 +764,14 @@ fn view_without_names_has_none() {
     assert_eq!(loaded.names.iter().count(), 0);
 }
 
-// The language's errors come back in source order when it reads no document, whatever order it
-// reported them in.
+// Without a document the language has already ordered its problems, including any summary.
 #[test]
-fn front_end_errors_come_back_without_a_document() {
+fn a_document_less_read_keeps_the_language_order() {
     let diagnostics = load_file(&mut UiTree::new(), None, &Unreadable).expect_err("no document");
 
     assert_eq!(
         reported(&diagnostics),
-        [at("expected an element", 0), at("expected `>`", 4)]
+        [at("expected `>`", 4), at("expected an element", 0)]
     );
 }
 
@@ -1194,13 +1201,13 @@ fn code_type_refusal_is_independent_of_registration() {
         let registry = Registry::from_types(types).unwrap();
         let mut tree = UiTree::new();
         FROM_NODES_CALLS.set(0);
-        let checked = check(&sources, file, &source, &registry);
+        let checked = check(&sources, file, &source, &registry, usize::MAX);
         let errors = checked.build(&mut tree, Some(expected)).unwrap_err();
         assert!(tree.is_empty());
         assert_eq!(FROM_NODES_CALLS.get(), 0);
         let (_, into, _) = login_between_labels(&mut tree);
         let before = Kept::of(&tree, into);
-        let checked = check(&sources, file, &source, &registry);
+        let checked = check(&sources, file, &source, &registry, usize::MAX);
         assert_eq!(
             checked.check_into(&tree, into, expected).unwrap_err(),
             errors
@@ -1308,7 +1315,7 @@ fn read_code_type_of(language: &dyn Language) -> Result<Option<&'static TypeInfo
     let file = sources.add("view.view", "");
     let registry = Registry::from_types(&[Login::TYPE_INFO, Badge::TYPE_INFO, Label::TYPE_INFO])
         .expect("no duplicates");
-    check(&sources, file, language, &registry).code_type()
+    check(&sources, file, language, &registry, usize::MAX).code_type()
 }
 
 // The code type a view names is found without building the view: its descriptor comes back.
@@ -1354,7 +1361,7 @@ fn a_checked_view_is_read_once_for_its_code_type_and_its_build() {
         .expect("no duplicates");
     let mut tree = UiTree::new();
 
-    let checked = check(&sources, file, &language, &registry);
+    let checked = check(&sources, file, &language, &registry, usize::MAX);
     let found = checked.code_type().expect("a readable view");
     let loaded = checked
         .build(&mut tree, Some(Login::TYPE_INFO))
@@ -1896,7 +1903,7 @@ fn checked_with<R>(language: &dyn Language, use_checked: impl FnOnce(Checked<'_>
         &UNBOUND,
     ])
     .expect("no duplicates");
-    use_checked(check(&sources, file, language, &registry))
+    use_checked(check(&sources, file, language, &registry, usize::MAX))
 }
 
 /// Builds the file `language` reads into `into` in `tree`, with the registry `checked_with` uses:

@@ -5,7 +5,7 @@ mod common;
 use artic_diagnostics::Diagnostic;
 use artic_view::document::{Content, Document, Member, Text, TypeUse, Value};
 use artic_view::testing::*;
-use artic_view::{CheckedContent, FieldVisibility, check};
+use artic_view::{CheckedContent, FieldVisibility};
 use common::*;
 use pretty_assertions::assert_eq;
 
@@ -196,11 +196,11 @@ fn code_type_element_is_reported_at_its_element() {
     assert_eq!(
         reported(&diagnostics),
         [
-            at("`Login` has no property `Width`", 20),
             at(
                 "`Login` can't be created from markup: it's built from its own view",
                 10
-            )
+            ),
+            at("`Login` has no property `Width`", 20),
         ]
     );
 }

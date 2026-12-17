@@ -40,6 +40,7 @@ use log::Level;
 use notify::event::{Event, EventKind, Flag};
 use std::cell::{Cell, RefCell};
 use std::convert::Infallible;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use tempfile::TempDir;
@@ -1050,9 +1051,46 @@ fn a_view_that_fails_its_checks_fails_the_reload_and_changes_no_view() {
     );
 }
 
-// A failed reload reports the file's problems before the reason a live view cannot take it.
+/// A login view with more unknown root properties than the report keeps.
+fn with_many_problems() -> String {
+    let mut properties = String::new();
+    for i in 0..150 {
+        write!(properties, r#" Unknown{i}="1""#).unwrap();
+    }
+    LOGIN.replace(r#"Margin="16""#, &properties)
+}
+
+/// Checks every retained property and the summary, before any live view's own problem.
+fn assert_capped(messages: &[String]) {
+    for (i, message) in messages[..100].iter().enumerate() {
+        assert_eq!(
+            message,
+            &format!("`UserControl` has no property `Unknown{i}`")
+        );
+    }
+    assert_eq!(messages[100], "50 more problems not shown");
+}
+
+// Even without a live view the file's problems share the default cap.
 #[test]
-fn a_bad_file_and_a_bad_view_report_both_problems_without_changing_either_view() {
+fn a_reload_without_a_live_view_caps_the_file_problems() {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let heard = start_noting(&views, problems);
+    let mut tree = UiTree::new();
+    std::fs::write(views.join("signin.xaml"), with_many_problems()).expect("a view file");
+
+    reload(&mut tree, &views, "signin.xaml");
+
+    let heard = heard.borrow();
+    assert_eq!(heard.len(), 1);
+    let messages = &heard[0].1;
+    assert_eq!(messages.len(), 101);
+    assert_capped(messages);
+    assert!(tree.is_empty());
+}
+
+/// Reloads a file while one of two live views cannot take it. Neither view may change.
+fn reload_with_bad_view(source: String) -> Vec<String> {
     let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
     let heard = start_noting(&views, problems);
     let mut tree = UiTree::new();
@@ -1061,25 +1099,42 @@ fn a_bad_file_and_a_bad_view_report_both_problems_without_changing_either_view()
     tree.link(TreeKind::Logical, stray_in.id(), None, stray)
         .unwrap();
     let before = (tree.len(), live_counts());
-    std::fs::write(views.join("signin.xaml"), with_bad_margin()).expect("a view file");
+    std::fs::write(views.join("signin.xaml"), source).expect("a view file");
 
     reload(&mut tree, &views, "signin.xaml");
 
-    let margin =
-        r#"invalid Thickness 'wide': 'wide' is not a number; expected "4", "4,8" or "1,2,3,4""#;
-    let children = "the node to build the view into holds different logical and visual children";
-    assert_eq!(
-        *heard.borrow(),
-        [(
-            "signin.xaml".to_owned(),
-            vec![margin.to_owned(), children.to_owned()]
-        )]
-    );
     assert_eq!(
         [status(&tree, fine), status(&tree, stray_in)],
         ["From file", "From file"]
     );
     assert_eq!((tree.len(), live_counts()), before);
+    let mut heard = heard.borrow_mut();
+    assert_eq!(heard.len(), 1);
+    let (file, messages) = heard.pop().unwrap();
+    assert_eq!(file, "signin.xaml");
+    messages
+}
+
+// A live view's own refusal follows the file's summary.
+#[test]
+fn a_reload_appends_the_view_problem_after_the_capped_file_problems() {
+    let messages = reload_with_bad_view(with_many_problems());
+    assert_eq!(messages.len(), 102);
+    assert_capped(&messages);
+    assert_eq!(
+        messages[101],
+        "the node to build the view into holds different logical and visual children"
+    );
+}
+
+// A failed reload reports the file's problems before the reason a live view cannot take it.
+#[test]
+fn a_bad_file_and_a_bad_view_report_both_problems_without_changing_either_view() {
+    let messages = reload_with_bad_view(with_bad_margin());
+    let margin =
+        r#"invalid Thickness 'wide': 'wide' is not a number; expected "4", "4,8" or "1,2,3,4""#;
+    let children = "the node to build the view into holds different logical and visual children";
+    assert_eq!(messages, [margin, children]);
 }
 
 // Every live view of the code type swaps, in the order `create` built them.

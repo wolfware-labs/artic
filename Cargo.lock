@@ -649,6 +649,7 @@ name = "artic-xaml-conformance"
 version = "0.1.0"
 dependencies = [
  "artic",
+ "artic-diagnostics",
  "artic-registry",
  "artic-test",
  "artic-view",

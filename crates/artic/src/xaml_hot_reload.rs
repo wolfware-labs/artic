@@ -27,8 +27,10 @@ pub struct Reload {
     /// The file's source, which the diagnostics render against.
     pub sources: SourceMap,
     /// The roots of the views the file was swapped into, in the order `create` built them. An error
-    /// holds every problem the file has, followed by the reason a live view cannot take it if its
-    /// check fails. On error no view changed and the tree holds no node the load made.
+    /// holds up to `max_errors` problems with the file, then a summary of any others. If a live
+    /// view fails its check, the reason follows the file's report, including any summary, for at
+    /// most `max_errors + 2` entries. On error no view changed and the tree holds no node the
+    /// load made.
     /// Each root is a live view of the code type the file names, which kept its node while its
     /// content was built from the file again ([`HotReload`] says what a swap keeps), so these are
     /// the app's hook to set again what its code set inside them. A file that names no code type,

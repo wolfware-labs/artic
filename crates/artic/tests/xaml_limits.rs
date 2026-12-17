@@ -168,10 +168,8 @@ fn with_limits_reaches_the_parser() {
     assert!(tree.is_empty());
 }
 
-// The loader keeps the first property errors and counts the rest in a note.
-#[test]
-fn load_returns_at_most_max_errors_problems() {
-    let source = r#"<Border xmlns="https://artic.rs/ui" One="1" Two="2" Three="3" Four="4"/>"#;
+/// Checks the first two problems, the summary at the first omitted span and the tree cleanup.
+fn assert_capped_load(source: &str, expected: [(&str, &str); 3]) {
     let mut sources = SourceMap::new();
     let file = sources.add("view.xaml", source);
     let loader = Loader::new(namespaces())
@@ -186,21 +184,41 @@ fn load_returns_at_most_max_errors_problems() {
         .collect();
     assert_eq!(
         messages,
-        [
-            (
-                "`Border` has no property `One`",
-                source.find("One").unwrap()
-            ),
-            (
-                "`Border` has no property `Two`",
-                source.find("Two").unwrap()
-            ),
-            ("2 more problems not shown", source.find("Three").unwrap()),
-        ]
+        expected.map(|(message, at)| (message, source.find(at).unwrap()))
     );
     assert_eq!(
         errors.iter().last().unwrap().severity,
         artic_diagnostics::Severity::Note
     );
     assert!(tree.is_empty());
+}
+
+// The loader keeps the first property errors and counts the rest in a note.
+#[test]
+fn load_returns_at_most_max_errors_problems() {
+    let source = r#"<Border xmlns="https://artic.rs/ui" One="1" Two="2" Three="3" Four="4"/>"#;
+    assert_capped_load(
+        source,
+        [
+            ("`Border` has no property `One`", "One"),
+            ("`Border` has no property `Two`", "Two"),
+            ("2 more problems not shown", "Three"),
+        ],
+    );
+}
+
+// A conversion found after checking displaces a later checker problem from the same report.
+#[test]
+fn checker_and_loader_problems_share_one_cap() {
+    let source = r#"<Border xmlns="https://artic.rs/ui" One="1" Margin="wide" Two="2" Three="3"/>"#;
+    let margin =
+        r#"invalid Thickness 'wide': 'wide' is not a number; expected "4", "4,8" or "1,2,3,4""#;
+    assert_capped_load(
+        source,
+        [
+            ("`Border` has no property `One`", "One"),
+            (margin, "wide"),
+            ("2 more problems not shown", "Two"),
+        ],
+    );
 }
