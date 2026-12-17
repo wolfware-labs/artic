@@ -2,8 +2,8 @@
 
 use artic_controls::Canvas;
 use artic_core::tree::NodeId;
+use artic_layout::LayoutStats;
 use artic_layout::geometry::Size;
-use artic_layout::{LayoutManager, LayoutStats};
 use artic_render::{Color, Command};
 use artic_test::layout::{Fixed, Headless};
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
@@ -57,16 +57,13 @@ impl Case {
 
     /// Starts a new manager on the existing tree.
     fn cold(&mut self) -> LayoutStats {
-        *self.layout.manager() = LayoutManager::default();
-        self.run()
+        self.layout.run_fresh(self.root, WINDOW, 1.0)
     }
 
     /// Invalidates every node before laying out the same canvas.
     fn relayout(&mut self) -> LayoutStats {
-        let tree = self.layout.tree();
-        for &node in self.children.iter().chain([&self.root]) {
-            LayoutManager::invalidate_measure(tree, node);
-        }
+        self.layout
+            .invalidate_measure(self.children.iter().copied().chain([self.root]));
         self.run()
     }
 }
