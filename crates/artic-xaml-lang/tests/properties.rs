@@ -233,6 +233,8 @@ fn primitives_supply_attribute_text_to_ordinary_and_attached_properties() {
             "<m:String><![CDATA[a < b]]></m:String>",
             "a &lt; b",
         ),
+        ("IsEnabled", "<m:Boolean>True</m:Boolean>", "True"),
+        ("ToolTip", "<m:Boolean>FALSE</m:Boolean>", "FALSE"),
         ("ToolTip", "<m:Boolean>true</m:Boolean>", "true"),
         ("ZIndex", "  <m:Int32>3</m:Int32>  ", "3"),
         ("Width", "<m:Int32>3</m:Int32>", "3"),
@@ -270,8 +272,8 @@ fn invalid_primitive_literals_report_their_typed_conversion_error() {
         ("Int32", " ", "".parse::<i32>().unwrap_err().to_string()),
         (
             "Boolean",
-            "True",
-            "True".parse::<bool>().unwrap_err().to_string(),
+            "yes",
+            <bool as artic_core::Written>::from_text("yes").unwrap_err(),
         ),
         (
             "Double",

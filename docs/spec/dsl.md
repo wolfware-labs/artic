@@ -186,9 +186,9 @@ These aren't in the registry. A language offers them in its own syntax, with the
 | Typed literals | A primitive value written with its type | `x:String`, `x:Int32`, `x:Double`, `x:Boolean` |
 | Field visibility | The visibility of the field generated for a named node | `x:FieldModifier` (`x:Uid` is accepted and has no meaning yet) |
 
-In XAML, a primitive fills a property element, as in `<Border.ZIndex><x:Int32>3</x:Int32></Border.ZIndex>`. The same rule applies to attached properties. The reader ignores indentation around the primitive and checks its text after [whitespace processing](technical_spec.md#whitespace). An `x:String` can be empty. For `x:Int32`, `x:Double` and `x:Boolean`, the text must parse as `i32`, `f64` and `bool`, respectively.
+In XAML, a primitive fills a property element, as in `<Border.ZIndex><x:Int32>3</x:Int32></Border.ZIndex>`. The same rule applies to attached properties. The reader ignores indentation around the primitive and checks its text after [whitespace processing](technical_spec.md#whitespace). An `x:String` can be empty. The text of `x:Int32` and `x:Double` must parse as `i32` and `f64`, respectively. An `x:Boolean` takes `true` or `false` in any ASCII letter case.
 
-The property then parses that text just as it would an attribute. For example, `<x:Boolean>true</x:Boolean>` on `ToolTip` sets the string `"true"`. Writing `True` fails the Boolean check before the property sees it.
+The property then parses that text just as it would an attribute. For example, `<x:Boolean>True</x:Boolean>` passes the Boolean check and sets `IsEnabled` to `true`. A string property keeps the spelling, so `<x:Boolean>FALSE</x:Boolean>` on `ToolTip` sets the string `"FALSE"`.
 
 ## 10. Errors
 
