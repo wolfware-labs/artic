@@ -4,6 +4,7 @@
 //! [`UserControl`], [`TextBlock`] and the inlines inside it ([`Run`], [`Bold`], [`Italic`]), and
 //! [`TextElement`], the font and brush text inherits, which [`TextFormat`] sets.
 
+mod axis;
 mod border;
 mod canvas;
 mod dock_panel;
