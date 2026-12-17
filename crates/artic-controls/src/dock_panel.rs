@@ -2,7 +2,7 @@ use crate::Panel;
 use artic_core::property::Property;
 use artic_element::{Children, ElementImpl, RenderCx};
 use artic_layout::geometry::{Rect, Size, Thickness};
-use artic_layout::{ArrangeCx, finite};
+use artic_layout::{ArrangeCx, MeasureCx, finite};
 use artic_macros::{UiEnum, element};
 use artic_render::SceneBuilder;
 
@@ -39,6 +39,31 @@ pub struct DockPanel {
 }
 
 impl ElementImpl for DockPanel {
+    fn measure_override(&self, cx: &mut MeasureCx<'_>, available: Size) -> Size {
+        let mut used = Size::ZERO;
+        let mut extent = Size::ZERO;
+        for child in cx.children() {
+            let remaining = Size::new(
+                finite::add(available.width, -used.width).max(0.0),
+                finite::add(available.height, -used.height).max(0.0),
+            );
+            let desired = cx.measure(child, remaining);
+            let width = finite::add(used.width, desired.width);
+            let height = finite::add(used.height, desired.height);
+            match Self::dock(cx.tree(), child) {
+                Dock::Left | Dock::Right => {
+                    used.width = width;
+                    extent.height = extent.height.max(height);
+                }
+                Dock::Top | Dock::Bottom => {
+                    used.height = height;
+                    extent.width = extent.width.max(width);
+                }
+            }
+        }
+        Size::new(used.width.max(extent.width), used.height.max(extent.height))
+    }
+
     fn arrange_override(&self, cx: &mut ArrangeCx<'_>, size: Size) {
         let fill = self.last_child_fill.get();
         let mut remaining = Rect::from_size(size);

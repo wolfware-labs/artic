@@ -1,12 +1,16 @@
 use artic_controls::{Dock, DockPanel};
+use artic_core::property::PropertyVisitor;
 use artic_core::tree::{NodeId, UiTree};
-use artic_core::{RustExpr, ToRust};
+use artic_core::{Object, RustExpr, ToRust};
 use artic_element::{AccessCx, ElementTypes, Visibility};
 use artic_layout::geometry::{Rect, Size};
+use artic_layout::{ArrangeCx, Layoutable, MeasureCx};
 use artic_registry::{AttachedTarget, UiType};
 use artic_render::{Color, Command};
-use artic_test::layout::{Fixed, Headless};
+use artic_test::layout::{Fixed, Headless, Invariants, strategy};
 use pretty_assertions::assert_eq;
+use proptest::prelude::*;
+use std::cell::Cell;
 
 const WINDOW: Size = Size::new(400.0, 200.0);
 
@@ -203,4 +207,166 @@ fn collapsed_last_child() {
 
     layout.assert_rect(fill, Rect::new(0.0, 25.0, 400.0, 175.0));
     assert!(layout.manager().rect(last).is_none());
+}
+
+// A strip's cross size counts all the perpendicular strips that came before it.
+#[test]
+fn desired_interleaves_horizontal_and_vertical_docks() {
+    for (left_size, top_size, expected) in [
+        ((40.0, 100.0), (200.0, 30.0), Size::new(240.0, 100.0)),
+        ((40.0, 10.0), (20.0, 30.0), Size::new(60.0, 30.0)),
+    ] {
+        let mut layout = Headless::new();
+        let left = docked(&mut layout, "left", Dock::Left, left_size.0, left_size.1);
+        let top = docked(&mut layout, "top", Dock::Top, top_size.0, top_size.1);
+        let root = layout.parent("panel", DockPanel::default(), &[left, top]);
+
+        layout.run(root, WINDOW, 1.0);
+
+        layout.assert_desired(root, expected);
+    }
+}
+
+/// Records its measure constraint and asks for its own size.
+#[derive(Debug)]
+struct Probe {
+    size: Size,
+    offered: Cell<Option<Size>>,
+}
+
+impl Object for Probe {
+    fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+}
+
+artic_test::layout_element!(Probe);
+
+impl Layoutable for Probe {
+    fn measure(&self, _cx: &mut MeasureCx<'_>, available: Size) -> Size {
+        self.offered.set(Some(available));
+        self.size
+    }
+
+    fn arrange(&self, _cx: &mut ArrangeCx<'_>, _rect: Rect) {}
+}
+
+fn check_offers(available: Size, second: Size, third: Size) {
+    let mut layout = Headless::new();
+    let children = [
+        ("left", Dock::Left, Size::new(40.0, 100.0)),
+        ("bottom", Dock::Bottom, Size::new(200.0, 30.0)),
+        ("right", Dock::Right, Size::new(80.0, 75.0)),
+    ]
+    .map(|(label, edge, size)| {
+        let child = layout.add(
+            label,
+            Probe {
+                size,
+                offered: Cell::new(None),
+            },
+        );
+        DockPanel::set_dock(layout.tree(), child, edge);
+        child
+    });
+    let root = layout.parent("panel", DockPanel::default(), &children);
+
+    layout.run(root, available, 1.0);
+
+    for (child, expected) in children.into_iter().zip([available, second, third]) {
+        let probe = layout.tree().get_as::<Probe>(child).expect("probe");
+        assert_eq!(probe.offered.get(), Some(expected));
+    }
+    layout.assert_desired(root, Size::new(240.0, 105.0));
+}
+
+// A child sees the space the previous strips left, down to zero on each axis.
+#[test]
+fn children_are_offered_the_space_left() {
+    check_offers(WINDOW, Size::new(360.0, 200.0), Size::new(360.0, 170.0));
+    check_offers(Size::new(20.0, 10.0), Size::new(0.0, 10.0), Size::ZERO);
+}
+
+// Taking a finite strip leaves each unbounded axis unbounded.
+#[test]
+fn infinite_constraints_stay_infinite_on_their_axis() {
+    let inf = f32::INFINITY;
+    check_offers(
+        Size::new(inf, 200.0),
+        Size::new(inf, 200.0),
+        Size::new(inf, 170.0),
+    );
+    check_offers(
+        Size::new(400.0, inf),
+        Size::new(360.0, inf),
+        Size::new(360.0, inf),
+    );
+    check_offers(Size::INFINITY, Size::INFINITY, Size::INFINITY);
+}
+
+// Finite requests saturate even when adding the next strip would overflow.
+#[test]
+fn huge_strips_keep_the_desired_size_finite() {
+    let mut layout = Headless::new();
+    let children = [Dock::Left, Dock::Top, Dock::Right, Dock::Bottom]
+        .map(|edge| docked(&mut layout, "huge", edge, f32::MAX, f32::MAX));
+    let root = layout.parent("panel", DockPanel::default(), &children);
+
+    layout.run(root, WINDOW, 1.0);
+
+    layout.assert_desired(root, Size::new(f32::MAX, f32::MAX));
+}
+
+// An empty panel asks for nothing.
+#[test]
+fn empty_dock_panel_is_zero() {
+    let mut layout = Headless::new();
+    let root = layout.add("panel", DockPanel::default());
+
+    layout.run(root, Size::INFINITY, 1.0);
+
+    layout.assert_desired(root, Size::ZERO);
+}
+
+// The last child's own request counts even when it fills during arrange.
+#[test]
+fn last_child_fill_does_not_change_desired() {
+    for (a, b, expected) in [
+        (Dock::Right, Dock::Left, Size::new(100.0, 30.0)),
+        (Dock::Bottom, Dock::Top, Size::new(80.0, 40.0)),
+    ] {
+        for panel in [DockPanel::default(), panel_without_fill()] {
+            let mut layout = Headless::new();
+            let first = docked(&mut layout, "first", a, 80.0, 30.0);
+            let last = docked(&mut layout, "last", b, 20.0, 10.0);
+            let root = layout.parent("panel", panel, &[first, last]);
+
+            layout.run(root, WINDOW, 1.0);
+
+            layout.assert_desired(root, expected);
+        }
+    }
+}
+
+proptest! {
+    // Every child stays inside its panel for any order of strips and either fill mode.
+    #[test]
+    fn dock_invariants_hold(
+        strips in proptest::collection::vec((
+            prop::sample::select(vec![Dock::Left, Dock::Top, Dock::Right, Dock::Bottom]),
+            0.0..250.0f32,
+            0.0..250.0f32,
+        ), 0..12),
+        fill in any::<bool>(),
+        available in strategy::available(),
+        scale in strategy::scale(),
+    ) {
+        let mut layout = Headless::new();
+        let children: Vec<_> = strips.into_iter().enumerate()
+            .map(|(i, (edge, w, h))| docked(&mut layout, &format!("child {i}"), edge, w, h))
+            .collect();
+        let panel = DockPanel::default();
+        panel.last_child_fill.set(fill);
+        let root = layout.parent("panel", panel, &children);
+
+        Invariants::default().contained().assert(&mut layout, root, available, scale);
+    }
 }
