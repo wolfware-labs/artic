@@ -127,20 +127,37 @@ fn load(
     (sources, loaded)
 }
 
+/// Removes only the loader's first refusal of the unregistered code type.
+fn without_code_type_error(errors: Diagnostics, source: &str) -> Diagnostics {
+    let mut remaining = Diagnostics::new();
+    let mut errors = errors.into_iter();
+    for error in errors.by_ref() {
+        let path = &source[error.span.start..error.span.end];
+        if error.message == format!("`{path}` {UNREGISTERED_TYPE}") {
+            break;
+        }
+        remaining.push(error);
+    }
+    remaining.extend(errors);
+    remaining
+}
+
 /// Reports cases where the loader's outcome differs from the compiler's rendered diagnostics.
-fn diagnostic_problems(loader: &Loader, cases: &[Case]) -> Vec<String> {
+fn diagnostic_problems(loader: &Loader, cases: &[Case], skips: &[(&str, &str)]) -> Vec<String> {
     let mut problems = Vec::new();
     for case in cases {
         let Compiled::Refused(compiled) = case.compiled else {
             continue;
         };
-        if SKIPS.iter().any(|&(path, _)| path == case.path) {
-            continue;
-        }
         let (sources, outcome) = load(loader, case, &mut UiTree::new());
         let loaded = match outcome {
             Ok(_) => String::from("built a tree"),
             Err(errors) => {
+                let errors = if skips.iter().any(|&(path, _)| path == case.path) {
+                    without_code_type_error(errors, case.source)
+                } else {
+                    errors
+                };
                 let rendered = errors.render(&sources);
                 if rendered == compiled {
                     continue;
@@ -274,7 +291,7 @@ fn list_problems(
 // Every failing fixture gives the same diagnostics, with the same spans, through both back ends.
 #[test]
 fn fixtures_fail_the_same_way_both_ways() {
-    assert_matches(diagnostic_problems(&loader(), CASES));
+    assert_matches(diagnostic_problems(&loader(), CASES, SKIPS));
 }
 
 // Every resolving fixture builds the same tree, including named nodes, through both back ends.
@@ -360,9 +377,35 @@ fn a_loader_refusal_reports_the_tree_and_error() {
 fn different_diagnostics_report_both_texts() {
     let row = sample("sample.xaml", UNKNOWN, Compiled::Refused("compiler error"));
     assert_eq!(
-        diagnostic_problems(&loader(), &[row]),
+        diagnostic_problems(&loader(), &[row], &[]),
         [format!(
             "sample.xaml\ncompiled:\ncompiler error\nloaded:\n{UNKNOWN_ERROR}"
+        )]
+    );
+}
+
+// A skip preserves errors on both sides of the code type, even when only a column differs.
+#[test]
+fn a_skip_still_reports_other_diagnostic_differences() {
+    let source = concat!(
+        "<UserControl xmlns=\"https://artic.rs/ui\" xmlns:x=\"https://artic.rs/markup\"\n",
+        "Glow=\"1\"\n",
+        "x:Class=\"app::Missing\">\n",
+        "<Gizmo/>\n",
+        "</UserControl>"
+    );
+    let compiled = concat!(
+        "sample.xaml:2:1: error: `UserControl` has no property `Glow`\n",
+        "2 | Glow=\"1\"\n  | ^^^^ unknown property\n\n",
+        "sample.xaml:4:1: error: no type `Gizmo` in `https://artic.rs/ui`\n",
+        "4 | <Gizmo/>\n  |  ^^^^^ unknown type"
+    );
+    let loaded = compiled.replacen("4:1:", "4:2:", 1);
+    let row = sample("sample.xaml", source, Compiled::Refused(compiled));
+    assert_eq!(
+        diagnostic_problems(&loader(), &[row], &[("sample.xaml", FOREIGN_CODE_TYPE)]),
+        [format!(
+            "sample.xaml\ncompiled:\n{compiled}\nloaded:\n{loaded}"
         )]
     );
 }
@@ -372,7 +415,7 @@ fn different_diagnostics_report_both_texts() {
 fn an_unexpected_build_reports_the_compiler_text() {
     let row = sample("sample.xaml", TEXT, Compiled::Refused("compiler error"));
     assert_eq!(
-        diagnostic_problems(&loader(), &[row]),
+        diagnostic_problems(&loader(), &[row], &[]),
         ["sample.xaml\ncompiled:\ncompiler error\nloaded:\nbuilt a tree"]
     );
 }
@@ -389,7 +432,7 @@ fn matching_rows_have_no_problems() {
         Compiled::Refused(UNKNOWN_ERROR),
     )];
     assert!(tree_problems(&loader, &built).is_empty());
-    assert!(diagnostic_problems(&loader, &refused).is_empty());
+    assert!(diagnostic_problems(&loader, &refused, &[]).is_empty());
     assert!(list_problems(&built, &[], &["sample.xaml"], &[], &[]).is_empty());
 }
 
