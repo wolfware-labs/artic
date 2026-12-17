@@ -9,6 +9,10 @@ use std::num::NonZeroUsize;
 
 /// Places children in equal cells, filling each row from left to right.
 /// Collapsed children take no cell. Children past the last cell get no layout.
+///
+/// With one count set, the other is the smallest positive count that fits all the children.
+/// With neither set, the number of columns is the square root of the child count rounded up,
+/// at least one. The rows then fit the children. Five children get three columns and two rows.
 #[element]
 #[derive(Debug)]
 pub struct UniformGrid {
@@ -32,6 +36,20 @@ struct Cells {
 }
 
 impl Cells {
+    fn new(count: usize, rows: Option<NonZeroUsize>, columns: Option<NonZeroUsize>) -> Self {
+        let count = count.max(1);
+        let columns = match (columns, rows) {
+            (Some(columns), _) => columns.get(),
+            (None, Some(rows)) => count.div_ceil(rows.get()),
+            (None, None) => {
+                let side = count.isqrt();
+                side + usize::from(side * side < count)
+            }
+        };
+        let rows = rows.map_or_else(|| count.div_ceil(columns), NonZeroUsize::get);
+        Self { rows, columns }
+    }
+
     fn capacity(&self) -> usize {
         self.rows.saturating_mul(self.columns)
     }
@@ -45,17 +63,14 @@ impl Cells {
 }
 
 impl UniformGrid {
-    fn cells(&self) -> Cells {
-        Cells {
-            rows: self.rows.get().map_or(1, NonZeroUsize::get),
-            columns: self.columns.get().map_or(1, NonZeroUsize::get),
-        }
+    fn cells(&self, count: usize) -> Cells {
+        Cells::new(count, self.rows.get(), self.columns.get())
     }
 }
 
 impl ElementImpl for UniformGrid {
     fn measure_override(&self, cx: &mut MeasureCx<'_>, available: Size) -> Size {
-        let cells = self.cells();
+        let cells = self.cells(cx.children().count());
         let offer = cells.cell_size(available);
         let mut largest = Size::ZERO;
         for child in cx.children().take(cells.capacity()) {
@@ -70,7 +85,7 @@ impl ElementImpl for UniformGrid {
     }
 
     fn arrange_override(&self, cx: &mut ArrangeCx<'_>, size: Size) {
-        let cells = self.cells();
+        let cells = self.cells(cx.children().count());
         let cell = cells.cell_size(size);
         for (index, child) in cx.children().take(cells.capacity()).enumerate() {
             let x = (index % cells.columns) as f32 * cell.width;
@@ -81,5 +96,61 @@ impl ElementImpl for UniformGrid {
 
     fn render(&self, cx: &mut RenderCx<'_>, scene: &mut SceneBuilder) {
         self.panel.render(cx, scene);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The width rounds up to the next whole square root. The final row can be short.
+    #[test]
+    fn derives_both_counts_without_rounding_through_a_float() {
+        let side = 1usize << (usize::BITS / 2);
+        for (count, rows, columns) in [
+            (0, 1, 1),
+            (1, 1, 1),
+            (2, 1, 2),
+            (4, 2, 2),
+            (5, 2, 3),
+            (10, 3, 4),
+            (usize::MAX, side, side),
+        ] {
+            let cells = Cells::new(count, None, None);
+            assert_eq!(
+                (cells.rows, cells.columns),
+                (rows, columns),
+                "{count} children"
+            );
+            assert!(cells.capacity() >= count);
+        }
+    }
+
+    // Either fixed dimension leaves the other just large enough, with a minimum of one.
+    #[test]
+    fn derives_one_count_without_overflow() {
+        let three = NonZeroUsize::new(3);
+        for (count, other) in [
+            (0, 1),
+            (1, 1),
+            (2, 1),
+            (4, 2),
+            (5, 2),
+            (10, 4),
+            (usize::MAX, usize::MAX / 3),
+        ] {
+            let by_row = Cells::new(count, three, None);
+            let by_column = Cells::new(count, None, three);
+            assert_eq!(
+                (by_row.rows, by_row.columns),
+                (3, other),
+                "{count} children"
+            );
+            assert_eq!(
+                (by_column.rows, by_column.columns),
+                (other, 3),
+                "{count} children"
+            );
+        }
     }
 }
