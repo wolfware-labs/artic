@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
-# Runs check-normal-deps.sh on its fixtures, each a folder of scripts/testdata/normal-deps
-# copied into a workspace of its own with a lockfile made offline (manifests are kept as
-# Cargo.toml.in, so no tool takes them for packages): it passes clean, whose facade pulls notify and
-# log only with `xaml-hot-reload`; names both for leaks, whose `xaml-runtime` pulls notify and whose
-# macOS build pulls log, and notify for testing-leaks, whose `testing` pulls it; and exits 2 on
-# no-feature, whose facade has no `xaml-runtime`, and on a workspace that doesn't exist. A case
-# whose workspace can't be set up fails (scripts/fixture-case.sh).
+# Check the facade with its runtime and testing features and the caller with no features.
+# The facade may pull notify and log only with hot reload. The cases cover a leak from the
+# runtime, one from testing and one on macOS. The caller must keep the loader out of its graph.
+# Missing arguments, a missing feature and a missing workspace must each fail with exit 2.
 set -uo pipefail
 source "$(dirname "$0")/fixture-case.sh"
 cd "$(dirname "$0")/.."
@@ -19,22 +16,34 @@ prepare_case() {
 }
 
 run_check() {
-  scripts/check-normal-deps.sh "$1/Cargo.toml" 2>/dev/null
+  scripts/check-normal-deps.sh "$1/Cargo.toml" "${args[@]}" 2>/dev/null
 }
 
+check_error() {
+  local expected=$1 output status
+  shift
+  output=$(scripts/check-normal-deps.sh "$@" 2>/dev/null)
+  status=$?
+  if [ "$status" -ne 2 ] || [ "$output" != "$expected" ]; then
+    echo "$*: expected exit 2 with $expected, got exit $status with $output"
+    failed=1
+  fi
+}
+
+args=(artic xaml-runtime,testing notify log)
+heading='The normal dependencies of `artic` hold:'
 check clean 0 ""
-check leaks 1 "The facade pulls these hot reload dependencies without \`xaml-hot-reload\`:
+check leaks 1 "$heading
 log
 notify"
-check testing-leaks 1 "The facade pulls these hot reload dependencies without \`xaml-hot-reload\`:
+check testing-leaks 1 "$heading
 notify"
 check no-feature 2 "cargo tree failed with status 101"
+check_error "cargo tree failed with status 101" "$work/missing/Cargo.toml" "${args[@]}"
+check_error "usage: scripts/check-normal-deps.sh <manifest> <package> <features> <crate>..." Cargo.toml artic
 
-scripts/check-normal-deps.sh "$work/missing/Cargo.toml" >/dev/null 2>&1
-status=$?
-if [ "$status" -ne 2 ]; then
-  echo "a missing workspace: expected exit 2, got exit $status"
-  failed=1
-fi
+args=(app '' artic-view-loader artic-xaml-lang notify)
+check caller-leaks 1 'The normal dependencies of `app` hold:
+artic-view-loader'
 
 exit "$failed"

@@ -1,0 +1,10 @@
+[package]
+name = "artic"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+xaml = ["dep:artic-view-loader"]
+
+[dependencies]
+artic-view-loader = { path = "../artic-view-loader", optional = true }

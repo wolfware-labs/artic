@@ -411,7 +411,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           scripts/test-check-normal-deps.sh
-          scripts/check-normal-deps.sh
+          scripts/check-normal-deps.sh Cargo.toml artic xaml-runtime,testing notify log
       # The facade built for release with `xaml-hot-reload` alone holds none of the service.
       - name: Hot reload compiled out of release builds
         if: ${{ !cancelled() }}
