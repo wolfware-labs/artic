@@ -89,6 +89,7 @@ const RESOLVES: &[&str] = &[
     "artic-xaml/tests/fixtures/valid/whitespace/non_breaking_space.xaml",
     "artic-xaml/tests/fixtures/valid/whitespace/trim_and_collapse.xaml",
     "artic-xaml-lang/tests/fixtures/border.xaml",
+    "artic-xaml-lang/tests/fixtures/dock_panel.xaml",
     "artic-xaml-lang/tests/fixtures/grid.xaml",
     "artic-xaml-lang/tests/fixtures/loader_values.xaml",
     "artic-xaml-lang/tests/fixtures/names.xaml",
