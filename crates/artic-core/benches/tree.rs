@@ -47,15 +47,20 @@ impl Object for Toggle {
     }
 }
 
+/// A node whose enabled flag starts true, with no parent yet.
+fn toggle(tree: &mut UiTree) -> NodeId {
+    tree.alloc(Box::new(Toggle {
+        enabled: Property::new(&ENABLED, true),
+    }))
+}
+
 /// A root and `count` nodes under it, in rows of ten, each row under the one before, so the tree
 /// is both wide and deep. Returns the root's flag and every node.
 fn build(tree: &mut UiTree, count: usize) -> (Property<bool>, Vec<NodeId>) {
     let enabled = Property::new(&ENABLED, true);
     let mut nodes = vec![tree.alloc(Box::new(Toggle { enabled }))];
     for index in 0..count {
-        let node = tree.alloc(Box::new(Toggle {
-            enabled: Property::new(&ENABLED, true),
-        }));
+        let node = toggle(tree);
         let parent = nodes[index / 10];
         tree.add_child(TreeKind::Logical, parent, node);
         nodes.push(node);
@@ -168,11 +173,7 @@ fn handle(c: &mut Criterion) {
 fn mixed(count: usize) -> (UiTree, NodeId) {
     let mut tree = UiTree::new();
     let (_, nodes) = build(&mut tree, count);
-    let mut part = || {
-        tree.alloc(Box::new(Toggle {
-            enabled: Property::new(&ENABLED, true),
-        }))
-    };
+    let mut part = || toggle(&mut tree);
     let parts = [part(), part(), part(), part()];
     tree.add_child(TreeKind::Visual, nodes[1], parts[0]);
     tree.add_child(TreeKind::Visual, nodes[count / 2], parts[1]);
@@ -284,35 +285,47 @@ fn link(c: &mut Criterion) {
 /// A tree with one toggle and no attached values.
 fn single() -> (UiTree, NodeId) {
     let mut tree = UiTree::new();
-    let (_, nodes) = build(&mut tree, 0);
-    (tree, nodes[0])
+    let node = toggle(&mut tree);
+    (tree, node)
 }
 
 /// A chain of `depth + 1` toggles, each the logical child of the one before it, root first.
 fn chain(tree: &mut UiTree, depth: usize) -> Vec<NodeId> {
-    let (_, mut nodes) = build(tree, 0);
+    let mut nodes = vec![toggle(tree)];
     for index in 0..depth {
-        let child = tree.alloc(Box::new(Toggle {
-            enabled: Property::new(&ENABLED, true),
-        }));
+        let child = toggle(tree);
         tree.add_child(TreeKind::Logical, nodes[index], child);
         nodes.push(child);
     }
     nodes
 }
 
-// Create the row property on a fresh node, leaving setup and drop outside the timing.
+/// Two toggles, the second holding a row so the attached store is allocated. Returns the first.
+fn with_row_store() -> (UiTree, NodeId) {
+    let (mut tree, first) = single();
+    let second = toggle(&mut tree);
+    tree.attached_property(second, &ROW).set(1);
+    (tree, first)
+}
+
+// Create the row property on a fresh node with the attached store already allocated.
 fn first_write(c: &mut Criterion) {
     let create = |(mut tree, node): (UiTree, NodeId)| {
         let row = tree.attached_property(node, &ROW);
         (tree, row)
     };
-    let (tree, node) = single();
-    assert!(tree.property(node, ROW.key()).is_none());
+    let (tree, node) = with_row_store();
+    assert!(
+        tree.property(node, ROW.key()).is_none(),
+        "the first node already holds a row"
+    );
     let (tree, _) = create((tree, node));
-    assert!(tree.property(node, ROW.key()).is_some());
+    assert!(
+        tree.property(node, ROW.key()).is_some(),
+        "the first write left the node without a row"
+    );
     c.bench_function("attached/first_write", |b| {
-        b.iter_batched(single, create, BatchSize::SmallInput);
+        b.iter_batched(with_row_store, create, BatchSize::SmallInput);
     });
 }
 
@@ -352,7 +365,12 @@ fn read_inherited(c: &mut Criterion) {
         tree.attached_property(nodes[0], &SIZE).set(20);
         assert_eq!(tree.attached(leaf, &SIZE), 20);
         assert_ne!(SIZE.default_value(), 20);
-        assert!(tree.property(leaf, SIZE.key()).is_none());
+        assert!(
+            nodes[1..]
+                .iter()
+                .all(|node| tree.property(*node, SIZE.key()).is_none()),
+            "a node below the root holds the size"
+        );
         assert_eq!(
             std::iter::successors(Some(leaf), |n| tree.parent(TreeKind::Logical, *n)).count(),
             depth + 1
@@ -375,7 +393,8 @@ fn read_default(c: &mut Criterion) {
         assert!(
             nodes
                 .iter()
-                .all(|node| tree.property(*node, key.key()).is_none())
+                .all(|node| tree.property(*node, key.key()).is_none()),
+            "a node holds the value for the {name} default"
         );
         group.bench_function(name, |b| {
             b.iter(|| black_box(tree.attached(black_box(leaf), key)));
