@@ -114,6 +114,21 @@ impl Headless {
         )
     }
 
+    /// Lays out `root`'s subtree as [`run`](Headless::run) does, with a new layout manager, so
+    /// nothing comes from an earlier run.
+    pub fn run_fresh(&mut self, root: NodeId, available: Size, scale: f32) -> LayoutStats {
+        self.manager = LayoutManager::default();
+        self.run(root, available, scale)
+    }
+
+    /// Marks each of `nodes` to be measured again in the next run, as
+    /// [`LayoutManager::invalidate_measure`] does for one node.
+    pub fn invalidate_measure(&mut self, nodes: impl IntoIterator<Item = NodeId>) {
+        for node in nodes {
+            LayoutManager::invalidate_measure(&mut self.tree, node);
+        }
+    }
+
     /// The label `node` was added with, or its id for a node made through [`tree`](Headless::tree).
     #[must_use]
     pub fn label(&self, node: NodeId) -> String {
