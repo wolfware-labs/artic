@@ -8,7 +8,7 @@ The runtime loader (spec §5, hot reload and `xaml-runtime`) reads XAML text and
 
 - **D9:** the spec's original `Value::Parsed(TypeId, Box<dyn Any>)` is rejected. No value travels through the loader with its type erased.
 - **D1:** no string-path reflection for bindings. This design doesn't touch bindings; `{Binding}` follows the markup extension contract below and is designed in #96.
-- **§3 rule 2:** text converts through the value type's `FromStr` (or `TryFrom`), never a custom converter API.
+- **§3 rule 2:** `Written::from_text` uses the value type's `FromStr` by default. For `bool` it accepts `true` and `false` in any ASCII letter case. There is no separate converter API.
 - **Inputs:** the loader walks the infoset from spec §4 (`XamlNode`, `Member`, `MemberKey`, `Span`). #23 implements those names; this design is written against the spec.
 - **Outputs:** writes go to #13's `Property<T>::set_at(Precedence, T)` and `clear`. No new level type.
 
