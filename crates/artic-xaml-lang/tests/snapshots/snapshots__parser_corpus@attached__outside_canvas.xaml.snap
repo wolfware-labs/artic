@@ -1,0 +1,8 @@
+---
+source: crates/artic-xaml-lang/tests/snapshots.rs
+expression: output
+input_file: crates/artic-xaml/tests/fixtures/valid/attached/outside_canvas.xaml
+---
+valid/attached/outside_canvas.xaml:2:11: error: `Canvas.Left` can only be set on a child of a `Canvas`
+2 |   <Border Canvas.Left="20"/>
+  |           ^^^^^^^^^^^ not inside one
