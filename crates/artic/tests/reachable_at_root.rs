@@ -26,7 +26,7 @@ reachable!(
     artic_controls::{
         Bold, Border, Canvas, ColumnDefinition, ColumnDefinitions, Dock, DockPanel, Grid, Italic,
         PanelMethods, RowDefinition, RowDefinitions, Run, StackPanel, TextBlock, TextElement,
-        TextFormatMethods, UserControl,
+        TextFormatMethods, UserControl, WrapPanel,
     },
     artic_element::{
         AppearanceMethods, Application, Chrome, Classes, Cursor, Desktop, IdentityMethods, InteractionMethods,
