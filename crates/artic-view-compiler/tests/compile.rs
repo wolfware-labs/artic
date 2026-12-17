@@ -206,6 +206,32 @@ fn diagnostics_are_sorted_across_stages() {
     );
 }
 
+// The compiler reports all 150 unknown properties in source order, with no summary.
+#[test]
+fn the_compiler_reports_every_problem_in_source_order() {
+    let errors = compile(
+        |file| {
+            let members = (1..=150)
+                .rev()
+                .map(|i| property(file, &format!("Unknown{i}"), 2 * i, "1"))
+                .collect();
+            Document {
+                root: element(file, &PANEL, 0, members),
+            }
+        },
+        |_| {},
+    )
+    .expect_err("unknown properties");
+
+    assert_eq!(errors.len(), 150);
+    for (i, error) in (1..=150).zip(errors) {
+        assert_eq!(
+            error,
+            at(&format!("`Panel` has no property `Unknown{i}`"), 2 * i)
+        );
+    }
+}
+
 // A crate path that isn't a Rust path is reported, pointing at the paths that were set.
 #[test]
 fn unparseable_path_names_crate_paths() {
