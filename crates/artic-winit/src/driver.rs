@@ -107,13 +107,14 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
             app,
             surfaces,
             opened,
+            start,
             suspended,
             exiting,
             accessibility_waker,
             ..
         } = self;
         let mut cx = Context {
-            start: self.start,
+            start: *start,
             event_loop,
             surfaces,
             opened,
