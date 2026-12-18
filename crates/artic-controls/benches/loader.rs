@@ -25,6 +25,8 @@
 // built, sorted, and whose nodes are all freed again, and a file the language reads no document
 // from, whose two errors keep the language's order. Each run loads into a tree of its own.
 //
+// `build_into/later_copy_refused` frees two fresh copies when the third refuses a value.
+//
 // Compare against main as the core benches do:
 //
 //   cargo bench -p artic-controls --bench loader -- --save-baseline main
@@ -32,11 +34,14 @@
 //
 // Each bench checks once, before it's timed, that both ways write the value they say they do.
 
-use artic_controls::{Border, ColumnDefinitions, Grid, StackPanel, TextBlock, TextElement};
+use artic_controls::{
+    Border, ColumnDefinitions, Grid, StackPanel, TextBlock, TextElement, UserControl,
+};
 use artic_core::Written;
 use artic_core::property::{Precedence, Property};
 use artic_core::tree::{NodeId, UiTree};
 use artic_diagnostics::{SourceId, SourceMap};
+use artic_element::Child;
 use artic_layout::HorizontalAlignment;
 use artic_layout::geometry::Thickness;
 use artic_macros::UiType;
@@ -47,9 +52,10 @@ use artic_render::{Brush, Color, GradientStop, LinearGradientBrush, SolidColorBr
 use artic_view::document::Document;
 use artic_view::document::Member;
 use artic_view::testing::{
-    Built, Unreadable, attached, children, content, element, name, property, text,
+    Built, Ticket, Unreadable, at, attached, children, code_type, content, element, name, property,
+    reported, text,
 };
-use artic_view_loader::load;
+use artic_view_loader::{Checked, check, load};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 
@@ -821,6 +827,89 @@ fn load_view(c: &mut Criterion) {
     group.finish();
 }
 
+/// A child whose property spends one ticket each time the loader sets it.
+#[derive(Debug, UiType)]
+struct Admission {
+    #[ui]
+    ticket: Property<Ticket>,
+}
+
+/// The view has no named fields.
+mod form_view {
+    use artic_core::tree::{NodeId, UiTree};
+    use artic_registry::ViewError;
+
+    /// The empty set of named nodes.
+    #[derive(Debug, Clone, Copy)]
+    pub struct View;
+
+    impl View {
+        /// Builds a view that needs no lookups.
+        pub fn from_nodes(
+            _tree: &UiTree,
+            _lookup: &dyn Fn(&str) -> Option<NodeId>,
+        ) -> Result<Self, Vec<ViewError>> {
+            Ok(Self)
+        }
+    }
+}
+
+/// The code type of a form holding one admission.
+#[derive(Debug, UiType)]
+#[ui(view = form_view)]
+struct Form {
+    #[ui(required)]
+    ui: form_view::View,
+    #[ui(content)]
+    child: Child,
+}
+
+/// Building three copies with two tickets frees the first two copies on the third refusal.
+fn later_copy_refused(c: &mut Criterion) {
+    let mut sources = SourceMap::new();
+    let file = sources.add("form.view", "");
+    let registry = Registry::from_types(&[Form::TYPE_INFO]).expect("one code type");
+    let form = Built(|file| {
+        let admission = element(
+            file,
+            Admission::TYPE_INFO,
+            10,
+            vec![property(file, "Ticket", 11, "one")],
+        );
+        Document {
+            root: element(
+                file,
+                UserControl::TYPE_INFO,
+                0,
+                vec![
+                    code_type(file, Form::TYPE_INFO.rust_path, 1),
+                    children(file, 5, vec![admission]),
+                ],
+            ),
+        }
+    });
+    let mut tree = UiTree::new();
+    let targets = [(); 3].map(|_| tree.alloc(Box::new(Form::new(form_view::View))));
+    let prepare = || check(&sources, file, &form, &registry, usize::MAX);
+    let build = |tree: &mut UiTree, checked: Checked<'_>| {
+        Ticket::reset(2);
+        checked.build_into(tree, &targets, Form::TYPE_INFO)
+    };
+    let nodes = tree.len();
+    let errors = build(&mut tree, prepare()).expect_err("the third copy has no ticket");
+    assert_eq!(reported(&errors), [at("no tickets left", 12)]);
+    assert_eq!(tree.len(), nodes);
+
+    c.bench_function("build_into/later_copy_refused", |b| {
+        b.iter_batched(
+            prepare,
+            |checked| build(&mut tree, checked),
+            BatchSize::SmallInput,
+        );
+    });
+    Ticket::reset(usize::MAX);
+}
+
 criterion_group!(
     benches,
     own_property,
@@ -836,6 +925,7 @@ criterion_group!(
     refused_object,
     attached_property,
     attached_property_clear,
-    load_view
+    load_view,
+    later_copy_refused
 );
 criterion_main!(benches);
