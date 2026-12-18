@@ -434,6 +434,7 @@ dependencies = [
  "artic-macros",
  "artic-registry",
  "artic-render",
+ "criterion",
  "pretty_assertions",
  "raw-window-handle",
  "static_assertions",
