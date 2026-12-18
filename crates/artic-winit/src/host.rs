@@ -32,6 +32,9 @@ use winit::window::{Window, WindowId};
 ///
 /// The host reports mouse, wheel, keyboard and text events through
 /// [`HostEvent`](artic_platform::HostEvent). It ignores touch contacts on every platform (#151).
+/// winit clears the modifiers when a window loses focus, so a pointer over an unfocused
+/// window reports none.
+///
 /// winit 0.30 has no separate pen event.
 ///
 /// - Windows reports pen input as touch, so the host ignores it.

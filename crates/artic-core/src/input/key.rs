@@ -142,8 +142,10 @@ pub struct Key {
     pub state: KeyState,
     /// Whether the host repeated a held key.
     pub repeat: bool,
-    /// The modifiers most recently reported for this surface. Whether a modifier's own press
-    /// includes it depends on the order in which the platform reports changes.
+    /// The modifiers most recently reported for this surface.
+    /// A host reports none while its surface lacks keyboard focus.
+    /// Whether a modifier's own press includes it depends on the order in which the platform
+    /// reports changes.
     pub modifiers: Modifiers,
 }
 

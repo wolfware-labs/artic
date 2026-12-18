@@ -124,6 +124,7 @@ pub struct Pointer {
     /// Pen tilt, when available.
     pub tilt: Option<Tilt>,
     /// The modifiers held during this event.
+    /// A host reports none while its surface lacks keyboard focus.
     pub modifiers: Modifiers,
 }
 
@@ -154,6 +155,7 @@ pub struct PointerWheel {
     /// Where the pointer was when the user scrolled.
     pub position: PhysicalPoint,
     /// The modifiers held during this event.
+    /// A host reports none while its surface lacks keyboard focus.
     pub modifiers: Modifiers,
 }
 
