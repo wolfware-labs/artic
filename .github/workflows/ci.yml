@@ -406,12 +406,16 @@ jobs:
         run: |
           scripts/test-check-cargo-locked.sh
           scripts/check-cargo-locked.sh
-      # An app built without `xaml-hot-reload` gets none of hot reload's dependencies.
-      - name: Hot reload dependencies only with their feature
+      # The facade needs no watcher without hot reload. An app with only `xaml` needs no loader.
+      # Check the caller's list whenever a loader crate is added or renamed.
+      - name: Check normal dependencies of the facade and the xaml caller
         if: ${{ !cancelled() }}
         run: |
-          scripts/test-check-hot-reload-deps.sh
-          scripts/check-hot-reload-deps.sh
+          scripts/test-check-normal-deps.sh
+          failed=0
+          scripts/check-normal-deps.sh Cargo.toml artic xaml-runtime,testing notify log || failed=1
+          scripts/check-normal-deps.sh Cargo.toml artic-xaml-hot-reload-caller '' artic-view-loader artic-xaml-lang notify || failed=1
+          exit "$failed"
       # The facade built for release with `xaml-hot-reload` alone holds none of the service.
       - name: Hot reload compiled out of release builds
         if: ${{ !cancelled() }}
@@ -440,6 +444,16 @@ jobs:
             cargo clippy --locked -p artic --features "$feature" -- -D warnings || failed=1
           done
           exit "$failed"
+      # The fixture app turns on the loader in workspace runs. Build this caller alone to check
+      # that an app with only `xaml` can import and call `hot_reload!`.
+      - name: Clippy, an app with only xaml
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked -p artic-xaml-hot-reload-caller --all-targets -- -D warnings
+      # In a debug build an app can enable hot reload without `testing`. The fixture app turns
+      # both on, so its build cannot check this combination.
+      - name: Clippy, the caller with hot reload on in debug
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked -p artic-xaml-hot-reload-caller --all-targets --features hot-reload -- -D warnings
       # The fixture app without its default `hot-reload` feature builds the facade without
       # `xaml-hot-reload`, as an app does by default, so `hot_reload!` drops its callback there, and
       # what only the callback uses warns. The workspace run above lints it with the feature on.
