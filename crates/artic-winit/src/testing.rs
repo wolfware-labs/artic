@@ -24,13 +24,7 @@ use winit::raw_window_handle::{
 };
 
 /// Keyboard events for tests and benchmarks on targets with the modifier supplement.
-#[cfg(any(
-    target_os = "windows",
-    all(
-        unix,
-        not(any(target_os = "ios", target_os = "android", target_os = "emscripten"))
-    )
-))]
+#[cfg(modifier_supplement)]
 pub mod keyboard {
     use winit::keyboard::Key;
     use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;

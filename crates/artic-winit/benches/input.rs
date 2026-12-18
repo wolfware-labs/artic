@@ -188,13 +188,7 @@ fn keyboard(c: &mut Criterion) {
         group.bench_function(name, |b| b.iter(press));
     }
 
-    #[cfg(any(
-        target_os = "windows",
-        all(
-            unix,
-            not(any(target_os = "ios", target_os = "android", target_os = "emscripten"))
-        )
-    ))]
+    #[cfg(modifier_supplement)]
     {
         use artic_winit::testing::keyboard::FakeKey;
 

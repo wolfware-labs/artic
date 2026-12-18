@@ -22,6 +22,9 @@ thiserror.workspace = true
 # which is unmaintained (RUSTSEC-2026-0192).
 winit = { workspace = true, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita-notitle"] }
 
+[build-dependencies]
+cfg_aliases.workspace = true
+
 [dev-dependencies]
 artic-core = { workspace = true, features = ["testing"] }
 artic-winit = { workspace = true, features = ["testing"] }

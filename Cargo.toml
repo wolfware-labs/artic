@@ -78,6 +78,7 @@ accesskit = "0.25.2"
 accesskit_consumer = "0.39.2"
 # The winit adapter for the OS accessibility APIs; 0.34 is the line built on accesskit 0.25.
 accesskit_winit = "0.34.2"
+cfg_aliases = "0.2.2"
 # Only the benches use it; without plots or rayon, the terminal report and saved baselines
 # are all a before and after comparison needs.
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }

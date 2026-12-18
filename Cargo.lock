@@ -554,6 +554,7 @@ dependencies = [
  "artic-platform",
  "artic-render",
  "artic-winit",
+ "cfg_aliases",
  "criterion",
  "pretty_assertions",
  "thiserror 2.0.21",

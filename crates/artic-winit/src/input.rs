@@ -109,17 +109,7 @@ impl Input {
                     ..
                 } = event;
                 let text = text.as_deref();
-                #[cfg(any(
-                    target_os = "windows",
-                    all(
-                        unix,
-                        not(any(
-                            target_os = "ios",
-                            target_os = "android",
-                            target_os = "emscripten"
-                        ))
-                    )
-                ))]
+                #[cfg(modifier_supplement)]
                 let text = key_text(text, event);
                 return self.key(
                     surface,
@@ -196,13 +186,7 @@ impl Input {
 }
 
 /// The text of a key with Control applied, when the key produces text.
-#[cfg(any(
-    target_os = "windows",
-    all(
-        unix,
-        not(any(target_os = "ios", target_os = "android", target_os = "emscripten"))
-    )
-))]
+#[cfg(modifier_supplement)]
 pub(crate) fn key_text<'a>(
     text: Option<&'a str>,
     event: &'a impl winit::platform::modifier_supplement::KeyEventExtModifierSupplement,
@@ -497,13 +481,7 @@ mod tests {
         }
     }
 
-    #[cfg(any(
-        target_os = "windows",
-        all(
-            unix,
-            not(any(target_os = "ios", target_os = "android", target_os = "emscripten"))
-        )
-    ))]
+    #[cfg(modifier_supplement)]
     mod modified_text {
         use super::*;
         use crate::testing::keyboard::FakeKey;
