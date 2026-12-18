@@ -74,7 +74,8 @@ pub(crate) struct Driver<A, W: Window> {
     waker: Option<Waker>,
     /// A clone of it, which each window's accessibility handlers wake the loop with.
     accessibility_waker: Waker,
-    start: Instant,
+    /// The time source of every frame's `time` and of `HostContext::clock`.
+    clock: Clock,
     suspended: bool,
     exiting: bool,
     reporting: bool,
@@ -89,7 +90,10 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
             opened: Vec::new(),
             accessibility_waker: waker.clone(),
             waker: Some(waker),
-            start: Instant::now(),
+            clock: {
+                let start = Instant::now();
+                Clock::new(move || start.elapsed())
+            },
             suspended: false,
             exiting: false,
             reporting: false,
@@ -107,14 +111,14 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
             app,
             surfaces,
             opened,
-            start,
+            clock,
             suspended,
             exiting,
             accessibility_waker,
             ..
         } = self;
         let mut cx = Context {
-            start: *start,
+            clock,
             event_loop,
             surfaces,
             opened,
@@ -272,7 +276,7 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
                 if self.surfaces.window(surface).is_none() {
                     return;
                 }
-                let time = self.start.elapsed();
+                let time = self.clock.now();
                 self.call(event_loop, |app, cx| {
                     app.frame(cx, surface, Target::Handles(window.handles()), time)
                 });
@@ -320,7 +324,7 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
 
 /// What a handler call can ask of the host.
 struct Context<'a, L: Loop> {
-    start: Instant,
+    clock: &'a Clock,
     event_loop: &'a L,
     surfaces: &'a mut Surfaces<<L::Window as Window>::Id, Rc<L::Window>>,
     opened: &'a mut Vec<SurfaceId>,
@@ -345,8 +349,7 @@ impl<L: Loop> HostContext for Context<'_, L> {
     }
 
     fn clock(&self) -> Clock {
-        let start = self.start;
-        Clock::new(move || start.elapsed())
+        self.clock.clone()
     }
 
     fn windows(&mut self) -> Option<&mut dyn Windows> {
@@ -754,19 +757,19 @@ mod tests {
         assert!(readings[0] <= readings[1]);
     }
 
-    // A frame's time and a clock read in that frame count from the driver's start.
+    // A frame's time and each clock the context hands out read the driver's one clock.
     #[test]
-    fn a_frame_time_and_the_clock_share_the_driver_epoch() {
-        let reading = Rc::new(Cell::new(None));
-        let observed = Rc::clone(&reading);
+    fn a_frame_time_and_every_clock_read_the_driver_clock() {
+        let readings = Rc::new(RefCell::new(Vec::new()));
+        let observed = Rc::clone(&readings);
         let mut fixture = running(1, move |line, cx| {
             if line == "frame 1" {
-                observed.set(Some(cx.clock().now()));
+                let mut readings = observed.borrow_mut();
+                readings.push(cx.clock().now());
+                readings.push(cx.clock().now());
             }
         });
-        fixture.driver.start = Instant::now()
-            .checked_sub(Duration::from_secs(60))
-            .expect("an instant one minute ago is representable");
+        fixture.driver.clock = Clock::new(|| Duration::from_secs(60));
         fixture
             .driver
             .handle(&fixture.event_loop, 1, &WindowEvent::RedrawRequested);
@@ -775,9 +778,8 @@ mod tests {
             .app
             .frame_time
             .expect("the window drew a frame");
-        let reading = reading.get().expect("the app read the clock in its frame");
-        assert!(time >= Duration::from_secs(60));
-        assert!(time <= reading);
+        assert_eq!(time, Duration::from_secs(60));
+        assert_eq!(*readings.borrow(), [Duration::from_secs(60); 2]);
     }
 
     // The first resume starts the app, and its first window reports its facts after `started`
