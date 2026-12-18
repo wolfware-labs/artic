@@ -780,6 +780,24 @@ mod tests {
         );
     }
 
+    // A leave before the first position cancels the pending enter.
+    #[test]
+    fn a_move_after_enter_and_leave_has_no_enter() {
+        let mut input = Input::default();
+        let device_id = DeviceId::dummy();
+        let enter = WindowEvent::CursorEntered { device_id };
+        let leave = WindowEvent::CursorLeft { device_id };
+        assert_eq!(input.translate(SURFACE, &enter), [None, None]);
+        assert_eq!(input.translate(SURFACE, &leave), [None, None]);
+        assert_eq!(
+            input.translate(SURFACE, &moved(10.0, 20.0)),
+            [
+                pointer(HERE, PointerPhase::Move, PointerButtons::default()),
+                None
+            ]
+        );
+    }
+
     // A leave reports the old position once, and a drag outside waits for an explicit reentry.
     #[test]
     fn leaving_reports_the_last_position() {
