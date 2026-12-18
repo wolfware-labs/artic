@@ -571,6 +571,8 @@ mod tests {
     /// Records each call as a line, then runs `react` with the line and the context.
     struct Script<R> {
         log: Log,
+        /// The `time` of the last frame.
+        frame_time: Option<Duration>,
         react: R,
     }
 
@@ -642,8 +644,9 @@ mod tests {
             cx: &mut dyn HostContext,
             surface: SurfaceId,
             _target: Target<'_>,
-            _time: Duration,
+            time: Duration,
         ) {
+            self.frame_time = Some(time);
             self.record(cx, format!("frame {}", surface.get()));
         }
     }
@@ -655,6 +658,7 @@ mod tests {
         let log = Log::default();
         let app = Script {
             log: Rc::clone(&log),
+            frame_time: None,
             react,
         };
         (Driver::new(app, Waker::new(|| {})), log)
@@ -750,18 +754,30 @@ mod tests {
         assert!(readings[0] <= readings[1]);
     }
 
-    // The host's clock measures elapsed time from the driver's start.
+    // A frame's time and a clock read in that frame count from the driver's start.
     #[test]
-    fn clock_uses_the_frame_epoch() {
-        let (mut driver, _) = driver(|_, _| {});
-        driver.start = Instant::now()
+    fn a_frame_time_and_the_clock_share_the_driver_epoch() {
+        let reading = Rc::new(Cell::new(None));
+        let observed = Rc::clone(&reading);
+        let mut fixture = running(1, move |line, cx| {
+            if line == "frame 1" {
+                observed.set(Some(cx.clock().now()));
+            }
+        });
+        fixture.driver.start = Instant::now()
             .checked_sub(Duration::from_secs(60))
             .expect("an instant one minute ago is representable");
-        let mut clock = None;
-        driver.call(&FakeLoop::default(), |_, cx| clock = Some(cx.clock()));
-        let reading = clock.expect("winit supplies a clock").now();
-        assert!(reading >= Duration::from_secs(60));
-        assert!(reading <= driver.start.elapsed());
+        fixture
+            .driver
+            .handle(&fixture.event_loop, 1, &WindowEvent::RedrawRequested);
+        let time = fixture
+            .driver
+            .app
+            .frame_time
+            .expect("the window drew a frame");
+        let reading = reading.get().expect("the app read the clock in its frame");
+        assert!(time >= Duration::from_secs(60));
+        assert!(time <= reading);
     }
 
     // The first resume starts the app, and its first window reports its facts after `started`
