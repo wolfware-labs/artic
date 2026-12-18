@@ -47,6 +47,7 @@ check_error "$usage" Cargo.toml artic xaml-runtime,testing
 check_error "$usage" Cargo.toml artic xaml-runtime,testing ''
 check_error "$usage" Cargo.toml artic xaml-runtime,testing notify ''
 check_error "$usage" Cargo.toml artic xaml-runtime,testing "" notify
+check_error "$usage" Cargo.toml artic xaml-runtime,testing notify "" log
 
 args=(app '' artic-view-loader artic-xaml-lang notify)
 check caller-leaks 1 'The normal dependencies of `app` hold:
