@@ -30,9 +30,48 @@ pub struct KeyParts<'a> {
     pub synthetic: bool,
 }
 
+/// The columns of the text rule table in `docs/design/host.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Platform {
+    /// The Windows column, where Control and Alt together can mean AltGr.
+    Windows,
+    /// The macOS column, where Option can type text.
+    Mac,
+    /// The Unix column, where AltGr leaves the Alt flag clear.
+    Unix,
+}
+
+impl Platform {
+    /// The text rule column in `docs/design/host.md` for the build target.
+    const CURRENT: Platform = if cfg!(target_os = "windows") {
+        Self::Windows
+    } else if cfg!(target_os = "macos") {
+        Self::Mac
+    } else {
+        Self::Unix
+    };
+
+    /// Whether the held modifiers allow text under the table in `docs/design/host.md`.
+    fn types_text(self, modifiers: Modifiers) -> bool {
+        if modifiers.meta {
+            return false;
+        }
+        match (self, modifiers.control, modifiers.alt) {
+            (_, false, false) => true,
+            (_, true, false) => false,
+            (Self::Windows, true, true) => true,
+            (_, true, true) => false,
+            (Self::Mac, false, true) => true,
+            (_, false, true) => false,
+        }
+    }
+}
+
 /// The state needed to place a window's next input event.
 #[derive(Debug)]
 pub struct Input {
+    /// The column to use in the text rule table in `docs/design/host.md`.
+    platform: Platform,
     modifiers: Modifiers,
     buttons: PointerButtons,
     position: Option<PhysicalPoint>,
@@ -42,6 +81,7 @@ pub struct Input {
 impl Default for Input {
     fn default() -> Self {
         Self {
+            platform: Platform::CURRENT,
             modifiers: Modifiers::default(),
             buttons: PointerButtons::default(),
             position: None,
@@ -51,6 +91,15 @@ impl Default for Input {
 }
 
 impl Input {
+    /// Starts a window with a given text rule column from `docs/design/host.md`.
+    #[cfg(test)]
+    fn on(platform: Platform) -> Self {
+        Self {
+            platform,
+            ..Self::default()
+        }
+    }
+
     /// The events to deliver in order, including an enter before a move or text after a key.
     pub fn translate(&mut self, surface: SurfaceId, event: &WindowEvent) -> [Option<HostEvent>; 2] {
         match event {
@@ -184,6 +233,7 @@ impl Input {
         };
         let text = text
             .filter(|text| pressed && !text.is_empty() && !text.chars().any(char::is_control))
+            .filter(|_| self.platform.types_text(self.modifiers))
             .map(|text| HostEvent::TextInput {
                 surface,
                 text: TextInput {
@@ -522,49 +572,171 @@ mod tests {
             assert_eq!(modified_text(&FakeKey), Some("\u{1}"));
         }
 
-        // Control+A produces the key but its control character cannot be inserted.
-        #[test]
-        fn control_a_reports_only_the_key() {
-            let mut input = Input::default();
-            input.translate(
-                SURFACE,
-                &WindowEvent::ModifiersChanged(ModifiersState::CONTROL.into()),
-            );
+        /// Checks the key and any text that follows it after the modifier change.
+        fn chord(
+            platform: Platform,
+            held: ModifiersState,
+            code: (KeyCode, Code),
+            text: &str,
+            modified: &str,
+            expected: Option<&str>,
+        ) {
+            let mut input = Input::on(platform);
+            let change = WindowEvent::ModifiersChanged(held.into());
+            assert_eq!(input.translate(SURFACE, &change), [None, None]);
             let key = KeyParts {
-                logical: &WinitKey::Character("a".into()),
-                physical: PhysicalKey::Code(KeyCode::KeyA),
+                logical: &WinitKey::Character(text.into()),
+                physical: PhysicalKey::Code(code.0),
                 state: ElementState::Pressed,
                 repeat: false,
-                text: Some("a"),
-                modified: Some("\u{1}"),
+                text: Some(text),
+                modified: Some(modified),
                 synthetic: false,
             };
             let modifiers = Modifiers {
-                control: true,
-                ..Modifiers::default()
+                shift: held.contains(ModifiersState::SHIFT),
+                control: held.contains(ModifiersState::CONTROL),
+                alt: held.contains(ModifiersState::ALT),
+                meta: held.contains(ModifiersState::SUPER),
             };
             assert_eq!(
                 input.key(SURFACE, key),
-                [expected_key(KeyState::Down, false, modifiers), None]
+                [
+                    Some(HostEvent::Key {
+                        surface: SURFACE,
+                        key: Key {
+                            logical: KeyValue::Character(text.into()),
+                            physical: code.1,
+                            state: KeyState::Down,
+                            repeat: false,
+                            modifiers,
+                        },
+                    }),
+                    expected.and_then(typed),
+                ],
+                "{platform:?}, {held:?}"
             );
         }
 
-        // AltGr+Q can type an at sign even when the host reports Control and Alt.
+        /// The A key on the test layout.
+        const A: (KeyCode, Code) = (KeyCode::KeyA, Code::KeyA);
+        /// The Q key on the test layout.
+        const Q: (KeyCode, Code) = (KeyCode::KeyQ, Code::KeyQ);
+
+        // Control+1 is a shortcut even when the digit remains printable.
         #[test]
-        fn altgr_q_reports_text() {
-            let mut input = Input::default();
-            let state = ModifiersState::CONTROL | ModifiersState::ALT;
-            input.translate(SURFACE, &WindowEvent::ModifiersChanged(state.into()));
-            let key = KeyParts {
-                logical: &WinitKey::Character("@".into()),
-                physical: PhysicalKey::Code(KeyCode::KeyQ),
-                state: ElementState::Pressed,
-                repeat: false,
-                text: Some("q"),
-                modified: Some("@"),
-                synthetic: false,
-            };
-            assert_eq!(input.key(SURFACE, key)[1], typed("@"));
+        fn control_1_reports_only_the_key() {
+            chord(
+                Platform::Unix,
+                ModifiersState::CONTROL,
+                (KeyCode::Digit1, Code::Digit1),
+                "1",
+                "1",
+                None,
+            );
+        }
+
+        // Control+= can leave a printable equals sign on Windows.
+        #[test]
+        fn control_equals_reports_only_the_key() {
+            chord(
+                Platform::Windows,
+                ModifiersState::CONTROL,
+                (KeyCode::Equal, Code::Equal),
+                "=",
+                "=",
+                None,
+            );
+        }
+
+        // Control+A produces the key but its control character cannot be inserted.
+        #[test]
+        fn control_a_reports_only_the_key() {
+            for platform in [Platform::Unix, Platform::Mac] {
+                chord(platform, ModifiersState::CONTROL, A, "a", "\u{1}", None);
+            }
+        }
+
+        // Command+A is a shortcut on macOS.
+        #[test]
+        fn command_a_reports_only_the_key() {
+            chord(Platform::Mac, ModifiersState::SUPER, A, "a", "a", None);
+        }
+
+        // Super+A is a shortcut on Unix.
+        #[test]
+        fn super_a_reports_only_the_key() {
+            chord(Platform::Unix, ModifiersState::SUPER, A, "a", "a", None);
+        }
+
+        // Alt+A is a shortcut on Windows and Unix.
+        #[test]
+        fn alt_a_reports_only_the_key() {
+            for platform in [Platform::Windows, Platform::Unix] {
+                chord(platform, ModifiersState::ALT, A, "a", "a", None);
+            }
+        }
+
+        // Windows reports AltGr as Control and Alt together.
+        #[test]
+        fn altgr_q_types_on_windows() {
+            let held = ModifiersState::CONTROL | ModifiersState::ALT;
+            chord(Platform::Windows, held, Q, "@", "@", Some("@"));
+        }
+
+        // Windows AltGr selects the modified character when it differs from the ordinary key.
+        #[test]
+        fn altgr_q_uses_modified_text_on_windows() {
+            let held = ModifiersState::CONTROL | ModifiersState::ALT;
+            chord(Platform::Windows, held, Q, "q", "@", Some("@"));
+        }
+
+        // Linux reports the AltGr character without the Alt flag.
+        #[test]
+        fn altgr_q_types_on_linux() {
+            chord(
+                Platform::Unix,
+                ModifiersState::empty(),
+                Q,
+                "@",
+                "@",
+                Some("@"),
+            );
+        }
+
+        // Only Windows treats Control and Alt together as AltGr.
+        #[test]
+        fn control_alt_a_reports_only_the_key() {
+            let held = ModifiersState::CONTROL | ModifiersState::ALT;
+            for platform in [Platform::Mac, Platform::Unix] {
+                chord(platform, held, A, "a", "a", None);
+            }
+        }
+
+        // Option+E types the accent when macOS provides it.
+        #[test]
+        fn option_e_types_on_mac() {
+            chord(
+                Platform::Mac,
+                ModifiersState::ALT,
+                (KeyCode::KeyE, Code::KeyE),
+                "´",
+                "´",
+                Some("´"),
+            );
+        }
+
+        // The default input follows the host's text rule.
+        #[test]
+        fn default_input_uses_this_platform() {
+            assert_eq!(Input::default().platform, Platform::CURRENT);
+        }
+
+        // Linux follows the Unix column.
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn linux_uses_the_unix_text_rule() {
+            assert_eq!(Platform::CURRENT, Platform::Unix);
         }
 
         // A non-text key stays silent even if the native event carries characters.

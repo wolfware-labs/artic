@@ -111,7 +111,7 @@ A driver, generic over the event loop and window types, maps winit's `WindowId` 
 | `WindowEvent::CursorLeft` | clears the last position and any pending enter | `event(Pointer)` with `Leave` at the last position, if known |
 | `WindowEvent::MouseInput` | updates the held buttons | `event(Pointer)` with `Down(button)` or `Up(button)` at the last position, if known |
 | `WindowEvent::MouseWheel` | keeps lines or physical pixels and reverses both signs so positive y scrolls down | `event(PointerWheel)` at the last position, if known |
-| `WindowEvent::KeyboardInput` | maps the logical key and physical code to W3C names, keeps state and repeat, and skips synthetic presses | `event(Key)`, then `event(TextInput)` for a press with nonempty text free of control characters |
+| `WindowEvent::KeyboardInput` | maps the logical key and physical code to W3C names, keeps state and repeat, and skips synthetic presses | `event(Key)`, then `event(TextInput)` for a press whose text passes the text rule below |
 | `WindowEvent::ModifiersChanged` | saves Shift, Control, Alt and Meta for pointer, wheel and key events | none |
 | `WindowEvent::CloseRequested` | | `event(CloseRequested { surface })` |
 | `WindowEvent::Destroyed` (the OS destroyed the window without a close request) | forgets the window | `surface_lost(…, Gone)` |
@@ -131,12 +131,25 @@ A driver, generic over the event loop and window types, maps winit's `WindowId` 
 
 `translate` handles surface changes, close requests, redraws, window moves and destruction. A scale change reads the new size through the callback `|| window.inner_size()` because `ScaleFactorChanged` carries a size writer. Only winit's loop can build that event, so the smoke example covers it.
 
-For other events, `Input::translate` uses the window's own modifiers, held buttons, cursor position and pending enter. A drag outside after `CursorLeft` produces moves without an enter until `CursorEntered`. The driver checks that the window still exists before it delivers a second event. Tests pass the public key fields to `Input::key` because a private field prevents them from constructing winit's `KeyEvent`.
+For other events, `Input::translate` uses the window's own modifiers, held buttons, cursor position and pending enter. A drag outside after `CursorLeft` produces moves without an enter until `CursorEntered`. The driver checks that the window still exists before it delivers a second event. Tests pass a `KeyParts` to `Input::key` because a private field prevents them from constructing winit's `KeyEvent`.
+
+**Text rule.** A press can produce text only if the key has text. On targets with winit's modifier supplement, the adapter reads that text with all modifiers applied. It drops empty text and text containing control characters. Shift never changes which row applies.
+
+| Row | Held (besides Shift) | Windows | macOS | Linux and other Unix |
+|---|---|---|---|---|
+| R1 | Meta, with anything else | no text | no text | no text |
+| R2 | Control without Alt | no text | no text | no text |
+| R3 | Control and Alt | text (Windows reports AltGr as Control+Alt) | no text | no text |
+| R4 | Alt without Control | no text | text (Option types) | no text |
+| R5 | none | text | text | text |
+
+Linux reports AltGr with Alt clear, so AltGr+Q uses R5. On Windows, Control+Alt produces no text when the layout supplies no modified character.
 
 ## 6. Testing
 
 - The `WindowId` → `SurfaceId` map gives distinct ids and maps each back; displays get stable ids, distinct monitors distinct ones, and a window on no monitor one of its own.
 - The driver, with a fake loop and windows and a handler that records its calls: each row of the table in §5, the reports a call makes after it returns, and the windows opened while the loop exits.
+- Chord tests cover Control+1, Control+=, Control+A, Command+A, Super+A, Alt+A, AltGr+Q, Control+Alt+A and Option+E.
 - Seven `normalize_*` tests cover mouse buttons, motion, both wheel units, modifiers, repeat and text. Layout checks scaling in `normalize_cursor_move_scaled`. The key tests cover the Super and Space renames and round-trip every supported name and code. The driver's `input_reaches_the_app` checks event order across two windows and closes one on enter. Run `cargo run -p artic-examples --example input` to print events from a real window.
 - `artic-platform`: `Waker` is `Clone + Send + Sync` and `wake()` runs the host's hook; a minimal fake host drives a recording `AppHandler`, showing a host can be written against the seam alone, as `TestHost` (#101) will be.
 - `cargo deny` bans `winit` everywhere but `artic-winit`, and no `winit` type appears in `artic-winit`'s public items outside the hidden `testing` module its benches use.
