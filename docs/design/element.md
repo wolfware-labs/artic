@@ -12,7 +12,9 @@ Every control has the same body: a size, a margin, an alignment, a visibility, a
 | `ElementImpl` | `artic-element` | The trait a control author implements: only what is special about the control |
 | `HasState<S>` | `artic-element` | Gives a control's state structs to the traits built on them |
 | `ElementType` | `artic-element` | How the pipeline finds a node's `&dyn Element` |
-| `HitTestCx`, `EventCx`, `RenderCx`, `AccessCx`, `HitTestResult`, `Handled` | `artic-element` | Placeholders M3 fills in, enough for the defaults |
+| `HitTestCx`, `HitTestResult` | `artic-element` | The context and answer for one element's hit test |
+| `ElementNodes`, `HitTarget`, `HitCache` | `artic-element` | The visual tree walk, its answer and the optional cache |
+| `EventCx`, `RenderCx`, `AccessCx`, `Handled` | `artic-element` | Contexts for input, drawing and accessibility, and whether an element handled an event |
 | `InputEvent` | `artic-core` | Placeholder input data, named to avoid `Event<A>`, the field type |
 | `Layout`, `Appearance`, `Interaction`, `Identity`, `Visibility`, `Cursor`, `Classes` | `artic-element` | The properties every control has, in four groups |
 | `#[element]`, `#[derive(UiProperties)]` | `artic-macros` | The element attribute and the group derive |
@@ -22,6 +24,7 @@ Every control has the same body: a size, a margin, an alignment, a visibility, a
 ```rust,ignore
 pub trait Element: Object + Layoutable {
     fn render(&self, cx: &mut RenderCx<'_>, scene: &mut SceneBuilder);
+    fn is_hit_test_visible(&self) -> bool { true }
     fn hit_test(&self, cx: &HitTestCx<'_>, point: Point) -> HitTestResult { cx.bounds_test(point) }
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent) -> Handled { Handled::No }
     fn accessibility(&self, cx: &AccessCx<'_>) -> accesskit::Node;
@@ -73,7 +76,8 @@ pub trait ElementImpl {
 | `measure` | `layout`: #41's `measure_with`, margin off, limits on. `Collapsed` never reaches it: the manager leaves the node out (`Layoutable::collapsed`) | `measure_override` |
 | `arrange` | `layout`: #41's `arrange_with`, margin, limits, alignment. `Collapsed` never reaches it | `arrange_override` with the content's size |
 | `render` | | `ElementImpl::render`; a hidden subtree is skipped by composition (section 7) |
-| `hit_test` | `appearance.visibility` not `Visible`, or `interaction.is_hit_test_visible` false: a miss. Otherwise the trait default, `cx.bounds_test(point)` | |
+| `is_hit_test_visible` | Reads `interaction.is_hit_test_visible` to decide whether to visit the subtree | |
+| `hit_test` | Calls `cx.bounds_test(point)` when `appearance.visibility` is `Visible` and `interaction.is_hit_test_visible` is true. Otherwise returns `HitTestResult::Miss` | |
 | `on_event` | `interaction.is_enabled` false (own AND ancestors'): `Handled::No`, the control isn't called | `ElementImpl::on_event` |
 | `accessibility` | builds the default node (section 7) | `ElementImpl::accessibility`, which adds to it |
 | `layers` | `appearance`: `Opacity` (as set), `RenderTransform`, `Visibility` and `ZIndex` as a `Layers` (section 7) | |
@@ -239,7 +243,15 @@ The transform `Element::layers` returns is the element's own: `RenderTransform` 
 
 `Classes` and `Name` decide which style selectors match (§8) and have no direct effect on layout or rendering. Like every property, each is a signal, and the style index (#107) learns of changes by depending on them and re-evaluates the selectors, so they need no `Affects` flag. A style that starts or stops matching changes properties such as `Width` or `Opacity`, and those changes carry their own invalidation.
 
-Hit testing follows the same rule: `#[element]`'s `hit_test` misses when the element isn't `Visible` or its `IsHitTestVisible` is false, and the hit-test walk (#74) doesn't descend into such a node. `IsHitTestVisible` is the drawn-but-click-through case that `Visibility` can't express, for overlays and decorations; spec §12 relies on it.
+### Hit testing
+
+`ElementNodes::hit_test(tree, root, point)` searches any visual subtree. Give it a point in logical pixels in the coordinates of `root`'s parent. Divide physical coordinates by the surface scale first. A hit returns `Some(HitTarget { node, point })` with the deepest matching node and the point in its local coordinates. A miss returns `None`.
+
+The walk skips an entire subtree if its root has no arranged rectangle, is hidden or collapsed, or returns false from `Element::is_hit_test_visible`. Set `IsHitTestVisible="false"` on an overlay to let clicks reach elements behind it. Opacity alone has no effect on hit testing.
+
+At each node the walk undoes the layout offset and then the centered render transform. A singular transform skips the subtree. The walk visits children in reverse `paint_order`, from highest `ZIndex` to lowest and from last to first among ties. A clip excludes descendants outside its shape. Without a clip, a child can take a hit outside its parent's bounds. If no child takes the hit, the walk calls `Element::hit_test` on the node itself. The default bounds include the left and top edges and exclude the right and bottom.
+
+`HitCache::hit_test` saves the last hit or miss for one tree and layout manager. It reuses that answer only for the same root and point while `UiTree::structure_generation`, `UiTree::dirty_generation` and `LayoutManager::arrange_generation` all match. Even a resize without a dirty mark can move a node. Use the uncached walk if a custom test reads state that can change without a dirty mark or a layout change.
 
 A disabled element is different: it gets no input, but it still blocks it. Hit testing finds it as usual, so a click on a disabled button lands on the button and doesn't fall through to what's behind it, as with HTML's `<button disabled>`. `#[element]`'s `on_event` then returns `Handled::No` without calling `ElementImpl::on_event` when `IsEnabled` is false, so no control has to check it. `IsEnabled` combines with its ancestors through `inherit::and`, so a disabled panel disables everything inside it, for pointer, keyboard and every other input. A child's own `true`, from a UI language or a binding, can't re-enable it: its effective value is its own AND its parent's, and `Property::own` still reads what it asks for. Focus navigation (#78) skips disabled elements. Tooltips come from the pipeline's hover tracking rather than `on_event`, so a disabled control can still show one.
 
@@ -253,7 +265,7 @@ A disabled element is different: it gets no input, but it still blocks it. Hit t
 | C | `#[element]`: the four fields and their reserved names, the `UiType` output with `#[ui(override_defaults)]` calling `OverrideDefaults` from `Default`, `__private` in `artic-element` re-exporting what that output names, the outline from section 3, `#[element(state)]` and its duplicate-state error, `crate_root` taking each macro's candidate crates | the trybuild cases: a field with a reserved name, a struct that also derives `UiType`, a tuple struct, two fields of one state type, an unknown setting in a field's `#[element(...)]`; a control built by `Default` and by `TypeInfo.new` has its overridden defaults (`knob_overrides_group_defaults`); a test-only state giving a test trait through a blanket impl; a control whose `OverrideDefaults` makes it focusable, with a style setter winning over that default; a unit test that a disabled element's hook isn't called |
 | D | `Layers.visible` and `Layers.z_index`, the compositor skipping hidden subtrees and drawing siblings by `ZIndex`; `Appearance::layers` filling opacity, the centered transform, visibility and z-index; the disabled flag on the default accesskit node | `hidden_node_skips_its_subtree`, `subtree_returns_when_visible_again`, `children_draw_by_z_index`, `layers_carry_opacity_as_set`, `transform_pivots_on_the_center`, `layers_carry_visibility_and_z_index`, `accessibility_node_is_disabled_with_the_element` |
 
-The frame pipeline doesn't exist yet, so D stops at the element and the compositor. The accesskit tree and its updates (a hidden parent's child left out and restored, bounds following a layout-only change) move to #54, the render `Nodes` adapter that adds layout offsets to #40, and the hit-test order to #74. The opacity pixel test is `artic-vello`'s existing `opacity_blends_the_layer`, with `layers_carry_opacity_as_set` covering how the property reaches the layer.
+D covered the element and compositor. Separate changes cover the accesskit tree and its updates when visibility or layout changes (#54), the render `Nodes` adapter that adds layout offsets (#40) and the hit-test order (#74). The opacity pixel test is `artic-vello`'s existing `opacity_blends_the_layer`, with `layers_carry_opacity_as_set` covering how the property reaches the layer.
 
 ## 9. Spec changes
 
