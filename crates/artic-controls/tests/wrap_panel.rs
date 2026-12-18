@@ -1,6 +1,7 @@
 mod common;
 
 use artic_controls::WrapPanel;
+use artic_core::tree::NodeId;
 use artic_element::Visibility;
 use artic_layout::geometry::{Rect, Size};
 use artic_layout::{HorizontalAlignment, Orientation};
@@ -45,9 +46,8 @@ fn wrap_panel_draws_its_background() {
     common::assert_background(panel, color);
 }
 
-// In 250 pixels the third child starts a second row, leaving 180 as the widest row.
-#[test]
-fn wraps_at_the_boundary() {
+/// Four children that wrap onto two rows at the first layout.
+fn boundary_layout() -> (Headless, NodeId, [NodeId; 4]) {
     let mut layout = Headless::new();
     let a = layout.add("a", Fixed::new(100.0, 12.0));
     let b = layout.add("b", Fixed::new(80.0, 20.0));
@@ -57,11 +57,65 @@ fn wraps_at_the_boundary() {
 
     layout.run(root, WINDOW, 1.0);
 
+    (layout, root, [a, b, c, d])
+}
+
+// In 250 pixels the third child starts a second row, leaving 180 as the widest row.
+#[test]
+fn wraps_at_the_boundary() {
+    let (layout, root, [a, b, c, d]) = boundary_layout();
+
     layout.assert_desired(root, Size::new(180.0, 50.0));
     layout.assert_rect(a, Rect::new(0.0, 0.0, 100.0, 20.0));
     layout.assert_rect(b, Rect::new(100.0, 0.0, 80.0, 20.0));
     layout.assert_rect(c, Rect::new(0.0, 20.0, 90.0, 30.0));
     layout.assert_rect(d, Rect::new(90.0, 20.0, 60.0, 30.0));
+}
+
+/// Checks one child's position and size before and after a panel property changes.
+#[track_caller]
+fn check_change(index: usize, before: Rect, change: impl FnOnce(&WrapPanel), after: Rect) {
+    let (mut layout, root, children) = boundary_layout();
+    let child = children[index];
+    layout.assert_rect(child, before);
+
+    change(layout.tree().get_as::<WrapPanel>(root).expect("panel"));
+    layout.run(root, WINDOW, 1.0);
+
+    layout.assert_rect(child, after);
+}
+
+// Switching to vertical puts all four children in one column.
+#[test]
+fn changed_orientation_rewraps() {
+    check_change(
+        2,
+        Rect::new(0.0, 20.0, 90.0, 30.0),
+        |panel| panel.orientation.set(Orientation::Vertical),
+        Rect::new(0.0, 32.0, 100.0, 30.0),
+    );
+}
+
+// A fixed slot width moves the last child to the right.
+#[test]
+fn changed_item_width_moves_slots() {
+    check_change(
+        3,
+        Rect::new(90.0, 20.0, 60.0, 30.0),
+        |panel| panel.item_width.set(Some(120.0)),
+        Rect::new(120.0, 20.0, 120.0, 30.0),
+    );
+}
+
+// A taller first line pushes the second line down.
+#[test]
+fn changed_item_height_moves_lines() {
+    check_change(
+        2,
+        Rect::new(0.0, 20.0, 90.0, 30.0),
+        |panel| panel.item_height.set(Some(40.0)),
+        Rect::new(0.0, 40.0, 90.0, 40.0),
+    );
 }
 
 // Touching the right edge leaves the last child on this line.

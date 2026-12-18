@@ -558,8 +558,8 @@ Elements return their own node; the tree of nodes is built by #54's walk, which 
 | `artic-controls` | `tests/canvas.rs` covers edge offsets, priority, natural size, collapsed children, offset changes, the background and the accesskit node. `canvas_invariants_hold` compares cached and fresh layout across sizes, offsets and scales. |
 | `artic` | `canvas_children_in_children_order` checks reading order when the second child sits above and to the left of the first. |
 | `artic-xaml-conformance` | `canvas.xaml` checks both spellings of an offset, a nested canvas, and non-finite offsets. Both back ends reject `outside_canvas.xaml` at the same attribute. |
-| `artic-controls` | `tests/wrap_panel.rs` checks both orientations, item sizes, exact fits, stretching, infinite limits and snapping. `wrap_invariants_hold` checks that a fresh manager finds the same lines. |
-| `artic-controls` | `tests/uniform_grid.rs` checks explicit and derived counts, skipped cells, capacity changes, large counts and shared cell edges after snapping. `uniform_grid_invariants_hold` also checks containment. |
+| `artic-controls` | `tests/wrap_panel.rs` checks both orientations, item sizes, exact fits, stretching, infinite limits, snapping and a property changed after the first layout. `wrap_invariants_hold` checks that a fresh manager finds the same lines. |
+| `artic-controls` | `tests/uniform_grid.rs` checks explicit and derived counts, skipped cells, capacity changes, large counts, shared cell edges after snapping and a property changed after the first layout. `uniform_grid_invariants_hold` also checks containment. |
 | `artic` | `wrap_panel_children_in_children_order` and `uniform_grid_children_in_children_order` check reading order across a column or row break. |
 | `artic-xaml-conformance` | `wrap_panel.xaml` and `uniform_grid.xaml` compare the loaded and compiled trees. Both paths refuse `zero_columns.xaml` at the same value. |
 | `artic-vello` | `dock_panel_docks_four_borders` shows four edge strips, a fill child and the panel background. |

@@ -257,6 +257,22 @@ fn empty_grid_is_zero() {
     }
 }
 
+// Changing the row count puts all six cells in one row.
+#[test]
+fn changed_rows_moves_cells() {
+    let mut layout = Headless::new();
+    let children = leaves(&mut layout, &[(20.0, 30.0); 6]);
+    let root = layout.parent("grid", UniformGrid::default(), &children);
+    layout.run(root, WINDOW, 1.0);
+    layout.assert_rect(children[2], Rect::new(200.0, 0.0, 100.0, 100.0));
+
+    let panel = layout.tree().get_as::<UniformGrid>(root).expect("grid");
+    panel.rows.set(NonZeroUsize::new(1));
+    layout.run(root, WINDOW, 1.0);
+
+    layout.assert_rect(children[2], Rect::new(100.0, 0.0, 50.0, 200.0));
+}
+
 // Reducing capacity drops the extra children from layout. Expanding brings them back.
 #[test]
 fn children_past_the_cells_are_not_laid_out() {
