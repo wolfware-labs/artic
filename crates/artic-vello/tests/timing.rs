@@ -23,6 +23,7 @@ fn timing_is_opt_in() {
     common::with_renderer(|renderer| {
         assert!(!renderer.gpu_timing());
         assert_eq!(renderer.gpu_time(), None);
+        assert_eq!(renderer.take_gpu_time(), None);
     });
 }
 
@@ -42,6 +43,9 @@ fn timed_pixels_report_the_gpu_work() {
     }
     let enabled = renderer.gpu_timing();
     let time = renderer.gpu_time();
+    assert_eq!(renderer.take_gpu_time(), time);
+    assert_eq!(renderer.take_gpu_time(), None);
+    assert_eq!(renderer.gpu_time(), time);
     let memory = renderer.gpu_memory();
     writeln!(
         std::io::stderr(),
