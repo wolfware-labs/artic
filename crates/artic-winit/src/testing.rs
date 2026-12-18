@@ -1,0 +1,407 @@
+//! A display-free driver for testing input.
+
+use crate::accessibility::{Access, Activation, Updates};
+use crate::driver::{Driver, Loop, Monitor, Window};
+pub use crate::input::Input;
+use crate::window::Step;
+use accesskit::TreeUpdate;
+#[cfg(test)]
+use accesskit::{Node, NodeId, Role, TreeId, TreeInfo};
+use artic_platform::{
+    AppHandler, Axes, Chrome, HostContext, HostEvent, LogicalSize, SurfaceInfo, SurfaceLoss, Waker,
+    WindowDesc,
+};
+use artic_render::{RawHandles, SurfaceId, Target};
+use std::cell::{Cell, RefCell};
+use std::fmt;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+use winit::dpi::PhysicalSize as WinitSize;
+use winit::event::WindowEvent;
+use winit::raw_window_handle::{
+    DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
+};
+
+/// An adapter that applies updates while `connected`, keeping them.
+#[derive(Debug, Default)]
+pub(crate) struct FakeAdapter {
+    pub(crate) connected: bool,
+    pub(crate) applied: Vec<TreeUpdate>,
+}
+
+impl FakeAdapter {
+    /// An adapter that accepts updates.
+    pub(crate) fn connected() -> Self {
+        Self {
+            connected: true,
+            ..Self::default()
+        }
+    }
+}
+
+impl Updates for FakeAdapter {
+    fn update_if_active(&mut self, updater: impl FnOnce() -> TreeUpdate) {
+        if self.connected {
+            self.applied.push(updater());
+        }
+    }
+}
+
+/// A whole tree rooted at node 1.
+#[cfg(test)]
+pub(crate) fn whole() -> TreeUpdate {
+    TreeUpdate {
+        tree: Some(TreeInfo::new(NodeId(1))),
+        ..incremental()
+    }
+}
+
+/// An incremental update of node 7, with the root, 1, focused.
+#[cfg(test)]
+pub(crate) fn incremental() -> TreeUpdate {
+    TreeUpdate {
+        nodes: vec![(NodeId(7), Node::new(Role::Label))],
+        tree: None,
+        tree_id: TreeId::ROOT,
+        focus: NodeId(1),
+    }
+}
+
+/// Lines recorded by the app and its windows.
+pub(crate) type Log = Rc<RefCell<Vec<String>>>;
+
+/// A window's state, which the test changes and reads.
+#[derive(Debug)]
+pub(crate) struct State {
+    pub(crate) size: Cell<(u32, u32)>,
+    pub(crate) scale: Cell<f64>,
+    pub(crate) monitor: Cell<Option<u8>>,
+    pub(crate) redraws: Cell<usize>,
+    pub(crate) steps: RefCell<Vec<Step>>,
+    pub(crate) access: Access<FakeAdapter>,
+    pub(crate) events: Cell<usize>,
+}
+
+/// A window that logs its drop.
+pub(crate) struct FakeWindow {
+    id: u32,
+    state: Rc<State>,
+    handles: Arc<dyn RawHandles>,
+    log: Log,
+}
+
+impl fmt::Debug for FakeWindow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FakeWindow")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for FakeWindow {
+    fn drop(&mut self) {
+        self.log.borrow_mut().push(format!("dropped {}", self.id));
+    }
+}
+
+/// The handles of a fake window, which has none.
+#[derive(Debug)]
+pub(crate) struct FakeHandles;
+
+impl HasWindowHandle for FakeHandles {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        Err(HandleError::Unavailable)
+    }
+}
+
+impl HasDisplayHandle for FakeHandles {
+    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+        Err(HandleError::Unavailable)
+    }
+}
+
+impl Window for FakeWindow {
+    type Id = u32;
+    type Monitor = FakeMonitor;
+    type Adapter = FakeAdapter;
+
+    fn id(&self) -> u32 {
+        self.id
+    }
+
+    fn handles(&self) -> &Arc<dyn RawHandles> {
+        &self.handles
+    }
+
+    fn inner_size(&self) -> WinitSize<u32> {
+        let (width, height) = self.state.size.get();
+        WinitSize::new(width, height)
+    }
+
+    fn scale_factor(&self) -> f64 {
+        self.state.scale.get()
+    }
+
+    fn current_monitor(&self) -> Option<FakeMonitor> {
+        self.state.monitor.get().map(FakeMonitor)
+    }
+
+    fn request_redraw(&self) {
+        self.state.redraws.set(self.state.redraws.get() + 1);
+    }
+
+    fn apply(&self, step: Step) {
+        self.state.steps.borrow_mut().push(step);
+    }
+
+    fn access(&self) -> &Access<FakeAdapter> {
+        &self.state.access
+    }
+
+    fn accessibility_event(&self, _event: &WindowEvent) {
+        self.state.events.set(self.state.events.get() + 1);
+    }
+}
+
+/// A monitor identified by number.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct FakeMonitor(u8);
+
+impl Monitor for FakeMonitor {
+    fn refresh_rate_millihertz(&self) -> Option<u32> {
+        Some(60_000)
+    }
+}
+
+/// Hands out windows, numbered from 1 and logging to `log`, keeping each one's state for the
+/// test, and refuses them while `refuse` is set.
+#[derive(Debug, Default)]
+pub(crate) struct FakeLoop {
+    pub(crate) log: Log,
+    pub(crate) windows: RefCell<Vec<Rc<State>>>,
+    pub(crate) refuse: Cell<bool>,
+    pub(crate) exited: Cell<bool>,
+}
+
+impl FakeLoop {
+    /// The window at this index in opening order.
+    #[cfg(test)]
+    pub(crate) fn window(&self, index: usize) -> Rc<State> {
+        Rc::clone(&self.windows.borrow()[index])
+    }
+}
+
+impl Loop for FakeLoop {
+    type Window = FakeWindow;
+
+    fn create_window(&self, _desc: &WindowDesc, _waker: &Waker) -> Option<FakeWindow> {
+        if self.refuse.get() {
+            return None;
+        }
+        let state = Rc::new(State {
+            size: Cell::new((30, 20)),
+            scale: Cell::new(1.0),
+            monitor: Cell::new(Some(0)),
+            redraws: Cell::new(0),
+            steps: RefCell::new(Vec::new()),
+            access: Access::new(FakeAdapter::connected(), Arc::new(Activation::default())),
+            events: Cell::new(0),
+        });
+        let mut windows = self.windows.borrow_mut();
+        windows.push(Rc::clone(&state));
+        Some(FakeWindow {
+            id: windows.len() as u32,
+            state,
+            handles: Arc::new(FakeHandles),
+            log: Rc::clone(&self.log),
+        })
+    }
+
+    fn exit(&self) {
+        self.exited.set(true);
+    }
+}
+
+/// Records each call as a line, then runs `react` with the line and the context.
+/// When counting input for a benchmark, skips formatting and logging each event.
+#[derive(Debug)]
+pub(crate) struct Script<R> {
+    pub(crate) count: Option<Rc<Cell<usize>>>,
+    pub(crate) log: Log,
+    pub(crate) react: R,
+}
+
+impl<R> Drop for Script<R> {
+    fn drop(&mut self) {
+        self.log.borrow_mut().push("dropped app".into());
+    }
+}
+
+impl<R: FnMut(&str, &mut dyn HostContext)> Script<R> {
+    /// Saves a callback and lets the script respond.
+    fn record(&mut self, cx: &mut dyn HostContext, line: String) {
+        self.log.borrow_mut().push(line.clone());
+        (self.react)(&line, cx);
+    }
+}
+
+impl<R: FnMut(&str, &mut dyn HostContext)> AppHandler for Script<R> {
+    fn started(&mut self, cx: &mut dyn HostContext, _waker: Waker) {
+        self.record(cx, "started".into());
+    }
+
+    fn woken(&mut self, cx: &mut dyn HostContext) {
+        self.record(cx, "woken".into());
+    }
+
+    fn surface_changed(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, info: SurfaceInfo) {
+        let SurfaceInfo {
+            size,
+            scale,
+            display,
+            refresh_rate,
+        } = info;
+        let line = format!(
+            "changed {} {}x{} @{scale} on {display:?} {refresh_rate:?}",
+            surface.get(),
+            size.width,
+            size.height
+        );
+        self.record(cx, line);
+    }
+
+    fn surface_lost(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, loss: SurfaceLoss) {
+        self.record(cx, format!("lost {} {loss:?}", surface.get()));
+    }
+
+    fn event(&mut self, cx: &mut dyn HostContext, event: HostEvent) {
+        if let Some(count) = &self.count {
+            count.set(count.get() + 1);
+            return;
+        }
+        let line = match event {
+            HostEvent::Pointer { surface, pointer } => {
+                format!("pointer {} {:?}", surface.get(), pointer.phase)
+            }
+            HostEvent::CloseRequested { surface } => format!("close {}", surface.get()),
+            HostEvent::AccessibilityRequested { surface } => {
+                format!("reader {}", surface.get())
+            }
+            other => format!("{other:?}").to_lowercase(),
+        };
+        self.record(cx, line);
+    }
+
+    fn frame(
+        &mut self,
+        cx: &mut dyn HostContext,
+        surface: SurfaceId,
+        _target: Target<'_>,
+        _time: Duration,
+    ) {
+        self.record(cx, format!("frame {}", surface.get()));
+    }
+}
+
+/// The initial description for a test window.
+pub(crate) fn desc(title: &str) -> WindowDesc {
+    WindowDesc {
+        title: title.into(),
+        size: LogicalSize {
+            width: Some(30.0),
+            height: Some(20.0),
+        },
+        chrome: Chrome::System,
+        resizable: Axes::BOTH,
+    }
+}
+
+/// Opens a window through the host context.
+pub(crate) fn open(cx: &mut dyn HostContext) -> SurfaceId {
+    cx.windows()
+        .expect("the driver has windows")
+        .open(&desc("main"))
+}
+
+type Reaction = fn(&str, &mut dyn HostContext);
+
+/// One open window whose app counts host events.
+pub struct OneWindow {
+    driver: Driver<Script<Reaction>, FakeWindow>,
+    event_loop: FakeLoop,
+    events: Rc<Cell<usize>>,
+}
+
+impl fmt::Debug for OneWindow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OneWindow")
+            .field("events", &self.events())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for OneWindow {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl OneWindow {
+    /// Starts the driver with one open window.
+    pub fn new() -> Self {
+        let event_loop = FakeLoop::default();
+        let events = Rc::new(Cell::new(0));
+        let app = Script::<Reaction> {
+            log: Rc::clone(&event_loop.log),
+            count: Some(Rc::clone(&events)),
+            react: |line, cx| {
+                if line == "started" {
+                    open(cx);
+                }
+            },
+        };
+        let mut driver = Driver::new(app, Waker::new(|| {}));
+        driver.resume(&event_loop);
+        event_loop.log.borrow_mut().clear();
+        Self {
+            driver,
+            event_loop,
+            events,
+        }
+    }
+
+    /// Sends an event to the window.
+    pub fn handle(&mut self, event: &WindowEvent) {
+        self.driver.handle(&self.event_loop, 1, event);
+    }
+
+    /// The number of host events delivered to the app.
+    pub fn events(&self) -> usize {
+        self.events.get()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pretty_assertions::assert_eq;
+    use winit::dpi::PhysicalPosition;
+    use winit::event::DeviceId;
+
+    // The first move enters the window, and each move adds one event.
+    #[test]
+    fn one_window_delivers_a_move() {
+        let mut window = OneWindow::new();
+        let moved = WindowEvent::CursorMoved {
+            device_id: DeviceId::dummy(),
+            position: PhysicalPosition::new(10.0, 20.0),
+        };
+        assert_eq!(window.events(), 0);
+        window.handle(&moved);
+        assert_eq!(window.events(), 2);
+        window.handle(&moved);
+        assert_eq!(window.events(), 3);
+        assert!(window.event_loop.log.borrow().is_empty());
+    }
+}

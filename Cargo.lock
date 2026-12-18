@@ -553,6 +553,8 @@ dependencies = [
  "artic-core",
  "artic-platform",
  "artic-render",
+ "artic-winit",
+ "criterion",
  "pretty_assertions",
  "thiserror 2.0.21",
  "winit",

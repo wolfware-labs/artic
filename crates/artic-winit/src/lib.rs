@@ -15,5 +15,9 @@ mod surfaces;
 mod translate;
 mod window;
 
+#[cfg(feature = "testing")]
+#[doc(hidden)]
+pub mod testing;
+
 pub use error::Error;
 pub use host::Host;

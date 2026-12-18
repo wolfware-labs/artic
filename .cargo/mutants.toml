@@ -18,6 +18,8 @@ exclude_globs = [
     # display server, which tests don't have; the driver they call is tested, and the `smoke` and
     # `frames` examples run the loop in CI.
     "crates/artic-winit/src/host.rs",
+    # Test doubles for the driver and the input benches; the driver's tests exercise them.
+    "crates/artic-winit/src/testing.rs",
 ]
 
 exclude_re = [
