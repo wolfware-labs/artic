@@ -1,10 +1,10 @@
 mod common;
 
 use artic_core::tree::NodeId;
-use artic_element::{HitTarget, Visibility};
+use artic_element::{HitCache, HitTarget, Visibility};
 use artic_layout::geometry::{CornerRadius, Point, Rect, RoundedRect, Size, Thickness, Transform};
 use artic_render::Shape;
-use common::{Board, Clipped, Fixture, laid_out};
+use common::{Board, Clipped, Counted, Fixture, laid_out};
 use pretty_assertions::assert_eq;
 
 const SIZE: Size = Size::new(80.0, 20.0);
@@ -246,4 +246,117 @@ fn hit_test_skips_a_freed_root() {
     ui.tree.free(ui.root);
 
     assert_eq!(hit(&ui, 1.0, 1.0), None);
+}
+
+/// The cached result at the top left of the root.
+fn cached(cache: &mut HitCache, ui: &Fixture) -> Option<NodeId> {
+    cache
+        .hit_test(&ui.nodes(), &ui.tree, ui.root, Point::ZERO)
+        .map(|target| target.node)
+}
+
+// Moving the child by a margin exposes the root at its old position.
+#[test]
+fn hit_test_cache_invalidated_on_arrange() {
+    let (mut ui, child) = pair(Board::default(), Board::default());
+    let mut cache = HitCache::default();
+    assert_eq!(cached(&mut cache, &ui), Some(child));
+
+    let board = ui.tree.get_as::<Board>(child).unwrap();
+    board.layout.margin.set(Thickness::uniform(4.0));
+    ui.run(SIZE);
+
+    assert_eq!(cached(&mut cache, &ui), Some(ui.root));
+}
+
+// A repeated query reuses both hits and misses without calling the element again.
+#[test]
+fn hit_test_cache_answers_a_repeat_without_walking() {
+    let ui = laid_out(Counted::default(), SIZE);
+    let leaf = ui.tree.get_as::<Counted>(ui.root).unwrap();
+    let mut cache = HitCache::default();
+
+    for (point, expected, calls) in [
+        (Point::ZERO, Some(ui.root), 1),
+        (Point::new(SIZE.width, 0.0), None, 2),
+    ] {
+        let first = cache.hit_test(&ui.nodes(), &ui.tree, ui.root, point);
+        let second = cache.hit_test(&ui.nodes(), &ui.tree, ui.root, point);
+
+        assert_eq!(first.map(|target| target.node), expected);
+        assert_eq!(second, first);
+        assert_eq!(leaf.calls.get(), calls);
+    }
+}
+
+// Changing paint order invalidates the answer immediately, even twice before the next frame.
+#[test]
+fn hit_test_cache_drops_on_a_render_change() {
+    let mut ui = laid_out(Board::default(), SIZE);
+    let first = ui.add(ui.root, Board::default());
+    let last = ui.add(ui.root, Board::default());
+    ui.run(SIZE);
+    let mut cache = HitCache::default();
+    assert_eq!(cached(&mut cache, &ui), Some(last));
+
+    let board = ui.tree.get_as::<Board>(first).unwrap();
+    board.appearance.z_index.set(1);
+    assert_eq!(cached(&mut cache, &ui), Some(first));
+
+    board.appearance.z_index.set(-1);
+    assert_eq!(cached(&mut cache, &ui), Some(last));
+}
+
+// A resize alone turns an old miss into a hit.
+#[test]
+fn hit_test_cache_drops_when_layout_moves_without_a_mark() {
+    let mut ui = laid_out(Board::default(), Size::ZERO);
+    let mut cache = HitCache::default();
+    let generation = ui.tree.dirty_generation();
+    assert_eq!(cached(&mut cache, &ui), None);
+
+    ui.run(SIZE);
+
+    assert_eq!(ui.tree.dirty_generation(), generation);
+    assert_eq!(cached(&mut cache, &ui), Some(ui.root));
+}
+
+// Freeing a child exposes its parent, and freeing the root clears the hit without a mark.
+#[test]
+fn hit_test_cache_drops_on_a_structure_change() {
+    let (mut ui, child) = pair(Board::default(), Board::default());
+    let mut cache = HitCache::default();
+    assert_eq!(cached(&mut cache, &ui), Some(child));
+
+    ui.tree.free(child);
+    assert_eq!(cached(&mut cache, &ui), Some(ui.root));
+
+    let generation = ui.tree.dirty_generation();
+    ui.tree.free(ui.root);
+    assert_eq!(ui.tree.dirty_generation(), generation);
+    assert_eq!(cached(&mut cache, &ui), None);
+}
+
+// Changing just the root or just the point requires a new walk.
+#[test]
+fn hit_test_cache_keys_on_root_and_point() {
+    let inset = Board::default();
+    inset.layout.margin.set(Thickness::uniform(4.0));
+    let (ui, child) = pair(Board::default(), inset);
+    let mut cache = HitCache::default();
+    assert_eq!(cached(&mut cache, &ui), Some(ui.root));
+
+    assert_eq!(
+        cache.hit_test(&ui.nodes(), &ui.tree, child, Point::ZERO),
+        None
+    );
+    let hit = cache.hit_test(&ui.nodes(), &ui.tree, child, Point::new(5.0, 6.0));
+
+    assert_eq!(
+        hit,
+        Some(HitTarget {
+            node: child,
+            point: Point::new(1.0, 2.0)
+        })
+    );
 }

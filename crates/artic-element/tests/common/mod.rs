@@ -1,12 +1,17 @@
 #![allow(dead_code, reason = "each test binary uses part of it")]
 
 use artic_core::Object;
+use artic_core::property::PropertyVisitor;
 use artic_core::tree::{NodeId, UiTree};
-use artic_element::{Children, ElementImpl, ElementNodes, ElementTypes};
-use artic_layout::geometry::Size;
-use artic_layout::{LayoutManager, PixelGrid};
+use artic_element::{
+    AccessCx, Children, Element, ElementImpl, ElementNodes, ElementTypes, HitTestCx, HitTestResult,
+    RenderCx,
+};
+use artic_layout::geometry::{Point, Rect, Size};
+use artic_layout::{ArrangeCx, LayoutManager, Layoutable, MeasureCx, PixelGrid};
 use artic_macros::element;
-use artic_render::Shape;
+use artic_render::{SceneBuilder, Shape};
+use std::cell::Cell;
 
 /// A parent whose children share its entire box.
 #[element]
@@ -37,6 +42,39 @@ impl ElementImpl for Clipped {
         self.shape.clone()
     }
 }
+
+/// A leaf that counts each test, including misses.
+#[derive(Debug, Default)]
+pub struct Counted {
+    pub calls: Cell<u32>,
+}
+
+impl Object for Counted {
+    fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+}
+
+impl Layoutable for Counted {
+    fn measure(&self, _cx: &mut MeasureCx<'_>, available: Size) -> Size {
+        available
+    }
+
+    fn arrange(&self, _cx: &mut ArrangeCx<'_>, _rect: Rect) {}
+}
+
+impl Element for Counted {
+    fn render(&self, _cx: &mut RenderCx<'_>, _scene: &mut SceneBuilder) {}
+
+    fn hit_test(&self, cx: &HitTestCx<'_>, point: Point) -> HitTestResult {
+        self.calls.set(self.calls.get() + 1);
+        cx.bounds_test(point)
+    }
+
+    fn accessibility(&self, _cx: &AccessCx<'_>) -> accesskit::Node {
+        accesskit::Node::new(accesskit::Role::GenericContainer)
+    }
+}
+
+artic_element::element_type!(Counted);
 
 /// A visual tree and its layout.
 pub struct Fixture {

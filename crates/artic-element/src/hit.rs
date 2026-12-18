@@ -14,6 +14,63 @@ pub struct HitTarget {
     pub point: Point,
 }
 
+/// A point query and the state that can change its answer.
+#[derive(Debug, PartialEq)]
+struct Key {
+    root: NodeId,
+    point: Point,
+    structure: u64,
+    dirty: u64,
+    arrange: u64,
+}
+
+/// A completed query, including a cached miss.
+#[derive(Debug)]
+struct Cached {
+    key: Key,
+    answer: Option<HitTarget>,
+}
+
+/// The last hit test's answer, kept until the tree or its layout changes.
+///
+/// Keep one cache per tree and layout manager. Different trees can have equal generations.
+/// Hit tests must depend only on layout and properties that mark the tree dirty when changed.
+#[derive(Debug, Default)]
+pub struct HitCache {
+    last: Option<Cached>,
+}
+
+impl HitCache {
+    /// Like [`ElementNodes::hit_test`], with `point` in logical pixels in the coordinates of
+    /// `root`'s parent. Reuses the answer for a repeat query until a structural change, a dirty
+    /// mark or an arranged rectangle being set or dropped.
+    #[must_use]
+    pub fn hit_test(
+        &mut self,
+        nodes: &ElementNodes<'_>,
+        tree: &UiTree,
+        root: NodeId,
+        point: Point,
+    ) -> Option<HitTarget> {
+        let key = Key {
+            root,
+            point,
+            structure: tree.structure_generation(),
+            dirty: tree.dirty_generation(),
+            arrange: nodes.layout.arrange_generation(),
+        };
+        if let Some(last) = &self.last
+            && last.key == key
+        {
+            return last.answer;
+        }
+
+        let answer = nodes.hit_test(tree, root, point);
+        self.last = Some(Cached { key, answer });
+        answer
+    }
+}
+
 /// A subtree to visit or its owner's test, deferred until all children miss.
 enum Frame<'tree> {
     Visit {
