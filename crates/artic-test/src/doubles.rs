@@ -191,6 +191,13 @@ mod tests {
         assert!(started.elapsed() >= limit);
     }
 
+    // The idle host reports zero every time the app reads its clock.
+    #[test]
+    fn the_idle_clock_stays_at_zero() {
+        let readings = [Idle.clock().now(), Idle.clock().now()];
+        assert_eq!(readings, [Duration::ZERO; 2]);
+    }
+
     // The blank renderer draws on pixel buffers only.
     #[test]
     fn blank_accepts_only_pixels() {
