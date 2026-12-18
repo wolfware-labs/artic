@@ -19,6 +19,7 @@ thiserror.workspace = true
 winit = { workspace = true, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita-notitle"] }
 
 [dev-dependencies]
+artic-core = { workspace = true, features = ["testing"] }
 pretty_assertions.workspace = true
 
 [lints]

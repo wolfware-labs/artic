@@ -550,6 +550,7 @@ version = "0.1.0"
 dependencies = [
  "accesskit",
  "accesskit_winit",
+ "artic-core",
  "artic-platform",
  "artic-render",
  "pretty_assertions",
