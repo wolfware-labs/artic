@@ -7,6 +7,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// Monotonic time since an epoch chosen by the host. Clones share the same time source.
+/// Like `artic_platform::Waker`, a clock is `Send + Sync` so a clone can travel with work sent
+/// to another thread. If a source isn't thread-safe, the function can look it up on each read
+/// without capturing it. A browser host reads `performance.now()` from the window each time.
+/// Its readings share an origin with the window's `requestAnimationFrame` timestamps.
 #[derive(Clone)]
 pub struct Clock(Arc<dyn Fn() -> Duration + Send + Sync>);
 
