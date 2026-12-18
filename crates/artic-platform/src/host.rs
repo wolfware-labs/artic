@@ -1,6 +1,6 @@
 //! The traits a host adapter implements and calls.
 
-use crate::{HostEvent, SurfaceInfo, SurfaceLoss, Waker, WindowDesc};
+use crate::{Clock, HostEvent, SurfaceInfo, SurfaceLoss, Waker, WindowDesc};
 use artic_render::{SurfaceId, Target, TargetKind};
 use std::time::Duration;
 
@@ -79,6 +79,13 @@ pub trait HostContext {
 
     /// Ends the loop. Surfaces still open are reported lost before it ends.
     fn exit(&mut self);
+
+    /// A monotonic clock. Each reading gives the time elapsed since an epoch the host chooses.
+    /// The `time` passed to [`AppHandler::frame`] estimates when the frame will appear and may
+    /// share that epoch.
+    fn clock(&self) -> Option<Clock> {
+        None
+    }
 
     /// Opening and closing windows, on hosts that have them.
     fn windows(&mut self) -> Option<&mut dyn Windows> {

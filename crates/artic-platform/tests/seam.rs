@@ -166,6 +166,15 @@ impl AppHandler for Recorder {
     }
 }
 
+// An adapter can leave the host clock out.
+#[test]
+fn a_host_without_a_clock_returns_none() {
+    let cx = FakeContext {
+        requests: &mut Requests::default(),
+    };
+    assert!(cx.clock().is_none());
+}
+
 // A host written against the seam alone drives a handler through a window's life, and the
 // handler's requests reach the host through the context.
 #[test]

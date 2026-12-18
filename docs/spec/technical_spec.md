@@ -691,6 +691,7 @@ pub trait AppHandler {                                                // artic's
 pub trait HostContext {                                               // handed to every call
     fn request_frame(&mut self, surface: SurfaceId);
     fn exit(&mut self);
+    fn clock(&self) -> Option<Clock> { None }
     fn windows(&mut self) -> Option<&mut dyn Windows> { None }        // capabilities: None = not available
     // … displays, clipboard, text input, cursor, accessibility, color scheme, insets, dialogs, menus
 }

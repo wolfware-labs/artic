@@ -28,6 +28,7 @@ mod waker;
 mod window;
 
 pub use accessibility::AccessTree;
+pub use artic_core::time::Clock;
 pub use artic_element::Chrome;
 pub use error::Error;
 pub use event::HostEvent;
