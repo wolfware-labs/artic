@@ -55,9 +55,10 @@ pub trait AppHandler {
 
     /// Time to draw `surface`, whose `target` is lent for this call only.
     ///
-    /// `time` is monotonic, from an epoch the host picks, and is its best estimate of when the
-    /// frame will be presented, or now if the platform doesn't say; animations read it. It's a
-    /// `Duration` rather than an `Instant`, which panics on `wasm32-unknown-unknown`.
+    /// `time` is monotonic, counted from the origin of [`HostContext::clock`], and is the host's
+    /// best estimate of when the frame will be presented, or now if the platform doesn't say.
+    /// Animations read it. It's a `Duration` rather than an `Instant`, which panics on
+    /// `wasm32-unknown-unknown`.
     fn frame(
         &mut self,
         cx: &mut dyn HostContext,
@@ -80,9 +81,10 @@ pub trait HostContext {
     /// Ends the loop. Surfaces still open are reported lost before it ends.
     fn exit(&mut self);
 
-    /// A monotonic clock that measures time since an epoch the host chooses.
-    /// Every host has one because it already times its frames. The `time` passed to
-    /// [`AppHandler::frame`] may share its epoch.
+    /// The host's monotonic clock measures time since an origin the host chooses. Every call
+    /// returns a clock over the same source, so readings never go back across calls, and every
+    /// [`frame`](AppHandler::frame)'s `time` counts from the same origin. Every host has one
+    /// because it already times its frames.
     fn clock(&self) -> Clock;
 
     /// Opening and closing windows, on hosts that have them.
