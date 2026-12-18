@@ -61,6 +61,12 @@ pub fn run_child(command: &mut Command) -> String {
     stdout
 }
 
+/// A clock that always reads zero, for a host in a test that has no time of its own.
+#[must_use]
+pub fn frozen() -> Clock {
+    Clock::new(|| Duration::ZERO)
+}
+
 /// Returns a clock that reads `millis` in order, in milliseconds.
 ///
 /// It pins how many times the code reads the clock. Tests that advance time by hand, such as
@@ -90,6 +96,15 @@ pub fn scripted(millis: &[u64]) -> Clock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A frozen clock and its clones always read zero.
+    #[test]
+    fn frozen_reads_zero_every_time() {
+        let clock = frozen();
+        assert_eq!(clock.now(), Duration::ZERO);
+        assert_eq!(clock.now(), Duration::ZERO);
+        assert_eq!(clock.clone().now(), Duration::ZERO);
+    }
 
     // A clock and its clones consume the same readings in order.
     #[test]

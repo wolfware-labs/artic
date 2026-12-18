@@ -20,8 +20,8 @@
 //! The `testing` feature adds `reactive::assert_no_reactive_leaks` for leak checks in other crates'
 //! tests, and `testing`: `rerun` and `run_child`, which run a test again alone in a child process,
 //! `wake_turn`, which makes the tests of a process that install the dispatcher's wake hook take
-//! turns, `counting_wake_hook`, a hook that counts its calls, and `scripted`, a clock that reads
-//! a sequence of times supplied by a test.
+//! turns, `counting_wake_hook`, a hook that counts its calls, `frozen`, a clock that always reads
+//! zero, and `scripted`, a clock that reads a sequence of times supplied by a test.
 
 pub(crate) mod arena;
 mod defer;
