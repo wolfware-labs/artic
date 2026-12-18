@@ -1,10 +1,12 @@
+mod common;
+
 use artic_controls::{Dock, DockPanel};
-use artic_core::tree::{NodeId, UiTree};
+use artic_core::tree::NodeId;
 use artic_core::{RustExpr, ToRust};
-use artic_element::{AccessCx, ElementTypes, Visibility};
+use artic_element::Visibility;
 use artic_layout::geometry::{Rect, Size};
 use artic_registry::{AttachedTarget, UiType};
-use artic_render::{Color, Command};
+use artic_render::Color;
 use artic_test::layout::{Fixed, Headless, Invariants, strategy};
 use pretty_assertions::assert_eq;
 use proptest::prelude::*;
@@ -58,32 +60,17 @@ fn dock_is_attached_to_children() {
 // The panel groups its children without a label.
 #[test]
 fn dock_panel_accesskit_node() {
-    let mut tree = UiTree::new();
-    let node = tree.alloc(Box::new(DockPanel::default()));
-    let types = ElementTypes::from_link_time();
-    let element = types
-        .element(tree.get(node).expect("a panel"))
-        .expect("an element");
-    let access = element.accessibility(&AccessCx::new(&tree, node, WINDOW));
-
-    assert_eq!(access.role(), accesskit::Role::GenericContainer);
-    assert_eq!(access.label(), None);
+    common::assert_container(DockPanel::default());
 }
 
 // The panel draws its background once.
 #[test]
 fn dock_panel_draws_its_background() {
-    let mut layout = Headless::new();
     let panel = DockPanel::default();
     let color = Color::rgb(12, 34, 56);
     panel.panel.background.set(Some(color.into()));
-    let root = layout.add("panel", panel);
 
-    layout.run(root, WINDOW, 1.0);
-
-    assert!(matches!(layout.record(root).as_slice(),
-        [Command::Fill { brush, .. }] if *brush == color.into()
-    ));
+    common::assert_background(panel, color);
 }
 
 /// Builds a panel whose last child docks to its edge like the others.
@@ -240,8 +227,7 @@ fn check_offers(available: Size, second: Size, third: Size) {
     layout.run(root, available, 1.0);
 
     for (child, expected) in children.into_iter().zip([available, second, third]) {
-        let fixed = layout.tree().get_as::<Fixed>(child).expect("fixed child");
-        assert_eq!(fixed.offered(), Some(expected));
+        common::assert_offered(&mut layout, child, expected);
     }
     layout.assert_desired(root, Size::new(240.0, 105.0));
 }

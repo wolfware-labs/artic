@@ -6,9 +6,11 @@ use artic_layout::geometry::{Rect, Size};
 use artic_layout::{HorizontalAlignment, Orientation};
 use artic_render::Color;
 use artic_test::layout::{Fixed, Headless, Invariants, strategy};
-use common::{WINDOW, assert_offered};
+use common::assert_offered;
 use pretty_assertions::assert_eq;
 use proptest::prelude::*;
+
+const WINDOW: Size = Size::new(250.0, 200.0);
 
 /// A panel that fills columns from top to bottom.
 fn vertical() -> WrapPanel {

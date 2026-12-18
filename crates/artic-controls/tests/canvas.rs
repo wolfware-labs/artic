@@ -1,9 +1,11 @@
+mod common;
+
 use artic_controls::Canvas;
 use artic_core::tree::{NodeId, UiTree};
-use artic_element::{AccessCx, ElementTypes, Visibility};
+use artic_element::Visibility;
 use artic_layout::geometry::{Rect, Size};
 use artic_registry::{AttachedTarget, UiType};
-use artic_render::{Color, Command};
+use artic_render::Color;
 use artic_test::layout::{Fixed, Headless, Invariants, Stack, strategy};
 use pretty_assertions::assert_eq;
 use proptest::prelude::*;
@@ -36,32 +38,17 @@ fn offsets_are_attached_to_children() {
 // The canvas groups children without a label.
 #[test]
 fn canvas_accesskit_node() {
-    let mut tree = UiTree::new();
-    let node = tree.alloc(Box::new(Canvas::default()));
-    let types = ElementTypes::from_link_time();
-    let element = types
-        .element(tree.get(node).expect("a canvas"))
-        .expect("an element");
-    let access = element.accessibility(&AccessCx::new(&tree, node, WINDOW));
-
-    assert_eq!(access.role(), accesskit::Role::GenericContainer);
-    assert_eq!(access.label(), None);
+    common::assert_container(Canvas::default());
 }
 
 // A canvas draws one fill in its background color.
 #[test]
 fn canvas_draws_its_background() {
-    let mut layout = Headless::new();
-    let canvas = Canvas::default();
+    let panel = Canvas::default();
     let color = Color::rgb(12, 34, 56);
-    canvas.panel.background.set(Some(color.into()));
-    let root = layout.add("canvas", canvas);
+    panel.panel.background.set(Some(color.into()));
 
-    layout.run(root, WINDOW, 1.0);
-
-    assert!(matches!(layout.record(root).as_slice(),
-        [Command::Fill { brush, .. }] if *brush == color.into()
-    ));
+    common::assert_background(panel, color);
 }
 
 // Even a child larger than the window contributes nothing to the canvas's desired size.
@@ -87,8 +74,7 @@ fn children_are_measured_with_infinite_size() {
     layout.run(root, WINDOW, 1.0);
 
     for child in children {
-        let fixed = layout.tree().get_as::<Fixed>(child).expect("fixed child");
-        assert_eq!(fixed.offered(), Some(Size::INFINITY));
+        common::assert_offered(&mut layout, child, Size::INFINITY);
     }
 }
 

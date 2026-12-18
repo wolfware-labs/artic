@@ -1,8 +1,10 @@
 // Border puts its one child inside its padding and outline, and draws its chrome around it.
 
+mod common;
+
 use artic_controls::{Border, StackPanel, TextBlock};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
-use artic_element::{AccessCx, Child, ElementTypes, RenderCx, Visibility};
+use artic_element::{Child, ElementTypes, RenderCx, Visibility};
 use artic_layout::geometry::{CornerRadius, Point, Rect, RoundedRect, Size, Thickness};
 use artic_layout::text::TextWrapping;
 use artic_registry::{ContentInfo, ContentMethod, UiType, ValueError};
@@ -198,16 +200,7 @@ fn border_takes_one_child() {
 // Border adds nothing to accessibility: a generic container.
 #[test]
 fn border_accesskit_node() {
-    let mut tree = UiTree::new();
-    let node = tree.alloc(Box::new(Border::default()));
-    let types = ElementTypes::from_link_time();
-    let element = types
-        .element(tree.get(node).expect("a node"))
-        .expect("an element");
-
-    let access = element.accessibility(&AccessCx::new(&tree, node, Size::new(10.0, 10.0)));
-
-    assert_eq!(access.role(), accesskit::Role::GenericContainer);
+    common::assert_container(Border::default());
 }
 
 const SIZE: Size = Size::new(40.0, 30.0);

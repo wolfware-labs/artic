@@ -1,13 +1,15 @@
 // StackPanel lines its children up along its orientation, with spacing between the ones that take
 // part in layout.
 
+mod common;
+
 use artic_controls::StackPanel;
 use artic_core::tree::{TreeKind, UiTree};
-use artic_element::{AccessCx, ElementTypes, Visibility};
+use artic_element::Visibility;
 use artic_layout::Orientation;
 use artic_layout::geometry::{Rect, Size};
 use artic_registry::{ContentInfo, ContentMethod, UiType};
-use artic_render::{Color, Command};
+use artic_render::Color;
 use artic_test::layout::{Fixed, Headless, Invariants, strategy};
 use proptest::prelude::*;
 
@@ -195,22 +197,11 @@ fn a_child_too_tall_to_fit_is_cut_to_a_finite_end() {
 // A stack panel draws its background.
 #[test]
 fn stack_panel_draws_its_background() {
-    let mut layout = Headless::new();
     let panel = stack(Orientation::Vertical, 0.0);
-    panel
-        .panel
-        .background
-        .set(Some(Color::rgb(255, 0, 0).into()));
-    let child = layout.add("child", Fixed::new(10.0, 10.0));
-    let root = layout.parent("stack", panel, &[child]);
+    let color = Color::rgb(255, 0, 0);
+    panel.panel.background.set(Some(color.into()));
 
-    layout.run(root, WINDOW, 1.0);
-    let commands = layout.record(root);
-
-    assert!(
-        matches!(commands.as_slice(), [Command::Fill { brush, .. }] if *brush == Color::rgb(255, 0, 0).into()),
-        "{commands:?}"
-    );
+    common::assert_background(panel, color);
 }
 
 // The children field is the type's content, taken by the `children` method.
@@ -229,16 +220,7 @@ fn stack_children_are_its_content() {
 // A stack panel groups its children for accessibility, with no meaning of its own.
 #[test]
 fn stack_panel_accesskit_node() {
-    let mut tree = UiTree::new();
-    let node = tree.alloc(Box::new(StackPanel::default()));
-    let types = ElementTypes::from_link_time();
-    let element = types
-        .element(tree.get(node).expect("a node"))
-        .expect("an element");
-
-    let access = element.accessibility(&AccessCx::new(&tree, node, Size::new(10.0, 10.0)));
-
-    assert_eq!(access.role(), accesskit::Role::GenericContainer);
+    common::assert_container(StackPanel::default());
 }
 
 proptest! {
@@ -252,11 +234,7 @@ proptest! {
         horizontal in any::<bool>(),
     ) {
         let mut layout = Headless::new();
-        let children: Vec<_> = sizes
-            .iter()
-            .enumerate()
-            .map(|(index, (width, height))| layout.add(&format!("child {index}"), Fixed::new(*width, *height)))
-            .collect();
+        let children = common::leaves(&mut layout, &sizes);
         let orientation = if horizontal { Orientation::Horizontal } else { Orientation::Vertical };
         let root = layout.parent("stack", stack(orientation, 4.0), &children);
 

@@ -1,12 +1,14 @@
 // TextBlock shows a string in the font and brush its nearest ancestor sets, wrapped, trimmed and
 // aligned within the box layout gives it.
 
+mod common;
+
 use artic_controls::{StackPanel, TextBlock, TextElement};
 use artic_core::Object;
 use artic_core::property::PropertyVisitor;
 use artic_core::property::{Affects, Precedence};
 use artic_core::tree::{NodeId, UiTree};
-use artic_element::{AccessCx, Children, ElementTypes};
+use artic_element::Children;
 use artic_layout::geometry::{Point, Rect, Size};
 use artic_layout::text::{
     FontFamily, FontStyle, FontWeight, Paragraph, ParagraphStyle, StyledText, TextAlignment,
@@ -380,21 +382,15 @@ fn infinite_width_keeps_one_line() {
 fn textblock_accesskit_node() {
     let mut tree = UiTree::new();
     let node = tree.alloc(Box::new(text_block(SENTENCE)));
-    let types = ElementTypes::from_link_time();
-    let access = |tree: &UiTree| {
-        let element = types
-            .element(tree.get(node).expect("a node"))
-            .expect("an element");
-        element.accessibility(&AccessCx::new(tree, node, Size::new(10.0, 10.0)))
-    };
+    let access = common::access_node(&tree, node);
 
-    assert_eq!(access(&tree).role(), accesskit::Role::Label);
-    assert_eq!(access(&tree).value(), Some(SENTENCE));
+    assert_eq!(access.role(), accesskit::Role::Label);
+    assert_eq!(access.value(), Some(SENTENCE));
     tree.get_as::<TextBlock>(node)
         .expect("a text block")
         .text
         .set(String::new());
-    assert_eq!(access(&tree).value(), Some(""));
+    assert_eq!(common::access_node(&tree, node).value(), Some(""));
 }
 
 /// Measures its one child in `available` and arranges it in a box of `arranged`.
