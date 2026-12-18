@@ -63,11 +63,19 @@ pub fn run_child(command: &mut Command) -> String {
 
 /// Returns a clock that reads `millis` in order, in milliseconds.
 ///
+/// It pins how many times the code reads the clock. Tests that advance time by hand, such as
+/// the dispatcher's timers (#79), use a separate clock advanced by hand.
+///
 /// # Panics
 ///
-/// Reading the clock after the last scripted time panics.
+/// Building it panics when a reading is earlier than the one before it, which [`Clock::new`]
+/// forbids. Reading the clock after the last scripted time panics.
 #[must_use]
 pub fn scripted(millis: &[u64]) -> Clock {
+    assert!(
+        millis.windows(2).all(|pair| pair[0] <= pair[1]),
+        "a scripted clock never goes back"
+    );
     let readings: Mutex<VecDeque<_>> =
         Mutex::new(millis.iter().copied().map(Duration::from_millis).collect());
     Clock::new(move || {
@@ -86,11 +94,19 @@ mod tests {
     // A clock and its clones consume the same readings in order.
     #[test]
     fn scripted_shares_the_readings_across_clones() {
-        let clock = scripted(&[2, 7, 13]);
+        let clock = scripted(&[2, 7, 7, 13]);
         let other = clock.clone();
         assert_eq!(clock.now(), Duration::from_millis(2));
         assert_eq!(other.now(), Duration::from_millis(7));
-        assert_eq!(clock.now(), Duration::from_millis(13));
+        assert_eq!(clock.now(), Duration::from_millis(7));
+        assert_eq!(other.now(), Duration::from_millis(13));
+    }
+
+    // The script cannot move the clock backward.
+    #[test]
+    #[should_panic(expected = "a scripted clock never goes back")]
+    fn scripted_refuses_a_decreasing_script() {
+        let _ = scripted(&[5, 2]);
     }
 
     // An extra read fails the test that supplied the script.
