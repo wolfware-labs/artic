@@ -9,6 +9,7 @@ mod displays;
 mod driver;
 mod error;
 mod host;
+mod input;
 mod keys;
 mod surfaces;
 mod translate;
