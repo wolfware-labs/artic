@@ -105,6 +105,29 @@ fn explicit_rows_and_columns() {
     }
 }
 
+// Each cell starts exactly where its neighbor ends after snapping, across a row and down a column.
+#[test]
+fn neighboring_cells_share_their_snapped_edges() {
+    let mut layout = Headless::new();
+    let children = leaves(&mut layout, &[(1.0, 1.0); 144]);
+    let root = layout.parent("grid", grid(12, 12), &children);
+
+    layout.run(root, Size::new(25.0, 25.0), 1.0);
+
+    let cells: Vec<_> = children
+        .into_iter()
+        .map(|child| layout.manager().rect(child).expect("a cell"))
+        .collect();
+    for (index, cell) in cells.iter().enumerate() {
+        if index % 12 < 11 {
+            assert_eq!(cell.x + cell.width, cells[index + 1].x, "right of {index}");
+        }
+        if let Some(below) = cells.get(index + 12) {
+            assert_eq!(cell.y + cell.height, below.y, "below {index}");
+        }
+    }
+}
+
 // The panel divides the offer even when the last cells are empty.
 #[test]
 fn children_are_offered_a_cell() {

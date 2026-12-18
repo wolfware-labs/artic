@@ -1,6 +1,7 @@
 use crate::Panel;
 use artic_core::property::Property;
 use artic_element::{Children, ElementImpl, RenderCx};
+use artic_layout::finite;
 use artic_layout::geometry::{Rect, Size};
 use artic_layout::{ArrangeCx, MeasureCx};
 use artic_macros::element;
@@ -87,10 +88,15 @@ impl ElementImpl for UniformGrid {
     fn arrange_override(&self, cx: &mut ArrangeCx<'_>, size: Size) {
         let cells = self.cells(cx.children().count());
         let cell = cells.cell_size(size);
+        let mut x = 0.0;
+        let mut y = 0.0;
         for (index, child) in cx.children().take(cells.capacity()).enumerate() {
-            let x = (index % cells.columns) as f32 * cell.width;
-            let y = (index / cells.columns) as f32 * cell.height;
+            if index > 0 && index.is_multiple_of(cells.columns) {
+                x = 0.0;
+                y = finite::add(y, cell.height);
+            }
             cx.arrange(child, Rect::new(x, y, cell.width, cell.height));
+            x = finite::add(x, cell.width);
         }
     }
 

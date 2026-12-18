@@ -495,8 +495,10 @@ infinite in the offer. For the desired size, multiply the widest child's width
 by the columns and the tallest child's height by the rows. Each product stops
 at `f32::MAX`. An empty grid asks for zero.
 
-Arrange divides the final size the same way. In a grid 300 by 200 with three
-columns and two rows, every cell is 100 by 100.
+Arrange divides the final size the same way. Each cell starts where the cell
+before it in the row ends, and each row where the row above ends, so neighboring
+cells keep a shared edge after snapping. In a grid 300 by 200 with three columns
+and two rows, every cell is 100 by 100.
 
 A child beyond the last cell stays in `Children`. The grid skips it in both
 passes. The layout manager walks its subtree to forget old results as described
@@ -557,7 +559,7 @@ Elements return their own node; the tree of nodes is built by #54's walk, which 
 | `artic` | `canvas_children_in_children_order` checks reading order when the second child sits above and to the left of the first. |
 | `artic-xaml-conformance` | `canvas.xaml` checks both spellings of an offset, a nested canvas, and non-finite offsets. Both back ends reject `outside_canvas.xaml` at the same attribute. |
 | `artic-controls` | `tests/wrap_panel.rs` checks both orientations, item sizes, exact fits, stretching, infinite limits and snapping. `wrap_invariants_hold` checks that a fresh manager finds the same lines. |
-| `artic-controls` | `tests/uniform_grid.rs` checks explicit and derived counts, skipped cells, capacity changes and large counts. `uniform_grid_invariants_hold` also checks containment. |
+| `artic-controls` | `tests/uniform_grid.rs` checks explicit and derived counts, skipped cells, capacity changes, large counts and shared cell edges after snapping. `uniform_grid_invariants_hold` also checks containment. |
 | `artic` | `wrap_panel_children_in_children_order` and `uniform_grid_children_in_children_order` check reading order across a column or row break. |
 | `artic-xaml-conformance` | `wrap_panel.xaml` and `uniform_grid.xaml` compare the loaded and compiled trees. Both paths refuse `zero_columns.xaml` at the same value. |
 | `artic-vello` | `dock_panel_docks_four_borders` shows four edge strips, a fill child and the panel background. |
