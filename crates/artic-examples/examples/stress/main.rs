@@ -1,0 +1,770 @@
+// Draw a changing tree on the desktop, then let the app go idle. Run the release binary on
+// Linux with the driver settings and display described in CONTRIBUTING.md.
+
+mod budget;
+mod figures;
+mod proc;
+
+use artic::Report;
+use artic::controls::{Border, StackPanel, TextBlock};
+use artic_core::error::Chain;
+use artic_core::tree::{Handle, NodeId, UiTree};
+use artic_element::{Application, Desktop, Surface};
+use artic_platform::{FrameStats, Host as _, Runner, SurfaceInfo};
+use artic_render::{
+    Clock, Color, RenderError, Renderer, Scene, SurfaceId, SurfaceView, TargetKind,
+};
+use artic_vello::Settings;
+use budget::{Budgets, VARIABLES};
+use figures::{Figures, percentiles};
+use std::cell::{Cell, RefCell};
+use std::env;
+use std::ffi::OsStr;
+use std::fs;
+use std::io::{self, BufRead, BufReader};
+use std::process::{self, Command, Stdio};
+use std::rc::Rc;
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+const PRESENTED: &str = "stress: presented";
+const FIGURES_LINE: &str = "stress: figures ";
+
+#[derive(Debug, PartialEq)]
+enum Mode {
+    Runs(usize),
+    Child,
+}
+
+/// Parses a measured run count or the private invocation for one window.
+fn mode(args: &[impl AsRef<OsStr>]) -> io::Result<Mode> {
+    let usage = || io::Error::other("usage: stress [--runs 3..50 | --child]");
+    match args {
+        [] => Ok(Mode::Runs(5)),
+        [arg] if arg.as_ref() == "--child" => Ok(Mode::Child),
+        [flag, count] if flag.as_ref() == "--runs" => count
+            .as_ref()
+            .to_str()
+            .filter(|n| n.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|n| n.parse().ok())
+            .filter(|n| (3..=50).contains(n))
+            .map(Mode::Runs)
+            .ok_or_else(usage),
+        _ => Err(usage()),
+    }
+}
+
+/// Reads and validates the reference file before starting a window.
+fn load_budgets() -> io::Result<Budgets> {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/stress-budgets.json");
+    fs::read_to_string(path)
+        .and_then(|text| Budgets::parse(&text))
+        .map_err(|e| io::Error::other(format!("{path}: {e}")))
+}
+
+/// Reads the driver selection without treating invalid text as a missing variable.
+fn driver_env(
+    read: impl Fn(&str) -> Result<String, env::VarError>,
+) -> io::Result<[Option<String>; 4]> {
+    let mut values = VARIABLES.map(|_| None);
+    for (key, value) in VARIABLES.into_iter().zip(&mut values) {
+        match read(key) {
+            Ok(text) => *value = Some(text),
+            Err(env::VarError::NotPresent) => {}
+            Err(env::VarError::NotUnicode(_)) => {
+                return Err(io::Error::other(format!("invalid text in {key}")));
+            }
+        }
+    }
+    Ok(values)
+}
+
+/// Gives every run the same driver selection. Only run one disables shader caches.
+fn configure(command: &mut Command, env: &[Option<String>; 4], cold: bool) {
+    for (key, value) in VARIABLES.into_iter().zip(env) {
+        command.env_remove(key);
+        if let Some(value) = value {
+            command.env(key, value);
+        }
+    }
+    for (key, value) in [
+        ("MESA_SHADER_CACHE_DISABLE", "true"),
+        ("__GL_SHADER_DISK_CACHE", "0"),
+    ] {
+        command.env_remove(key);
+        if cold {
+            command.env(key, value);
+        }
+    }
+}
+
+/// Gives the child a minute beyond its scheduled phases to start and exit.
+fn deadline(start: Instant, phases: [Duration; 3]) -> io::Result<Instant> {
+    phases
+        .into_iter()
+        .chain([Duration::from_secs(60)])
+        .try_fold(start, |at, span| at.checked_add(span))
+        .ok_or_else(|| io::Error::other("seconds exceed the run deadline range"))
+}
+
+#[derive(Default)]
+struct Output {
+    presented: Option<Duration>,
+    figures: Option<Figures>,
+}
+
+impl Output {
+    /// Accepts the two protocol messages in order and forwards other output.
+    fn push(&mut self, line: &str, start: Instant) -> io::Result<()> {
+        if line == PRESENTED {
+            if self.presented.is_some() {
+                return Err(io::Error::other("duplicate presentation"));
+            }
+            self.presented = Some(start.elapsed());
+        } else if let Some(json) = line.strip_prefix(FIGURES_LINE) {
+            if self.presented.is_none() || self.figures.is_some() {
+                return Err(io::Error::other("unexpected figures line"));
+            }
+            self.figures = Some(Figures::parse(json)?);
+        } else {
+            eprintln!("{line}");
+        }
+        Ok(())
+    }
+
+    /// A successful child must have presented a frame and finished sampling.
+    fn finish(self) -> io::Result<(Duration, Figures)> {
+        self.presented.zip(self.figures).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "missing presentation or figures",
+            )
+        })
+    }
+}
+
+/// Waits for the child's output and exit with a single deadline, even after an early EOF.
+fn collect(mut command: Command, start: Instant, end: Instant) -> io::Result<(Duration, Figures)> {
+    let mut child = command.stdout(Stdio::piped()).spawn()?;
+    let stdout = child.stdout.take().expect("piped child output");
+    let (tx, rx) = mpsc::channel();
+    let reader = thread::spawn(move || {
+        for line in BufReader::new(stdout).lines() {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let timeout = || io::Error::new(io::ErrorKind::TimedOut, "child exceeded its deadline");
+    let result = (|| {
+        let mut output = Output::default();
+        loop {
+            let left = end
+                .checked_duration_since(Instant::now())
+                .ok_or_else(timeout)?;
+            match rx.recv_timeout(left) {
+                Ok(line) => output.push(&line?, start)?,
+                Err(mpsc::RecvTimeoutError::Timeout) => return Err(timeout()),
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        loop {
+            if let Some(status) = child.try_wait()? {
+                if !status.success() {
+                    return Err(io::Error::other(format!("child exited with {status}")));
+                }
+                return output.finish();
+            }
+            let left = end
+                .checked_duration_since(Instant::now())
+                .ok_or_else(timeout)?;
+            thread::sleep(left.min(Duration::from_millis(10)));
+        }
+    })();
+    if result.is_err() {
+        let _ = child.kill();
+        child.wait()?;
+    }
+    reader
+        .join()
+        .map_err(|_| io::Error::other("child output reader panicked"))?;
+    result
+}
+
+/// Discards a priming run, then compares the cold run and the warm medians to their budgets.
+fn measure(count: usize, settings: Budgets) -> io::Result<()> {
+    let env = driver_env(|key| env::var(key))?;
+    for (key, value) in VARIABLES.into_iter().zip(&env) {
+        println!("{key}={value:?}");
+    }
+    let binary = env::current_exe()?;
+    let mut runs = Vec::with_capacity(count);
+    for index in 0..=count {
+        let label = match index {
+            0 => "prime",
+            1 => "cold (shader caches disabled)",
+            _ => "warm",
+        };
+        println!("run {index} {label}");
+        let mut command = Command::new(&binary);
+        command.arg("--child");
+        configure(&mut command, &env, index == 1);
+        let start = Instant::now();
+        let (startup, mut run) = collect(command, start, deadline(start, settings.phases())?)
+            .map_err(|e| io::Error::other(format!("run {index}: {e}")))?;
+        let errors = settings.mismatches(&env, &run);
+        if !errors.is_empty() {
+            return Err(io::Error::other(format!("run {index}: {errors}")));
+        }
+        if index != 0 {
+            let key = if index == 1 {
+                "startup_cold_ms"
+            } else {
+                "startup_warm_ms"
+            };
+            run.set(key, Some(startup.as_secs_f64() * 1000.0));
+            println!("run {index} {}", run.line());
+            runs.push(run);
+        }
+    }
+    let (table, passed) = settings.table(&runs[0], &runs[1..]);
+    print!("{table}");
+    if passed {
+        Ok(())
+    } else {
+        Err(io::Error::other("stress budgets failed"))
+    }
+}
+
+fn main() -> Result<(), Report> {
+    let mode = mode(&env::args_os().skip(1).collect::<Vec<_>>())?;
+    if !cfg!(target_os = "linux") {
+        return Err(io::Error::other("stress needs Linux procfs").into());
+    }
+    let settings = load_budgets()?;
+    match mode {
+        Mode::Child => window(settings.phases()),
+        Mode::Runs(count) => Ok(measure(count, settings)?),
+    }
+}
+
+/// The controls that change from one busy frame to the next.
+struct Changes {
+    labels: Vec<Handle<TextBlock>>,
+    border: Handle<Border>,
+}
+
+impl Changes {
+    /// Changes layout on every tenth label and paint at the bottom of the deep branch.
+    fn update(&self, tree: &UiTree, frame: u64) {
+        for (index, label) in self.labels.iter().enumerate() {
+            label.get(tree).text.set(format!("{index}  frame {frame}"));
+        }
+        let color = Color::rgb(frame as u8, 120, 220);
+        self.border.get(tree).background.set(Some(color.into()));
+    }
+}
+
+/// Builds forty groups of fifty labels and a final branch one hundred borders deep.
+fn build(tree: &mut UiTree) -> (NodeId, Changes) {
+    let mut groups = Vec::new();
+    let mut labels = Vec::new();
+    for group in 0..40 {
+        let mut children = Vec::new();
+        for index in 0..50 {
+            let label = TextBlock::new()
+                .text(format!("group {group}  row {index}"))
+                .build(tree);
+            if index % 10 == 0 {
+                labels.push(label);
+            }
+            children.push(label);
+        }
+        let panel = StackPanel::new().children(children).build(tree);
+        groups.push(Border::new().child(panel).build(tree));
+    }
+    let leaf = TextBlock::new().text("deep").build(tree);
+    let border = Border::new().child(leaf).build(tree);
+    let mut branch = border;
+    for _ in 1..100 {
+        branch = Border::new().child(branch).build(tree);
+    }
+    groups.push(branch);
+    let root = StackPanel::new().children(groups).build(tree);
+    let surface = Surface::new().title("artic stress").child(root).build(tree);
+    Desktop::set_width(tree, surface.id(), Some(1280.0));
+    Desktop::set_height(tree, surface.id(), Some(800.0));
+    let app = Application::new().surfaces([surface]).build(tree);
+    (app.id(), Changes { labels, border })
+}
+
+/// Shares the most recent render's new interval and the live allocator with the present hook.
+#[derive(Clone)]
+struct Gpu {
+    renderer: Rc<RefCell<artic_vello::Renderer>>,
+    interval: Rc<Cell<Option<Duration>>>,
+}
+
+impl Renderer for Gpu {
+    fn accepts(&self, kind: TargetKind) -> bool {
+        self.renderer.borrow().accepts(kind)
+    }
+
+    fn render(&mut self, scene: &Scene, surface: SurfaceView<'_>) -> Result<(), RenderError> {
+        let mut renderer = self.renderer.borrow_mut();
+        renderer.render(scene, surface)?;
+        self.interval.set(renderer.take_gpu_time());
+        Ok(())
+    }
+
+    fn surface_lost(&mut self, id: SurfaceId) {
+        self.renderer.borrow_mut().surface_lost(id);
+    }
+
+    fn set_clock(&mut self, clock: Option<Clock>) {
+        self.renderer.borrow_mut().set_clock(clock);
+    }
+
+    fn waited(&self) -> Duration {
+        self.renderer.borrow().waited()
+    }
+}
+
+/// The intervals between presentations and the work of the corresponding frames.
+#[derive(Default)]
+struct Samples {
+    previous: Option<Instant>,
+    frame: Vec<f64>,
+    layout: Vec<f64>,
+    record: Vec<f64>,
+    render: Vec<f64>,
+    gpu: Vec<f64>,
+}
+
+impl Samples {
+    /// Skips redraws and the first frame, which has no preceding interval.
+    fn push(&mut self, now: Instant, stats: &FrameStats, gpu: Option<Duration>) {
+        if !stats.rendered
+            || *stats
+                == (FrameStats {
+                    rendered: true,
+                    ..FrameStats::default()
+                })
+        {
+            return;
+        }
+        let Some(last) = self.previous.replace(now) else {
+            return;
+        };
+        let ms = |span: Duration| span.as_secs_f64() * 1000.0;
+        self.frame.push(ms(now - last));
+        self.layout.push(ms(stats.times.layout));
+        self.record.push(ms(stats.times.record));
+        self.render.push(ms(stats.times.render));
+        if let Some(interval) = gpu {
+            self.gpu.push(ms(interval));
+        }
+    }
+
+    /// Records each distribution separately because the GPU may skip a draw.
+    fn record(&mut self, out: &mut Figures) -> io::Result<()> {
+        if self.frame.len() < 100 {
+            return Err(io::Error::other("fewer than 100 busy frames"));
+        }
+        out.set("frames", Some(self.frame.len() as f64));
+        out.set("gpu_samples", Some(self.gpu.len() as f64));
+        for (name, values) in [
+            ("frame", &mut self.frame),
+            ("layout", &mut self.layout),
+            ("record", &mut self.record),
+            ("render", &mut self.render),
+            ("gpu", &mut self.gpu),
+        ] {
+            if let Some(times) = percentiles(values) {
+                for (p, value) in [50, 95, 99].into_iter().zip(times) {
+                    out.set(&format!("{name}_p{p}_ms"), Some(value));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Returns process utilization as a percentage of one logical CPU, at 100 Linux ticks per second.
+fn cpu(start: u64, end: u64, span: Duration) -> io::Result<f64> {
+    let used = end
+        .checked_sub(start)
+        .filter(|_| !span.is_zero())
+        .ok_or_else(|| io::Error::other("invalid CPU measurement interval"))?;
+    Ok(used as f64 / span.as_secs_f64())
+}
+
+/// Returns the percentage change in PSS since warm-up.
+fn growth(warm: u64, end: u64) -> io::Result<f64> {
+    if warm == 0 {
+        return Err(io::Error::other("zero PSS after warm-up"));
+    }
+    Ok((end as f64 - warm as f64) * 100.0 / warm as f64)
+}
+
+/// Samples process and device memory and returns the PSS for the growth check.
+fn memory(out: &mut Figures, gpu: &Gpu, at: &str) -> io::Result<u64> {
+    let [rss, anon, file] = proc::resident(&fs::read_to_string("/proc/self/status")?)?;
+    let pss = proc::proportional(&fs::read_to_string("/proc/self/smaps_rollup")?)?;
+    let reserved = gpu.renderer.borrow().gpu_memory();
+    for (key, bytes) in [
+        ("rss", Some(rss)),
+        ("anon", Some(anon)),
+        ("file", Some(file)),
+        ("pss", Some(pss)),
+        ("gpu", reserved),
+    ] {
+        out.set(&format!("{key}_{at}_bytes"), bytes.map(|n| n as f64));
+    }
+    Ok(pss)
+}
+
+/// Counts CPU ticks for all threads in this process.
+fn process_ticks() -> io::Result<u64> {
+    proc::ticks(&fs::read_to_string("/proc/self/stat")?)
+}
+
+/// Lets the event loop sleep while another thread measures its idle cost.
+fn idle(mut out: Figures, duration: Duration) -> io::Result<()> {
+    let ticks = process_ticks()?;
+    let start = Instant::now();
+    thread::sleep(duration);
+    out.set(
+        "cpu_idle_percent",
+        Some(cpu(ticks, process_ticks()?, start.elapsed())?),
+    );
+    println!("{FIGURES_LINE}{}", out.line());
+    Ok(())
+}
+
+/// The state kept between presentations of the one surface.
+#[derive(Default)]
+struct Run {
+    first: Option<Instant>,
+    busy: Option<(Instant, u64, u64)>,
+    samples: Samples,
+    out: Figures,
+}
+
+impl Run {
+    /// Starts each phase on a presentation and hands the busy results to the idle sampler.
+    fn presented(
+        &mut self,
+        gpu: &Gpu,
+        stats: &FrameStats,
+        info: SurfaceInfo,
+        [warmup, busy, idle_time]: [Duration; 3],
+    ) -> io::Result<bool> {
+        let now = Instant::now();
+        let Some(first) = self.first else {
+            println!("{PRESENTED}");
+            self.first = Some(now);
+            self.out.set("width", Some(f64::from(info.size.width)));
+            self.out.set("height", Some(f64::from(info.size.height)));
+            self.out.set("scale", Some(f64::from(info.scale)));
+            memory(&mut self.out, gpu, "start")?;
+            return Ok(true);
+        };
+        if self.out.get("width") != Some(f64::from(info.size.width))
+            || self.out.get("height") != Some(f64::from(info.size.height))
+            || self.out.get("scale") != Some(f64::from(info.scale))
+        {
+            return Err(io::Error::other(
+                "display size or scale changed during a run",
+            ));
+        }
+        if now - first < warmup {
+            return Ok(true);
+        }
+        let Some((start, ticks, pss)) = self.busy else {
+            let warm = memory(&mut self.out, gpu, "warm")?;
+            self.busy = Some((Instant::now(), process_ticks()?, warm));
+            return Ok(true);
+        };
+        self.samples.push(now, stats, gpu.interval.take());
+        if now - start < busy {
+            return Ok(true);
+        }
+        self.out.set(
+            "cpu_busy_percent",
+            Some(cpu(ticks, process_ticks()?, now - start)?),
+        );
+        let end = memory(&mut self.out, gpu, "end")?;
+        self.out.set("pss_growth_percent", Some(growth(pss, end)?));
+        self.samples.record(&mut self.out)?;
+        let out = std::mem::take(&mut self.out);
+        thread::spawn(move || match idle(out, idle_time) {
+            Ok(()) => process::exit(0),
+            Err(error) => fail(error),
+        });
+        Ok(false)
+    }
+}
+
+/// Ends a child whose frame or process measurements failed.
+fn fail(error: impl std::fmt::Display) -> ! {
+    eprintln!("stress: {error}");
+    process::exit(1)
+}
+
+/// Draws the workload until the idle sampler prints the results and exits.
+fn window(phases: [Duration; 3]) -> Result<(), Report> {
+    let renderer = artic_vello::Renderer::with_settings(Settings::default().with_gpu_timing(true))?;
+    eprintln!("{renderer:?}");
+    let gpu = Gpu {
+        renderer: Rc::new(RefCell::new(renderer)),
+        interval: Rc::new(Cell::new(None)),
+    };
+    let mut tree = UiTree::new();
+    let (app, changes) = build(&mut tree);
+    let mut runner = Runner::new(
+        tree,
+        gpu.clone(),
+        Box::new(artic_text::Engine::system()),
+        app,
+    );
+    let active = Rc::new(Cell::new(true));
+    let info = Rc::new(Cell::new(None));
+    let screen = Rc::clone(&info);
+    let updating = Rc::clone(&active);
+    let mut frame = 0;
+    runner.hooks().before_layout(move |tree, _, surface, _| {
+        screen.set(Some(*surface));
+        if updating.get() {
+            frame += 1;
+            changes.update(tree, frame);
+        }
+    });
+    let drawing = Rc::clone(&active);
+    runner.hooks().wants_frame(move || drawing.get());
+    let mut run = Run::default();
+    runner.hooks().after_present(move |_, _, stats| {
+        if active.get() {
+            let surface = info.get().expect("layout precedes presentation");
+            match run.presented(&gpu, stats, surface, phases) {
+                Ok(keep_drawing) => active.set(keep_drawing),
+                Err(error) => fail(error),
+            }
+        }
+    });
+    runner.hooks().on_error(|error| fail(Chain(error)));
+    artic_winit::Host::new()?.run(runner)?;
+    Err(io::Error::other("window closed before the measurement finished").into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Only a child invocation or a bounded count of measured runs is accepted.
+    #[test]
+    fn arguments() {
+        assert_eq!(mode(&[] as &[&str]).unwrap(), Mode::Runs(5));
+        assert_eq!(mode(&["--child"]).unwrap(), Mode::Child);
+        for count in [3, 50] {
+            assert_eq!(
+                mode(&["--runs", &count.to_string()]).unwrap(),
+                Mode::Runs(count)
+            );
+        }
+        for args in [
+            &["--runs=5"][..],
+            &["-r", "5"],
+            &["--runs"],
+            &["--runs", "2"],
+            &["--runs", "51"],
+            &["--runs", "+5"],
+            &["--runs", "05x"],
+            &["other"],
+            &["--child", "--runs", "5"],
+        ] {
+            assert!(
+                mode(args).unwrap_err().to_string().contains("usage"),
+                "{args:?}"
+            );
+        }
+    }
+
+    // Invalid text must fail in arguments and in driver settings.
+    #[cfg(unix)]
+    #[test]
+    fn invalid_unicode() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+
+        let invalid = OsString::from_vec(vec![0xff]);
+        assert!(mode(&[&invalid]).unwrap_err().to_string().contains("usage"));
+        let error = driver_env(|key| match key {
+            "WGPU_POWER_PREF" => Err(env::VarError::NotUnicode(invalid.clone())),
+            _ => Err(env::VarError::NotPresent),
+        })
+        .unwrap_err();
+        assert!(error.to_string().contains("WGPU_POWER_PREF"));
+    }
+
+    // Driver selection, including an absent variable, is identical on every run.
+    #[test]
+    fn child_environment() {
+        let env = [
+            Some("vulkan".into()),
+            None,
+            Some("Intel".into()),
+            Some("intel_icd.json".into()),
+        ];
+        for cold in [true, false] {
+            let mut command = Command::new("stress");
+            configure(&mut command, &env, cold);
+            let vars: std::collections::BTreeMap<_, _> = command.get_envs().collect();
+            for (key, value) in VARIABLES.into_iter().zip(&env) {
+                assert_eq!(vars[OsStr::new(key)], value.as_deref().map(OsStr::new));
+            }
+            for (key, disabled) in [
+                ("MESA_SHADER_CACHE_DISABLE", "true"),
+                ("__GL_SHADER_DISK_CACHE", "0"),
+            ] {
+                assert_eq!(
+                    vars.get(OsStr::new(key)).copied().flatten(),
+                    cold.then(|| OsStr::new(disabled))
+                );
+            }
+        }
+    }
+
+    // A run includes every phase and one minute for startup and shutdown.
+    #[test]
+    fn deadline_includes_all_phases() {
+        let start = Instant::now();
+        let phases = [5, 60, 5].map(Duration::from_secs);
+        assert_eq!(
+            deadline(start, phases).unwrap() - start,
+            Duration::from_secs(130)
+        );
+        assert!(deadline(start, [Duration::MAX; 3]).is_err());
+    }
+
+    // The first presentation precedes exactly one figures line, and both are required.
+    #[test]
+    fn protocol_order() {
+        let line = format!("stress: figures {}", Figures::default().line());
+        let start = Instant::now();
+        let mut report = Output::default();
+        assert!(report.push(&line, start).is_err());
+        assert!(report.finish().is_err());
+        let mut report = Output::default();
+        report.push("stress: presented", start).unwrap();
+        assert!(report.push("stress: presented", start).is_err());
+        assert!(report.push("stress: figures {}", start).is_err());
+        report.push(&line, start).unwrap();
+        assert!(report.push(&line, start).is_err());
+        let (elapsed, run) = report.finish().unwrap();
+        assert!(elapsed <= start.elapsed());
+        assert_eq!(run, Figures::default());
+    }
+
+    // Even with no output from the child, the parent returns by its deadline.
+    #[cfg(unix)]
+    #[test]
+    fn silent_child_times_out() {
+        let mut child = Command::new("sleep");
+        child.arg("60");
+        let start = Instant::now();
+        let error = collect(child, start, start + Duration::from_secs(1)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert!(start.elapsed() < Duration::from_secs(10));
+    }
+
+    // Closing stdout early cannot hide a hung or failed process.
+    #[cfg(unix)]
+    #[test]
+    fn child_status() {
+        for (script, kind) in [
+            ("exec 1>&-; exec sleep 60", io::ErrorKind::TimedOut),
+            ("exit 3", io::ErrorKind::Other),
+            ("exit 0", io::ErrorKind::UnexpectedEof),
+        ] {
+            let mut command = Command::new("sh");
+            command.args(["-c", script]);
+            let start = Instant::now();
+            let error = collect(command, start, start + Duration::from_secs(1)).unwrap_err();
+            assert_eq!(error.kind(), kind, "{script}: {error}");
+        }
+    }
+
+    // The wide panels and the deep chain belong to one surface and change on every busy frame.
+    #[test]
+    fn stress_tree() {
+        let mut tree = UiTree::new();
+        let (app, changes) = build(&mut tree);
+        assert_eq!(tree.subtree(app).len(), 2184);
+        assert_eq!(changes.labels.len(), 200);
+        let first = changes.labels[0].get(&tree);
+        let border = changes.border.get(&tree);
+        changes.update(&tree, 1);
+        let text = first.text.get();
+        let brush = border.background.get();
+        changes.update(&tree, 2);
+        assert_ne!(first.text.get(), text);
+        assert_ne!(border.background.get(), brush);
+    }
+
+    // A redraw contributes no stages and skipped GPU intervals do not repeat older samples.
+    #[test]
+    fn busy_samples() {
+        let mut samples = Samples::default();
+        let mut stats = FrameStats {
+            rendered: true,
+            ..FrameStats::default()
+        };
+        let start = Instant::now();
+        let ms = Duration::from_millis;
+        samples.push(start, &stats, Some(ms(50)));
+        stats.recorded = 1;
+        stats.times.layout = ms(1);
+        stats.times.record = ms(2);
+        stats.times.render = ms(3);
+        for i in 1..=100 {
+            samples.push(start + ms(i * 10), &stats, (i % 2 == 0).then(|| ms(4)));
+        }
+        let mut figures = Figures::default();
+        assert!(samples.record(&mut figures).is_err());
+        samples.push(start + ms(1010), &stats, None);
+        samples.record(&mut figures).unwrap();
+        for (key, expected) in [
+            ("frames", 100.0),
+            ("frame_p99_ms", 10.0),
+            ("layout_p95_ms", 1.0),
+            ("record_p50_ms", 2.0),
+            ("render_p99_ms", 3.0),
+            ("gpu_samples", 50.0),
+            ("gpu_p50_ms", 4.0),
+        ] {
+            assert_eq!(figures.get(key), Some(expected), "{key}");
+        }
+    }
+
+    // Process CPU is measured per logical core. Memory growth starts after the warm-up.
+    #[test]
+    fn resource_rates() {
+        assert_eq!(cpu(10, 310, Duration::from_secs(2)).unwrap(), 150.0);
+        assert!(cpu(9, 8, Duration::from_secs(1)).is_err());
+        assert!(cpu(0, 0, Duration::ZERO).is_err());
+        assert_eq!(growth(200, 210).unwrap(), 5.0);
+        assert_eq!(growth(200, 180).unwrap(), -10.0);
+        assert!(growth(0, 1).is_err());
+    }
+
+    // The checked-in file has one budget per required measure and a reproducible schedule.
+    #[test]
+    fn checked_in_budgets() {
+        let settings = load_budgets().unwrap();
+        assert_eq!(settings.phases().map(|span| span.as_secs()), [5, 60, 5]);
+        assert_eq!(settings.limit("cpu_idle_percent"), Some((1.0, 1.0)));
+        assert_eq!(settings.limit("pss_growth_percent"), Some((5.0, 5.0)));
+    }
+}

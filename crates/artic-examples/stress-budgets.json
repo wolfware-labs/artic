@@ -1,0 +1,68 @@
+{
+  "machine": {
+    "cpu": "11th Gen Intel(R) Core(TM) i9-11950H @ 2.60GHz",
+    "gpu": "Intel(R) UHD Graphics (TGL GT1)",
+    "driver": "Mesa 26.2.4-1ubuntu1~26.04.1",
+    "display": "KDE Plasma on Wayland",
+    "refresh_hz": 60.002,
+    "WGPU_BACKEND": "vulkan",
+    "WGPU_POWER_PREF": null,
+    "WGPU_ADAPTER_NAME": "Intel",
+    "VK_LOADER_DRIVERS_SELECT": "intel_icd.json",
+    "scale": 2,
+    "physical": [
+      2560,
+      1600
+    ]
+  },
+  "set": "2026-12-18",
+  "seconds": {
+    "warmup": 5,
+    "busy": 60,
+    "idle": 5
+  },
+  "budgets": {
+    "frame_p50_ms": 75.00026775,
+    "frame_p95_ms": 80.851647,
+    "frame_p99_ms": 83.41172475,
+    "layout_p50_ms": 5.0893575,
+    "layout_p95_ms": 5.90416275,
+    "layout_p99_ms": 6.75640125,
+    "record_p50_ms": 2.03758725,
+    "record_p95_ms": 2.41708275,
+    "record_p99_ms": 2.87981175,
+    "render_p50_ms": 7.24618275,
+    "render_p95_ms": 13.3063305,
+    "render_p99_ms": 17.927304,
+    "gpu_p50_ms": 33.56894475,
+    "gpu_p95_ms": 41.559882,
+    "gpu_p99_ms": 46.641444,
+    "cpu_busy_percent": 33.3991784702,
+    "cpu_idle_percent": 1,
+    "pss_growth_percent": 5,
+    "startup_cold_ms": 1116.0891885,
+    "startup_warm_ms": 337.00972725
+  },
+  "margins": {
+    "frame_p50_ms": 1.5,
+    "frame_p95_ms": 1.5,
+    "frame_p99_ms": 1.5,
+    "layout_p50_ms": 1.5,
+    "layout_p95_ms": 1.5,
+    "layout_p99_ms": 1.5,
+    "record_p50_ms": 1.5,
+    "record_p95_ms": 1.5,
+    "record_p99_ms": 1.5,
+    "render_p50_ms": 1.5,
+    "render_p95_ms": 1.5,
+    "render_p99_ms": 1.5,
+    "gpu_p50_ms": 1.5,
+    "gpu_p95_ms": 1.5,
+    "gpu_p99_ms": 1.5,
+    "cpu_busy_percent": 1.5,
+    "cpu_idle_percent": 1,
+    "pss_growth_percent": 5,
+    "startup_cold_ms": 1.5,
+    "startup_warm_ms": 1.5
+  }
+}
