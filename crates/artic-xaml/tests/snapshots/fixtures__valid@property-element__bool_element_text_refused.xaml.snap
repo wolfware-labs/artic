@@ -1,12 +1,12 @@
 ---
 source: crates/artic-xaml/tests/fixtures.rs
 expression: "print(sources.get(file), &document)"
-input_file: crates/artic-xaml/tests/fixtures/valid/attribute/bool_element_text.xaml
+input_file: crates/artic-xaml/tests/fixtures/valid/property-element/bool_element_text_refused.xaml
 ---
 Object Border [https://artic.rs/ui] 2:2..2:8
   xmlns "https://artic.rs/ui" 2:9..2:36
   attached Border.IsEnabled [https://artic.rs/ui] 3:4..3:20
-    Value "False" raw "\n    False\n  " 3:21..5:3
-  content 2:37..6:1
+    Value "yes" 3:21..3:24
+  content 2:37..4:1
     Value "" raw "\n  " 2:37..3:3
-    Value "" raw "\n" 5:22..6:1
+    Value "" raw "\n" 3:43..4:1

@@ -1,9 +1,9 @@
 ---
 source: crates/artic-xaml-lang/tests/snapshots.rs
 expression: output
-input_file: crates/artic-xaml/tests/fixtures/valid/attribute/bool_element_text.xaml
+input_file: crates/artic-xaml/tests/fixtures/valid/property-element/bool_element_text.xaml
 ---
-// Generated from valid/attribute/bool_element_text.xaml.
+// Generated from valid/property-element/bool_element_text.xaml.
 
 use ::artic::core::tree::{Handle, UiTree};
 use ::artic::element::InteractionMethods as _;
@@ -15,15 +15,15 @@ use ::artic::render as _;
 /// The type the view's code is, which takes the root's place, as the view names it.
 #[allow(dead_code, reason = "only a code type's macro reads it")]
 pub const CODE_TYPE: Option<&str> = None;
-/// The nodes of `valid/attribute/bool_element_text.xaml`: its root and one handle per named element.
+/// The nodes of `valid/property-element/bool_element_text.xaml`: its root and one handle per named element.
 #[derive(Clone, Copy, Debug)]
 pub struct View {
     /// The view's root.
     pub root: Handle<::artic::controls::Border>,
 }
-/// Builds `valid/attribute/bool_element_text.xaml` in `tree` and returns its nodes.
+/// Builds `valid/property-element/bool_element_text.xaml` in `tree` and returns its nodes.
 pub fn build(tree: &mut UiTree) -> View {
-    // valid/attribute/bool_element_text.xaml:2:2
+    // valid/property-element/bool_element_text.xaml:2:2
     let __e0 = ::artic::controls::Border::new().is_enabled(false).build(tree);
     View { root: __e0 }
 }
