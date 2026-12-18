@@ -1,10 +1,17 @@
 //! Helpers for tests that must run alone in a process of their own, or take turns with the other
-//! tests in theirs, and for tests of the dispatcher's wake hook.
+//! tests in theirs, and for tests of the dispatcher's wake hook and input adapters.
 
 use crate::dispatcher::{Dispatcher, WakeHook};
+use crate::input::{Code, NamedKey};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+/// The named logical keys an input adapter can report.
+pub const NAMED_KEYS: &[NamedKey] = NamedKey::ALL;
+
+/// The physical key codes an input adapter can report.
+pub const CODES: &[Code] = Code::ALL;
 
 /// Makes the calling test the only one in its process that installs the dispatcher's wake hook,
 /// with [`set_wake`](crate::dispatcher::Dispatcher::set_wake) or by starting a runner, until the

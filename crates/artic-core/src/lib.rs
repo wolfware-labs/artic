@@ -7,7 +7,7 @@
 //!   a visual tree, with per-node dirty flags.
 //! - [`Object`]: the trait every node type implements.
 //! - [`event`]: [`Event`](event::Event), the field type that declares a node's events.
-//! - [`input`]: [`InputEvent`](input::InputEvent), the input an element receives.
+//! - [`input`] holds raw host input and the [`InputEvent`](input::InputEvent) an element receives.
 //! - [`dispatcher`]: [`Dispatcher`](dispatcher::Dispatcher), the UI thread's task queue, which
 //!   flushes effects after each task.
 //! - [`error`]: [`Chain`](error::Chain), which shows an error to a person with each of its causes.
@@ -19,7 +19,8 @@
 //! The `testing` feature adds `reactive::assert_no_reactive_leaks` for leak checks in other crates'
 //! tests, and `testing`: `rerun` and `run_child`, which run a test again alone in a child process,
 //! `wake_turn`, which makes the tests of a process that install the dispatcher's wake hook take
-//! turns, and `counting_wake_hook`, a hook that counts its calls.
+//! turns, and `counting_wake_hook`, a hook that counts its calls. `testing::NAMED_KEYS` and
+//! `testing::CODES` list the key names and physical codes for adapter tests.
 
 pub(crate) mod arena;
 mod defer;
