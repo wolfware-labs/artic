@@ -73,7 +73,9 @@ const APP: &[Case] = &[
 
 /// Lists each parser or compiler fixture that must build through both back ends.
 const RESOLVES: &[&str] = &[
+    "artic-xaml/tests/fixtures/valid/attribute/bool_element_text.xaml",
     "artic-xaml/tests/fixtures/valid/attribute/bool_letter_case.xaml",
+    "artic-xaml/tests/fixtures/valid/attribute/bool_primitive.xaml",
     "artic-xaml/tests/fixtures/valid/attribute/normalized_value.xaml",
     "artic-xaml/tests/fixtures/valid/text/entities_and_cdata.xaml",
     "artic-xaml/tests/fixtures/valid/whitespace/between_elements.xaml",

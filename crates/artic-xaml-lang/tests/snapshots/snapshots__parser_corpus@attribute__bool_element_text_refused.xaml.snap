@@ -1,0 +1,8 @@
+---
+source: crates/artic-xaml-lang/tests/snapshots.rs
+expression: output
+input_file: crates/artic-xaml/tests/fixtures/valid/attribute/bool_element_text_refused.xaml
+---
+valid/attribute/bool_element_text_refused.xaml:3:21: error: 'yes' is not a valid bool; expected one of: true, false
+3 |   <Border.IsEnabled>yes</Border.IsEnabled>
+  |                     ^^^ for `IsEnabled`
