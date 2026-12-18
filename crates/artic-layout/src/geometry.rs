@@ -103,6 +103,14 @@ impl Rect {
         Size::new(self.width, self.height)
     }
 
+    /// Whether the point lies inside, including the left and top edges and excluding the right
+    /// and bottom edges.
+    #[must_use]
+    pub fn contains(self, point: Point) -> bool {
+        (self.x..self.x + self.width).contains(&point.x)
+            && (self.y..self.y + self.height).contains(&point.y)
+    }
+
     /// Shrinks the rectangle by `thickness` on each side, as padding does to the space for content.
     ///
     /// The width and height stop at zero when the thickness is larger than the rectangle.
@@ -301,6 +309,28 @@ impl RoundedRect {
     #[must_use]
     pub const fn new(rect: Rect, radius: CornerRadius) -> RoundedRect {
         RoundedRect { rect, radius }
+    }
+
+    /// Whether the point lies inside the [rectangle](Rect::contains) and on or inside the arcs
+    /// of its [fitted](Self::fitted) corners.
+    #[must_use]
+    pub fn contains(self, point: Point) -> bool {
+        if !self.rect.contains(point) {
+            return false;
+        }
+        let radii = self.fitted().radius;
+        let left = f64::from(point.x) - f64::from(self.rect.x);
+        let top = f64::from(point.y) - f64::from(self.rect.y);
+        let right = f64::from(self.rect.width) - left;
+        let bottom = f64::from(self.rect.height) - top;
+        let inside = |x: f64, y: f64, radius: f32| {
+            let r = f64::from(radius);
+            x >= r || y >= r || (r - x).powi(2) + (r - y).powi(2) <= r * r
+        };
+        inside(left, top, radii.top_left)
+            && inside(right, top, radii.top_right)
+            && inside(right, bottom, radii.bottom_right)
+            && inside(left, bottom, radii.bottom_left)
     }
 
     /// The same shape with radii that can be drawn: a negative, NaN or infinite radius is `0`, and
@@ -588,6 +618,58 @@ impl Display for CornerRadius {
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
+
+    // Adjacent rectangles share no points on the right or bottom edge.
+    #[test]
+    fn rect_contains_its_left_and_top_edges_only() {
+        let rect = Rect::new(10.0, 20.0, 30.0, 40.0);
+
+        assert!(rect.contains(Point::new(10.0, 20.0)));
+        assert!(!rect.contains(Point::new(40.0, 30.0)));
+        assert!(rect.contains(Point::new(39.5, 59.5)));
+        assert!(!rect.contains(Point::new(10.0, 60.0)));
+        assert!(!rect.contains(Point::new(f32::NAN, 30.0)));
+        assert!(!rect.contains(Point::new(11.0, f32::NAN)));
+        assert!(!Rect::ZERO.contains(Point::ZERO));
+    }
+
+    // The fitted circle includes its arc but cuts off all four corners.
+    #[test]
+    fn rounded_rect_misses_outside_a_corner_arc() {
+        let rounded = RoundedRect::new(Rect::new(0.0, 0.0, 20.0, 20.0), 10.0.into());
+
+        for x in [2.0, 18.0] {
+            for y in [2.0, 18.0] {
+                assert!(!rounded.contains(Point::new(x, y)), "{x}, {y}");
+            }
+        }
+        assert!(rounded.contains(Point::new(4.0, 4.0)));
+        assert!(rounded.contains(Point::new(4.0, 2.0)));
+        assert!(rounded.contains(Point::new(10.0, 0.5)));
+        assert!(!rounded.contains(Point::new(20.0, 10.0)));
+    }
+
+    // Large radii shrink together to fit the sides before testing a corner.
+    #[test]
+    fn rounded_rect_contains_with_fitted_radii() {
+        let rounded = RoundedRect::new(Rect::new(0.0, 0.0, 20.0, 20.0), 100.0.into());
+
+        assert!(rounded.contains(Point::new(4.0, 4.0)));
+    }
+
+    // Each radius belongs to its own corner, even when it spans more than half a side.
+    #[test]
+    fn rounded_rect_uses_each_corner_at_an_offset() {
+        let rounded = RoundedRect::new(
+            Rect::new(10.0, 20.0, 20.0, 20.0),
+            CornerRadius::new(0.0, 18.0, 2.0, 6.0),
+        );
+
+        assert!(rounded.contains(Point::new(10.0, 20.0)));
+        assert!(!rounded.contains(Point::new(19.0, 20.5)));
+        assert!(rounded.contains(Point::new(29.0, 39.0)));
+        assert!(!rounded.contains(Point::new(11.0, 39.0)));
+    }
 
     fn box_with(radius: f32) -> RoundedRect {
         RoundedRect::new(

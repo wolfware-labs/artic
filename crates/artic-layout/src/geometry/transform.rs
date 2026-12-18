@@ -86,6 +86,26 @@ impl Transform {
         }
     }
 
+    /// The transform that undoes this one, or `None` if it's singular or the inverse has a
+    /// coefficient that isn't finite in `f32`.
+    #[must_use]
+    pub fn invert(self) -> Option<Transform> {
+        let [xx, yx, xy, yy, dx, dy] = self.coefficients().map(f64::from);
+        let det = xx * yy - xy * yx;
+        if det == 0.0 || !det.is_finite() {
+            return None;
+        }
+        let inverse = Transform {
+            xx: (yy / det) as f32,
+            yx: (-yx / det) as f32,
+            xy: (-xy / det) as f32,
+            yy: (xx / det) as f32,
+            dx: ((xy * dy - yy * dx) / det) as f32,
+            dy: ((yx * dx - xx * dy) / det) as f32,
+        };
+        Some(inverse).filter(|t| t.coefficients().into_iter().all(f32::is_finite))
+    }
+
     /// Where `point` goes.
     #[must_use]
     pub fn apply(self, point: Point) -> Point {
@@ -137,6 +157,46 @@ mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
     use std::f32::consts::FRAC_PI_2;
+
+    // An inverse undoes both the linear part and the offset.
+    #[test]
+    fn transform_invert_undoes_the_transform() {
+        let transform = Transform::rotate(0.7)
+            .then(Transform::scale(-2.0, 3.0))
+            .then(Transform::translate(5.0, 12.0));
+        let point = Point::new(3.0, -4.0);
+        let back = transform.invert().unwrap().apply(transform.apply(point));
+
+        assert!((back.x - point.x).abs() < 1e-4, "{back}");
+        assert!((back.y - point.y).abs() < 1e-4, "{back}");
+    }
+
+    // Both reciprocals fit even though the determinants overflow or underflow in f32.
+    #[test]
+    fn transform_invert_keeps_huge_and_tiny_scales() {
+        let point = Point::new(3.0, -4.0);
+        for scale in [1e30, 1e-30] {
+            let transform = Transform::scale(scale, scale);
+            let back = transform.invert().unwrap().apply(transform.apply(point));
+
+            assert!((back.x / point.x - 1.0).abs() < 1e-5, "{scale}: {back}");
+            assert!((back.y / point.y - 1.0).abs() < 1e-5, "{scale}: {back}");
+        }
+    }
+
+    // The inverse must exist and have six finite coefficients in f32.
+    #[test]
+    fn transform_invert_refuses_a_singular_or_broken_transform() {
+        for transform in [
+            Transform::scale(0.0, 1.0),
+            Transform::scale(f32::NAN, 1.0),
+            Transform::scale(1.0, f32::INFINITY),
+            Transform::translate(0.0, f32::INFINITY),
+            Transform::scale(1e-39, 1e-39),
+        ] {
+            assert_eq!(transform.invert(), None, "{transform}");
+        }
+    }
 
     // The identity and the default leave points where they are.
     #[test]
