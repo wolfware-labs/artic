@@ -184,9 +184,11 @@ impl<'r> Checked<'r> {
     /// The caller's descriptor names the expected Rust path. The target checks use the registry's
     /// descriptor for that path when present, just as the build does.
     ///
-    /// Checks only the targets it swaps and builds the view on a fresh node before changing
-    /// any of them. Each gets its own copy. [`UiTree::free`] frees the old children and every
-    /// node they reach through child links of either tree, detaching them from surviving parents.
+    /// Checks only the targets it swaps. Before changing any of them, it builds one copy of the
+    /// view on a fresh node for each target it swaps. If a copy fails, it frees all earlier copies.
+    ///
+    /// [`UiTree::free`] frees the old children and every node they reach through child links of
+    /// either tree, detaching them from surviving parents.
     /// The fresh node's children move under the target through the code type's content. Its
     /// [`rebind_view`](TypeInfo::rebind_view) points the target at the new named nodes. The
     /// root's property and attached values are set on the target and the fresh node is freed.
@@ -203,7 +205,9 @@ impl<'r> Checked<'r> {
     ///
     /// # Panics
     ///
-    /// `targets` must be nonempty and distinct.
+    /// `targets` must be nonempty and distinct. A swap sets the root's values and adds the
+    /// content's children again on each target, so if a value's `FromStr` or a collection's
+    /// `add_child` refuses what it accepted on the fresh copy, it panics after the tree changed.
     pub fn build_into(
         self,
         tree: &mut UiTree,
@@ -220,11 +224,10 @@ impl<'r> Checked<'r> {
         let refusal = kept
             .iter()
             .find_map(|&target| can_build_into(tree, &document.view, info, target).err());
-        let (&first, rest) = kept
-            .split_first()
-            .expect("the trees have no cycle, so one target is outside the others' content");
         let mut copies = std::iter::repeat_n(document, kept.len());
-        let copy = copies.next().expect("one copy per kept target");
+        let copy = copies
+            .next()
+            .expect("the trees have no cycle, so one target is outside the others' content");
         let (fresh, view, diagnostics) = match copy.build_view(tree) {
             Ok(built) => built,
             Err(mut problems) => {
@@ -238,15 +241,26 @@ impl<'r> Checked<'r> {
             tree.free(fresh.root);
             return Err(Diagnostics::from(*problem));
         }
-        let mut loaded = Vec::with_capacity(kept.len());
-        loaded.push(swap_into(tree, first, fresh, view, diagnostics));
-        for (&target, copy) in rest.iter().zip(copies) {
-            let (fresh, view, diagnostics) = copy
-                .build_view(tree)
-                .expect("the file built into an earlier view, and this one passed its checks");
-            loaded.push(swap_into(tree, target, fresh, view, diagnostics));
+        let mut built = Vec::with_capacity(kept.len());
+        built.push((fresh, view, diagnostics));
+        for copy in copies {
+            match copy.build_view(tree) {
+                Ok(copy) => built.push(copy),
+                Err(problems) => {
+                    for (fresh, _, _) in built {
+                        tree.free(fresh.root);
+                    }
+                    return Err(problems);
+                }
+            }
         }
-        Ok(loaded)
+        Ok(kept
+            .into_iter()
+            .zip(built)
+            .map(|(target, (fresh, view, diagnostics))| {
+                swap_into(tree, target, fresh, view, diagnostics)
+            })
+            .collect())
     }
 
     /// Checks the caller's choice before looking up the code type or building any nodes.

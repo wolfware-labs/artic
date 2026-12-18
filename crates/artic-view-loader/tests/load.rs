@@ -12,8 +12,8 @@ use artic_registry::{
 use artic_view::Language;
 use artic_view::document::{Content, Document, Member};
 use artic_view::testing::{
-    Built, Faulty, Silent, Unreadable, at, attached, children, code_type, content, element, name,
-    null, property, reported, text, unknown,
+    Built, Faulty, Silent, Ticket, Unreadable, at, attached, children, code_type, content, element,
+    name, null, property, reported, text, unknown,
 };
 use artic_view_loader::{Checked, LoadedView, UnknownCodeType, check, load};
 use pretty_assertions::assert_eq;
@@ -137,6 +137,8 @@ struct Label {
     text: Property<String>,
     #[ui]
     size: Property<f32>,
+    #[ui]
+    ticket: Property<Ticket>,
 }
 
 /// Takes any number of children, and text as `Label`s.
@@ -2123,6 +2125,33 @@ fn build_into_replaces_both_logins() {
     for ((target, old), view) in targets.into_iter().zip(before).zip(loaded) {
         assert_eq!(view.root, target);
         assert_new_login(&tree, target, old, view);
+    }
+}
+
+// A refusal on the third copy frees both earlier copies and leaves all three logins in place.
+#[test]
+fn build_into_frees_every_copy_when_a_later_one_is_refused() {
+    let mut tree = UiTree::new();
+    let logins = [(); 3].map(|_| login_between_labels(&mut tree));
+    let targets = logins.map(|(_, login, _)| login);
+    let before = targets.map(|login| Kept::of(&tree, login));
+    let file = Built(|file| {
+        let mut label = named_label(file, "type", 50);
+        label.members.push(property(file, "Ticket", 54, "one"));
+        login_saying(file, "12", "New", label, Some("3"))
+    });
+
+    let result = checked_with(&file, |checked| {
+        Ticket::reset(2);
+        checked.build_into(&mut tree, &targets, Login::TYPE_INFO)
+    });
+    Ticket::reset(usize::MAX);
+
+    let errors = result.expect_err("the third copy runs out of tickets");
+    assert_eq!(reported(&errors), [at("no tickets left", 55)]);
+    for ((parent, login, [first, last]), old) in logins.into_iter().zip(before) {
+        assert_eq!(Kept::of(&tree, login), old);
+        assert_eq!(tree.shared_children(parent).unwrap(), [first, login, last]);
     }
 }
 
