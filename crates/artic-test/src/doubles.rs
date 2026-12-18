@@ -2,7 +2,7 @@
 //! drawing or asking its host for anything, and a host with no windows whose loop wakes the app
 //! only when its waker runs.
 
-use artic_platform::{AppHandler, Host, HostContext, Waker};
+use artic_platform::{AppHandler, Clock, Host, HostContext, Waker};
 use artic_render::{RenderError, Renderer, Scene, SurfaceId, SurfaceView, TargetKind};
 use std::convert::Infallible;
 use std::fmt;
@@ -25,7 +25,7 @@ impl Renderer for Blank {
     fn surface_lost(&mut self, _surface: SurfaceId) {}
 }
 
-/// A host context with no capabilities, which nothing is asked of.
+/// A host context with no capabilities, whose clock stands at zero, which nothing is asked of.
 #[derive(Debug)]
 pub struct Idle;
 
@@ -33,6 +33,10 @@ impl HostContext for Idle {
     fn request_frame(&mut self, _surface: SurfaceId) {}
 
     fn exit(&mut self) {}
+
+    fn clock(&self) -> Clock {
+        artic_core::testing::frozen()
+    }
 }
 
 /// A host with no windows that starts the app with a waker of its own, then hands `script` the

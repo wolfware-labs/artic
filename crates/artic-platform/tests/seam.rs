@@ -2,8 +2,8 @@
 // against the traits alone, and a handler like artic's.
 
 use artic_platform::{
-    AppHandler, Axes, Chrome, DisplayId, Host, HostContext, HostEvent, LogicalSize, SurfaceInfo,
-    SurfaceLoss, Waker, WindowDesc, Windows,
+    AppHandler, Axes, Chrome, Clock, DisplayId, Host, HostContext, HostEvent, LogicalSize,
+    SurfaceInfo, SurfaceLoss, Waker, WindowDesc, Windows,
 };
 use artic_render::{PhysicalSize, PixelBuffer, PixelFormat, SurfaceId, Target, TargetKind};
 use pretty_assertions::assert_eq;
@@ -31,6 +31,10 @@ impl HostContext for FakeContext<'_> {
 
     fn exit(&mut self) {
         self.requests.exited = true;
+    }
+
+    fn clock(&self) -> Clock {
+        Clock::new(|| Duration::ZERO)
     }
 
     fn windows(&mut self) -> Option<&mut dyn Windows> {
@@ -164,15 +168,6 @@ impl AppHandler for Recorder {
             time.as_millis()
         ));
     }
-}
-
-// An adapter can leave the host clock out.
-#[test]
-fn a_host_without_a_clock_returns_none() {
-    let cx = FakeContext {
-        requests: &mut Requests::default(),
-    };
-    assert!(cx.clock().is_none());
 }
 
 // A host written against the seam alone drives a handler through a window's life, and the

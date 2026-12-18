@@ -69,9 +69,9 @@ pub trait AppHandler {
 
 /// What artic can ask of the host during an [`AppHandler`] call.
 ///
-/// The capabilities return `None` by default: a host implements what its target has, and artic
-/// decides what to do without the rest. A new capability is a new default method, so existing
-/// hosts keep compiling.
+/// Every host implements `request_frame`, `exit` and `clock`. Capabilities default to `None`.
+/// A host implements what its target has, and artic decides what to do without the rest.
+/// A new capability is a new default method, so existing hosts keep compiling.
 pub trait HostContext {
     /// Asks for a [`frame`](AppHandler::frame) on `surface`. Requests before the frame merge into
     /// one; the host decides when it comes.
@@ -80,12 +80,10 @@ pub trait HostContext {
     /// Ends the loop. Surfaces still open are reported lost before it ends.
     fn exit(&mut self);
 
-    /// A monotonic clock. Each reading gives the time elapsed since an epoch the host chooses.
-    /// The `time` passed to [`AppHandler::frame`] estimates when the frame will appear and may
-    /// share that epoch.
-    fn clock(&self) -> Option<Clock> {
-        None
-    }
+    /// A monotonic clock that measures time since an epoch the host chooses.
+    /// Every host has one because it already times its frames. The `time` passed to
+    /// [`AppHandler::frame`] may share its epoch.
+    fn clock(&self) -> Clock;
 
     /// Opening and closing windows, on hosts that have them.
     fn windows(&mut self) -> Option<&mut dyn Windows> {

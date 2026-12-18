@@ -329,11 +329,6 @@ struct Context<'a, L: Loop> {
 }
 
 impl<L: Loop> HostContext for Context<'_, L> {
-    fn clock(&self) -> Option<Clock> {
-        let start = self.start;
-        Some(Clock::new(move || start.elapsed()))
-    }
-
     fn request_frame(&mut self, surface: SurfaceId) {
         if self.suspended {
             return;
@@ -346,6 +341,11 @@ impl<L: Loop> HostContext for Context<'_, L> {
     fn exit(&mut self) {
         *self.exiting = true;
         self.event_loop.exit();
+    }
+
+    fn clock(&self) -> Clock {
+        let start = self.start;
+        Clock::new(move || start.elapsed())
     }
 
     fn windows(&mut self) -> Option<&mut dyn Windows> {
@@ -736,13 +736,26 @@ mod tests {
         format!("changed {surface} {size} @1 on DisplayId({display}) Some(60.0)")
     }
 
+    // The host's clock never reads earlier than a reading before it.
+    #[test]
+    fn clock_never_goes_back() {
+        let (mut driver, _) = driver(|_, _| {});
+        let mut readings = Vec::new();
+        driver.call(&FakeLoop::default(), |_, cx| {
+            let clock = cx.clock();
+            readings.push(clock.now());
+            readings.push(clock.now());
+        });
+        assert!(readings[0] <= readings[1]);
+    }
+
     // The host's clock measures elapsed time from the driver's start.
     #[test]
     fn clock_uses_the_frame_epoch() {
         let (mut driver, _) = driver(|_, _| {});
         let before = driver.start.elapsed();
         let mut clock = None;
-        driver.call(&FakeLoop::default(), |_, cx| clock = cx.clock());
+        driver.call(&FakeLoop::default(), |_, cx| clock = Some(cx.clock()));
         let reading = clock.expect("winit supplies a clock").now();
         assert!((before..=driver.start.elapsed()).contains(&reading));
     }

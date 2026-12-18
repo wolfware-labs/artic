@@ -5,14 +5,14 @@
 use accesskit::{Node, Role, TreeUpdate};
 use accesskit_consumer::{NodeRef, TreeChangeHandler};
 use artic::controls::{Border, StackPanel, TextBlock};
-use artic::core::testing::wake_turn;
+use artic::core::testing::{frozen, wake_turn};
 use artic::element::{Application, Surface, Visibility};
 use artic::prelude::*;
 use artic::render::{Color, PhysicalSize, PixelBuffer, PixelFormat, SurfaceId, Target};
 use artic::{NodeId, Property};
 use artic_platform::{
-    Accessibility, AppHandler, DisplayId, FrameStats, HostContext, HostEvent, Runner, SurfaceInfo,
-    Waker, WindowDesc, Windows,
+    Accessibility, AppHandler, Clock, DisplayId, FrameStats, HostContext, HostEvent, Runner,
+    SurfaceInfo, Waker, WindowDesc, Windows,
 };
 use artic_test::doubles::Blank;
 use std::cell::{Cell, RefCell};
@@ -35,6 +35,10 @@ impl HostContext for Reader {
     fn request_frame(&mut self, _surface: SurfaceId) {}
 
     fn exit(&mut self) {}
+
+    fn clock(&self) -> Clock {
+        frozen()
+    }
 
     fn windows(&mut self) -> Option<&mut dyn Windows> {
         Some(self)
