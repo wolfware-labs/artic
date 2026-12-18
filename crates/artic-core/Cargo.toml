@@ -31,6 +31,10 @@ name = "reactive"
 harness = false
 
 [[bench]]
+name = "time"
+harness = false
+
+[[bench]]
 name = "tree"
 harness = false
 
