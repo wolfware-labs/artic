@@ -429,7 +429,6 @@ mod tests {
     ) -> (Driver<Script<R>, FakeWindow>, Log) {
         let log = Log::default();
         let app = Script {
-            count: None,
             log: Rc::clone(&log),
             react,
         };

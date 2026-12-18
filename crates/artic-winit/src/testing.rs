@@ -224,20 +224,21 @@ impl Loop for FakeLoop {
 }
 
 /// Records each call as a line, then runs `react` with the line and the context.
-/// When counting input for a benchmark, skips formatting and logging each event.
+#[cfg(test)]
 #[derive(Debug)]
 pub(crate) struct Script<R> {
-    pub(crate) count: Option<Rc<Cell<usize>>>,
     pub(crate) log: Log,
     pub(crate) react: R,
 }
 
+#[cfg(test)]
 impl<R> Drop for Script<R> {
     fn drop(&mut self) {
         self.log.borrow_mut().push("dropped app".into());
     }
 }
 
+#[cfg(test)]
 impl<R: FnMut(&str, &mut dyn HostContext)> Script<R> {
     /// Saves a callback and lets the script respond.
     fn record(&mut self, cx: &mut dyn HostContext, line: String) {
@@ -246,6 +247,7 @@ impl<R: FnMut(&str, &mut dyn HostContext)> Script<R> {
     }
 }
 
+#[cfg(test)]
 impl<R: FnMut(&str, &mut dyn HostContext)> AppHandler for Script<R> {
     fn started(&mut self, cx: &mut dyn HostContext, _waker: Waker) {
         self.record(cx, "started".into());
@@ -276,10 +278,6 @@ impl<R: FnMut(&str, &mut dyn HostContext)> AppHandler for Script<R> {
     }
 
     fn event(&mut self, cx: &mut dyn HostContext, event: HostEvent) {
-        if let Some(count) = &self.count {
-            count.set(count.get() + 1);
-            return;
-        }
         let line = match event {
             HostEvent::Pointer { surface, pointer } => {
                 format!("pointer {} {:?}", surface.get(), pointer.phase)
@@ -324,11 +322,48 @@ pub(crate) fn open(cx: &mut dyn HostContext) -> SurfaceId {
         .open(&desc("main"))
 }
 
-type Reaction = fn(&str, &mut dyn HostContext);
+/// An app that opens one window and counts events without logging them.
+#[derive(Debug)]
+pub(crate) struct Counter {
+    /// The number of events delivered to the app.
+    events: Rc<Cell<usize>>,
+}
+
+impl AppHandler for Counter {
+    fn started(&mut self, cx: &mut dyn HostContext, _waker: Waker) {
+        open(cx);
+    }
+
+    fn woken(&mut self, _cx: &mut dyn HostContext) {}
+
+    fn surface_changed(
+        &mut self,
+        _cx: &mut dyn HostContext,
+        _surface: SurfaceId,
+        _info: SurfaceInfo,
+    ) {
+    }
+
+    fn surface_lost(&mut self, _cx: &mut dyn HostContext, _surface: SurfaceId, _loss: SurfaceLoss) {
+    }
+
+    fn event(&mut self, _cx: &mut dyn HostContext, _event: HostEvent) {
+        self.events.set(self.events.get() + 1);
+    }
+
+    fn frame(
+        &mut self,
+        _cx: &mut dyn HostContext,
+        _surface: SurfaceId,
+        _target: Target<'_>,
+        _time: Duration,
+    ) {
+    }
+}
 
 /// One open window whose app counts host events.
 pub struct OneWindow {
-    driver: Driver<Script<Reaction>, FakeWindow>,
+    driver: Driver<Counter, FakeWindow>,
     event_loop: FakeLoop,
     events: Rc<Cell<usize>>,
 }
@@ -352,18 +387,11 @@ impl OneWindow {
     pub fn new() -> Self {
         let event_loop = FakeLoop::default();
         let events = Rc::new(Cell::new(0));
-        let app = Script::<Reaction> {
-            log: Rc::clone(&event_loop.log),
-            count: Some(Rc::clone(&events)),
-            react: |line, cx| {
-                if line == "started" {
-                    open(cx);
-                }
-            },
+        let app = Counter {
+            events: Rc::clone(&events),
         };
         let mut driver = Driver::new(app, Waker::new(|| {}));
         driver.resume(&event_loop);
-        event_loop.log.borrow_mut().clear();
         Self {
             driver,
             event_loop,
@@ -402,6 +430,6 @@ mod tests {
         assert_eq!(window.events(), 2);
         window.handle(&moved);
         assert_eq!(window.events(), 3);
-        assert!(window.event_loop.log.borrow().is_empty());
+        assert_eq!(window.event_loop.windows.borrow().len(), 1);
     }
 }
