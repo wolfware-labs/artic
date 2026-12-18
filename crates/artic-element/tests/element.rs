@@ -194,6 +194,16 @@ fn disabled_parent_overrides_child_enabled() {
     assert_eq!(tree.get_as::<Tile>(child).unwrap().events, 0);
 }
 
+// The generated method reads the interaction property on each call.
+#[test]
+fn element_reports_is_hit_test_visible() {
+    let tile = Tile::default();
+
+    assert!(Element::is_hit_test_visible(&tile));
+    tile.interaction.is_hit_test_visible.set(false);
+    assert!(!Element::is_hit_test_visible(&tile));
+}
+
 // Element::hit_test is the interaction group's: a hidden Tile is missed inside its bounds.
 #[test]
 fn element_hit_test_misses_hidden_element() {

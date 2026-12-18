@@ -137,6 +137,10 @@ pub fn expand_struct(mut item: ItemStruct, kind: Option<TokenStream>) -> syn::Re
                     <Self as __artic::ElementImpl>::render(self, cx, scene)
                 }
 
+                fn is_hit_test_visible(&self) -> bool {
+                    self.interaction.is_hit_test_visible.get()
+                }
+
                 fn hit_test(&self, cx: &__artic::HitTestCx<'_>, point: __artic::Point) -> __artic::HitTestResult {
                     self.interaction.hit_test(cx, self.appearance.visibility.get(), point)
                 }

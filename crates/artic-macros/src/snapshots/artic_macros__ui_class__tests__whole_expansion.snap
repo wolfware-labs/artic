@@ -76,6 +76,9 @@ const _: () = {
         ) {
             <Self as __artic::ElementImpl>::render(self, cx, scene)
         }
+        fn is_hit_test_visible(&self) -> bool {
+            self.interaction.is_hit_test_visible.get()
+        }
         fn hit_test(
             &self,
             cx: &__artic::HitTestCx<'_>,
