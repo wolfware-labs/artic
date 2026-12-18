@@ -132,6 +132,8 @@ struct State {
     changed: Vec<NodeId>,
     /// The nodes marked to be arranged again since the last run, in the order they were marked.
     waiting: Vec<NodeId>,
+    /// How many arranged rectangles have been set or dropped.
+    moves: u64,
     /// The last stamp handed out.
     stamp: u64,
 }
@@ -140,27 +142,36 @@ impl State {
     /// `node`'s record, made if it has none, in place of any a freed node left in its slot; a
     /// result that record held is noted as dropped.
     fn record(&mut self, node: NodeId) -> &mut Record {
-        Self::record_in(&mut self.records, &mut self.changed, node)
+        Self::record_in(&mut self.records, &mut self.changed, &mut self.moves, node)
     }
 
     fn record_in<'s>(
         records: &'s mut NodeMap<Record>,
         changed: &mut Vec<NodeId>,
+        moves: &mut u64,
         node: NodeId,
     ) -> &'s mut Record {
         if records.get(node).is_none()
             && let Some((freed, record)) = records.insert(node, Record::default())
         {
-            Self::dropped(changed, freed, &record);
+            Self::dropped(changed, moves, freed, &record);
         }
         records.get_mut(node).expect("made above")
     }
 
-    /// Notes that `node`, whose `record` goes, dropped its result if it had one.
-    fn dropped(changed: &mut Vec<NodeId>, node: NodeId, record: &Record) {
+    /// Notes a discarded record's rectangle and result, if it had them.
+    fn dropped(changed: &mut Vec<NodeId>, moves: &mut u64, node: NodeId, record: &Record) {
+        if record.slot.rect.is_some() {
+            Self::moved(moves);
+        }
         if record.has_result() && !record.listed {
             changed.push(node);
         }
+    }
+
+    /// Records one write or removal of an arranged rectangle.
+    fn moved(moves: &mut u64) {
+        *moves += 1;
     }
 
     fn next_stamp(&mut self) -> u64 {
@@ -179,8 +190,13 @@ impl State {
 
     /// Drops what layout worked out for `node`, and notes the node if it had a result.
     fn forget(&mut self, node: NodeId) {
-        if self.records.get_mut(node).is_some_and(Record::forget) {
-            self.changed(node);
+        if let Some(record) = self.records.get_mut(node) {
+            if record.slot.rect.is_some() {
+                Self::moved(&mut self.moves);
+            }
+            if record.forget() {
+                self.changed(node);
+            }
         }
     }
 
@@ -195,7 +211,7 @@ impl State {
 
     /// Marks `node` to be arranged again, even in the same rectangle.
     fn arrange_later(&mut self, node: NodeId) {
-        let record = Self::record_in(&mut self.records, &mut self.changed, node);
+        let record = Self::record_in(&mut self.records, &mut self.changed, &mut self.moves, node);
         Self::wait(&mut self.waiting, node, record);
     }
 
@@ -348,7 +364,7 @@ impl LayoutManager {
     fn forget_stale_root(&mut self) {
         let changed = &mut self.state.changed;
         self.state.records.retain(|node, record| {
-            State::dropped(changed, node, record);
+            State::dropped(changed, &mut self.state.moves, node, record);
             false
         });
         self.state.waiting.clear();
@@ -371,7 +387,7 @@ impl LayoutManager {
         state.records.retain(|node, record| {
             let kept = record.swept == stamp;
             if !kept {
-                State::dropped(changed, node, record);
+                State::dropped(changed, &mut state.moves, node, record);
             }
             kept
         });
@@ -510,6 +526,13 @@ impl LayoutManager {
     pub fn result(&self, node: NodeId) -> Option<&dyn Any> {
         let record = self.state.records.get(node)?;
         record.arranged.as_deref().or(record.measured.as_deref())
+    }
+
+    /// A number that changes whenever layout sets or drops a node's [rectangle](Self::rect).
+    /// An unchanged run that reuses all its rectangles leaves it alone.
+    #[must_use]
+    pub fn arrange_generation(&self) -> u64 {
+        self.state.moves
     }
 
     /// The bounds `node` was last arranged in, in its parent's coordinates.
@@ -873,6 +896,7 @@ impl<'a> ArrangeCx<'a> {
         slot.rect = Some(rect);
         slot.arrange_dirty = false;
         let dropped = !moved && record.arranged.take().is_some();
+        State::moved(&mut self.pass.state.moves);
         self.pass.stats.arranged += 1;
         if dropped {
             self.pass.state.changed(child);
@@ -961,6 +985,7 @@ impl<'a> ArrangeCx<'a> {
         let node = self.pass.node();
         let bounds = self.snap(self.checked_rect(node, bounds));
         self.pass.state.record(node).slot.rect = Some(bounds);
+        State::moved(&mut self.pass.state.moves);
         bounds
     }
 
