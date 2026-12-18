@@ -9,7 +9,7 @@ A **host** drives the screen: it owns the event loop, reports surfaces and event
 | Who | Writes | Sees |
 | --- | --- | --- |
 | App authors | `pub fn app() -> artic::App`, and a launcher: `artic::run(artic_winit::Host::new()?, artic_vello::Renderer::new()?, my_app::app())`, from a `main` that returns a `Result` ([facade design](facade.md)) | `artic::App`, `artic::run`, a host and a renderer |
-| Host adapter authors (winit, SDL, a framebuffer, a browser) | `impl Host for MyHost`, calling an `AppHandler` from their loop | `Host`, `AppHandler`, `HostContext`, `SurfaceInfo`, `HostEvent`, `Waker` |
+| Host adapter authors (winit, SDL, a framebuffer, a browser) | `impl Host for MyHost`, calling an `AppHandler` from their loop | `Host`, `AppHandler`, `HostContext`, `SurfaceInfo`, `HostEvent`, `Waker`, `Clock` |
 | artic (#40) | `Runner`, the frame pipeline's `impl AppHandler` ([frame design](frame.md)) | the same seam, from the other side |
 
 `App` stays the app author's type. The seam is named `AppHandler`, after winit's `ApplicationHandler`, which plays the same role one level down, so adapter authors recognize it and the two never share a name.
@@ -51,7 +51,7 @@ pub trait AppHandler {
 pub trait HostContext {
     fn request_frame(&mut self, surface: SurfaceId);
     fn exit(&mut self);
-    fn clock(&self) -> Option<Clock> { None }
+    fn clock(&self) -> Clock;
     fn windows(&mut self) -> Option<&mut dyn Windows> { None }
     fn accessibility(&mut self) -> Option<&mut dyn Accessibility> { None }
     // clipboard, text input, cursor, …: added by their issues, each defaulting to None
@@ -69,7 +69,7 @@ pub trait Windows {
 - **A context on every call.** artic acts on the host only through the `cx` it's handed: asking for a frame, exiting, opening a window. This is winit's own rule (windows are created from `&ActiveEventLoop`, inside callbacks), and it needs no shared mutable state between artic and the host. `run` consumes the host, so the capabilities live on the context, not on `Host`.
 - **Capabilities default to `None`.** A host implements what its target has; artic decides the fallback at each use ([backends §2](backends.md#capabilities)). A new capability is a new default method on `HostContext`, so existing adapters keep compiling. #39 implements `windows` and #54 `accessibility` ([accessibility design](accessibility.md)); clipboard (#91), IME (#90), color scheme (#118) and OS services (#172) arrive with their issues.
 - **The target is lent only in `frame`.** `surface_changed` reports facts; `frame` is the moment to draw, with the window's handles (an `Arc` the renderer may clone) or a pixel buffer borrowed for that call. A renderer keys its swapchain on the `SurfaceId`, creates it the first time it sees the handles, and drops it on `surface_lost`, as `artic-vello` already does. A `Pixels` host hands a fresh buffer each frame and presents it after the call.
-- **The host can supply a clock.** `HostContext::clock` returns an `artic_platform::Clock` when the host provides one. A reading measures elapsed time since an epoch the host chooses. The frame time can share that epoch.
+- **Every host supplies a clock.** `HostContext::clock` returns an `artic_platform::Clock`, a type that `artic-platform` re-exports from `artic-core`. Like `request_frame` and `exit`, `clock` is required because every host already keeps monotonic time for its frames. A reading is the time since an epoch the host chooses, which the frame `time` may share.
 - **Each frame carries its time.** `time` is monotonic, from an epoch the host picks (such as the loop's start), and is the host's best estimate of when the frame will be presented, or now when the platform doesn't say. Animations read it, so they follow the display rather than when the code happens to run. It's a `Duration` rather than an `Instant` because `Instant` panics on `wasm32-unknown-unknown`, and a browser's `requestAnimationFrame` timestamp converts to it directly, as do `CADisplayLink`'s and `Choreographer`'s.
 - **`open` doesn't fail synchronously.** It returns the new id at once; the surface follows through `surface_changed`, or `surface_lost` if the window couldn't be created. A browser host, whose canvas may appear later, works the same way.
 
@@ -83,6 +83,7 @@ pub trait Windows {
 | `DisplayId` | `artic-platform` | an opaque id the host assigns per display |
 | `HostEvent` | `artic-platform` | `#[non_exhaustive]`: `CloseRequested { surface }`, `Suspended`, `Resumed`, `AccessibilityRequested { surface }` (#54) |
 | `Waker` | `artic-platform` | `Clone + Send + Sync`; `wake()` makes the host call `AppHandler::woken` on its loop. An adapter builds one with `Waker::new(hook)`, where `hook` is any `Fn() + Send + Sync + 'static` that wakes its loop. |
+| `Clock` | `artic-core`, re-exported by `artic-platform` | `Clone + Send + Sync`. `now()` reads the time since the host's epoch. An adapter builds one with `Clock::new(read)`, where `read` is any `Fn() -> Duration + Send + Sync + 'static` that never goes back. |
 
 `SurfaceId`, `PhysicalSize`, `Target` and `TargetKind` are `artic-render`'s, shared with the renderer seam.
 
@@ -106,10 +107,11 @@ The desktop adapter, at layer 6, depending on `artic-platform`, `artic-render` a
 | `WindowEvent::Resized`, `ScaleFactorChanged`, `Moved` | rebuilds the surface's `SurfaceInfo`, with the current monitor as its `DisplayId` and its refresh rate | `surface_changed`, if anything differs from what was last reported |
 | `WindowEvent::CloseRequested` | | `event(CloseRequested { surface })` |
 | `WindowEvent::Destroyed` (the OS destroyed the window without a close request) | forgets the window | `surface_lost(…, Gone)` |
-| `WindowEvent::RedrawRequested` | reads the current monitor again, then lends the window as `Target::Handles`, with the time since `run` started (winit doesn't expose present times) | `surface_changed` if any fact changed, then `frame(cx, surface, target, time)`, unless the handler closed the window in that `surface_changed` |
+| `WindowEvent::RedrawRequested` | reads the current monitor again, then lends the window as `Target::Handles`, with the time since the driver started (winit doesn't expose present times) | `surface_changed` if any fact changed, then `frame(cx, surface, target, time)`, unless the handler closed the window in that `surface_changed` |
 | `user_event` (a `Waker` fired) | | `event(AccessibilityRequested { surface })` for each window a screen reader started reading (#54, [accessibility design](accessibility.md) §6), then `woken` |
 | `about_to_wait` | `ControlFlow::Wait`: sleep until the next event or wake-up | |
 
+- `artic-winit`'s `clock` reads the time since the driver started, sharing its epoch with the frame `time` in the `RedrawRequested` row.
 - `cx.request_frame(id)` calls the window's `request_redraw()`, which schedules one `RedrawRequested` for that window; winit merges repeated requests. Scheduling isn't pacing: a handler that asks for the next frame from inside `frame` runs as fast as rendering allows unless something waits for the display. Pacing each surface to its display's refresh (§10) comes from the renderer's vsync'd presentation and the platform's frame callbacks ([frame design](frame.md) §4).
 - `cx.exit()` exits the loop; windows still open are reported through `surface_lost(…, Gone)` before `run` returns, and `run` returns `Ok(())`.
 - `targets()` is `TargetKind::Handles`.

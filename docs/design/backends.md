@@ -56,14 +56,15 @@ pub trait Host {
 
 ### Capabilities
 
-Everything beyond the core is optional. Each capability is a `HostContext` method whose default returns `None`, so:
+Every host must provide `HostContext::clock` as part of the core. Each optional capability is a `HostContext` method whose default returns `None`.
 
-- a framebuffer adapter implements `run` and nothing else;
-- adding a capability later is a new default method, and no existing adapter breaks;
-- artic must decide, at each call site, what to do without the capability. Each capability documents its fallback.
+- A framebuffer adapter can implement the core alone.
+- Adding a capability means adding a default method, so existing adapters keep compiling.
+- artic must decide at each call site what to do without the capability. Each capability documents its fallback.
 
 | Capability | What it does | Without it |
 | --- | --- | --- |
+| `clock` | monotonic time since the host's epoch, read by the dispatcher's timers (#79) and frame stage times (#477) | required for every host |
 | `windows` | open, update and close (#39, #48); full screen and choosing a display are deferred to #267 | each `Surface` takes one whole host surface (below) |
 | `displays` | list displays (id, bounds, scale, refresh rate, primary); connect and disconnect | everything goes on the host's surfaces in order |
 | `clipboard` | read (async) and write text | Copy does nothing; Paste is disabled |
