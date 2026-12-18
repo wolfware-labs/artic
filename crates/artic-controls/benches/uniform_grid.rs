@@ -10,10 +10,12 @@ use common::{Case, WINDOW};
 use criterion::{Criterion, criterion_group, criterion_main};
 use std::num::NonZeroUsize;
 
-/// A fresh manager derives both counts for each tree.
+/// Cold layout and full relayout derive both counts for each tree.
 fn passes(c: &mut Criterion) {
     for count in [10, 100, 1000] {
-        Case::new(UniformGrid::default(), count).bench_cold(c, "uniform_grid/cold");
+        let mut case = Case::new(UniformGrid::default(), count);
+        case.bench_cold(c, "uniform_grid/cold");
+        case.bench_relayout(c, "uniform_grid/relayout");
     }
 }
 
