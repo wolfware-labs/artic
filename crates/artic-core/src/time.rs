@@ -1,6 +1,6 @@
-//! A time source for measuring work in a frame.
+//! The host's monotonic time source.
 //!
-//! Dispatcher timers, warnings about long tasks and browser tasks can use the same clock.
+//! The dispatcher's timers (#79) and the frame's stage times (#477) read it.
 
 use std::fmt;
 use std::sync::Arc;
