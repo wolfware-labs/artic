@@ -60,7 +60,7 @@ impl BoxShadow {
     /// infinite spread as `0`.
     #[must_use]
     pub fn drawable(&self) -> Option<BoxShadow> {
-        (self.offset.x.is_finite() && self.offset.y.is_finite()).then(|| BoxShadow {
+        self.offset.is_finite().then(|| BoxShadow {
             blur: finite::usable(self.blur),
             spread: finite::or_zero(self.spread),
             ..self.clone()

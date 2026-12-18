@@ -172,7 +172,7 @@ impl Path {
         self.elements
             .iter()
             .flat_map(|element| element.points())
-            .all(|point| point.x.is_finite() && point.y.is_finite())
+            .all(Point::is_finite)
     }
 }
 

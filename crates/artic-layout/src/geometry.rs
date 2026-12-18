@@ -55,6 +55,12 @@ impl Point {
     pub const fn new(x: f32, y: f32) -> Point {
         Point { x, y }
     }
+
+    /// Returns whether both coordinates are finite.
+    #[must_use]
+    pub fn is_finite(self) -> bool {
+        self.x.is_finite() && self.y.is_finite()
+    }
 }
 
 /// A rectangle: a position and a size.
@@ -618,6 +624,16 @@ impl Display for CornerRadius {
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
+
+    // Either coordinate alone can make a point nonfinite.
+    #[test]
+    fn point_is_finite_only_with_two_finite_coordinates() {
+        assert!(Point::new(-1.0, 2.0).is_finite());
+        for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert!(!Point::new(value, 2.0).is_finite());
+            assert!(!Point::new(-1.0, value).is_finite());
+        }
+    }
 
     // Adjacent rectangles share no points on the right or bottom edge.
     #[test]

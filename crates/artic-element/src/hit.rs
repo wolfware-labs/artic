@@ -157,9 +157,5 @@ fn local_point(transform: Option<Transform>, point: Point) -> Option<Point> {
         Some(transform) => transform.invert()?.apply(point),
         None => point,
     };
-    if point.x.is_finite() && point.y.is_finite() {
-        Some(point)
-    } else {
-        None
-    }
+    if point.is_finite() { Some(point) } else { None }
 }
