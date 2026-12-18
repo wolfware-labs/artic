@@ -108,13 +108,26 @@ impl Input {
                     text,
                     ..
                 } = event;
+                let text = text.as_deref();
+                #[cfg(any(
+                    target_os = "windows",
+                    all(
+                        unix,
+                        not(any(
+                            target_os = "ios",
+                            target_os = "android",
+                            target_os = "emscripten"
+                        ))
+                    )
+                ))]
+                let text = key_text(text, event);
                 return self.key(
                     surface,
                     logical_key,
                     *physical_key,
                     *state,
                     *repeat,
-                    text.as_deref(),
+                    text,
                     *is_synthetic,
                 );
             }
@@ -180,6 +193,21 @@ impl Input {
             });
         [Some(HostEvent::Key { surface, key }), text]
     }
+}
+
+/// The text of a key with Control applied, when the key produces text.
+#[cfg(any(
+    target_os = "windows",
+    all(
+        unix,
+        not(any(target_os = "ios", target_os = "android", target_os = "emscripten"))
+    )
+))]
+fn key_text<'a>(
+    text: Option<&'a str>,
+    event: &'a impl winit::platform::modifier_supplement::KeyEventExtModifierSupplement,
+) -> Option<&'a str> {
+    text.and(event.text_with_all_modifiers())
 }
 
 #[cfg(test)]
@@ -466,6 +494,90 @@ mod tests {
                 letter(&input, ElementState::Pressed, false, Some(text), false),
                 [expected_key(KeyState::Down, false, none), None]
             );
+        }
+    }
+
+    #[cfg(any(
+        target_os = "windows",
+        all(
+            unix,
+            not(any(target_os = "ios", target_os = "android", target_os = "emscripten"))
+        )
+    ))]
+    mod modified_text {
+        use super::*;
+        use pretty_assertions::assert_eq;
+        use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+
+        /// A key whose ordinary text differs from its text with all modifiers applied.
+        struct FakeKey {
+            text: &'static str,
+            modified: &'static str,
+        }
+
+        impl KeyEventExtModifierSupplement for FakeKey {
+            fn text_with_all_modifiers(&self) -> Option<&str> {
+                Some(self.modified)
+            }
+
+            fn key_without_modifiers(&self) -> WinitKey {
+                WinitKey::Character(self.text.into())
+            }
+        }
+
+        // Control+A produces the key but its control character cannot be inserted.
+        #[test]
+        fn control_a_reports_only_the_key() {
+            let mut input = Input::default();
+            input.translate(
+                SURFACE,
+                &WindowEvent::ModifiersChanged(ModifiersState::CONTROL.into()),
+            );
+            let event = FakeKey {
+                text: "a",
+                modified: "\u{1}",
+            };
+            let text = key_text(Some(event.text), &event);
+            let modifiers = Modifiers {
+                control: true,
+                ..Modifiers::default()
+            };
+            assert_eq!(
+                letter(&input, ElementState::Pressed, false, text, false),
+                [expected_key(KeyState::Down, false, modifiers), None]
+            );
+        }
+
+        // AltGr+Q can type an at sign even when the host reports Control and Alt.
+        #[test]
+        fn altgr_q_reports_text() {
+            let mut input = Input::default();
+            let state = ModifiersState::CONTROL | ModifiersState::ALT;
+            input.translate(SURFACE, &WindowEvent::ModifiersChanged(state.into()));
+            let event = FakeKey {
+                text: "q",
+                modified: "@",
+            };
+            let events = input.key(
+                SURFACE,
+                &WinitKey::Character("@".into()),
+                PhysicalKey::Code(KeyCode::KeyQ),
+                ElementState::Pressed,
+                false,
+                key_text(Some(event.text), &event),
+                false,
+            );
+            assert_eq!(events[1], typed("@"));
+        }
+
+        // A non-text key stays silent even if the native event carries characters.
+        #[test]
+        fn a_key_without_text_has_no_modified_text() {
+            let event = FakeKey {
+                text: "",
+                modified: "\u{f700}",
+            };
+            assert_eq!(key_text(None, &event), None);
         }
     }
 
