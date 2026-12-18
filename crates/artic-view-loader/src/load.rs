@@ -164,19 +164,28 @@ impl<'r> Checked<'r> {
     /// As [`build`](Checked::build). If the registry doesn't hold the declared type or can't
     /// build it from a view, that problem comes back with the checker's problems in source
     /// order. No node this call created stays in `tree`.
+    ///
+    /// # Security
+    ///
+    /// The view chooses the code type. It can name any code type in the registry and run
+    /// that type's own constructor. Use this only for files you trust like the app's own code.
+    /// For other files, use [`load()`] or [`build`](Checked::build) with the code type you expect.
     pub fn build_as_declared(self, tree: &mut UiTree) -> Result<LoadedView, Diagnostics> {
         self.for_build(ExpectedCodeType::Declared)?
             .build_view(tree)
             .map(|(loaded, _, _)| loaded)
     }
 
-    /// Builds the view into every node in `targets`, all of the caller's `expected` code type.
-    /// Returns one loaded view per target in the same order, each rooted at its target.
+    /// Builds the view into nodes of the caller's `expected` code type. Skips any target inside
+    /// another target's content through child links of either tree, since swapping that other
+    /// target frees it. Returns one loaded view per target swapped, in `targets` order, each
+    /// rooted at its target.
+    ///
     /// The caller's descriptor names the expected Rust path. The target checks use the registry's
     /// descriptor for that path when present, just as the build does.
     ///
-    /// Checks all targets and builds the view on a fresh node before changing any target. Each
-    /// target gets its own copy of the content. [`UiTree::free`] frees the old children and every
+    /// Checks only the targets it swaps and builds the view on a fresh node before changing
+    /// any of them. Each gets its own copy. [`UiTree::free`] frees the old children and every
     /// node they reach through child links of either tree, detaching them from surviving parents.
     /// The fresh node's children move under the target through the code type's content. Its
     /// [`rebind_view`](TypeInfo::rebind_view) points the target at the new named nodes. The
@@ -194,42 +203,47 @@ impl<'r> Checked<'r> {
     ///
     /// # Panics
     ///
-    /// `targets` must be nonempty and distinct. No target may be in another target's content
-    /// through child links of either tree.
+    /// `targets` must be nonempty and distinct.
     pub fn build_into(
         self,
         tree: &mut UiTree,
         targets: &[NodeId],
         expected: &'static TypeInfo,
     ) -> Result<Vec<LoadedView>, Diagnostics> {
-        assert_targets(tree, targets);
+        assert_targets(targets);
         let document = self.for_build(ExpectedCodeType::Exact(Some(expected)))?;
         let info = document
             .registry
             .type_by_rust_path(expected.rust_path)
             .unwrap_or(expected);
-        let refusal = targets
+        let kept = swapped_targets(tree, targets);
+        let refusal = kept
             .iter()
             .find_map(|&target| can_build_into(tree, &document.view, info, target).err());
-        let mut loaded = Vec::with_capacity(targets.len());
-        for (&target, copy) in targets
-            .iter()
-            .zip(std::iter::repeat_n(document, targets.len()))
-        {
-            let (fresh, view, diagnostics) = match copy.build_view(tree) {
-                Ok(built) => built,
-                Err(mut problems) => {
-                    assert!(loaded.is_empty(), "{EARLIER_VIEW}");
-                    if let Some(problem) = refusal {
-                        problems.push(*problem);
-                    }
-                    return Err(problems);
+        let (&first, rest) = kept
+            .split_first()
+            .expect("the trees have no cycle, so one target is outside the others' content");
+        let mut copies = std::iter::repeat_n(document, kept.len());
+        let copy = copies.next().expect("one copy per kept target");
+        let (fresh, view, diagnostics) = match copy.build_view(tree) {
+            Ok(built) => built,
+            Err(mut problems) => {
+                if let Some(problem) = refusal {
+                    problems.push(*problem);
                 }
-            };
-            if let Some(problem) = refusal {
-                tree.free(fresh.root);
-                return Err(Diagnostics::from(*problem));
+                return Err(problems);
             }
+        };
+        if let Some(problem) = refusal {
+            tree.free(fresh.root);
+            return Err(Diagnostics::from(*problem));
+        }
+        let mut loaded = Vec::with_capacity(kept.len());
+        loaded.push(swap_into(tree, first, fresh, view, diagnostics));
+        for (&target, copy) in rest.iter().zip(copies) {
+            let (fresh, view, diagnostics) = copy
+                .build_view(tree)
+                .expect("the file built into an earlier view, and this one passed its checks");
             loaded.push(swap_into(tree, target, fresh, view, diagnostics));
         }
         Ok(loaded)
@@ -317,27 +331,33 @@ impl CheckedDocument<'_> {
     }
 }
 
-const EARLIER_VIEW: &str = "the file built into an earlier view, and this one passed its checks";
-
-/// Checks that no swap can free another target or its replacement.
-fn assert_targets(tree: &UiTree, targets: &[NodeId]) {
+/// Checks that the caller supplied at least one target and named each only once.
+fn assert_targets(targets: &[NodeId]) {
     assert!(
         !targets.is_empty(),
         "build_into requires at least one target"
     );
-    if targets.len() > 1 {
-        let unique: HashSet<_> = targets.iter().copied().collect();
-        assert_eq!(
-            unique.len(),
-            targets.len(),
-            "build_into requires distinct targets"
-        );
-        for &target in targets {
-            let mut content = tree.subtree(target);
-            content.remove(&target);
-            assert!(unique.is_disjoint(&content), "{EARLIER_VIEW}");
-        }
+    let unique: HashSet<_> = targets.iter().copied().collect();
+    assert_eq!(
+        unique.len(),
+        targets.len(),
+        "build_into requires distinct targets"
+    );
+}
+
+/// The targets in caller order, leaving out those another swap frees with its old content.
+fn swapped_targets(tree: &UiTree, targets: &[NodeId]) -> Vec<NodeId> {
+    let mut freed = HashSet::new();
+    for &target in targets {
+        let mut content = tree.subtree(target);
+        content.remove(&target);
+        freed.extend(content);
     }
+    targets
+        .iter()
+        .copied()
+        .filter(|target| !freed.contains(target))
+        .collect()
 }
 
 /// Moves a freshly built view into a checked target and frees the temporary root.

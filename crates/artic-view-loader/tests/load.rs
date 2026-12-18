@@ -2194,17 +2194,51 @@ fn build_into_requires_distinct_targets() {
     invalid_targets(&mut tree, &[login, login]);
 }
 
-// The inner target comes first so that a check while swapping would miss the overlap.
-#[test]
-#[should_panic(expected = "the file built into an earlier view, and this one passed its checks")]
-fn build_into_requires_separate_targets() {
-    let mut tree = UiTree::new();
-    let (_, outer, _) = login_between_labels(&mut tree);
-    let (parent, inner, _) = login_between_labels(&mut tree);
+/// Nests a login and its labels in the outer login's visual content.
+fn nested_login(tree: &mut UiTree, outer: NodeId) -> (NodeId, NodeId) {
+    let (parent, inner, [label, _]) = login_between_labels(tree);
     let content = tree.shared_children(outer).unwrap()[0];
     tree.link(TreeKind::Visual, content, None, parent).unwrap();
+    (inner, label)
+}
 
-    invalid_targets(&mut tree, &[inner, outer]);
+// An inner target listed first still goes away with the outer target's old content.
+#[test]
+fn build_into_skips_a_target_inside_another() {
+    let mut tree = UiTree::new();
+    let (_, outer, _) = login_between_labels(&mut tree);
+    let (_, separate, _) = login_between_labels(&mut tree);
+    let before = Kept::of(&tree, separate);
+    let (inner, _) = nested_login(&mut tree, outer);
+
+    let loaded = checked_with(&Built(new_login), |checked| {
+        checked.build_into(&mut tree, &[inner, outer, separate], Login::TYPE_INFO)
+    })
+    .expect("the two outer views take the file");
+
+    let [first, second]: [LoadedView; 2] = loaded.try_into().expect("only the swapped views");
+    assert_eq!([first.root, second.root], [outer, separate]);
+    assert!(!tree.contains(inner));
+    assert_new_login(&tree, separate, before, second);
+    let title = tree.get_as::<Login>(outer).unwrap().ui.title.id();
+    assert_eq!(tree.get_as::<Label>(title).unwrap().text.get(), "New");
+}
+
+// A nested label cannot take a login view, but the outer swap frees it without checking it.
+#[test]
+fn build_into_checks_no_target_it_skips() {
+    let mut tree = UiTree::new();
+    let (_, outer, _) = login_between_labels(&mut tree);
+    let (_, label) = nested_login(&mut tree, outer);
+
+    let loaded = checked_with(&Built(new_login), |checked| {
+        checked.build_into(&mut tree, &[outer, label], Login::TYPE_INFO)
+    })
+    .expect("only the outer login must take the file");
+
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(loaded[0].root, outer);
+    assert!(!tree.contains(label));
 }
 
 // Replacing content frees a logical descendant and detaches it from its outside visual parent.

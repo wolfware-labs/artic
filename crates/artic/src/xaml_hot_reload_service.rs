@@ -352,10 +352,11 @@ impl Service {
     /// it, and swaps in `tree` every live view of that code type `create` built while the service
     /// ran, when `file` is the one file that names the type, logging how it went. If the file
     /// names no code type, shares its type with another file, or has no live view of its type,
-    /// the service builds it to find its problems and frees the root. A view the swap of another
-    /// view of its type frees with that view's content, one code put anywhere under it in either
-    /// tree, is skipped and logged at debug level. One loader call checks the file and all
-    /// remaining views before the first swap and supplies the whole report on failure.
+    /// the service builds it to find its problems and frees the root. The loader skips any
+    /// view that swapping another view of its type frees with that view's content. One loader
+    /// call checks the file and every view it swaps before the first swap and supplies the
+    /// whole report on failure. On success the service logs at debug level each view it
+    /// passed to the loader that didn't come back.
     fn swap(&mut self, tree: &mut UiTree, file: PathBuf) -> Reload {
         let started = Instant::now();
         let mut sources = SourceMap::new();
@@ -389,29 +390,24 @@ impl Service {
                 .is_some_and(|only| canonical(&only) == canonical(file))
         });
         if let Some(info) = only_file {
-            let mut outer = live_views(&mut self.views, tree, info).clone();
-            if outer.len() > 1 {
-                let freed: HashSet<NodeId> = outer
-                    .iter()
-                    .flat_map(|view| freed_by_swap(tree, *view))
+            let views = live_views(&mut self.views, tree, info).clone();
+            if !views.is_empty() {
+                let roots: Vec<_> = checked
+                    .build_into(tree, &views, info)?
+                    .into_iter()
+                    .map(|view| view.root)
                     .collect();
-                outer.retain(|view| {
-                    if freed.contains(view) {
+                for view in &views {
+                    if !roots.contains(view) {
                         log::debug!(
                             "skipped a view of `{}` that the swap of {} frees with \
                              another view's content",
                             info.rust_path,
                             file.display()
                         );
-                        return false;
                     }
-                    true
-                });
-            }
-            if !outer.is_empty() {
-                return checked
-                    .build_into(tree, &outer, info)
-                    .map(|views| views.into_iter().map(|view| view.root).collect());
+                }
+                return Ok(roots);
             }
         }
         build_and_free(checked, tree)?;
@@ -469,15 +465,6 @@ fn build_and_free(
     let view = checked.build_as_declared(tree)?;
     tree.free(view.root);
     Ok(())
-}
-
-/// The nodes a swap of `view` frees: its content, every node [`UiTree::subtree`] reaches from it
-/// but `view` itself, which the swap keeps. The two trees together have no cycle, so among live
-/// views at least one is outside every other view's freed set.
-fn freed_by_swap(tree: &UiTree, view: NodeId) -> HashSet<NodeId> {
-    let mut freed = tree.subtree(view);
-    freed.remove(&view);
-    freed
 }
 
 /// Keeps only the recorded ids that name a view of the code type `info` in `tree`.
