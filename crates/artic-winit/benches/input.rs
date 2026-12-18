@@ -6,7 +6,7 @@ use artic_platform::{
     PointerPhase, PointerWheel, TextInput, WheelDelta,
 };
 use artic_render::SurfaceId;
-use artic_winit::testing::{Input, OneWindow};
+use artic_winit::testing::{Input, KeyParts, OneWindow};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 use winit::dpi::PhysicalPosition;
@@ -155,17 +155,16 @@ fn keyboard(c: &mut Criterion) {
             None,
         ),
     ] {
-        let press = || {
-            input.key(
-                SURFACE,
-                black_box(&logical),
-                black_box(PhysicalKey::Code(code)),
-                ElementState::Pressed,
-                false,
-                black_box(text),
-                false,
-            )
+        let key = KeyParts {
+            logical: &logical,
+            physical: PhysicalKey::Code(code),
+            state: ElementState::Pressed,
+            repeat: false,
+            text,
+            modified: text,
+            synthetic: false,
         };
+        let press = || input.key(SURFACE, black_box(key));
         assert_eq!(
             press(),
             [
@@ -188,50 +187,39 @@ fn keyboard(c: &mut Criterion) {
         group.bench_function(name, |b| b.iter(press));
     }
 
-    #[cfg(modifier_supplement)]
-    {
-        use artic_winit::testing::keyboard::FakeKey;
-
-        let control = WindowEvent::ModifiersChanged(ModifiersState::CONTROL.into());
-        input.translate(SURFACE, &control);
-        let event = FakeKey {
-            text: "a",
-            modified: "\u{1}",
-        };
-        let logical = WinitKey::Character("a".into());
-        let press = || {
-            input.key(
-                SURFACE,
-                black_box(&logical),
-                black_box(PhysicalKey::Code(KeyCode::KeyA)),
-                ElementState::Pressed,
-                false,
-                black_box(&event).selected_text(),
-                false,
-            )
-        };
-        assert_eq!(event.selected_text(), Some("\u{1}"));
-        assert_eq!(
-            press(),
-            [
-                Some(HostEvent::Key {
-                    surface: SURFACE,
-                    key: Key {
-                        logical: KeyValue::Character("a".into()),
-                        physical: Code::KeyA,
-                        state: KeyState::Down,
-                        repeat: false,
-                        modifiers: Modifiers {
-                            control: true,
-                            ..Modifiers::default()
-                        },
+    let control = WindowEvent::ModifiersChanged(ModifiersState::CONTROL.into());
+    input.translate(SURFACE, &control);
+    let key = KeyParts {
+        logical: &WinitKey::Character("a".into()),
+        physical: PhysicalKey::Code(KeyCode::KeyA),
+        state: ElementState::Pressed,
+        repeat: false,
+        text: Some("a"),
+        modified: Some("\u{1}"),
+        synthetic: false,
+    };
+    let press = || input.key(SURFACE, black_box(key));
+    assert_eq!(key.modified, Some("\u{1}"));
+    assert_eq!(
+        press(),
+        [
+            Some(HostEvent::Key {
+                surface: SURFACE,
+                key: Key {
+                    logical: KeyValue::Character("a".into()),
+                    physical: Code::KeyA,
+                    state: KeyState::Down,
+                    repeat: false,
+                    modifiers: Modifiers {
+                        control: true,
+                        ..Modifiers::default()
                     },
-                }),
-                None,
-            ]
-        );
-        group.bench_function("key_control", |b| b.iter(press));
-    }
+                },
+            }),
+            None,
+        ]
+    );
+    group.bench_function("key_control", |b| b.iter(press));
     group.finish();
 }
 

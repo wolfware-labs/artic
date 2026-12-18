@@ -8,6 +8,27 @@ use artic_platform::{
 use artic_render::SurfaceId;
 use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::keyboard::{Key as WinitKey, PhysicalKey};
+#[cfg(modifier_supplement)]
+use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+
+/// The fields of a keyboard event used to report a key and its text.
+#[derive(Debug, Clone, Copy)]
+pub struct KeyParts<'a> {
+    /// The key according to the active layout.
+    pub logical: &'a WinitKey,
+    /// The key's physical location.
+    pub physical: PhysicalKey,
+    /// Whether the key was pressed or released.
+    pub state: ElementState,
+    /// Whether the platform repeated the press.
+    pub repeat: bool,
+    /// The text produced by the key, if any.
+    pub text: Option<&'a str>,
+    /// The text with all modifiers applied where available, otherwise the same as `text`.
+    pub modified: Option<&'a str>,
+    /// Whether the platform synthesized the event.
+    pub synthetic: bool,
+}
 
 /// The state needed to place a window's next input event.
 #[derive(Debug)]
@@ -108,17 +129,17 @@ impl Input {
                     text,
                     ..
                 } = event;
-                let text = text.as_deref();
-                #[cfg(modifier_supplement)]
-                let text = key_text(text, event);
                 return self.key(
                     surface,
-                    logical_key,
-                    *physical_key,
-                    *state,
-                    *repeat,
-                    text,
-                    *is_synthetic,
+                    KeyParts {
+                        logical: logical_key,
+                        physical: *physical_key,
+                        state: *state,
+                        repeat: *repeat,
+                        text: text.as_deref(),
+                        modified: modified_text(event),
+                        synthetic: *is_synthetic,
+                    },
                 );
             }
             _ => {}
@@ -143,34 +164,22 @@ impl Input {
         })
     }
 
-    /// Translates the public fields of a keyboard event with this window's modifiers.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "KeyEvent has private fields, so tests pass its public fields separately"
-    )]
-    pub fn key(
-        &self,
-        surface: SurfaceId,
-        logical: &WinitKey,
-        physical: PhysicalKey,
-        state: ElementState,
-        repeat: bool,
-        text: Option<&str>,
-        is_synthetic: bool,
-    ) -> [Option<HostEvent>; 2] {
-        let pressed = state == ElementState::Pressed;
-        if pressed && is_synthetic {
+    /// Translates the key and its text with this window's modifiers.
+    pub fn key(&self, surface: SurfaceId, key: KeyParts<'_>) -> [Option<HostEvent>; 2] {
+        let pressed = key.state == ElementState::Pressed;
+        if pressed && key.synthetic {
             return [None, None];
         }
+        let text = key.text.and(key.modified);
         let key = Key {
-            logical: keys::logical(logical),
-            physical: keys::physical(physical),
+            logical: keys::logical(key.logical),
+            physical: keys::physical(key.physical),
             state: if pressed {
                 KeyState::Down
             } else {
                 KeyState::Up
             },
-            repeat,
+            repeat: key.repeat,
             modifiers: self.modifiers,
         };
         let text = text
@@ -185,13 +194,16 @@ impl Input {
     }
 }
 
-/// The text of a key with Control applied, when the key produces text.
+/// The key's text with all modifiers applied.
 #[cfg(modifier_supplement)]
-pub(crate) fn key_text<'a>(
-    text: Option<&'a str>,
-    event: &'a impl winit::platform::modifier_supplement::KeyEventExtModifierSupplement,
-) -> Option<&'a str> {
-    text.and(event.text_with_all_modifiers())
+fn modified_text(event: &impl KeyEventExtModifierSupplement) -> Option<&str> {
+    event.text_with_all_modifiers()
+}
+
+/// The key's ordinary text where winit has no modifier supplement.
+#[cfg(not(modifier_supplement))]
+fn modified_text(event: &KeyEvent) -> Option<&str> {
+    event.text.as_deref()
 }
 
 #[cfg(test)]
@@ -387,12 +399,15 @@ mod tests {
     ) -> [Option<HostEvent>; 2] {
         input.key(
             SURFACE,
-            &WinitKey::Character("a".into()),
-            PhysicalKey::Code(KeyCode::KeyA),
-            state,
-            repeat,
-            text,
-            synthetic,
+            KeyParts {
+                logical: &WinitKey::Character("a".into()),
+                physical: PhysicalKey::Code(KeyCode::KeyA),
+                state,
+                repeat,
+                text,
+                modified: text,
+                synthetic,
+            },
         )
     }
 
@@ -481,11 +496,31 @@ mod tests {
         }
     }
 
-    #[cfg(modifier_supplement)]
     mod modified_text {
         use super::*;
-        use crate::testing::keyboard::FakeKey;
         use pretty_assertions::assert_eq;
+
+        /// A key whose modified text differs from the ordinary character.
+        #[cfg(modifier_supplement)]
+        struct FakeKey;
+
+        #[cfg(modifier_supplement)]
+        impl KeyEventExtModifierSupplement for FakeKey {
+            fn text_with_all_modifiers(&self) -> Option<&str> {
+                Some("\u{1}")
+            }
+
+            fn key_without_modifiers(&self) -> WinitKey {
+                WinitKey::Character("a".into())
+            }
+        }
+
+        // The supplement supplies the text with every modifier applied.
+        #[cfg(modifier_supplement)]
+        #[test]
+        fn modified_text_is_the_supplement_text() {
+            assert_eq!(modified_text(&FakeKey), Some("\u{1}"));
+        }
 
         // Control+A produces the key but its control character cannot be inserted.
         #[test]
@@ -495,17 +530,21 @@ mod tests {
                 SURFACE,
                 &WindowEvent::ModifiersChanged(ModifiersState::CONTROL.into()),
             );
-            let event = FakeKey {
-                text: "a",
-                modified: "\u{1}",
+            let key = KeyParts {
+                logical: &WinitKey::Character("a".into()),
+                physical: PhysicalKey::Code(KeyCode::KeyA),
+                state: ElementState::Pressed,
+                repeat: false,
+                text: Some("a"),
+                modified: Some("\u{1}"),
+                synthetic: false,
             };
-            let text = event.selected_text();
             let modifiers = Modifiers {
                 control: true,
                 ..Modifiers::default()
             };
             assert_eq!(
-                letter(&input, ElementState::Pressed, false, text, false),
+                input.key(SURFACE, key),
                 [expected_key(KeyState::Down, false, modifiers), None]
             );
         }
@@ -516,30 +555,31 @@ mod tests {
             let mut input = Input::default();
             let state = ModifiersState::CONTROL | ModifiersState::ALT;
             input.translate(SURFACE, &WindowEvent::ModifiersChanged(state.into()));
-            let event = FakeKey {
-                text: "q",
-                modified: "@",
+            let key = KeyParts {
+                logical: &WinitKey::Character("@".into()),
+                physical: PhysicalKey::Code(KeyCode::KeyQ),
+                state: ElementState::Pressed,
+                repeat: false,
+                text: Some("q"),
+                modified: Some("@"),
+                synthetic: false,
             };
-            let events = input.key(
-                SURFACE,
-                &WinitKey::Character("@".into()),
-                PhysicalKey::Code(KeyCode::KeyQ),
-                ElementState::Pressed,
-                false,
-                event.selected_text(),
-                false,
-            );
-            assert_eq!(events[1], typed("@"));
+            assert_eq!(input.key(SURFACE, key)[1], typed("@"));
         }
 
         // A non-text key stays silent even if the native event carries characters.
         #[test]
         fn a_key_without_text_has_no_modified_text() {
-            let event = FakeKey {
-                text: "",
-                modified: "\u{f700}",
+            let key = KeyParts {
+                logical: &WinitKey::Named(winit::keyboard::NamedKey::ArrowUp),
+                physical: PhysicalKey::Code(KeyCode::ArrowUp),
+                state: ElementState::Pressed,
+                repeat: false,
+                text: None,
+                modified: Some("\u{f700}"),
+                synthetic: false,
             };
-            assert_eq!(key_text(None, &event), None);
+            assert_eq!(Input::default().key(SURFACE, key)[1], None);
         }
     }
 

@@ -2,7 +2,7 @@
 
 use crate::accessibility::{Access, Activation, Updates};
 use crate::driver::{Driver, Loop, Monitor, Window};
-pub use crate::input::Input;
+pub use crate::input::{Input, KeyParts};
 use crate::window::Step;
 use accesskit::TreeUpdate;
 #[cfg(test)]
@@ -22,39 +22,6 @@ use winit::event::WindowEvent;
 use winit::raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
 };
-
-/// Keyboard events for tests and benchmarks on targets with the modifier supplement.
-#[cfg(modifier_supplement)]
-pub mod keyboard {
-    use winit::keyboard::Key;
-    use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
-
-    /// A key whose ordinary text differs from its text with all modifiers applied.
-    #[derive(Debug)]
-    pub struct FakeKey {
-        /// The key event's ordinary text.
-        pub text: &'static str,
-        /// Its text with Control applied.
-        pub modified: &'static str,
-    }
-
-    impl FakeKey {
-        /// The text the host passes to the key translator.
-        pub fn selected_text(&self) -> Option<&str> {
-            crate::input::key_text(Some(self.text), self)
-        }
-    }
-
-    impl KeyEventExtModifierSupplement for FakeKey {
-        fn text_with_all_modifiers(&self) -> Option<&str> {
-            Some(self.modified)
-        }
-
-        fn key_without_modifiers(&self) -> Key {
-            Key::Character(self.text.into())
-        }
-    }
-}
 
 /// An adapter that applies updates while `connected`, keeping them.
 #[derive(Debug, Default)]
