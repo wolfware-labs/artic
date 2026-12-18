@@ -275,7 +275,18 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
                     app.frame(cx, surface, Target::Handles(window.handles()), time)
                 });
             }
-            Translated::Ignored => {}
+            Translated::Ignored => {
+                let Some(input) = self.surfaces.input(surface) else {
+                    return;
+                };
+                let events = input.translate(surface, event);
+                for (index, event) in events.into_iter().flatten().enumerate() {
+                    if index > 0 && self.surfaces.window(surface).is_none() {
+                        break;
+                    }
+                    self.call(event_loop, |app, cx| app.event(cx, event));
+                }
+            }
         }
     }
 
@@ -620,6 +631,9 @@ mod tests {
 
         fn event(&mut self, cx: &mut dyn HostContext, event: HostEvent) {
             let line = match event {
+                HostEvent::Pointer { surface, pointer } => {
+                    format!("pointer {} {:?}", surface.get(), pointer.phase)
+                }
                 HostEvent::CloseRequested { surface } => format!("close {}", surface.get()),
                 HostEvent::AccessibilityRequested { surface } => {
                     format!("reader {}", surface.get())
@@ -1149,6 +1163,33 @@ mod tests {
             (take(&log), event_loop.window(0).redraws.get()),
             (vec!["woken".to_string()], 1)
         );
+    }
+
+    // Each window gets its own enter, and closing on enter cuts the pair short.
+    #[test]
+    fn input_reaches_the_app() {
+        let Fixture {
+            mut driver,
+            event_loop,
+            log,
+        } = running(2, |line, cx| {
+            if line == "pointer 2 Enter" {
+                cx.windows()
+                    .expect("the driver has windows")
+                    .close(SurfaceId::new(2));
+            }
+        });
+        let moved = WindowEvent::CursorMoved {
+            device_id: winit::event::DeviceId::dummy(),
+            position: PhysicalPosition::new(10.0, 20.0),
+        };
+
+        driver.handle(&event_loop, 1, &moved);
+        assert_eq!(take(&log), ["pointer 1 Enter", "pointer 1 Move"]);
+        driver.handle(&event_loop, 2, &moved);
+        assert_eq!(take(&log), ["pointer 2 Enter", "lost 2 Gone", "dropped 2"]);
+        driver.handle(&event_loop, 1, &moved);
+        assert_eq!(take(&log), ["pointer 1 Move"]);
     }
 
     // Events for a window the driver doesn't know are ignored.

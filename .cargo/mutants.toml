@@ -43,6 +43,9 @@ exclude_re = [
     # winit builds `ScaleFactorChanged` only inside its loop (`InnerSizeWriter` has no public
     # constructor), so no test can send one.
     'artic-winit/src/translate\.rs:\d+:\d+: delete match arm WindowEvent::ScaleFactorChanged\{scale_factor, \.\.\} in translate$',
+    # winit's `KeyEvent` has a crate-private field, so no test can send a `KeyboardInput`.
+    # The arm calls `Input::key`, which the tests exercise directly.
+    'artic-winit/src/input\.rs:\d+:\d+: delete match arm WindowEvent::KeyboardInput\{event, is_synthetic, \.\.\} in Input::translate$',
     # This default already does what the mutant writes: nothing.
     'artic-render/src/renderer\.rs:\d+:\d+: replace Renderer::surface_lost with \(\)$',
     # This test language already returns what the mutant writes: no document and no diagnostics.

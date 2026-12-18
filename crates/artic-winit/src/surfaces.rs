@@ -1,6 +1,7 @@
 //! The host's windows, each with its artic surface id, last reported facts and last applied
 //! description.
 
+use crate::input::Input;
 use artic_platform::{SurfaceInfo, WindowDesc};
 use artic_render::SurfaceId;
 
@@ -12,6 +13,7 @@ struct Entry<K, W> {
     window: W,
     info: Option<SurfaceInfo>,
     desc: Option<WindowDesc>,
+    input: Input,
 }
 
 /// The open windows, keyed by the windowing library's id `K`, in the order they opened.
@@ -53,6 +55,7 @@ impl<K: PartialEq + Copy, W> Surfaces<K, W> {
             window,
             info: None,
             desc: None,
+            input: Input::default(),
         });
         id
     }
@@ -99,6 +102,14 @@ impl<K: PartialEq + Copy, W> Surfaces<K, W> {
             .iter()
             .find(|entry| entry.id == id)
             .map(|entry| &entry.window)
+    }
+
+    /// The input state of surface `id` while its window is open.
+    pub(crate) fn input(&mut self, id: SurfaceId) -> Option<&mut Input> {
+        self.entries
+            .iter_mut()
+            .find(|entry| entry.id == id)
+            .map(|entry| &mut entry.input)
     }
 
     /// The surfaces and their windows, in the order they opened.
