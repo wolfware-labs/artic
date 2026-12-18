@@ -129,7 +129,7 @@ impl Extend<Diagnostic> for CappedDiagnostics {
 
 #[cfg(test)]
 mod tests {
-    use super::CappedDiagnostics;
+    use super::{CappedDiagnostics, Entry};
     use crate::{Diagnostic, SourceMap, Span};
     use pretty_assertions::assert_eq;
 
@@ -137,6 +137,19 @@ mod tests {
     fn span(start: usize) -> Span {
         let file = SourceMap::new().add("sample", "0123456789");
         Span::new(file, start, start + 1)
+    }
+
+    // Equality follows source order even when the messages differ.
+    #[test]
+    fn entry_equality_uses_start_and_sequence() {
+        let entry = |start, sequence, message| Entry {
+            diagnostic: Diagnostic::note(span(start), message),
+            sequence,
+        };
+        let first = entry(1, 0, "first");
+        assert_eq!(first, entry(1, 0, "another message"));
+        assert_ne!(first, entry(1, 1, "first"));
+        assert_ne!(first, entry(2, 0, "first"));
     }
 
     // The first omitted problem can change as earlier problems arrive.
