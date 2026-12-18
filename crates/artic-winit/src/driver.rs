@@ -754,11 +754,14 @@ mod tests {
     #[test]
     fn clock_uses_the_frame_epoch() {
         let (mut driver, _) = driver(|_, _| {});
-        let before = driver.start.elapsed();
+        driver.start = Instant::now()
+            .checked_sub(Duration::from_secs(60))
+            .expect("an instant one minute ago is representable");
         let mut clock = None;
         driver.call(&FakeLoop::default(), |_, cx| clock = Some(cx.clock()));
         let reading = clock.expect("winit supplies a clock").now();
-        assert!((before..=driver.start.elapsed()).contains(&reading));
+        assert!(reading >= Duration::from_secs(60));
+        assert!(reading <= driver.start.elapsed());
     }
 
     // The first resume starts the app, and its first window reports its facts after `started`
