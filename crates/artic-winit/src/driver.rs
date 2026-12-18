@@ -83,6 +83,11 @@ pub(crate) struct Driver<A, W: Window> {
 
 impl<A: AppHandler, W: Window> Driver<A, W> {
     pub(crate) fn new(app: A, waker: Waker) -> Self {
+        Self::starting_at(app, waker, Instant::now())
+    }
+
+    /// A driver whose clock counts from `start`.
+    fn starting_at(app: A, waker: Waker, start: Instant) -> Self {
         Driver {
             app,
             surfaces: Surfaces::default(),
@@ -90,10 +95,7 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
             opened: Vec::new(),
             accessibility_waker: waker.clone(),
             waker: Some(waker),
-            clock: {
-                let start = Instant::now();
-                Clock::new(move || start.elapsed())
-            },
+            clock: Clock::new(move || start.elapsed()),
             suspended: false,
             exiting: false,
             reporting: false,
@@ -654,16 +656,25 @@ mod tests {
         }
     }
 
-    /// A driver whose app runs `react`, and its log.
-    fn driver<R: FnMut(&str, &mut dyn HostContext)>(
-        react: R,
-    ) -> (Driver<Script<R>, FakeWindow>, Log) {
+    /// An app that runs `react`, and its log.
+    fn script<R>(react: R) -> (Script<R>, Log)
+    where
+        R: FnMut(&str, &mut dyn HostContext),
+    {
         let log = Log::default();
         let app = Script {
             log: Rc::clone(&log),
             frame_time: None,
             react,
         };
+        (app, log)
+    }
+
+    /// A driver whose app runs `react`, and its log.
+    fn driver<R: FnMut(&str, &mut dyn HostContext)>(
+        react: R,
+    ) -> (Driver<Script<R>, FakeWindow>, Log) {
+        let (app, log) = script(react);
         (Driver::new(app, Waker::new(|| {})), log)
     }
 
@@ -742,6 +753,21 @@ mod tests {
 
     fn changed(surface: u64, size: &str, display: u64) -> String {
         format!("changed {surface} {size} @1 on DisplayId({display}) Some(60.0)")
+    }
+
+    // The driver's clock reads the time since the start it was built with, and never goes back.
+    #[test]
+    fn the_driver_clock_counts_from_its_start() {
+        let start = Instant::now()
+            .checked_sub(Duration::from_secs(60))
+            .expect("an instant one minute ago is representable");
+        let (app, _) = script(|_, _| {});
+        let driver = Driver::<_, FakeWindow>::starting_at(app, Waker::new(|| {}), start);
+        let first = driver.clock.now();
+        let second = driver.clock.now();
+        assert!(first >= Duration::from_secs(60));
+        assert!(first < Duration::from_secs(120));
+        assert!(second >= first);
     }
 
     // The host's clock never reads earlier than a reading before it.
