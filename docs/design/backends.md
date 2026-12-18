@@ -144,10 +144,10 @@ Hosts report raw events in a vocabulary artic owns, taken from web standards bec
 
 | Event | Contents | Vocabulary |
 | --- | --- | --- |
-| `Pointer` | id, kind (`Mouse`, `Touch`, `Pen`), phase (`Down`, `Move`, `Up`, `Cancel`, `Enter`, `Leave`), position, buttons, pressure, modifiers | W3C Pointer Events |
-| `Wheel` | delta in lines or pixels, position, modifiers | DOM `WheelEvent` |
+| `Pointer` | id, kind (`Mouse`, `Touch`, `Pen`), phase (`Down`, `Move`, `Up`, `Cancel`, `Enter`, `Leave`), position, buttons, pressure, tilt, modifiers | W3C Pointer Events |
+| `PointerWheel` | delta in lines or physical pixels, position, modifiers | DOM `WheelEvent` |
 | `Key` | `key` (logical, "a", "Enter"), `code` (physical, "KeyA"), pressed or released, repeat, modifiers | W3C UI Events |
-| `Text`, `Ime` | committed text; preedit text and its cursor | |
+| `TextInput`, `Ime` | committed text, preedit text and its cursor | |
 | `Gamepad` | device; a button (`South`, `East`, `DPadUp`, …) or an axis and its value; connected and disconnected | W3C Standard Gamepad |
 | Lifecycle | `CloseRequested`, `Suspended`, `Resumed`, `Back`, color scheme changed, memory warning | |
 

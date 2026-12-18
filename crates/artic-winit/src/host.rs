@@ -27,6 +27,17 @@ use winit::window::{Window, WindowId};
 /// ([`TargetKind::Handles`]) and has the [`Windows`](artic_platform::Windows) and
 /// [`Accessibility`](artic_platform::Accessibility) capabilities: each window has an `accesskit`
 /// adapter, which hands its tree to UI Automation, NSAccessibility or AT-SPI.
+///
+/// # Input
+///
+/// The host reports mouse, wheel, keyboard and text events through
+/// [`HostEvent`](artic_platform::HostEvent). It ignores touch contacts on every platform (#151).
+/// winit 0.30 has no separate pen event.
+///
+/// - Windows reports pen input as touch, so the host ignores it.
+/// - macOS, X11 and Wayland report pen movement as mouse input, without pressure or tilt.
+///
+/// [Issue #522](https://github.com/wolfware-labs/artic/issues/522) tracks pen events.
 pub struct Host {
     event_loop: EventLoop<()>,
 }
