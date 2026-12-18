@@ -4,9 +4,8 @@ use artic_layout::LayoutManager;
 use artic_layout::geometry::{Rect, Size, Transform};
 use artic_render::{Layers, Nodes, SceneBuilder, Shape};
 
-/// Composition of laid-out elements: each node's element draws at the size layout arranged it at,
-/// with what its layout kept, and its layers carry its layout offset after its own transform. A
-/// node layout never arranged isn't drawn.
+/// Composition and hit testing of laid-out elements. Both use each node's arranged size and
+/// apply its layout offset after its own transform. Both skip nodes without an arranged rectangle.
 #[derive(Debug, Clone, Copy)]
 pub struct ElementNodes<'a> {
     /// Finds each node's element.
