@@ -203,7 +203,7 @@ impl Input {
         not(any(target_os = "ios", target_os = "android", target_os = "emscripten"))
     )
 ))]
-fn key_text<'a>(
+pub(crate) fn key_text<'a>(
     text: Option<&'a str>,
     event: &'a impl winit::platform::modifier_supplement::KeyEventExtModifierSupplement,
 ) -> Option<&'a str> {
@@ -506,24 +506,8 @@ mod tests {
     ))]
     mod modified_text {
         use super::*;
+        use crate::testing::keyboard::FakeKey;
         use pretty_assertions::assert_eq;
-        use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
-
-        /// A key whose ordinary text differs from its text with all modifiers applied.
-        struct FakeKey {
-            text: &'static str,
-            modified: &'static str,
-        }
-
-        impl KeyEventExtModifierSupplement for FakeKey {
-            fn text_with_all_modifiers(&self) -> Option<&str> {
-                Some(self.modified)
-            }
-
-            fn key_without_modifiers(&self) -> WinitKey {
-                WinitKey::Character(self.text.into())
-            }
-        }
 
         // Control+A produces the key but its control character cannot be inserted.
         #[test]
@@ -537,7 +521,7 @@ mod tests {
                 text: "a",
                 modified: "\u{1}",
             };
-            let text = key_text(Some(event.text), &event);
+            let text = event.selected_text();
             let modifiers = Modifiers {
                 control: true,
                 ..Modifiers::default()
@@ -564,7 +548,7 @@ mod tests {
                 PhysicalKey::Code(KeyCode::KeyQ),
                 ElementState::Pressed,
                 false,
-                key_text(Some(event.text), &event),
+                event.selected_text(),
                 false,
             );
             assert_eq!(events[1], typed("@"));

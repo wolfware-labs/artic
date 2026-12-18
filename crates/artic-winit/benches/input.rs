@@ -122,7 +122,7 @@ fn scroll(c: &mut Criterion) {
     group.finish();
 }
 
-/// A modifier change and two key presses, one producing text.
+/// Modifier changes and key presses, only one producing text.
 fn keyboard(c: &mut Criterion) {
     let mut group = c.benchmark_group("input");
     let mut input = Input::default();
@@ -186,6 +186,57 @@ fn keyboard(c: &mut Criterion) {
             ]
         );
         group.bench_function(name, |b| b.iter(press));
+    }
+
+    #[cfg(any(
+        target_os = "windows",
+        all(
+            unix,
+            not(any(target_os = "ios", target_os = "android", target_os = "emscripten"))
+        )
+    ))]
+    {
+        use artic_winit::testing::keyboard::FakeKey;
+
+        let control = WindowEvent::ModifiersChanged(ModifiersState::CONTROL.into());
+        input.translate(SURFACE, &control);
+        let event = FakeKey {
+            text: "a",
+            modified: "\u{1}",
+        };
+        let logical = WinitKey::Character("a".into());
+        let press = || {
+            input.key(
+                SURFACE,
+                black_box(&logical),
+                black_box(PhysicalKey::Code(KeyCode::KeyA)),
+                ElementState::Pressed,
+                false,
+                black_box(&event).selected_text(),
+                false,
+            )
+        };
+        assert_eq!(event.selected_text(), Some("\u{1}"));
+        assert_eq!(
+            press(),
+            [
+                Some(HostEvent::Key {
+                    surface: SURFACE,
+                    key: Key {
+                        logical: KeyValue::Character("a".into()),
+                        physical: Code::KeyA,
+                        state: KeyState::Down,
+                        repeat: false,
+                        modifiers: Modifiers {
+                            control: true,
+                            ..Modifiers::default()
+                        },
+                    },
+                }),
+                None,
+            ]
+        );
+        group.bench_function("key_control", |b| b.iter(press));
     }
     group.finish();
 }
