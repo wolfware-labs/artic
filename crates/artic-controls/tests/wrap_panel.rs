@@ -431,18 +431,36 @@ fn infinite_cross_axis_sums_lines() {
     layout.assert_rect(b, Rect::new(0.0, 20.0, 100.0, 30.0));
 }
 
-// The second slot starts at the largest finite coordinate and has no room left.
+// The second and third slots start at the largest finite coordinate and have no room left.
 #[test]
 fn huge_slots_stay_finite() {
     let mut layout = Headless::new();
     let a = layout.add("a", Fixed::new(f32::MAX, 1.0));
     let b = layout.add("b", Fixed::new(f32::MAX, 1.0));
-    let root = layout.parent("panel", WrapPanel::default(), &[a, b]);
+    let c = layout.add("c", Fixed::new(f32::MAX, 1.0));
+    let root = layout.parent("panel", WrapPanel::default(), &[a, b, c]);
 
     layout.run(root, Size::INFINITY, 1.0);
 
     layout.assert_desired(root, Size::new(f32::MAX, 1.0));
-    layout.assert_rect(b, Rect::new(f32::MAX, 0.0, 0.0, 1.0));
+    for child in [b, c] {
+        layout.assert_rect(child, Rect::new(f32::MAX, 0.0, 0.0, 1.0));
+    }
+}
+
+// Three lines of the largest finite thickness stack at the largest finite coordinate.
+#[test]
+fn huge_lines_stay_finite() {
+    let mut layout = Headless::new();
+    let children = common::leaves(&mut layout, &[(300.0, f32::MAX); 3]);
+    let root = layout.parent("panel", WrapPanel::default(), &children);
+
+    layout.run(root, Size::new(250.0, f32::INFINITY), 1.0);
+
+    let desired = layout.manager().desired(root).expect("measured panel");
+    let third = layout.manager().rect(children[2]).expect("third line");
+    assert_eq!(desired.height, f32::MAX);
+    assert_eq!(third.y, f32::MAX);
 }
 
 proptest! {
