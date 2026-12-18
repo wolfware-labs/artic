@@ -619,6 +619,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "artic-xaml-hot-reload-caller"
+version = "0.1.0"
+dependencies = [
+ "artic",
+]
+
+[[package]]
 name = "artic-xaml-lang"
 version = "0.1.0"
 dependencies = [
