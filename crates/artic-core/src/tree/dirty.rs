@@ -7,7 +7,8 @@
 //! also sets the tree's pending flag, which [`UiTree::take_pending`](super::UiTree::take_pending)
 //! reads and clears. A mark that adds a queued stage to a node also queues the node for that stage,
 //! so the stage finds its nodes through [`UiTree::take_dirty`](super::UiTree::take_dirty) without
-//! walking the tree.
+//! walking the tree. Every mark advances [the generation](super::UiTree::dirty_generation), even
+//! when no stage needs queuing.
 //!
 //! A node drawn by its logical parent, such as an inline run, holds no flags of its own while it
 //! has one: its handle passes every mark to the parent's, so whatever takes the parent's marks sees
@@ -23,10 +24,11 @@ use std::rc::Rc;
 /// The stages whose newly marked nodes are queued.
 const QUEUED: [Affects; 1] = [Affects::LAYOUT];
 
-/// What every node's flags in one tree share: the pending flag and the queue of each queued stage.
+/// What every node's flags in one tree share: the pending flag, mark count and queues.
 #[derive(Debug, Default)]
 struct Shared {
     pending: Cell<bool>,
+    marks: Cell<u64>,
     queues: [RefCell<Vec<NodeId>>; QUEUED.len()],
 }
 
@@ -75,6 +77,7 @@ impl DirtyHandle {
         let added = stages.without(self.marks.stages.get());
         self.marks.stages.set(self.marks.stages.get() | stages);
         self.shared.pending.set(true);
+        self.shared.marks.set(self.shared.marks.get() + 1);
         for stage in QUEUED.into_iter().filter(|stage| added.contains(*stage)) {
             self.shared.queue(stage).borrow_mut().push(self.node);
         }
@@ -179,6 +182,11 @@ impl DirtyFlags {
             .get(node.0)
             .expect("a live node has dirty flags")
             .clone()
+    }
+
+    /// The number of marks across the tree, including those that added no new stage.
+    pub(super) fn generation(&self) -> u64 {
+        self.shared.get().map_or(0, |shared| shared.marks.get())
     }
 
     pub(super) fn take_pending(&self) -> bool {
