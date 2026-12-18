@@ -32,9 +32,9 @@ fn rows_and_columns_unset_by_default() {
     assert_eq!(panel.columns.get(), None);
 }
 
-// The loader refuses an explicit zero and leaves the count unset.
+// The loader refuses zero for both Columns and Rows and leaves both counts unset.
 #[test]
-fn zero_columns_is_refused() {
+fn zero_counts_are_refused() {
     let mut tree = UiTree::new();
     let panel = tree.alloc(Box::new(UniformGrid::default()));
     for name in ["Columns", "Rows"] {
