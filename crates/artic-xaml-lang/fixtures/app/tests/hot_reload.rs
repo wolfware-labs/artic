@@ -1292,6 +1292,7 @@ fn two_views_cannot_be_linked_into_each_other() {
 // Both views swap when their panels share a descendant through different trees.
 #[test]
 fn two_views_sharing_a_descendant_through_different_trees_both_swap() {
+    capture_logs();
     let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
     let swaps = start_swapping(&views);
     let mut tree = UiTree::new();
@@ -1315,6 +1316,13 @@ fn two_views_sharing_a_descendant_through_different_trees_both_swap() {
     assert_eq!(status(&tree, first), "Reloaded");
     assert_eq!(status(&tree, second), "Reloaded");
     assert!(!tree.contains(shared));
+    let lines = logged();
+    assert!(
+        !lines
+            .iter()
+            .any(|(level, text)| *level == Level::Debug && text.starts_with("skipped a view of")),
+        "{lines:?}"
+    );
 }
 
 // The same for a view inside another in the visual tree only, which the outer view's swap frees
