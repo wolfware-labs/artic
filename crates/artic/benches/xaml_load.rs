@@ -14,16 +14,22 @@
 //   cargo bench -p artic --bench xaml_load -- --save-baseline main
 //   cargo bench -p artic --bench xaml_load -- --baseline main
 //
-// Each bench checks the loaded values or the expected error before timing the view.
+// Each bench checks the expected view or diagnostic before timing the loader.
 
 use artic::controls::{Border, StackPanel};
 use artic::core::property::Precedence;
 use artic::core::tree::{TreeKind, UiTree};
 use artic::layout::geometry::Thickness;
 use artic::view::SourceMap;
-use artic::xaml::{Loader, namespaces};
-use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
+use artic::xaml::{Limits, Loader, namespaces};
+use criterion::measurement::WallTime;
+use criterion::{BatchSize, BenchmarkGroup, Criterion, criterion_group, criterion_main};
+use std::fmt::Write as _;
 use std::hint::black_box;
+
+#[path = "../tests/xaml/element_limit.rs"]
+mod element_limit;
+use element_limit::{DEEP, FLAT, mixed_node_count, mixed_text, siblings};
 
 const BORDER: &str = include_str!("../../artic-xaml-lang/tests/fixtures/border.xaml");
 const STACK_PANEL: &str = include_str!("../../artic-xaml-lang/tests/fixtures/stack_panel.xaml");
@@ -34,12 +40,39 @@ const PROVIDER_AS_ELEMENT: &str = r#"
   <Border.ToolTip><x:Null/></Border.ToolTip>
 </Border>"#;
 
-/// The compiler fixtures and a misplaced provider loaded into fresh trees.
+const PROPERTY_ELEMENTS: &str = r#"<Border xmlns="https://artic.rs/ui">
+    <Border.Padding>12,8</Border.Padding>
+    <Border.Margin>16</Border.Margin>
+    <Border.CornerRadius>6</Border.CornerRadius>
+</Border>"#;
+const NAMED_ARGUMENTS: &str = r#"<TextBlock xmlns="https://artic.rs/ui"
+    Text="{Binding Path=Title, Mode=OneWay, FallbackValue='Untitled'}"/>"#;
+
+const COLLIDING_NAMES: &str = r#"<StackPanel xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup">
+    <Border x:Name="FirstName"/><Border x:Name="first_name"/>
+</StackPanel>"#;
+
+const PREFIXED_VIEW: &str = r#"<Border xmlns="https://artic.rs/ui" xmlns:ui="https://artic.rs/ui">
+    <ui:Border><ui:StackPanel>
+        <ui:TextBlock Text="One"/><ui:TextBlock Text="Two"/><ui:TextBlock Text="Three"/>
+    </ui:StackPanel></ui:Border>
+</Border>"#;
+
+/// Loads each view into a fresh tree.
 fn xaml_load(c: &mut Criterion) {
     let loader = Loader::new(namespaces()).expect("no duplicate types");
     let mut sources = SourceMap::new();
     let border = sources.add("border.xaml", BORDER);
     let stack_panel = sources.add("stack_panel.xaml", STACK_PANEL);
+    let properties = sources.add("properties.xaml", PROPERTY_ELEMENTS);
+    let binding = sources.add("binding.xaml", NAMED_ARGUMENTS);
+    let prefixed = sources.add("prefixed.xaml", PREFIXED_VIEW);
+    let colliding_names = sources.add("names.xaml", COLLIDING_NAMES);
+    let module = "a".repeat(256 - "using:".len());
+    let namespace_at_limit = sources.add(
+        "module.xaml",
+        format!(r#"<p:One xmlns:p="using:{module}"><p:Two/><p:Three/></p:One>"#),
+    );
 
     let mut tree = UiTree::new();
     let root = loader
@@ -86,11 +119,57 @@ fn xaml_load(c: &mut Criterion) {
     let messages: Vec<_> = errors.iter().map(|error| error.message.as_str()).collect();
     assert_eq!(messages, ["`x:Null` is a value provider, not an element"]);
 
+    let mut tree = UiTree::new();
+    let root = loader
+        .load(&mut tree, &sources, properties)
+        .expect("the border loads")
+        .root;
+    assert_eq!(
+        tree.get_as::<Border>(root).unwrap().padding.get(),
+        Thickness::new(12.0, 8.0, 12.0, 8.0)
+    );
+    let errors = loader
+        .load(&mut UiTree::new(), &sources, binding)
+        .expect_err("Binding is unsupported");
+    assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors.iter().next().unwrap().message,
+        "`{Binding}` comes with #94"
+    );
+
+    let mut tree = UiTree::new();
+    loader
+        .load(&mut tree, &sources, prefixed)
+        .expect("the inherited prefix resolves");
+    assert_eq!(tree.len(), 6);
+
+    let errors = loader
+        .load(&mut UiTree::new(), &sources, namespace_at_limit)
+        .expect_err("unknown types in the module");
+    let messages: Vec<_> = errors.iter().map(|error| error.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        ["One", "Two", "Three"].map(|name| format!("no type `{name}` in `using:{module}`"))
+    );
+
+    let errors = loader
+        .load(&mut UiTree::new(), &sources, colliding_names)
+        .expect_err("the names share a field");
+    assert_eq!(errors.len(), 1);
+    let error = errors.iter().next().unwrap();
+    assert_eq!(error.message, "`first_name` names two elements");
+    assert_eq!(
+        error.help.as_deref(),
+        Some("both names give the field `first_name`")
+    );
+
     let mut group = c.benchmark_group("xaml_load");
     for (name, file) in [
         ("border", border),
         ("stack_panel", stack_panel),
         ("loader_values", loader_values),
+        ("property_elements", properties),
+        ("inherited_prefix", prefixed),
     ] {
         group.bench_function(name, |b| {
             b.iter_batched(
@@ -104,20 +183,191 @@ fn xaml_load(c: &mut Criterion) {
             );
         });
     }
-    group.bench_function("provider_as_element", |b| {
-        b.iter_batched(
-            UiTree::new,
-            |mut tree| {
-                black_box(loader.load(&mut tree, &sources, black_box(provider)))
-                    .expect_err("a provider written as an element")
-            },
-            BatchSize::SmallInput,
-        );
-    });
+    for (name, file) in [
+        ("colliding_names", colliding_names),
+        ("named_arguments", binding),
+        ("namespace_at_limit", namespace_at_limit),
+        ("provider_as_element", provider),
+    ] {
+        group.bench_function(name, |b| {
+            b.iter_batched(
+                UiTree::new,
+                |mut tree| {
+                    black_box(loader.load(&mut tree, &sources, black_box(file))).unwrap_err()
+                },
+                BatchSize::SmallInput,
+            );
+        });
+    }
     group.bench_function("new_loader", |b| {
         b.iter(|| black_box(Loader::new(black_box(namespaces()))).expect("no duplicate types"));
     });
+    refusal_cases(&mut group);
+    boundary_cases(&mut group, &loader);
     group.finish();
+}
+
+/// Checks refusals at configured limits and the default element and problem limits.
+fn refusal_cases(group: &mut BenchmarkGroup<'_, WallTime>) {
+    let defaults = Limits::default();
+    let plain = r#"<Border xmlns="https://artic.rs/ui"/>"#;
+    let size_limit = plain.len() - 1;
+    let size_error = format!(
+        "the file is {} bytes, more than the limit of {size_limit}",
+        plain.len()
+    );
+    let space_error = "`xml:space` must be `default` or `preserve`";
+    let max = defaults.max_elements();
+    let over = siblings(max + 1, FLAT);
+    let element_error = format!("this file has more than {max} elements");
+    let mut problems = String::from(r#"<Border xmlns="https://artic.rs/ui" Margin="wide""#);
+    for i in 0..150 {
+        write!(problems, r#" Unknown{i}="1""#).unwrap();
+    }
+    problems.push_str("/>");
+    let margin =
+        r#"invalid Thickness 'wide': 'wide' is not a number; expected "4", "4,8" or "1,2,3,4""#;
+    let mut kept = vec![margin.to_owned()];
+    kept.extend((0..99).map(|i| format!("`Border` has no property `Unknown{i}`")));
+    kept.push("51 more problems not shown".to_owned());
+    let expected: Vec<_> = kept.iter().map(String::as_str).collect();
+    let cases: [(&str, &str, Limits, &[&str]); 8] = [
+        ("refused/too_many_problems", &problems, defaults, &expected),
+        (
+            "refused/too_large",
+            plain,
+            defaults.with_max_size(size_limit),
+            &[&size_error],
+        ),
+        (
+            "refused/too_deep",
+            r#"<Border xmlns="https://artic.rs/ui"><Border/></Border>"#,
+            defaults.with_max_depth(1),
+            &["elements are nested more than 1 deep"],
+        ),
+        (
+            "refused/too_many_elements",
+            STACK_PANEL,
+            defaults.with_max_elements(4),
+            &["this file has more than 4 elements"],
+        ),
+        (
+            "refused/over_default_element_limit",
+            &over,
+            defaults,
+            &[&element_error],
+        ),
+        (
+            "refused/too_many_attributes",
+            r#"<Border xmlns="https://artic.rs/ui" Padding="4" Margin="2"/>"#,
+            defaults.with_max_attributes(2),
+            &["this element has more than 2 attributes"],
+        ),
+        (
+            "refused/markup_too_deep",
+            r#"<TextBlock xmlns="https://artic.rs/ui" Text="{A {B}}"/>"#,
+            defaults.with_max_markup_depth(1),
+            &["markup extensions are nested more than 1 deep"],
+        ),
+        (
+            "refused/too_many_errors",
+            r#"<Border xmlns="https://artic.rs/ui" xml:space="bad"><Border xml:space="bad"/></Border>"#,
+            defaults.with_max_errors(1),
+            &[space_error, "too many errors; parsing stopped after 1"],
+        ),
+    ];
+    let mut sources = SourceMap::new();
+    for (name, source, limits, expected) in cases {
+        let file = sources.add("view.xaml", source);
+        let loader = Loader::new(namespaces()).unwrap().with_limits(limits);
+        let mut tree = UiTree::new();
+        let errors = loader
+            .load(&mut tree, &sources, file)
+            .expect_err("configured limit");
+        assert!(tree.is_empty(), "{name}");
+        let messages: Vec<_> = errors.iter().map(|error| error.message.as_str()).collect();
+        assert_eq!(messages, expected, "{name}");
+        group.bench_function(name, |b| {
+            b.iter_batched(
+                UiTree::new,
+                |mut tree| {
+                    black_box(loader.load(&mut tree, &sources, black_box(file))).unwrap_err()
+                },
+                BatchSize::SmallInput,
+            );
+        });
+    }
+}
+
+/// Checks and times loads at the limits and a diagnostic on a long line.
+fn boundary_cases(group: &mut BenchmarkGroup<'_, WallTime>, loader: &Loader) {
+    let depth = Limits::default().max_depth();
+    let mut sources = SourceMap::new();
+    let nested = sources.add(
+        "nested.xaml",
+        format!(
+            r#"<Border xmlns="https://artic.rs/ui">{}<TextBlock Text="Ready"/>{}</Border>"#,
+            "<Border>".repeat(depth - 2),
+            "</Border>".repeat(depth - 2)
+        ),
+    );
+    let max = Limits::default().max_elements();
+    let mixed_nodes = mixed_node_count(max);
+    let deep_siblings = sources.add("siblings.xaml", siblings(max, DEEP));
+    let flat_siblings = sources.add("panel.xaml", siblings(max, FLAT));
+    let mixed = sources.add("text.xaml", mixed_text(max, FLAT));
+    let deep_mixed = sources.add("nested_text.xaml", mixed_text(max, DEEP));
+    for (name, file, count) in [
+        ("at_depth_limit", nested, depth),
+        ("at_element_limit/flat_siblings", flat_siblings, max),
+        ("at_element_limit/siblings_at_depth_63", deep_siblings, max),
+        ("at_element_limit/mixed_text", mixed, mixed_nodes),
+        (
+            "at_element_limit/mixed_text_at_depth_63",
+            deep_mixed,
+            mixed_nodes,
+        ),
+    ] {
+        let mut tree = UiTree::new();
+        loader.load(&mut tree, &sources, file).expect(name);
+        assert_eq!(tree.len(), count, "{name}");
+        group.bench_function(name, |b| {
+            b.iter_batched(
+                UiTree::new,
+                |mut tree| {
+                    loader.load(&mut tree, &sources, black_box(file)).unwrap();
+                    tree
+                },
+                BatchSize::PerIteration,
+            );
+        });
+    }
+
+    let space = " ".repeat(140);
+    let long = sources.add(
+        "line.xaml",
+        format!(r#"<Border xmlns="https://artic.rs/ui"{space}Other="2"{space}/>"#),
+    );
+    let errors = loader
+        .load(&mut UiTree::new(), &sources, long)
+        .expect_err("unknown property");
+    assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors.iter().next().unwrap().message,
+        "`Border` has no property `Other`"
+    );
+    let rendered = errors.render(&sources);
+    let shown = rendered
+        .lines()
+        .nth(1)
+        .unwrap()
+        .strip_prefix("1 | ")
+        .unwrap();
+    assert!(shown.starts_with('…') && shown.ends_with('…') && shown.contains("Other"));
+    assert_eq!(shown.chars().count(), 240);
+    group.bench_function("render_long_line", |b| {
+        b.iter(|| black_box(&errors).render(black_box(&sources)));
+    });
 }
 
 criterion_group!(benches, xaml_load);

@@ -1,12 +1,20 @@
 //! Hand-built documents over hand-built types, as a language's front end would read them.
 
-use artic_diagnostics::{Diagnostic, SourceId};
+use artic_diagnostics::{CappedDiagnostics, Diagnostic, Diagnostics, SourceId};
 use artic_registry::{
     AttachedPropertyInfo, AttachedTarget, ContentInfo, ContentMethod, PropertyRef, TypeInfo,
     TypeKind, Whitespace,
 };
 use artic_view::document::{Content, Element, Member, Problem};
 use artic_view::testing::{LABEL, TEXT, add_child, from_view, info, no_object, span};
+use artic_view::{CheckedView, Document};
+
+/// Checks a document and returns all its problems in source order.
+pub fn check(document: &Document) -> (CheckedView, Diagnostics) {
+    let mut diagnostics = CappedDiagnostics::new(usize::MAX);
+    let view = artic_view::check(document, &mut diagnostics);
+    (view, diagnostics.finish())
+}
 
 /// Takes one child.
 pub static FRAME: TypeInfo =

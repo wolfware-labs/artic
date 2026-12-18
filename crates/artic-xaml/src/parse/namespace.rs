@@ -1,12 +1,44 @@
 //! What `xmlns` declarations bind prefixes to, and the declarations artic rejects.
 
 use super::text::Decoded;
-use super::{unresolved, unsupported};
+use super::{Errors, unresolved, unsupported};
 use crate::infoset::{NamespaceDecl, XamlNamespace};
 use crate::namespaces::{ARTIC_UI, MARKUP};
-use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, Span};
+use artic_diagnostics::{Diagnostic, SourceId, Span};
 use artic_ident::{is_identifier, is_keyword, is_path_keyword, snake_case};
+use std::collections::HashMap;
 use std::ops::Range;
+
+/// The active bindings of each prefix. The empty key represents the default namespace.
+#[derive(Default)]
+pub(super) struct Scopes<'a> {
+    bindings: HashMap<&'a str, Vec<XamlNamespace>>,
+}
+
+impl<'a> Scopes<'a> {
+    pub(super) fn bind(&mut self, prefix: Option<&'a str>, namespace: XamlNamespace) {
+        self.bindings
+            .entry(prefix.unwrap_or_default())
+            .or_default()
+            .push(namespace);
+    }
+
+    pub(super) fn get(&self, prefix: Option<&str>) -> Option<&XamlNamespace> {
+        self.bindings.get(prefix.unwrap_or_default())?.last()
+    }
+
+    pub(super) fn close(&mut self, declarations: &[NamespaceDecl]) {
+        for declaration in declarations {
+            let prefix = declaration.prefix.as_deref().unwrap_or_default();
+            if let Some(stack) = self.bindings.get_mut(prefix) {
+                stack.pop();
+                if stack.is_empty() {
+                    self.bindings.remove(prefix);
+                }
+            }
+        }
+    }
+}
 
 /// A namespace URI artic rejects: why, and the artic URI it stands for, which its prefix binds so
 /// that its uses aren't reported again.
@@ -44,7 +76,7 @@ pub(super) fn classify(
     uri: &Decoded,
     file: SourceId,
     declaration: Span,
-    diagnostics: &mut Diagnostics,
+    diagnostics: &mut Errors,
 ) -> XamlNamespace {
     let attribute = NamespaceDecl::attribute(prefix);
     let text = uri.text.as_str();
@@ -57,14 +89,14 @@ pub(super) fn classify(
         };
         return match path.problem(&attribute) {
             Some(diagnostic) => {
-                diagnostics.push(diagnostic);
+                diagnostics.report(diagnostic);
                 unresolved()
             }
-            None => XamlNamespace::Using(path.path.to_owned()),
+            None => XamlNamespace::Using(path.path.into()),
         };
     }
     if let Some(namespace) = text.strip_prefix("clr-namespace:") {
-        diagnostics.push(
+        diagnostics.report(
             unsupported::not_supported("clr-namespace:", CLR_NAMESPACE_REASON, declaration)
                 .with_help(format!(
                     "artic maps prefixes to Rust modules; for example `{attribute}=\"using:{}\"`",
@@ -74,12 +106,12 @@ pub(super) fn classify(
         return unresolved();
     }
     if text.is_empty() {
-        diagnostics.push(Diagnostic::error(declaration, "a namespace can't be empty"));
+        diagnostics.report(Diagnostic::error(declaration, "a namespace can't be empty"));
         return unresolved();
     }
     match REJECTED.iter().find(|rejected| rejected.uri == text) {
         Some(rejected) => {
-            diagnostics.push(
+            diagnostics.report(
                 unsupported::not_supported(rejected.uri, rejected.reason, declaration)
                     .with_help(format!("use `{attribute}=\"{}\"`", rejected.meant)),
             );
@@ -94,7 +126,7 @@ fn bound(uri: &str) -> XamlNamespace {
     if uri == MARKUP {
         XamlNamespace::Markup
     } else {
-        XamlNamespace::Uri(uri.to_owned())
+        XamlNamespace::Uri(uri.into())
     }
 }
 

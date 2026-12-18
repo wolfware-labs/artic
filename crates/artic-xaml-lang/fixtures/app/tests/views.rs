@@ -4,12 +4,13 @@
 // its compiled `create` does.
 
 use artic::UiType as _;
-use artic::controls::{StackPanel, TextElement};
+use artic::controls::{StackPanel, TextBlock, TextElement};
 use artic::element::Surface;
 use artic::layout::Thickness;
 use artic::prelude::UiTree;
 use artic::view::{SourceMap, TypeInfo};
 use artic::xaml::{Loader, namespaces};
+use artic_core::property::Precedence;
 use artic_core::tree::{NodeId, TreeKind};
 use artic_registry::{Registry, ViewError};
 use artic_xaml_compiler_fixture_app::email;
@@ -30,6 +31,37 @@ fn card_builds_its_tree() {
     assert_eq!(view.title.get(&tree).text.get(), "Welcome");
     assert_eq!(view.title.get(&tree).format.font_size.get(), 18.0);
     assert_eq!(view.body.get(&tree).text.get(), "Signed in");
+}
+
+// Local and inherited font sizes and the attached value match the compiled card.
+#[test]
+fn loaded_card_preserves_local_and_inherited_properties() {
+    let mut sources = SourceMap::new();
+    let file = sources.add("card.xaml", include_str!("../src/views/card.xaml"));
+    let mut tree = UiTree::new();
+    let loaded = Loader::new(namespaces())
+        .unwrap()
+        .load(&mut tree, &sources, file)
+        .unwrap();
+    let compiled = card::build(&mut tree);
+    for (root, title, body) in [
+        (compiled.root.id(), compiled.title.id(), compiled.body.id()),
+        (
+            loaded.root,
+            loaded.names.get("title").unwrap(),
+            loaded.names.get("body").unwrap(),
+        ),
+    ] {
+        assert_eq!(TextElement::font_size(&tree, root), 16.0);
+        for (node, size, source) in [
+            (title, 18.0, Precedence::Local),
+            (body, 16.0, Precedence::Inherited),
+        ] {
+            let font_size = &tree.get_as::<TextBlock>(node).unwrap().format.font_size;
+            assert_eq!(font_size.get(), size);
+            assert_eq!(font_size.effective_source(), source);
+        }
+    }
 }
 
 // A compiled card prints its named nodes identically across fresh and reused arenas.
@@ -286,6 +318,92 @@ fn code_type_builds_from_its_view() {
     assert_eq!(login.attempts, 0);
 }
 
+// An untyped load highlights the declared code type and leaves the tree empty.
+#[test]
+fn load_refuses_a_view_with_a_code_type() {
+    let loader = Loader::new(namespaces()).unwrap();
+    let source = include_str!("../src/views/login.xaml");
+    let mut sources = SourceMap::new();
+    let file = sources.add("login.xaml", source);
+    let mut tree = UiTree::new();
+
+    let errors = loader
+        .load(&mut tree, &sources, file)
+        .expect_err("no code type requested");
+    assert_eq!(errors.len(), 1);
+    let error = errors.iter().next().unwrap();
+    let path = LoginView::TYPE_INFO.rust_path;
+    assert_eq!(
+        error.message,
+        format!("this view names the code type `{path}`, which this load doesn't build")
+    );
+    assert_eq!(&source[error.span.start..error.span.end], path);
+    assert!(tree.is_empty());
+}
+
+// A wrong code type comes back with the root and property problems in source order.
+#[test]
+fn code_type_refusal_includes_every_checker_problem() {
+    let loader = Loader::new(namespaces()).unwrap();
+    let mut sources = SourceMap::new();
+    let source = r#"<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup"
+        x:Class="app::Other" UnknownRoot="1"><TextBlock UnknownChild="2"/></Border>"#;
+    let file = sources.add("border.xaml", source);
+    let mut tree = UiTree::new();
+
+    let errors = loader
+        .load_as::<LoginView>(&mut tree, &sources, file)
+        .unwrap_err();
+
+    let mismatch = format!(
+        "this view names the code type `app::Other`, not `{}`",
+        LoginView::TYPE_INFO.rust_path
+    );
+    let problems: Vec<_> = errors
+        .iter()
+        .map(|error| {
+            (
+                error.message.as_str(),
+                &source[error.span.start..error.span.end],
+            )
+        })
+        .collect();
+    assert_eq!(
+        problems,
+        [
+            (
+                "`Border` can't be the root of a view with a code type",
+                source
+            ),
+            (mismatch.as_str(), "app::Other"),
+            ("`Border` has no property `UnknownRoot`", "UnknownRoot"),
+            ("`TextBlock` has no property `UnknownChild`", "UnknownChild"),
+        ]
+    );
+    assert!(tree.is_empty());
+}
+
+// A zero diagnostic cap still reports failure at the first omitted problem.
+#[test]
+fn load_as_with_zero_errors_reports_failure_at_the_first_location() {
+    let loader = Loader::new(namespaces())
+        .unwrap()
+        .with_limits(artic::xaml::Limits::default().with_max_errors(0));
+    let mut sources = SourceMap::new();
+    let source = r#"<Border xmlns="https://artic.rs/ui"/>"#;
+    let file = sources.add("border.xaml", source);
+    let mut tree = UiTree::new();
+    let errors = loader
+        .load_as::<LoginView>(&mut tree, &sources, file)
+        .unwrap_err();
+    assert_eq!(errors.len(), 1);
+    let note = errors.iter().next().unwrap();
+    assert_eq!(note.message, "1 more problem not shown");
+    assert_eq!(note.span.start, source.find("Border").unwrap());
+    assert!(errors.has_errors());
+    assert!(tree.is_empty());
+}
+
 // The loader sets the root code type, its values, and the named handles of the login view.
 #[test]
 fn loaded_login_builds_its_code_type() {
@@ -295,7 +413,7 @@ fn loaded_login_builds_its_code_type() {
     let mut tree = UiTree::new();
 
     let loaded = loader
-        .load(&mut tree, &sources, file)
+        .load_as::<LoginView>(&mut tree, &sources, file)
         .unwrap_or_else(|diagnostics| {
             panic!("login.xaml loads:\n{}", diagnostics.render(&sources))
         });

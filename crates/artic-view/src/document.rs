@@ -5,6 +5,7 @@
 
 use artic_diagnostics::{Diagnostic, Span};
 use artic_registry::TypeInfo;
+use std::sync::Arc;
 
 /// A view as its language wrote it: types looked up, members not yet checked.
 #[derive(Debug, Clone)]
@@ -32,7 +33,7 @@ pub struct TypeUse {
     pub info: &'static TypeInfo,
     /// The module the document named the type in, such as `artic_controls::border`, or `None` when
     /// the type is reached at its crate's root.
-    pub module: Option<String>,
+    pub module: Option<Arc<str>>,
     /// Where the type's name is written.
     pub span: Span,
 }
@@ -137,7 +138,7 @@ pub struct Problem {
     pub diagnostic: Box<Diagnostic>,
     /// A key reported only once per view, at the first use the checker reaches, prefixed by its
     /// kind, such as `namespace:` and the URI of an undeclared namespace.
-    pub once: Option<String>,
+    pub once: Option<Arc<str>>,
 }
 
 impl Problem {
@@ -152,7 +153,7 @@ impl Problem {
 
     /// A problem reported only at the first use of `key` the checker reaches.
     #[must_use]
-    pub fn once(key: impl Into<String>, diagnostic: Diagnostic) -> Problem {
+    pub fn once(key: impl Into<Arc<str>>, diagnostic: Diagnostic) -> Problem {
         Problem {
             diagnostic: Box::new(diagnostic),
             once: Some(key.into()),

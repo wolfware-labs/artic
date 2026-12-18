@@ -47,7 +47,7 @@ fn two_spellings_of_one_field_report_error() {
     .expect_err("one field twice");
     assert!(errors.contains("`Email` names two elements"), "{errors}");
     assert!(
-        errors.contains("`email` and `Email` both give the field `email`"),
+        errors.contains("both names give the field `email`"),
         "{errors}"
     );
 }

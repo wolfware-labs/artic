@@ -38,6 +38,7 @@ use artic_element::ElementKind;
 use artic_platform::Runner;
 use artic_registry::UiType;
 use artic_render::Renderer;
+use artic_view_loader::UnknownCodeType;
 use artic_xaml_lang::Xaml;
 use notify::event::{ModifyKind, RenameMode};
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
@@ -327,17 +328,14 @@ impl Service {
     }
 
     /// Loads `file`, a view's path under the folder, into `tree` as the code type at `expected`,
-    /// which the caller is building, maps the code type it names to it, and logs how it went. A
-    /// view that builds another code type, or none, is freed and the mismatch is the problem.
-    fn load(&mut self, tree: &mut UiTree, file: PathBuf, expected: &str) -> Loaded {
+    /// which the caller is building, maps its declared code type to the file and logs the result.
+    fn load(&mut self, tree: &mut UiTree, file: PathBuf, expected: &'static TypeInfo) -> Loaded {
         let started = Instant::now();
         let mut sources = SourceMap::new();
         let result = read_view(&mut sources, &file).and_then(|source| {
             let checked = self.loader.check(&sources, source);
             self.code_types.map(&file, checked.code_type());
-            checked
-                .build(tree)
-                .and_then(|view| expecting(tree, view, source, expected))
+            checked.build(tree, Some(expected))
         });
         log_load(&file, result.as_ref().map(|_| ()), started);
         match result {
@@ -354,10 +352,11 @@ impl Service {
     /// it, and swaps in `tree` every live view of that code type `create` built while the service
     /// ran, when `file` is the one file that names the type, logging how it went. If the file
     /// names no code type, shares its type with another file, or has no live view of its type,
-    /// the service builds it to find its problems and frees the root. A view the swap of another
-    /// view of its type frees with that view's content, one code put anywhere under it in either
-    /// tree, is skipped and logged at debug level. Before the first swap every other view is
-    /// checked, so a file or a view that fails changes no view.
+    /// the service builds it to find its problems and frees the root. The loader skips any
+    /// view that swapping another view of its type frees with that view's content. One loader
+    /// call checks the file and every view it swaps before the first swap and supplies the
+    /// whole report on failure. On success the service logs at debug level each view it
+    /// passed to the loader that didn't come back.
     fn swap(&mut self, tree: &mut UiTree, file: PathBuf) -> Reload {
         let started = Instant::now();
         let mut sources = SourceMap::new();
@@ -372,8 +371,9 @@ impl Service {
     }
 
     /// Swaps the views of the code type the view `source` of `sources`, read from `file`, names,
-    /// as [`swap`](Service::swap) says. Returns the roots swapped or every problem the file has,
-    /// followed by the reason a live view cannot take it if its check fails.
+    /// as [`swap`](Service::swap) says. Returns the roots swapped or the loader's report of up
+    /// to `max_errors` problems with the file, then a summary of any others. If a live view fails
+    /// its check, its reason follows even the summary, for at most `max_errors + 2` entries.
     fn swap_views(
         &mut self,
         tree: &mut UiTree,
@@ -383,57 +383,35 @@ impl Service {
     ) -> Result<Vec<NodeId>, Diagnostics> {
         let checked = self.loader.check(sources, source);
         let read = checked.code_type();
-        let code_type = read.as_ref().ok().copied().flatten();
         self.code_types.map(file, read);
-        let only_file = code_type.filter(|info| {
+        let only_file = read.ok().flatten().filter(|info| {
             self.code_types
                 .file_of(info.rust_path)
                 .is_some_and(|only| canonical(&only) == canonical(file))
         });
-        let views = only_file.map_or_else(Vec::new, |info| {
-            live_views(&mut self.views, tree, info).clone()
-        });
-        let Some(info) = only_file.filter(|_| !views.is_empty()) else {
-            build_and_free(checked, tree)?;
-            return Ok(Vec::new());
-        };
-        let freed: HashSet<NodeId> = views
-            .iter()
-            .flat_map(|view| freed_by_swap(tree, *view))
-            .collect();
-        let (inner, outer): (Vec<NodeId>, Vec<NodeId>) =
-            views.iter().partition(|view| freed.contains(view));
-        for view in &outer {
-            if let Err(view_problems) = checked.check_into(tree, *view) {
-                let file = self.loader.check(sources, source);
-                let mut problems = build_and_free(file, tree).err().unwrap_or_default();
-                problems.extend(view_problems);
-                return Err(problems);
+        if let Some(info) = only_file {
+            let views = live_views(&mut self.views, tree, info).clone();
+            if !views.is_empty() {
+                let roots: Vec<_> = checked
+                    .build_into(tree, &views, info)?
+                    .into_iter()
+                    .map(|view| view.root)
+                    .collect();
+                for view in &views {
+                    if !roots.contains(view) {
+                        log::debug!(
+                            "skipped a view of `{}` that the swap of {} frees with \
+                             another view's content",
+                            info.rust_path,
+                            file.display()
+                        );
+                    }
+                }
+                return Ok(roots);
             }
         }
-        for _ in &inner {
-            log::debug!(
-                "skipped a view of `{}` that the swap of {} frees with another view's content",
-                info.rust_path,
-                file.display()
-            );
-        }
-        let mut checked = Some(checked);
-        let mut swapped = Vec::new();
-        for view in outer {
-            let checked = checked
-                .take()
-                .unwrap_or_else(|| self.loader.check(sources, source));
-            if let Err(problems) = checked.build_into(tree, view) {
-                assert!(
-                    swapped.is_empty(),
-                    "the file built into an earlier view, and this one passed its checks"
-                );
-                return Err(problems);
-            }
-            swapped.push(view);
-        }
-        Ok(swapped)
+        build_and_free(checked, tree)?;
+        Ok(Vec::new())
     }
 
     /// Records the root of a view of type `info` built in `tree`. An id from another tree that
@@ -484,18 +462,9 @@ fn build_and_free(
     checked: artic_view_loader::Checked<'_>,
     tree: &mut UiTree,
 ) -> Result<(), Diagnostics> {
-    let view = checked.build(tree)?;
+    let view = checked.build_as_declared(tree)?;
     tree.free(view.root);
     Ok(())
-}
-
-/// The nodes a swap of `view` frees: its content, every node [`UiTree::subtree`] reaches from it
-/// but `view` itself, which the swap keeps. The two trees together have no cycle, so among live
-/// views at least one is outside every other view's freed set.
-fn freed_by_swap(tree: &UiTree, view: NodeId) -> HashSet<NodeId> {
-    let mut freed = tree.subtree(view);
-    freed.remove(&view);
-    freed
 }
 
 /// Keeps only the recorded ids that name a view of the code type `info` in `tree`.
@@ -559,7 +528,7 @@ impl CodeTypes {
     /// Records what reading `file` found: its code type, or none. A file that can't be read as a
     /// view, or whose code type the registry doesn't hold, keeps the code type it had, so a type is
     /// still built from it, and the problems reported, until a save fixes it.
-    fn map(&mut self, file: &Path, read: Result<Option<&'static TypeInfo>, Diagnostics>) {
+    fn map(&mut self, file: &Path, read: Result<Option<&'static TypeInfo>, UnknownCodeType>) {
         if let Ok(code_type) = read {
             self.set(file, code_type);
         }
@@ -691,27 +660,6 @@ fn problem(source: SourceId, message: impl Into<String>) -> Diagnostics {
     Diagnostic::error(Span::new(source, 0, 0), message).into()
 }
 
-/// `view`, when it was built as the code type at the path `expected`; otherwise its nodes are freed
-/// and the mismatch is the problem.
-fn expecting(
-    tree: &mut UiTree,
-    view: LoadedView,
-    source: SourceId,
-    expected: &str,
-) -> Result<LoadedView, Diagnostics> {
-    if view
-        .code_type
-        .is_some_and(|built| built.rust_path == expected)
-    {
-        return Ok(view);
-    }
-    tree.free(view.root);
-    Err(problem(
-        source,
-        format!("the view no longer names `{expected}` as its code type"),
-    ))
-}
-
 /// Builds the view of the code type `T` in `tree`: from the file that names `T` when the current
 /// thread's service maps one, or else, and whenever that load fails, with its compiled `build`. A
 /// failed load is handed to `on_reload` and leaves no node in the tree. The current service records
@@ -737,7 +685,7 @@ fn from_file<T: ElementKind + UiType>(tree: &mut UiTree) -> Option<Handle<T>> {
         let mut service = service.borrow_mut();
         let service = service.as_mut()?;
         let file = service.code_types.file_of(rust_path)?;
-        Some(service.load(tree, file, rust_path))
+        Some(service.load(tree, file, T::TYPE_INFO))
     })?;
     match loaded {
         Loaded::View(view) => Some(

@@ -1,6 +1,7 @@
 //! Turning XAML text into the infoset.
 
 mod builder;
+mod errors;
 mod markup;
 mod namespace;
 #[cfg(test)]
@@ -9,9 +10,12 @@ mod text;
 mod unsupported;
 mod whitespace;
 
+use crate::Limits;
 use crate::infoset::{Member, MemberKey, XamlDocument, XamlNamespace};
-use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap};
+use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap, Span};
 use builder::Builder;
+use errors::Errors;
+use std::collections::{HashMap, hash_map::Entry};
 
 /// Parses the XAML file `file` of `sources` into its infoset.
 ///
@@ -39,7 +43,20 @@ use builder::Builder;
 /// assert_eq!(members[1].key, MemberKey::Content);
 /// ```
 pub fn parse(sources: &SourceMap, file: SourceId) -> Result<XamlDocument, Diagnostics> {
-    Builder::new(file, sources.get(file)).run()
+    parse_with(sources, file, &Limits::default())
+}
+
+/// Parses one file using the caller's limits.
+///
+/// # Errors
+///
+/// Returns diagnostics for a file that exceeds a limit or contains invalid XAML.
+pub fn parse_with(
+    sources: &SourceMap,
+    file: SourceId,
+    limits: &Limits,
+) -> Result<XamlDocument, Diagnostics> {
+    Builder::new(file, sources.get(file), *limits).run()
 }
 
 /// Marks an error that was already recorded and stops the work in progress: the whole parse in the
@@ -47,37 +64,49 @@ pub fn parse(sources: &SourceMap, file: SourceId) -> Result<XamlDocument, Diagno
 #[must_use]
 struct Fatal;
 
-/// An error if `members` already sets `member`'s key, pointing at both.
-fn duplicate_of(members: &[Member], member: &Member) -> Option<Diagnostic> {
-    let first = members
-        .iter()
-        .find(|existing| same_member(&existing.key, &member.key))?;
-    Some(
-        Diagnostic::error(member.span, "this member is set twice on the same element")
-            .with_label("set again here")
-            .with_secondary(first.span, "first set here"),
-    )
+/// Members in source order, with the location of the first use of each name.
+#[derive(Default)]
+struct FirstSet {
+    members: Vec<Member>,
+    spans: HashMap<MemberName, Span>,
 }
 
-/// Whether two keys name the same member, whatever prefixes their owner types are written with.
-fn same_member(a: &MemberKey, b: &MemberKey) -> bool {
-    match (a, b) {
-        (
-            MemberKey::Attached {
-                owner: a_owner,
-                name: a_name,
-            },
-            MemberKey::Attached {
-                owner: b_owner,
-                name: b_name,
-            },
-        ) => a_owner.is_same_type(b_owner) && a_name == b_name,
-        _ => a == b,
+#[derive(PartialEq, Eq, Hash)]
+enum MemberName {
+    Property(String),
+    Attached(XamlNamespace, String, String),
+    Directive(&'static str),
+    Content,
+    Items,
+}
+
+impl FirstSet {
+    fn insert(&mut self, member: Member, diagnostics: &mut Errors) {
+        let name = match &member.key {
+            MemberKey::Property(name) => MemberName::Property(name.clone()),
+            MemberKey::Attached { owner, name } => {
+                MemberName::Attached(owner.namespace.clone(), owner.name.clone(), name.clone())
+            }
+            MemberKey::Directive(directive) => MemberName::Directive(directive.name()),
+            MemberKey::Content => MemberName::Content,
+            MemberKey::Items => MemberName::Items,
+        };
+        match self.spans.entry(name) {
+            Entry::Occupied(first) => diagnostics.report(
+                Diagnostic::error(member.span, "this member is set twice on the same element")
+                    .with_label("set again here")
+                    .with_secondary(*first.get(), "first set here"),
+            ),
+            Entry::Vacant(first) => {
+                first.insert(member.span);
+                self.members.push(member);
+            }
+        }
     }
 }
 
 /// The namespace of a [`TypeRef`](crate::infoset::TypeRef) until the builder resolves it. It stays
 /// only in documents with errors, which [`parse`] never returns.
 fn unresolved() -> XamlNamespace {
-    XamlNamespace::Uri(String::new())
+    XamlNamespace::Uri(Default::default())
 }

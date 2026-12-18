@@ -1,6 +1,7 @@
 use artic::UiTree;
 use artic::view::{Diagnostics, LoadedView, SourceMap};
 use artic::xaml::Loader;
+use artic_registry::Registry;
 use artic_test::serialize_tree;
 use artic_xaml_compiler_fixture_app::views::{
     app::FixtureApp, card, docking, login::LoginView, null_root::NullRootView, values,
@@ -13,18 +14,21 @@ use std::collections::HashSet;
 /// Pairs a fixture app view's source with its compiled builder.
 macro_rules! app_view {
     ($file:literal, $build:expr) => {
+        app_view!($file, Loader::load, $build)
+    };
+    ($file:literal, $load:path, $build:expr) => {
         Case {
             path: concat!("artic-xaml-lang/fixtures/app/src/views/", $file),
             source: include_str!(concat!("../../app/src/views/", $file)),
             compiled: Compiled::Built($build),
-            load: Loader::load,
+            load: $load,
         }
     };
 }
 
 /// The views that the fixture app builds with its own code types and named handles.
 const APP: &[Case] = &[
-    app_view!("app.xaml", |tree| Built {
+    app_view!("app.xaml", Loader::load_as::<FixtureApp>, |tree| Built {
         root: FixtureApp::create(tree).id(),
         names: vec![],
     }),
@@ -46,7 +50,7 @@ const APP: &[Case] = &[
             names: vec![("top", view.top.id()), ("rest", view.rest.id())],
         }
     }),
-    app_view!("login.xaml", |tree| {
+    app_view!("login.xaml", Loader::load_as::<LoginView>, |tree| {
         let root = LoginView::create(tree);
         let view = root.get(tree);
         Built {
@@ -58,9 +62,11 @@ const APP: &[Case] = &[
             ],
         }
     }),
-    app_view!("null_root.xaml", |tree| Built {
-        root: NullRootView::create(tree).id(),
-        names: vec![],
+    app_view!("null_root.xaml", Loader::load_as::<NullRootView>, |tree| {
+        Built {
+            root: NullRootView::create(tree).id(),
+            names: vec![],
+        }
     }),
     app_view!("values.xaml", |tree| {
         let view = values::build(tree);
@@ -85,8 +91,8 @@ const RESOLVES: &[&str] = &[
     "artic-xaml-lang/tests/fixtures/stack_panel.xaml",
 ];
 
-/// The loader diagnostic that identifies an unlinked code type.
-const UNREGISTERED_TYPE: &str = "isn't a registered type";
+/// The diagnostic for an untyped load of a view that declares a code type.
+const CODE_TYPE_REFUSAL: &str = "which this load doesn't build";
 
 /// The reason a fixture that names an unlinked code type needs an exception.
 const FOREIGN_CODE_TYPE: &str = concat!(
@@ -208,8 +214,9 @@ fn tree_problems(loader: &Loader, cases: &[Case]) -> Vec<String> {
     problems
 }
 
-/// Reports skips that no longer need an exception for an unregistered code type.
+/// Reports skips that no longer need an exception for a view with a code type.
 fn skip_problems(loader: &Loader, cases: &[Case], skips: &[(&str, &str)]) -> Vec<String> {
+    let registry = Registry::from_link_time().expect("unique linked types");
     let mut problems = Vec::new();
     for &(path, _) in skips {
         let Some(case) = cases.iter().find(|case| case.path == path) else {
@@ -221,7 +228,17 @@ fn skip_problems(loader: &Loader, cases: &[Case], skips: &[(&str, &str)]) -> Vec
             continue;
         };
         let rendered = errors.render(&sources);
-        if !rendered.contains(UNREGISTERED_TYPE) {
+        if let Some(refusal) = errors
+            .iter()
+            .find(|error| error.message.ends_with(CODE_TYPE_REFUSAL))
+        {
+            let code_type = &case.source[refusal.span.start..refusal.span.end];
+            if registry.type_by_rust_path(code_type).is_some() {
+                problems.push(format!(
+                    "{path}: its code type is linked now; remove its SKIPS entry"
+                ));
+            }
+        } else {
             problems.push(format!(
                 "{path}: no longer fails for its SKIPS reason; remove the entry"
             ));
@@ -522,6 +539,17 @@ fn a_skip_with_another_error_is_stale() {
     );
 }
 
+// A linked code type needs an app row even though loading it without a type still fails.
+#[test]
+fn a_skip_with_a_linked_code_type_is_stale() {
+    let source = include_str!("../../app/src/views/login.xaml");
+    let row = sample("sample.xaml", source, Compiled::CodeType);
+    assert_eq!(
+        skip_problems(&loader(), &[row], &[("sample.xaml", FOREIGN_CODE_TYPE)]),
+        ["sample.xaml: its code type is linked now; remove its SKIPS entry"]
+    );
+}
+
 // Even an unregistered type no longer needs a skip when both diagnostics agree.
 #[test]
 fn a_skip_with_matching_diagnostics_is_stale() {
@@ -530,9 +558,10 @@ fn a_skip_with_matching_diagnostics_is_stale() {
         "x:Class=\"app::Missing\"/>"
     );
     let error = concat!(
-        "sample.xaml:2:10: error: `app::Missing` isn't a registered type\n",
+        "sample.xaml:2:10: error: this view names the code type `app::Missing`, ",
+        "which this load doesn't build\n",
         "2 | x:Class=\"app::Missing\"/>\n  |          ^^^^^^^^^^^^\n",
-        "help: the code type's crate must be linked into the app"
+        "help: load the view as its code type, so the caller names the code type it builds"
     );
     let row = sample("sample.xaml", text, Compiled::Refused(error));
     assert_eq!(

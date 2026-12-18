@@ -2,6 +2,9 @@ use super::*;
 use crate::infoset::{Directive, Member, MemberKey, TypeRef, XamlNamespace, XamlNode};
 use artic_diagnostics::Span;
 use pretty_assertions::assert_eq;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
+use xmlparser::{Token, Tokenizer};
 
 /// Parses `text`, panicking on errors, and returns the root node.
 fn root(text: &str) -> XamlNode {
@@ -73,7 +76,7 @@ fn property(name: &str) -> MemberKey {
 
 /// The vocabulary most tests declare as their default namespace.
 fn ui() -> XamlNamespace {
-    XamlNamespace::Uri("urn:ui".to_owned())
+    XamlNamespace::Uri("urn:ui".into())
 }
 
 /// The namespace of an object node's type.
@@ -177,7 +180,7 @@ fn dotted_attributes_are_attached_properties() {
             attached(
                 Some("d"),
                 "Dock",
-                XamlNamespace::Uri("urn:dock".to_owned()),
+                XamlNamespace::Uri("urn:dock".into()),
                 "Side",
                 span("d:Dock")
             ),
@@ -403,6 +406,158 @@ fn malformed_xml_reports_span() {
     assert_eq!((span.start, span.end), (offset, offset));
 }
 
+// Type resolution stops at the cap within the same attribute, before the next token.
+#[test]
+fn markup_types_stop_at_the_error_cap() {
+    let source = r#"<R xmlns="https://artic.rs/ui" A="{Trigger {DataTrigger}, {EventTrigger}}"/>"#;
+    let mut sources = SourceMap::new();
+    let file = sources.add("test.xaml", "");
+    let limits = Limits::default().with_max_errors(1);
+    let mut builder = Builder::new(file, sources.get(file), limits);
+    let mut tokens = Tokenizer::from(source).map(Result::unwrap).peekable();
+    while let Some(token) = tokens.next() {
+        assert_eq!(builder.token(token).is_err(), tokens.peek().is_none());
+    }
+
+    let errors = builder.run().unwrap_err();
+    let mut errors = errors.iter();
+    let first = errors.next().unwrap();
+    assert!(first.message.starts_with("`Trigger` isn't supported"));
+    let summary = errors.next().unwrap();
+    assert_eq!(summary.message, "too many errors; parsing stopped after 1");
+    assert_eq!(summary.span, first.span);
+    assert!(errors.next().is_none());
+}
+
+// An out-of-order attribute keeps its token kind and location in the diagnostic.
+#[test]
+fn out_of_order_diagnostic_keeps_the_token_kind_and_span() {
+    let mut sources = SourceMap::new();
+    let file = sources.add("test.xaml", r#"<Panel xmlns="urn:ui"/>"#);
+    let span = Span::new(file, 7, 12);
+    let mut builder = Builder::new(file, sources.get(file), Limits::default());
+
+    let _fatal = builder.out_of_order(span, "an attribute");
+    let diagnostics = builder.run().expect_err("a recorded error");
+    let errors: Vec<_> = diagnostics
+        .iter()
+        .map(|diagnostic| (diagnostic.message.as_str(), diagnostic.span))
+        .collect();
+    assert_eq!(errors, [("malformed XML: an attribute out of order", span)]);
+}
+
+/// Gives a new builder the tokens of `source` at `order`, a sequence the tokenizer never produces,
+/// and returns the first error's message and the source text it points at. Only the last token may
+/// be refused.
+fn refused_token<'a>(source: &'a str, order: &[usize]) -> (String, &'a str) {
+    let tokens: Vec<Token> = Tokenizer::from(source)
+        .map(|token| token.expect("a token"))
+        .collect();
+    let mut sources = SourceMap::new();
+    let file = sources.add("test.xaml", "");
+    let mut builder = Builder::new(file, sources.get(file), Limits::default());
+    let (&last, earlier) = order.split_last().expect("at least one token");
+    for &index in earlier {
+        assert!(builder.token(tokens[index]).is_ok(), "token {index}");
+    }
+
+    let refused = catch_unwind(AssertUnwindSafe(|| builder.token(tokens[last]).is_err()));
+
+    assert!(refused.expect("the builder doesn't panic"), "token {last}");
+    first_error(builder, source)
+}
+
+/// The first error `builder` recorded: its message and the text of `source` it points at.
+fn first_error<'a>(builder: Builder<'_>, source: &'a str) -> (String, &'a str) {
+    let diagnostics = builder.run().expect_err("a recorded error");
+    let error = diagnostics.iter().next().expect("one error");
+    (
+        error.message.clone(),
+        &source[error.span.start..error.span.end],
+    )
+}
+
+// An attribute outside a start tag is reported at the attribute.
+#[test]
+fn an_attribute_without_a_start_tag_is_reported() {
+    let (message, at) = refused_token(r#"<R A="1"/>"#, &[1]);
+
+    assert_eq!(message, "malformed XML: an attribute out of order");
+    assert_eq!(at, r#"A="1""#);
+}
+
+// The end of a start tag that never started is reported at that end.
+#[test]
+fn a_terminator_without_a_start_tag_is_reported() {
+    let (message, at) = refused_token("<R/>", &[1]);
+
+    assert_eq!(
+        message,
+        "malformed XML: a start-tag terminator out of order"
+    );
+    assert_eq!(at, "/>");
+}
+
+// An end tag with no open element is reported at the end tag.
+#[test]
+fn an_end_tag_without_an_open_element_is_reported() {
+    let (message, at) = refused_token("<R></R>", &[2]);
+
+    assert_eq!(message, "malformed XML: an end tag out of order");
+    assert_eq!(at, "</R>");
+}
+
+// Closing with no open element is reported; no token alone gets this far, so this calls `close`.
+#[test]
+fn closing_without_an_open_element_is_reported() {
+    let source = "<R/>";
+    let Some(Ok(Token::ElementEnd { span: end, .. })) = Tokenizer::from(source).nth(1) else {
+        panic!("an element end");
+    };
+    let mut sources = SourceMap::new();
+    let file = sources.add("test.xaml", "");
+    let mut builder = Builder::new(file, sources.get(file), Limits::default());
+
+    let refused = catch_unwind(AssertUnwindSafe(|| builder.close(end).is_err()));
+
+    assert!(refused.expect("the builder doesn't panic"));
+    let (message, at) = first_error(builder, source);
+    assert_eq!(message, "malformed XML: an end tag out of order");
+    assert_eq!(at, "/>");
+}
+
+// Text outside every element is reported at the text.
+#[test]
+fn text_without_an_open_element_is_reported() {
+    let (message, at) = refused_token("<R>words</R>", &[2]);
+
+    assert_eq!(message, "malformed XML: text out of order");
+    assert_eq!(at, "words");
+}
+
+// A property element left inside another, its parent closed early, is reported where it closes.
+#[test]
+fn a_property_element_closing_into_a_property_element_is_reported() {
+    let source = r#"<R xmlns="urn:ui"><R.X><A><A.Y></A><e/>"#;
+
+    let (message, at) = refused_token(source, &[0, 1, 2, 3, 4, 5, 6, 7, 9, 11]);
+
+    assert_eq!(message, "malformed XML: a property element out of order");
+    assert_eq!(at, "/>");
+}
+
+// Text after a complete root produces one error about the extra content.
+#[test]
+fn malformed_xml_after_a_valid_root_has_one_diagnostic() {
+    let found = errors(r#"<Panel xmlns="urn:ui"/>extra"#);
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        found[0].0,
+        "expected one root element, found more content after it"
+    );
+}
+
 // A wrong end tag points at itself and at the start tag it should close.
 #[test]
 fn mismatched_end_tag() {
@@ -476,6 +631,21 @@ fn dtd_is_an_error() {
             "<!DOCTYPE Panel>"
         )]
     );
+}
+
+// Entity declarations stop at the DTD, and a custom entity by itself is unknown.
+#[test]
+fn entity_declarations_and_external_entities_are_refused() {
+    let declared = errors(
+        r#"<!DOCTYPE Root [<!ENTITY example SYSTEM "urn:example:unused">]><Root xmlns="urn:ui">&example;</Root>"#,
+    );
+    assert_eq!(declared.len(), 1);
+    assert_eq!(declared[0].0, "DTDs aren't supported in XAML");
+
+    let undeclared = errors(r#"<Root xmlns="urn:ui">&example;</Root>"#);
+    assert_eq!(undeclared.len(), 1);
+    assert!(undeclared[0].0.starts_with("unknown entity `&example;`"));
+    assert_eq!(undeclared[0].1, "&example;");
 }
 
 // A member set twice, by attribute or property element, is an error pointing at both.
@@ -554,7 +724,7 @@ fn using_prefix_resolves_to_path() {
 
     assert_eq!(
         namespace(&root),
-        &XamlNamespace::Using("my_app::views".to_owned())
+        &XamlNamespace::Using("my_app::views".into())
     );
 }
 
@@ -568,8 +738,8 @@ fn nested_xmlns_shadows_outer() {
     let panel = &members(&root)[0].value[0];
     let card = &members(panel)[0].value[0];
     let header = &members(&root)[0].value[1];
-    let views = XamlNamespace::Using("app::views".to_owned());
-    let widgets = XamlNamespace::Using("app::widgets".to_owned());
+    let views = XamlNamespace::Using("app::views".into());
+    let widgets = XamlNamespace::Using("app::widgets".into());
     assert_eq!(
         [
             namespace(&root),
@@ -586,7 +756,7 @@ fn nested_xmlns_shadows_outer() {
 fn declarations_apply_to_their_whole_element() {
     let root = root(r#"<a:Card a:Dock.Side="Left" xmlns:a="using:app::widgets"/>"#);
 
-    let widgets = XamlNamespace::Using("app::widgets".to_owned());
+    let widgets = XamlNamespace::Using("app::widgets".into());
     assert_eq!(namespace(&root), &widgets);
     assert!(
         matches!(&keys(&root)[0], MemberKey::Attached { owner, .. } if owner.namespace == widgets)
@@ -988,4 +1158,110 @@ fn trimmed_span_starts_at_the_visible_text() {
         visible("<A xmlns=\"urn:ui\" xml:space=\"preserve\">  \n  </A>"),
         ""
     );
+}
+
+// The repeated prefix is the main error and its first declaration supplies the secondary label.
+#[test]
+fn a_prefix_declared_twice_points_at_the_first() {
+    let source = r#"<p:R xmlns:p="urn:first" xmlns:p="urn:second"/>"#;
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.xaml", source);
+    let errors = parse(&sources, file).expect_err("repeated prefix");
+    assert_eq!(errors.len(), 1);
+    let error = errors.iter().next().unwrap();
+    assert_eq!(
+        error.message,
+        "prefix `p` is declared twice on this element"
+    );
+    assert_eq!(
+        &source[error.span.start..error.span.end],
+        r#"xmlns:p="urn:second""#
+    );
+    assert_eq!(error.labels.len(), 1);
+    let label = &error.labels[0];
+    assert_eq!(label.message, "first declared here");
+    assert_eq!(
+        &source[label.span.start..label.span.end],
+        r#"xmlns:p="urn:first""#
+    );
+}
+
+// The namespace and type of an attached owner determine its identity across prefixes.
+#[test]
+fn an_attached_member_through_two_prefixes_of_one_namespace_is_set_twice() {
+    let found = errors(r#"<R xmlns="urn:ui" xmlns:ui="urn:ui" Grid.Row="1" ui:Grid.Row="2"/>"#);
+    assert_eq!(
+        found,
+        [(
+            "this member is set twice on the same element".to_owned(),
+            "ui:Grid.Row"
+        )]
+    );
+}
+
+// Directives reached through aliases of the markup namespace share one identity.
+#[test]
+fn a_directive_through_two_markup_prefixes_is_set_twice() {
+    let found = errors(
+        r#"<R xmlns="urn:ui" xmlns:x="https://artic.rs/markup"
+        xmlns:y="https://artic.rs/markup" x:Name="first" y:Name="second"/>"#,
+    );
+    assert_eq!(
+        found,
+        [(
+            "this member is set twice on the same element".to_owned(),
+            "y:Name"
+        )]
+    );
+}
+
+// Attribute and property-element forms of the same attached member share one first site.
+#[test]
+fn an_attribute_then_a_property_element_of_one_member_is_set_twice() {
+    let found = errors(r#"<R xmlns="urn:ui" Grid.Row="1"><Grid.Row>2</Grid.Row></R>"#);
+    assert_eq!(
+        found,
+        [(
+            "this member is set twice on the same element".to_owned(),
+            "Grid.Row"
+        )]
+    );
+}
+
+/// Returns the shared text of a vocabulary URI or module path.
+fn shared(namespace: &XamlNamespace) -> &Arc<str> {
+    match namespace {
+        XamlNamespace::Uri(uri) | XamlNamespace::Using(uri) => uri,
+        XamlNamespace::Markup => panic!("a declared vocabulary or module"),
+    }
+}
+
+// Every type and owner reached through a prefix shares the declaration's namespace text.
+#[test]
+fn elements_share_their_prefix_namespace() {
+    for declared in ["urn:widgets", "using:widgets"] {
+        let source = format!(
+            r#"<p:Root xmlns:p="{declared}" p:Owner.Property="x" Value="{{p:Binding}}">
+            <p:Owner.Other>text</p:Owner.Other><p:Child/></p:Root>"#
+        );
+        let root = root(&source);
+        let first = shared(namespace(&root));
+        let [attached, extension, property, content] = members(&root) else {
+            panic!("two attributes, a property element and content");
+        };
+        for member in [attached, property] {
+            let MemberKey::Attached { owner, .. } = &member.key else {
+                panic!("an attached owner");
+            };
+            assert!(Arc::ptr_eq(first, shared(&owner.namespace)));
+        }
+        let child = content
+            .value
+            .iter()
+            .find(|node| matches!(node, XamlNode::Object { .. }))
+            .expect("the child element");
+        for node in [&extension.value[0], child] {
+            assert!(Arc::ptr_eq(first, shared(namespace(node))));
+        }
+    }
 }

@@ -16,12 +16,14 @@ artic-xaml-compiler-fixture-docking = { path = "../docking" }
 
 [build-dependencies]
 artic = { workspace = true, features = ["xaml-compiler"] }
+artic-diagnostics.workspace = true
 artic-registry.workspace = true
 artic-view.workspace = true
 artic-view-compiler.workspace = true
 artic-xaml-compiler-fixture-app = { path = "../app", default-features = false }
 
 [dev-dependencies]
+artic-registry.workspace = true
 artic-test.workspace = true
 artic-xaml-compiler-fixture-app = { path = "../app", default-features = false }
 similar.workspace = true

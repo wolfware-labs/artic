@@ -27,8 +27,10 @@ pub struct Reload {
     /// The file's source, which the diagnostics render against.
     pub sources: SourceMap,
     /// The roots of the views the file was swapped into, in the order `create` built them. An error
-    /// holds every problem the file has, followed by the reason a live view cannot take it if its
-    /// check fails. On error no view changed and the tree holds no node the load made.
+    /// holds up to `max_errors` problems with the file, then a summary of any others. If a live
+    /// view fails its check, the reason follows the file's report, including any summary, for at
+    /// most `max_errors + 2` entries. On error no view changed and the tree holds no node the
+    /// load made.
     /// Each root is a live view of the code type the file names, which kept its node while its
     /// content was built from the file again ([`HotReload`] says what a swap keeps), so these are
     /// the app's hook to set again what its code set inside them. A file that names no code type,
@@ -47,6 +49,11 @@ pub struct Reload {
 /// `x:Class` names, so a code type's `create` builds from the file that names it; a code type no
 /// file names, or two files do, and a view whose file fails to load, builds through its compiled
 /// `build`.
+///
+/// Hot reload reads files with the default [`Limits`](crate::xaml::Limits), even if the
+/// compiler used higher limits. An over-limit file found during the initial scan leaves the
+/// view on its compiled `build`. If a load or a save exceeds a limit, `on_reload` receives the
+/// problem. A new view uses its compiled `build` and live views stay unchanged.
 ///
 /// The watcher runs on a thread of its own and holds only paths; each burst of writes to a
 /// `.xaml` file, once 100 ms pass with no other, sends the file to the service, which wakes the UI

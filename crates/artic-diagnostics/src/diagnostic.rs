@@ -133,6 +133,11 @@ impl Diagnostics {
         self.0.push(diagnostic);
     }
 
+    /// Keeps the first `len` diagnostics, or all of them if there are fewer.
+    pub fn truncate(&mut self, len: usize) {
+        self.0.truncate(len);
+    }
+
     /// Whether there are no diagnostics at all.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -233,6 +238,25 @@ mod tests {
     fn span() -> Span {
         let mut sources = SourceMap::new();
         Span::new(sources.add("test.ui", "<A/>"), 0, 1)
+    }
+
+    // Truncation keeps the first diagnostics and never restores discarded ones.
+    #[test]
+    fn truncate_keeps_the_first() {
+        let mut diagnostics = Diagnostics::new();
+        diagnostics
+            .extend(["first", "second", "third"].map(|message| Diagnostic::error(span(), message)));
+
+        diagnostics.truncate(2);
+        diagnostics.truncate(3);
+
+        let messages: Vec<_> = diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.message.as_str())
+            .collect();
+        assert_eq!(messages, ["first", "second"]);
+        diagnostics.truncate(0);
+        assert!(diagnostics.is_empty());
     }
 
     // Warnings alone are not failures; one error is.
