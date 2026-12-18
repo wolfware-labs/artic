@@ -275,7 +275,7 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
                     app.frame(cx, surface, Target::Handles(window.handles()), time)
                 });
             }
-            Translated::Ignored => {
+            Translated::Other => {
                 let Some(input) = self.surfaces.input(surface) else {
                     return;
                 };
