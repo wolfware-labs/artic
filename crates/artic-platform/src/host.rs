@@ -57,8 +57,9 @@ pub trait AppHandler {
     ///
     /// `time` is monotonic, counted from the origin of [`HostContext::clock`], and is the host's
     /// best estimate of when the frame will be presented, or now if the platform doesn't say.
-    /// Animations read it. It's a `Duration` rather than an `Instant`, which panics on
-    /// `wasm32-unknown-unknown`.
+    /// On a host that estimates presentation, `time` may be later than a clock reading taken
+    /// during the call, so code that compares the two uses `saturating_sub`. Animations read it.
+    /// It's a `Duration` rather than an `Instant`, which panics on `wasm32-unknown-unknown`.
     fn frame(
         &mut self,
         cx: &mut dyn HostContext,
