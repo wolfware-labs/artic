@@ -19,9 +19,14 @@ linkme.workspace = true
 
 [dev-dependencies]
 artic-text.workspace = true
+criterion.workspace = true
 pretty_assertions.workspace = true
 static_assertions.workspace = true
 syn = { workspace = true, features = ["extra-traits"] }
+
+[[bench]]
+name = "hit_test"
+harness = false
 
 [lints]
 workspace = true

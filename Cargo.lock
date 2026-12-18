@@ -298,6 +298,7 @@ dependencies = [
  "artic-registry",
  "artic-render",
  "artic-text",
+ "criterion",
  "linkme",
  "pretty_assertions",
  "static_assertions",
