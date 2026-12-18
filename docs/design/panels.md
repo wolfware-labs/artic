@@ -456,7 +456,7 @@ no extra room.
 
 - [WPF checks the item size when it is set](https://github.com/dotnet/wpf/blob/36778ab62f9092bb2233bcf6973509985a57aac8/src/Microsoft.DotNet.Wpf/src/PresentationFramework/System/Windows/Controls/WrapPanel.cs#L65-L69)
   and rejects negative values and infinities. Here they count as unset during
-  layout. Both panels accept zero.
+  layout. WPF and artic both accept zero.
 - [WPF compares the line length to the final extent with `DoubleUtil.GreaterThan`](https://github.com/dotnet/wpf/blob/36778ab62f9092bb2233bcf6973509985a57aac8/src/Microsoft.DotNet.Wpf/src/PresentationFramework/System/Windows/Controls/WrapPanel.cs#L291-L304).
   The one-device-pixel allowance in artic depends on the display scale.
 

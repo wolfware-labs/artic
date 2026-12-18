@@ -31,12 +31,14 @@ pub struct UniformGrid {
     pub columns: Property<Option<NonZeroUsize>>,
 }
 
+/// The grid's row and column counts after filling in any missing counts.
 struct Cells {
     rows: usize,
     columns: usize,
 }
 
 impl Cells {
+    /// Keeps the specified counts and derives any others from the number of children.
     fn new(count: usize, rows: Option<NonZeroUsize>, columns: Option<NonZeroUsize>) -> Self {
         let count = count.max(1);
         let columns = match (columns, rows) {
@@ -51,10 +53,12 @@ impl Cells {
         Self { rows, columns }
     }
 
+    /// The number of cells, capped at `usize::MAX`.
     fn capacity(&self) -> usize {
         self.rows.saturating_mul(self.columns)
     }
 
+    /// The size of one cell when the grid divides `size` evenly.
     fn cell_size(&self, size: Size) -> Size {
         Size::new(
             size.width / self.columns as f32,
@@ -64,6 +68,7 @@ impl Cells {
 }
 
 impl UniformGrid {
+    /// The grid dimensions for `count` children that take part in layout.
     fn cells(&self, count: usize) -> Cells {
         Cells::new(count, self.rows.get(), self.columns.get())
     }

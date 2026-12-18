@@ -6,6 +6,7 @@ use artic_layout::geometry::{Rect, Size};
 pub(crate) struct Axis(pub(crate) Orientation);
 
 impl Axis {
+    /// The lengths along and across the panel, in that order.
     pub(crate) fn split(self, size: Size) -> (f32, f32) {
         match self.0 {
             Orientation::Vertical => (size.height, size.width),
@@ -13,6 +14,7 @@ impl Axis {
         }
     }
 
+    /// The size in local coordinates for lengths along and across the panel.
     pub(crate) fn join(self, along: f32, across: f32) -> Size {
         match self.0 {
             Orientation::Vertical => Size::new(across, along),
@@ -20,6 +22,7 @@ impl Axis {
         }
     }
 
+    /// The rectangle in local coordinates for a slot's offsets and lengths.
     pub(crate) fn rect(self, along_start: f32, across_start: f32, along: f32, across: f32) -> Rect {
         match self.0 {
             Orientation::Vertical => Rect::new(across_start, along_start, across, along),

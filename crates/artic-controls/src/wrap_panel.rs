@@ -10,7 +10,7 @@ use artic_render::SceneBuilder;
 
 /// Places children in rows or columns. A child that doesn't fit starts a new line.
 /// Each line is as thick as its largest slot. An oversized child gets a line of its own.
-/// Arrange lets a line overrun by at most one device pixel to account for rounded edges.
+/// Arrange lets a line overrun by at most one device pixel to account for snapped edges.
 /// A fixed item size sets both the offer and the slot on that axis, even at zero.
 /// A negative or nonfinite value acts like an unset size and lets each child size its slot.
 #[element]
@@ -50,6 +50,7 @@ struct Line {
     across: f32,
 }
 
+/// Groups consecutive slots into lines, allowing `slack` beyond the available extent.
 fn lines(
     slots: impl Iterator<Item = (f32, f32)>,
     extent: f32,
