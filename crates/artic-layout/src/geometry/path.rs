@@ -114,14 +114,7 @@ impl Path {
             current = element.points().last().unwrap_or(figure);
             reached.push(current);
         }
-        let first = reached.first().copied().unwrap_or_default();
-        let (min, max) = reached.iter().fold((first, first), |(min, max), point| {
-            (
-                Point::new(min.x.min(point.x), min.y.min(point.y)),
-                Point::new(max.x.max(point.x), max.y.max(point.y)),
-            )
-        });
-        Rect::new(min.x, min.y, max.x - min.x, max.y - min.y)
+        point_bounds(reached.into_iter())
     }
 
     /// Whether a fill covers the point, closing open figures and applying the path's fill rule.
@@ -130,7 +123,7 @@ impl Path {
     /// curve. Points on or near the outline can fall on either side.
     #[must_use]
     pub fn contains(&self, point: Point) -> bool {
-        if !self.bounds().contains(point) {
+        if !point_bounds(self.points()).contains(point) {
             return false;
         }
         let mut winding = 0;
@@ -169,10 +162,13 @@ impl Path {
     /// Whether every point, control points included, is finite: no NaN or infinite coordinate.
     #[must_use]
     pub fn is_finite(&self) -> bool {
-        self.elements
-            .iter()
-            .flat_map(|element| element.points())
-            .all(Point::is_finite)
+        self.points().all(Point::is_finite)
+    }
+
+    /// Visits each vertex and control point in element order.
+    #[must_use = "the iterator visits points only when consumed"]
+    fn points(&self) -> impl Iterator<Item = Point> {
+        self.elements.iter().flat_map(|element| element.points())
     }
 }
 
@@ -250,6 +246,19 @@ impl PathBuilder {
         builder.elements.push(element);
         builder
     }
+}
+
+/// Returns the box of the given points. Including controls encloses the whole curve.
+#[must_use]
+fn point_bounds(mut points: impl Iterator<Item = Point>) -> Rect {
+    let first = points.next().unwrap_or_default();
+    let (min, max) = points.fold((first, first), |(min, max), point| {
+        (
+            Point::new(min.x.min(point.x), min.y.min(point.y)),
+            Point::new(max.x.max(point.x), max.y.max(point.y)),
+        )
+    });
+    Rect::new(min.x, min.y, max.x - min.x, max.y - min.y)
 }
 
 /// The signed crossing of a ray to the right, counting a shared vertex only at its upper end.
