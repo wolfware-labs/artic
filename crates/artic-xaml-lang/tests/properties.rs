@@ -75,6 +75,22 @@ fn group_property_imports_its_trait() {
     assert!(rust.contains(".margin("), "{rust}");
 }
 
+// Click-through markup sets the interaction property through its builder trait.
+#[test]
+fn is_hit_test_visible_becomes_builder_call() {
+    let rust = compile(r#"<Border xmlns="https://artic.rs/ui" IsHitTestVisible="false"/>"#)
+        .expect("a valid view");
+
+    assert!(
+        rust.contains("use ::artic::element::InteractionMethods as _;"),
+        "{rust}"
+    );
+    assert!(
+        joined(&rust).contains(".is_hit_test_visible(false)"),
+        "{rust}"
+    );
+}
+
 // Group traits are imported in sorted order, whatever order the document sets them in.
 #[test]
 fn group_imports_are_sorted() {
