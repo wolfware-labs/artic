@@ -92,7 +92,7 @@ impl Transform {
     pub fn invert(self) -> Option<Transform> {
         let [xx, yx, xy, yy, dx, dy] = self.coefficients().map(f64::from);
         let det = xx * yy - xy * yx;
-        if det == 0.0 || !det.is_finite() {
+        if !det.is_finite() {
             return None;
         }
         let inverse = Transform {
@@ -103,7 +103,11 @@ impl Transform {
             dx: ((xy * dy - yy * dx) / det) as f32,
             dy: ((yx * dx - xx * dy) / det) as f32,
         };
-        Some(inverse).filter(|t| t.coefficients().into_iter().all(f32::is_finite))
+        if inverse.coefficients().into_iter().all(f32::is_finite) {
+            Some(inverse)
+        } else {
+            None
+        }
     }
 
     /// Where `point` goes.
