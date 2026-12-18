@@ -50,6 +50,47 @@ On Windows PowerShell, set the docs flag with `$env:RUSTDOCFLAGS="-D warnings"` 
 
 The required status checks for `main` are `Test (windows-latest)`, `Test (macos-latest)`, `Test (ubuntu-latest)`, `Lint`, `Wasm`, `Docs`, `Deny`, `Benches`, `Coverage gate`, `petri/mutants` and `Socket Security: Pull Request Alerts`. The XAML conformance suite runs in each of the three required `Test` jobs. `Wasm` checks that the crates app code uses still build for `wasm32-unknown-unknown`, the web host's target ([web portability](docs/design/web-portability.md)). Socket checks the dependencies a pull request adds or changes for known vulnerabilities and supply-chain risks. `petri/mutants` comes from petri, which mutates the lines a pull request changes on its own runners and fails when a mutant survives, that is when no test fails with it; a mutant that makes the tests hang is listed and passes. On a pull request from a fork, petri runs nothing until an organization admin or a code owner comments `/petri run <full head sha>` naming the head, and then runs it without any token of the repository. A weekly workflow, `mutants-full.yml`, mutates the whole workspace on GitHub's runners. The Ubuntu job's `Test` step runs on lavapipe, a Vulkan driver on the CPU, and Xvfb, a virtual X server, with `ARTIC_REQUIRE_GPU=1` and `ARTIC_REQUIRE_DISPLAY=1`, so the goldens and the window test run there instead of skipping. The Windows job runs the goldens on lavapipe too, from Mesa's Windows build, since vello refuses the runners' WARP adapter; the macOS job runs them on the runners' Metal adapter. On Ubuntu the host examples run under Xvfb and again under weston, a Wayland compositor with no screen, where `smoke`'s log must name the display server it got and `frames`' the lavapipe adapter.
 
+## Load measurements
+
+Run `stress` on an idle Linux desktop with a real GPU. The limits in
+[`stress-budgets.json`](crates/artic-examples/stress-budgets.json) come from the
+[performance guide's laptop](docs/guide/performance.md). It uses a Core i9-11950H, Intel UHD
+Graphics (TGL GT1), Mesa 26.2.4 and KDE Plasma on Wayland at 60 Hz. The window is 1280 by 800
+logical units, or 2560 by 1600 pixels at scale 2. Keep it visible and leave it at that size.
+Software renderers such as llvmpipe and lavapipe run on the CPU and can't set GPU budgets.
+
+```sh
+cargo build --locked --release -p artic-examples --example stress
+env -u WGPU_POWER_PREF -u VK_DRIVER_FILES -u VK_ICD_FILENAMES -u VK_LOADER_DRIVERS_DISABLE \
+    WGPU_BACKEND=vulkan WGPU_ADAPTER_NAME=Intel VK_LOADER_DRIVERS_SELECT=intel_icd.json \
+    "${CARGO_TARGET_DIR:-target}/release/examples/stress" --runs 5
+```
+
+Allow about seven minutes after the build. Each window warms up for 5 seconds, changes 200
+labels and one background each frame for 60 seconds, then sits idle for 5 seconds. The first
+window primes the page cache. The next measures cold startup with shader caches disabled.
+The last four run with caches enabled. Startup ends at the first presentation. The table
+shows the cold run and the median of the warm runs. `--runs` accepts 3 through 50 and defaults
+to 5, excluding the priming run.
+
+Frame times include display pacing. Render times exclude the wait for the next swapchain
+image. GPU percentiles count only completed timings. Compare `gpu_samples` with `frames`.
+CPU use is a percentage of one logical CPU. The memory rows show bytes at first presentation,
+after warm-up and after the busy phase. PSS divides shared pages among their users. GPU
+memory is the space the allocator reserves when the backend reports it.
+
+The command exits with an error if a run fails, a driver setting, scale or size differs from
+the file, or a required figure is missing or exceeds its budget. CI runs the example's unit
+tests. Run the window workload locally.
+
+To reset the limits, check the adapter, driver and display against `machine`, then run the
+command above on a quiet machine. Record the machine and date in `machine` and `set`. Use the
+per-run JSON lines to compute each warm median. Multiply the frame, layout, record, render and
+GPU percentiles, busy CPU and warm startup by 1.5. Multiply cold startup by 1.5 using the cold
+run alone. Keep idle CPU at 1% and PSS growth since warm-up at 5%. Write the results to
+`budgets` and the factors or fixed limits to `margins`. The harness prints the margins and
+compares against the stored budgets directly.
+
 ## Golden images
 
 Rendering tests compare an image against a PNG checked in beside the test. On a mismatch, `<name>.actual.png` and `<name>.diff.png` land beside the golden, and CI keeps them as an artifact of the failed job (`goldens-Linux`, `goldens-Windows` or `goldens-macOS`). When a change to rendering is intended, write the new goldens with `ARTIC_UPDATE_GOLDENS=1 cargo test --workspace` on a machine with a GPU or lavapipe, review the PNGs in the pull request, and commit them. One set of goldens serves all three platforms, and the tests draw text with the fonts in `artic-test-fonts`, not the system's, so a golden that passes on one platform and fails on another shows a renderer difference: look at that job's diff before writing anything.
