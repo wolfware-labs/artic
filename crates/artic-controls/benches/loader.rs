@@ -175,7 +175,7 @@ fn own_property(c: &mut Criterion) {
     compare(c, "loader/own_property", &mut tree, PADDINGS, loaded, typed);
 }
 
-// Both ways of setting IsEnabled parse the same two words in turn.
+/// Both ways of setting IsEnabled parse the same two words in turn.
 fn bool_property(c: &mut Criterion) {
     let (mut tree, node) = one(Border::TYPE_INFO);
     let is_enabled = access(Border::TYPE_INFO, "IsEnabled");
@@ -203,7 +203,7 @@ fn bool_property(c: &mut Criterion) {
     compare(c, "loader/bool_property", &mut tree, BOOLS, loaded, typed);
 }
 
-// A refused word builds the error and leaves IsEnabled at its default.
+/// A refused word builds the error and leaves IsEnabled at its default.
 fn bool_refused(c: &mut Criterion) {
     let (mut tree, node) = one(Border::TYPE_INFO);
     let is_enabled = access(Border::TYPE_INFO, "IsEnabled");
