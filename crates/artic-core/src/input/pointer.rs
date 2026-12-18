@@ -3,6 +3,8 @@
 use super::Modifiers;
 
 /// A position in device pixels relative to the surface's top left corner.
+/// Hosts pass the platform's values through unchanged, non-finite ones included;
+/// the code that lays out or hit-tests filters them.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct PhysicalPoint {
     /// Distance to the right in device pixels.

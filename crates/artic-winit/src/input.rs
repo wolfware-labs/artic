@@ -369,6 +369,20 @@ mod tests {
         }
     }
 
+    // A move preserves NaN and a coordinate too large to fit in f32.
+    #[test]
+    fn odd_positions_pass_through() {
+        let mut input = positioned();
+        let [Some(HostEvent::Pointer { pointer, .. }), None] =
+            input.translate(SURFACE, &moved(f64::NAN, 1e300))
+        else {
+            panic!("expected a single pointer event");
+        };
+        assert_eq!(pointer.phase, PointerPhase::Move);
+        assert!(pointer.position.x.is_nan());
+        assert_eq!(pointer.position.y, f32::INFINITY);
+    }
+
     // The first move also enters the window. Both events keep the physical position.
     #[test]
     fn normalize_cursor_move() {
