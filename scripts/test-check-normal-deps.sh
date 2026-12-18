@@ -42,12 +42,12 @@ check testing-leaks 1 "$heading
 notify"
 check no-feature 2 "cargo tree failed with status 101"
 check_error "cargo tree failed with status 101" "$work/missing/Cargo.toml" "${args[@]}"
-check_error "$usage" Cargo.toml artic
-check_error "$usage" Cargo.toml artic xaml-runtime,testing
-check_error "$usage" Cargo.toml artic xaml-runtime,testing ''
-check_error "$usage" Cargo.toml artic xaml-runtime,testing notify ''
-check_error "$usage" Cargo.toml artic xaml-runtime,testing "" notify
-check_error "$usage" Cargo.toml artic xaml-runtime,testing notify "" log
+check_error "$usage" "$work/missing/Cargo.toml" artic
+check_error "$usage" "$work/missing/Cargo.toml" artic xaml-runtime,testing
+check_error "$usage" "$work/missing/Cargo.toml" artic xaml-runtime,testing ''
+check_error "$usage" "$work/missing/Cargo.toml" artic xaml-runtime,testing notify ''
+check_error "$usage" "$work/missing/Cargo.toml" artic xaml-runtime,testing "" notify
+check_error "$usage" "$work/missing/Cargo.toml" artic xaml-runtime,testing notify "" log
 
 args=(app '' artic-view-loader artic-xaml-lang notify)
 check caller-leaks 1 'The normal dependencies of `app` hold:
