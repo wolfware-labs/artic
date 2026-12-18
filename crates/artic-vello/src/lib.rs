@@ -13,7 +13,8 @@
 mod backend;
 mod error;
 mod renderer;
+mod timing;
 mod translate;
 
 pub use error::Error;
-pub use renderer::Renderer;
+pub use renderer::{Renderer, Settings};

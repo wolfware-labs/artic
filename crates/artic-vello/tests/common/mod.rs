@@ -14,7 +14,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 /// When the renderer finds an adapter but can't open its device or build vello's pipelines.
 pub fn with_renderer(test: impl FnOnce(&mut Renderer)) {
     static RENDERER: OnceLock<Mutex<Result<Renderer, String>>> = OnceLock::new();
-    let shared = RENDERER.get_or_init(|| Mutex::new(start()));
+    let shared = RENDERER.get_or_init(|| Mutex::new(start(Renderer::new())));
     let mut renderer = shared.lock().unwrap_or_else(PoisonError::into_inner);
     match renderer.as_mut() {
         Ok(renderer) => test(renderer),
@@ -23,8 +23,8 @@ pub fn with_renderer(test: impl FnOnce(&mut Renderer)) {
 }
 
 /// The renderer, or why the tests skip.
-fn start() -> Result<Renderer, String> {
-    match Renderer::new() {
+pub fn start(opened: Result<Renderer, Error>) -> Result<Renderer, String> {
+    match opened {
         Ok(renderer) => {
             eprintln!("using {renderer:?}");
             Ok(renderer)

@@ -2,10 +2,11 @@ use crate::Error;
 use crate::backend::{
     ADAPTER_NAME_VARIABLE, adapter_name, backends_for, is_warp, named, options, power_for,
 };
+use crate::timing::GpuTimer;
 use crate::translate::translate;
 use artic_render::{
-    PhysicalSize, PixelBuffer, PixelFormat, RawHandles, RenderError, Scene, SurfaceId, SurfaceView,
-    Target, TargetKind,
+    Clock, PhysicalSize, PixelBuffer, PixelFormat, RawHandles, RenderError, Scene, SurfaceId,
+    SurfaceView, Target, TargetKind,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, mpsc};
@@ -20,6 +21,22 @@ use vello::wgpu::{
 };
 use vello::{AaConfig, AaSupport, RenderParams, RendererOptions};
 
+/// Options chosen before opening the GPU device.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Settings {
+    /// Request GPU timestamps when the adapter supports them. Off by default.
+    pub gpu_timing: bool,
+}
+
+impl Settings {
+    /// Sets whether to request timestamp queries when opening the device.
+    #[must_use]
+    pub fn with_gpu_timing(mut self, enabled: bool) -> Self {
+        self.gpu_timing = enabled;
+        self
+    }
+}
+
 /// Draws artic scenes with `vello` on one GPU device.
 ///
 /// It accepts [`Target::Handles`], keeping a swapchain per surface until the host reports the
@@ -33,6 +50,12 @@ pub struct Renderer {
     device: Device,
     /// The device's queue, where draws and copies are submitted.
     queue: Queue,
+    /// Timestamp queries for draws on a device opened with GPU timing.
+    timer: Option<GpuTimer>,
+    /// The host's clock for measuring time spent acquiring the next surface texture.
+    clock: Option<Clock>,
+    /// How long the most recent render spent acquiring a surface texture.
+    waited: Duration,
     /// The longest side, in pixels, of a texture the device can make.
     max_side: u32,
     /// vello's pipelines, built once for the device.
@@ -67,6 +90,16 @@ impl Renderer {
     /// contains `WGPU_ADAPTER_NAME`, the one found is WARP, the device can't be opened, or vello's
     /// pipelines can't be built.
     pub fn new() -> Result<Renderer, Error> {
+        Self::with_settings(Settings::default())
+    }
+
+    /// Opens the GPU as in [`Self::new`], with the given settings.
+    /// An adapter without timestamp support still draws with GPU timing off.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Self::new`].
+    pub fn with_settings(settings: Settings) -> Result<Renderer, Error> {
         let backends = Backends::from_env().unwrap_or_else(|| backends_for(std::env::consts::OS));
         let instance = instance(backends);
         let wanted = adapter_name(std::env::var(ADAPTER_NAME_VARIABLE).ok());
@@ -77,6 +110,11 @@ impl Renderer {
             return Err(Error::UnsupportedAdapter(info.name));
         }
         let descriptor = DeviceDescriptor {
+            required_features: if settings.gpu_timing {
+                adapter.features() & wgpu::Features::TIMESTAMP_QUERY
+            } else {
+                wgpu::Features::empty()
+            },
             required_limits: device_limits(adapter.limits()),
             ..DeviceDescriptor::default()
         };
@@ -90,6 +128,9 @@ impl Renderer {
         Ok(Renderer {
             instance,
             adapter,
+            timer: GpuTimer::new(&device, &queue),
+            clock: None,
+            waited: Duration::ZERO,
             device,
             queue,
             max_side,
@@ -98,6 +139,27 @@ impl Renderer {
             band: vello::Scene::new(),
             swapchains: HashMap::new(),
         })
+    }
+
+    /// Whether this device is recording GPU timestamps for draws.
+    #[must_use]
+    pub fn gpu_timing(&self) -> bool {
+        self.timer.is_some()
+    }
+
+    /// The latest completed GPU draw time, or `None` until a measurement is available.
+    /// Polls without waiting. A frame without a free query pair keeps the previous reading.
+    #[must_use]
+    pub fn gpu_time(&mut self) -> Option<Duration> {
+        self.timer.as_mut()?.poll(&self.device)
+    }
+
+    /// Bytes reserved by the device allocator, when the backend reports them.
+    #[must_use]
+    pub fn gpu_memory(&self) -> Option<u64> {
+        self.device
+            .generate_allocator_report()
+            .map(|report| report.total_reserved_bytes)
     }
 
     /// Draws the translated scene into a fresh texture of `size`, which vello can write.
@@ -111,10 +173,23 @@ impl Renderer {
         Ok(texture)
     }
 
+    /// Times all passes of a draw together when a query pair is available.
+    fn draw(&mut self, target: &Texture, size: PhysicalSize) -> Result<(), RenderError> {
+        let slot = self
+            .timer
+            .as_mut()
+            .and_then(|timer| timer.begin(&self.device, &self.queue));
+        let result = self.draw_scene(target, size);
+        if let (Some(timer), Some(index)) = (&mut self.timer, slot) {
+            timer.finish(&self.device, &self.queue, index, result.is_ok());
+        }
+        result
+    }
+
     /// Draws the translated scene into `target`, of `size`. A frame with more tiles than one vello
     /// pass holds is drawn in bands of whole rows, each shifted up into a texture of its own and
     /// copied into place.
-    fn draw(&mut self, target: &Texture, size: PhysicalSize) -> Result<(), RenderError> {
+    fn draw_scene(&mut self, target: &Texture, size: PhysicalSize) -> Result<(), RenderError> {
         let rows = rows_per_pass(size.width);
         if rows >= size.height {
             let view = target.create_view(&wgpu::TextureViewDescriptor::default());
@@ -182,7 +257,12 @@ impl Renderer {
             self.swapchains.insert(id, swapchain);
         }
         self.resize(id, size);
-        let Some(frame) = self.acquire(id, size, handles)? else {
+        let start = self.clock.as_ref().map(Clock::now);
+        let acquired = self.acquire(id, size, handles);
+        if let (Some(clock), Some(start)) = (&self.clock, start) {
+            self.waited = clock.now().saturating_sub(start);
+        }
+        let Some(frame) = acquired? else {
             return Ok(());
         };
         let swapchain = &self.swapchains[&id];
@@ -386,11 +466,20 @@ impl Renderer {
 }
 
 impl artic_render::Renderer for Renderer {
+    fn set_clock(&mut self, clock: Option<Clock>) {
+        self.clock = clock;
+    }
+
+    fn waited(&self) -> Duration {
+        self.waited
+    }
+
     fn accepts(&self, kind: TargetKind) -> bool {
         matches!(kind, TargetKind::Handles | TargetKind::Pixels)
     }
 
     fn render(&mut self, scene: &Scene, surface: SurfaceView<'_>) -> Result<(), RenderError> {
+        self.waited = Duration::ZERO;
         translate(scene, surface.scale, surface.size, &mut self.encoded);
         match surface.target {
             Target::Handles(handles) => self.render_to_window(surface.id, surface.size, handles),

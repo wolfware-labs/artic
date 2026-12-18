@@ -11,8 +11,8 @@ repository.workspace = true
 
 [dev-dependencies]
 accesskit.workspace = true
+artic-core = { workspace = true, features = ["testing"] }
 artic.workspace = true
-artic-core.workspace = true
 artic-element.workspace = true
 artic-launch.workspace = true
 artic-layout.workspace = true
