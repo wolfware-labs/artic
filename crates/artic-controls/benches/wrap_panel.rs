@@ -3,37 +3,18 @@
 mod common;
 
 use artic_controls::WrapPanel;
+use artic_layout::Orientation;
 use artic_layout::geometry::{Rect, Size};
-use artic_layout::{LayoutStats, Orientation};
 use artic_render::Color;
 use common::{Case, WINDOW};
-use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
-
-impl Case {
-    /// Measures the panel and all its children again at the same size.
-    fn relayout(&mut self) -> LayoutStats {
-        self.layout
-            .invalidate_measure(self.children.iter().copied().chain([self.root]));
-        self.layout.run(self.root, WINDOW, 1.0)
-    }
-}
+use criterion::{Criterion, criterion_group, criterion_main};
 
 /// Cold layout and full relayout of the same fixed leaves.
 fn passes(c: &mut Criterion) {
     for count in [10, 100, 1000] {
         let mut case = Case::new(WrapPanel::default(), count);
         case.bench_cold(c, "wrap_panel/cold");
-        assert_eq!(
-            case.relayout().measured,
-            u32::try_from(count + 1).expect("small tree")
-        );
-        c.bench_with_input(
-            BenchmarkId::new("wrap_panel/relayout", count),
-            &count,
-            |b, _| {
-                b.iter(|| case.relayout());
-            },
-        );
+        case.bench_relayout(c, "wrap_panel/relayout");
     }
 }
 

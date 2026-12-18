@@ -1,3 +1,5 @@
+#![allow(dead_code, reason = "each bench binary uses part of it")]
+
 use artic_core::Object;
 use artic_core::tree::NodeId;
 use artic_layout::LayoutStats;
@@ -36,13 +38,35 @@ impl Case {
         self.layout.run_fresh(self.root, available, 1.0)
     }
 
-    /// Checks that the panel and each leaf have been measured before timing this size.
+    /// Invalidates the panel and every leaf before laying out the same tree.
+    fn relayout(&mut self) -> LayoutStats {
+        self.layout
+            .invalidate_measure(self.children.iter().copied().chain([self.root]));
+        self.layout.run(self.root, WINDOW, 1.0)
+    }
+
+    /// Times a fresh layout manager on the same tree.
     pub(super) fn bench_cold(&mut self, c: &mut Criterion, name: &str) {
+        self.bench_pass(c, name, |case| case.cold(WINDOW));
+    }
+
+    /// Times a full measure and arrange after invalidation.
+    pub(super) fn bench_relayout(&mut self, c: &mut Criterion, name: &str) {
+        self.bench_pass(c, name, Self::relayout);
+    }
+
+    /// Checks that the pass measures the panel and each leaf before timing it.
+    fn bench_pass(
+        &mut self,
+        c: &mut Criterion,
+        name: &str,
+        pass: impl Fn(&mut Self) -> LayoutStats,
+    ) {
         let count = self.children.len();
         let nodes = u32::try_from(count + 1).expect("small tree");
-        assert_eq!(self.cold(WINDOW).measured, nodes);
+        assert_eq!(pass(self).measured, nodes);
         c.bench_with_input(BenchmarkId::new(name, count), &count, |b, _| {
-            b.iter(|| self.cold(WINDOW));
+            b.iter(|| pass(self));
         });
     }
 
