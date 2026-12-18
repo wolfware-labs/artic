@@ -10,6 +10,44 @@ use artic_registry::{
     AttachedPropertyInfo, AttachedTarget, ContentInfo, ContentMethod, EventInfo, PropertyGroupInfo,
     PropertyInfo, PropertyRef, Registry, RustExpr, TypeInfo, ValueError, ViewError,
 };
+use std::cell::Cell;
+
+thread_local! {
+    /// How many more times this thread can parse a ticket.
+    static BUDGET: Cell<usize> = const { Cell::new(usize::MAX) };
+}
+
+/// A text value that can succeed on one copy of a view and fail on the next.
+#[doc(hidden)]
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Ticket;
+
+impl Ticket {
+    /// Lets this thread parse `count` tickets before the next one fails.
+    pub fn reset(count: usize) {
+        BUDGET.set(count);
+    }
+}
+
+impl std::str::FromStr for Ticket {
+    type Err = &'static str;
+
+    /// Spends one ticket for any text.
+    fn from_str(_: &str) -> Result<Self, Self::Err> {
+        let left = BUDGET.get().checked_sub(1).ok_or("no tickets left")?;
+        BUDGET.set(left);
+        Ok(Self)
+    }
+}
+
+impl artic_core::ToRust for Ticket {
+    /// Writes the unit struct's path.
+    fn to_rust(&self, out: &mut RustExpr) {
+        out.type_path(env!("CARGO_CRATE_NAME"), "testing::Ticket");
+    }
+}
+
+artic_core::text_value!(Ticket);
 
 /// Reads no node: these tests never build a tree.
 pub fn no_object(_object: &dyn Object) -> bool {
@@ -395,6 +433,15 @@ mod tests {
 
     impl Object for Bare {
         fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    }
+
+    // A parsed ticket names its constructor in the testing module.
+    #[test]
+    fn ticket_writes_its_rust_path() {
+        let mut out = RustExpr::new();
+        let ticket = "one".parse::<Ticket>().expect("a ticket");
+        artic_core::ToRust::to_rust(&ticket, &mut out);
+        assert_eq!(out.as_str(), "::artic_view::testing::Ticket");
     }
 
     // The stub that reads a node panics: a test that reaches it built a tree it says it doesn't.
