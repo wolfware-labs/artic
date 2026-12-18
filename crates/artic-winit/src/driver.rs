@@ -7,8 +7,8 @@ use crate::translate::{Translated, translate};
 use crate::window::{Step, steps};
 use accesskit::TreeUpdate;
 use artic_platform::{
-    Accessibility, AppHandler, HostContext, HostEvent, SurfaceInfo, SurfaceLoss, Waker, WindowDesc,
-    Windows,
+    Accessibility, AppHandler, Clock, HostContext, HostEvent, SurfaceInfo, SurfaceLoss, Waker,
+    WindowDesc, Windows,
 };
 use artic_render::{PhysicalSize, RawHandles, SurfaceId, Target};
 use std::rc::Rc;
@@ -113,6 +113,7 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
             ..
         } = self;
         let mut cx = Context {
+            start: self.start,
             event_loop,
             surfaces,
             opened,
@@ -318,6 +319,7 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
 
 /// What a handler call can ask of the host.
 struct Context<'a, L: Loop> {
+    start: Instant,
     event_loop: &'a L,
     surfaces: &'a mut Surfaces<<L::Window as Window>::Id, Rc<L::Window>>,
     opened: &'a mut Vec<SurfaceId>,
@@ -327,6 +329,11 @@ struct Context<'a, L: Loop> {
 }
 
 impl<L: Loop> HostContext for Context<'_, L> {
+    fn clock(&self) -> Option<Clock> {
+        let start = self.start;
+        Some(Clock::new(move || start.elapsed()))
+    }
+
     fn request_frame(&mut self, surface: SurfaceId) {
         if self.suspended {
             return;
@@ -727,6 +734,17 @@ mod tests {
 
     fn changed(surface: u64, size: &str, display: u64) -> String {
         format!("changed {surface} {size} @1 on DisplayId({display}) Some(60.0)")
+    }
+
+    // The host's clock measures elapsed time from the driver's start.
+    #[test]
+    fn clock_uses_the_frame_epoch() {
+        let (mut driver, _) = driver(|_, _| {});
+        let before = driver.start.elapsed();
+        let mut clock = None;
+        driver.call(&FakeLoop::default(), |_, cx| clock = cx.clock());
+        let reading = clock.expect("winit supplies a clock").now();
+        assert!((before..=driver.start.elapsed()).contains(&reading));
     }
 
     // The first resume starts the app, and its first window reports its facts after `started`
