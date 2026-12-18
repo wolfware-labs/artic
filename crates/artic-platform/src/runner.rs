@@ -620,6 +620,10 @@ impl<R: Renderer> AppHandler for Runner<R> {
                     }
                 }
             }
+            HostEvent::Pointer { .. }
+            | HostEvent::PointerWheel { .. }
+            | HostEvent::Key { .. }
+            | HostEvent::TextInput { .. } => return,
             HostEvent::Suspended | HostEvent::Resumed => {}
         }
         self.settle(cx);
