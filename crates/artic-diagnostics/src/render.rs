@@ -220,6 +220,39 @@ mod tests {
         );
     }
 
+    // A mark wider than the window fills the space between the ellipses.
+    #[test]
+    fn window_clips_a_long_mark_from_its_start() {
+        let text = format!("{}{}{}", "a".repeat(200), "X".repeat(300), "b".repeat(200));
+        let (shown, marked) = window(&text, 200, 500);
+
+        assert_eq!(shown, format!("…{}…", "X".repeat(238)));
+        assert_eq!(marked, 1..239);
+    }
+
+    // One extra character beyond the window calls for a trailing ellipsis.
+    #[test]
+    fn window_centers_a_short_mark_in_characters() {
+        let text = format!("{}HERE{}", "é".repeat(200), "b".repeat(119));
+        let (shown, marked) = window(&text, 200, 204);
+
+        assert_eq!(
+            shown,
+            format!("…{}HERE{}…", "é".repeat(117), "b".repeat(117))
+        );
+        assert_eq!(marked, 118..122);
+    }
+
+    // A mark at the end leaves room for more context on the left.
+    #[test]
+    fn window_ends_at_the_last_character() {
+        let text = format!("{}!", "a".repeat(299));
+        let (shown, marked) = window(&text, 299, 300);
+
+        assert_eq!(shown, format!("…{}!", "a".repeat(238)));
+        assert_eq!(marked, 239..240);
+    }
+
     // A span over several lines is underlined to the end of its first line.
     #[test]
     fn multi_line_span_underlines_its_first_line() {
