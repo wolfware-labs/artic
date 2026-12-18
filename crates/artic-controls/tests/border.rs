@@ -335,6 +335,23 @@ fn border_clips_to_the_inner_shape() {
     )))));
 }
 
+// The rounded corner excludes the child but leaves the border's own bounds intact.
+#[test]
+fn border_clip_misses_its_rounded_corner() {
+    let mut layout = Headless::new();
+    let child = layout.add("child", Fixed::new(50.0, 20.0));
+    let border = Border::default();
+    border.corner_radius.set(CornerRadius::uniform(10.0));
+    let root = layout.parent("border", border, &[child]);
+    layout.run(root, WINDOW, 1.0);
+
+    let corner = layout.hit_test(root, Point::new(1.0, 1.0));
+    let inside = layout.hit_test(root, Point::new(10.0, 10.0));
+
+    assert_eq!(corner.unwrap().node, root);
+    assert_eq!(inside.unwrap().node, child);
+}
+
 // Without a drawn child, the compositor pushes no clip.
 #[test]
 fn no_clip_without_a_drawn_child() {
