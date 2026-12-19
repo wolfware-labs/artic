@@ -293,7 +293,7 @@ impl Dispatcher {
     /// assert!(Dispatcher::is_idle());
     /// ```
     pub fn run_pending() {
-        Self::run(false);
+        Self::drain_then(|_| {});
     }
 
     /// Runs [`run_pending`](Self::run_pending), then one background task and its effects.
@@ -304,10 +304,17 @@ impl Dispatcher {
     ///
     /// A task panic propagates as in [`run_pending`](Self::run_pending).
     pub fn run_idle() {
-        Self::run(true);
+        Self::drain_then(|queue| {
+            let background = queue.background.borrow_mut().pop_front();
+            if let Some(task) = background {
+                task();
+                flush_effects();
+            }
+        });
     }
 
-    fn run(idle: bool) {
+    /// Drains foreground work and calls `after` under the same guard. A nested call does neither.
+    fn drain_then(after: impl FnOnce(&Queue)) {
         QUEUE.with(|queue| {
             if queue.is_running.replace(true) {
                 return;
@@ -322,14 +329,7 @@ impl Dispatcher {
                 task();
                 flush_effects();
             }
-            if !idle {
-                return;
-            }
-            let background = queue.background.borrow_mut().pop_front();
-            if let Some(task) = background {
-                task();
-                flush_effects();
-            }
+            after(queue);
         });
     }
 
