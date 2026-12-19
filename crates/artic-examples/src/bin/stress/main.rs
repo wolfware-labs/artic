@@ -176,6 +176,18 @@ impl Output {
     }
 }
 
+/// Forwards each line until the collector stops listening.
+fn send_lines(
+    lines: impl Iterator<Item = io::Result<String>>,
+    tx: mpsc::Sender<io::Result<String>>,
+) {
+    for line in lines {
+        if tx.send(line).is_err() {
+            return;
+        }
+    }
+}
+
 /// Bounds both output and exit by one deadline. On failure before reaping the child, stop
 /// its process group and leave the reader detached in case another process holds stdout.
 fn collect(mut command: Command, start: Instant, end: Instant) -> io::Result<Measurement> {
@@ -184,13 +196,7 @@ fn collect(mut command: Command, start: Instant, end: Instant) -> io::Result<Mea
     let mut child = command.stdout(Stdio::piped()).spawn()?;
     let stdout = child.stdout.take().expect("piped child output");
     let (tx, rx) = mpsc::channel();
-    let reader = thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            if tx.send(line).is_err() {
-                break;
-            }
-        }
-    });
+    let reader = thread::spawn(move || send_lines(BufReader::new(stdout).lines(), tx));
     let timeout = || io::Error::new(io::ErrorKind::TimedOut, "child exceeded its deadline");
     let result = (|| {
         let mut output = Output::default();
@@ -796,6 +802,18 @@ mod tests {
     }
 
     const DEVICE_LINE: &str = r#"stress: machine {"gpu":"GPU","driver":"driver","refresh_hz":60}"#;
+
+    // A failed send leaves the next line unread.
+    #[test]
+    fn reader_stops_when_receiver_closes() {
+        let (tx, rx) = mpsc::channel();
+        drop(rx);
+        let mut lines = ["first", "second"]
+            .map(|line| Ok(line.to_owned()))
+            .into_iter();
+        send_lines(lines.by_ref(), tx);
+        assert_eq!(lines.next().unwrap().unwrap(), "second");
+    }
 
     // The machine line belongs exactly once between presentation and figures.
     #[test]
