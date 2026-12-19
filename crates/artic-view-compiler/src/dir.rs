@@ -256,8 +256,7 @@ pub fn compile_into(
     registry: &Registry,
     paths: &CratePaths,
 ) -> Result<Vec<PathBuf>, CompileError> {
-    checked(dir)?;
-    let views = find_views(dir, extension.as_str())?;
+    let views = find_views(dir, extension)?;
     if out.exists() {
         fs::remove_dir_all(out).map_err(io_error(out))?;
     }
@@ -298,10 +297,19 @@ pub fn compile_into(
     Ok(views)
 }
 
-/// Every file under `dir` with `extension`, in sorted order, or an error for the first whose path
-/// holds a control character. A symlink to a directory isn't followed, so a link back to an
-/// ancestor can't loop.
-fn find_views(dir: &Path, extension: &str) -> Result<Vec<PathBuf>, CompileError> {
+/// Returns the files with `extension` under `dir`, sorted by path. The returned paths start at
+/// `dir`. The walk does not follow symlinked directories.
+///
+/// # Errors
+///
+/// Returns an I/O error if a directory or entry cannot be read, or
+/// [`CompileError::ControlCharacter`] if `dir` or a matching path holds a control character.
+pub fn find_views(dir: &Path, extension: Extension) -> Result<Vec<PathBuf>, CompileError> {
+    checked(dir)?;
+    walk(dir, extension.as_str())
+}
+
+fn walk(dir: &Path, extension: &str) -> Result<Vec<PathBuf>, CompileError> {
     let mut entries = fs::read_dir(dir)
         .and_then(|entries| {
             entries
@@ -313,7 +321,7 @@ fn find_views(dir: &Path, extension: &str) -> Result<Vec<PathBuf>, CompileError>
     let mut views = Vec::new();
     for (path, kind) in entries {
         if kind.is_dir() {
-            views.extend(find_views(&path, extension)?);
+            views.extend(walk(&path, extension)?);
         } else if path.extension().is_some_and(|found| found == extension) {
             checked(&path)?;
             views.push(path);

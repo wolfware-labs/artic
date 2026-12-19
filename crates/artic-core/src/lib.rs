@@ -11,6 +11,7 @@
 //! - [`text`]: [`TextEditor`](text::TextEditor), the editing state for text controls.
 //! - [`dispatcher`]: [`Dispatcher`](dispatcher::Dispatcher), the UI thread's task queue, which
 //!   flushes effects after each task.
+//! - [`time`]: [`Clock`](time::Clock), a monotonic time source the host supplies.
 //! - [`error`]: [`Chain`](error::Chain), which shows an error to a person with each of its causes.
 //! - [`ToRust`]: a value that writes the Rust expression that builds it, into a [`RustExpr`], for
 //!   code generated at build time.
@@ -20,8 +21,9 @@
 //! The `testing` feature adds `reactive::assert_no_reactive_leaks` for leak checks in other crates'
 //! tests, and `testing`: `rerun` and `run_child`, which run a test again alone in a child process,
 //! `wake_turn`, which makes the tests of a process that install the dispatcher's wake hook take
-//! turns, and `counting_wake_hook`, a hook that counts its calls. Tests can lay out text with
-//! `testing::FixedWidth` at one unit per grapheme.
+//! turns, `counting_wake_hook`, a hook that counts its calls, `frozen`, a clock that always reads
+//! zero, and `scripted`, a clock that reads a sequence of times supplied by a test.
+//! Tests can lay out text with `testing::FixedWidth` at one unit per grapheme.
 
 pub(crate) mod arena;
 mod defer;
@@ -36,6 +38,7 @@ pub mod reactive;
 #[doc(hidden)]
 pub mod testing;
 pub mod text;
+pub mod time;
 mod to_rust;
 pub mod tree;
 

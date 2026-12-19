@@ -2,8 +2,8 @@
 // against the traits alone, and a handler like artic's.
 
 use artic_platform::{
-    AppHandler, Axes, Chrome, DisplayId, Host, HostContext, HostEvent, LogicalSize, SurfaceInfo,
-    SurfaceLoss, Waker, WindowDesc, Windows,
+    AppHandler, Axes, Chrome, Clock, DisplayId, Host, HostContext, HostEvent, LogicalSize,
+    SurfaceInfo, SurfaceLoss, Waker, WindowDesc, Windows,
 };
 use artic_render::{PhysicalSize, PixelBuffer, PixelFormat, SurfaceId, Target, TargetKind};
 use pretty_assertions::assert_eq;
@@ -31,6 +31,10 @@ impl HostContext for FakeContext<'_> {
 
     fn exit(&mut self) {
         self.requests.exited = true;
+    }
+
+    fn clock(&self) -> Clock {
+        Clock::new(|| Duration::ZERO)
     }
 
     fn windows(&mut self) -> Option<&mut dyn Windows> {

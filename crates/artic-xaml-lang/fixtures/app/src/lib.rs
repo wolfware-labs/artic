@@ -4,6 +4,9 @@
 
 #![deny(missing_docs)]
 
+mod namespaces;
+pub use namespaces::namespaces;
+
 /// The compiled views.
 pub mod views {
     pub mod app;

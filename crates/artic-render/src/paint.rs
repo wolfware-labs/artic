@@ -64,7 +64,7 @@ impl Brush {
             }
             Brush::Linear(linear) => {
                 let (start, end) = (linear.start.resolve(bounds), linear.end.resolve(bounds));
-                let geometry = (finite(start) && finite(end) && start != end)
+                let geometry = (start.is_finite() && end.is_finite() && start != end)
                     .then_some(Geometry::Linear { start, end });
                 (&linear.stops, linear.opacity, geometry)
             }
@@ -72,7 +72,7 @@ impl Brush {
                 let center = radial.center.resolve(bounds);
                 let radius_x = finite::usable(radial.radius_x.resolve(bounds.width));
                 let radius_y = finite::usable(radial.radius_y.resolve(bounds.height));
-                let geometry = (finite(center) && radius_x > 0.0 && radius_y > 0.0).then_some(
+                let geometry = (center.is_finite() && radius_x > 0.0 && radius_y > 0.0).then_some(
                     Geometry::Radial {
                         center,
                         radius_x,
@@ -128,10 +128,6 @@ enum Geometry {
 /// `value` in `0..=1`, NaN and `-0` counting as `0`.
 fn unit(value: f32) -> f32 {
     if value > 0.0 { value.min(1.0) } else { 0.0 }
-}
-
-fn finite(point: Point) -> bool {
-    point.x.is_finite() && point.y.is_finite()
 }
 
 #[cfg(test)]

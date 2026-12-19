@@ -19,6 +19,11 @@ pub trait Element: Object + Layoutable {
     /// Records the element's own drawing, in its own coordinates, without its descendants.
     fn render(&self, cx: &mut RenderCx<'_>, scene: &mut SceneBuilder);
 
+    /// Whether hit testing visits this element and its visual descendants.
+    fn is_hit_test_visible(&self) -> bool {
+        true
+    }
+
     /// Whether `point`, in the element's own coordinates, hits it. By default, inside its arranged
     /// bounds.
     fn hit_test(&self, cx: &HitTestCx<'_>, point: Point) -> HitTestResult {
@@ -151,6 +156,12 @@ mod tests {
         fn accessibility(&self, _cx: &AccessCx<'_>) -> accesskit::Node {
             accesskit::Node::new(accesskit::Role::GenericContainer)
         }
+    }
+
+    // A hand-written element participates in hit testing by default.
+    #[test]
+    fn element_is_hit_test_visible_by_default() {
+        assert!(Leaf.is_hit_test_visible());
     }
 
     // Element's defaults: no input handled, no layers.

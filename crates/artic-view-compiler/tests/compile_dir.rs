@@ -7,14 +7,12 @@ mod common;
 use artic_view_compiler::{CompileError, CratePaths, compile_dir};
 use common::{Named, VIEW};
 use std::fs;
-use std::path::Path;
 
 // A directory with no views replaces `$OUT_DIR/views/` with nothing, and a directory whose path
 // holds a newline is refused before anything is printed for Cargo. Windows can't name a directory
 // so.
 fn main() {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("compile_dir");
-    let _ = fs::remove_dir_all(&root);
+    let (_dir, root) = common::scratch("compile_dir");
     let out = root.join("out");
     fs::create_dir_all(out.join("views/stale")).expect("a writable temp dir");
     let views = root.join("views");

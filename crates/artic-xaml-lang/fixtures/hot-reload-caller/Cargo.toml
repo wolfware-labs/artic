@@ -1,0 +1,19 @@
+[package]
+name = "artic-xaml-hot-reload-caller"
+description = "Checks that an app can call hot_reload! with only the xaml feature."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+hot-reload = ["artic/xaml-hot-reload"]
+
+[dependencies]
+artic = { workspace = true, features = ["xaml"] }
+
+[lints]
+workspace = true

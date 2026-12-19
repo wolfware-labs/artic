@@ -21,6 +21,13 @@ exclude_globs = [
 ]
 
 exclude_re = [
+    # Nonfinite paths miss before crossing. On a closed finite outline the signed crossings
+    # sum to zero, so counting on the other side negates the sum and keeps both fill rules.
+    'artic-layout/src/geometry/path\.rs:\d+:27: replace <= with > in crossing$',
+    # Reversing every finite crossing preserves parity and zero. Nonfinite paths never cross.
+    'artic-layout/src/geometry/path\.rs:\d+:18: replace > with < in crossing$',
+    # Nonfinite paths miss first. The straddle check already ruled out equal heights.
+    'artic-layout/src/geometry/path\.rs:\d+:18: replace > with >= in crossing$',
     # Which list a new read is checked against, the reader's few sources or the source's readers,
     # only changes how long the check takes.
     'artic-core/src/reactive/runtime/nodes\.rs:\d+:\d+: replace <= with > in Nodes::add_edge$',

@@ -37,6 +37,49 @@ fn clean_label(tree: &mut UiTree) -> (NodeId, Property<i32>, Property<i32>) {
     (id, font_size, foreground)
 }
 
+// Every mark advances the generation, including repeated and redirected marks.
+#[test]
+fn dirty_generation_moves_with_every_mark() {
+    let mut tree = UiTree::new();
+    assert_eq!(tree.dirty_generation(), 0);
+    let (block, font_size, _) = clean_label(&mut tree);
+    let (run, _, _) = clean_label(&mut tree);
+    tree.add_child(TreeKind::Logical, block, run);
+    tree.set_drawn_by_parent(run, true);
+
+    let before = tree.dirty_generation();
+    font_size.set(24);
+    let property = tree.dirty_generation();
+    assert_ne!(property, before);
+    tree.mark_dirty(block, Affects::RENDER);
+    let render = tree.dirty_generation();
+    assert_ne!(render, property);
+    tree.mark_dirty(block, Affects::RENDER);
+    let repeated = tree.dirty_generation();
+    assert_ne!(repeated, render);
+    tree.mark_dirty(run, Affects::RENDER);
+    let redirected = tree.dirty_generation();
+    assert_ne!(redirected, repeated);
+    tree.add_child(TreeKind::Visual, block, run);
+    assert_ne!(tree.dirty_generation(), redirected);
+}
+
+// Clearing flags, taking queued work and marking no stage leave the generation alone.
+#[test]
+fn dirty_generation_holds_when_flags_clear() {
+    let mut tree = UiTree::new();
+    let (id, _, _) = clean_label(&mut tree);
+    tree.mark_dirty(id, Affects::LAYOUT | Affects::RENDER);
+    let marked = tree.dirty_generation();
+
+    tree.clear_dirty(id, Affects::RENDER);
+    assert_eq!(tree.dirty_generation(), marked);
+    assert_eq!(tree.take_dirty(Affects::LAYOUT, TreeKind::Visual, id), [id]);
+    assert_eq!(tree.dirty_generation(), marked);
+    tree.mark_dirty(id, Affects::NONE);
+    assert_eq!(tree.dirty_generation(), marked);
+}
+
 // A new node needs layout and rendering.
 #[test]
 fn new_node_starts_dirty() {

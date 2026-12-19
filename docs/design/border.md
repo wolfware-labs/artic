@@ -24,7 +24,7 @@ The compositor (`artic-render`, `Walk::visit`) pushes the layers in a new order:
 3. the clip, only when at least one of the node's visual children is drawn (its layers are visible), so an element with no children, or only collapsed or hidden ones, costs no clip layer;
 4. the children, then the pops.
 
-`ElementImpl::clip` and `Layers.clip` keep their names; their docs, `element.md` and the spec's §7 hook comment say what the clip covers now. The hit-test walk doesn't exist yet; when #74 builds it, a point outside a node's clip shouldn't reach its children.
+The [hit-test walk](element.md#hit-testing) checks the same clip in the border's coordinates. A point in a rounded corner outside the inner shape skips the child and can still hit the border itself.
 
 ## 2. The inner shape and the ring
 
@@ -124,7 +124,6 @@ Layout snaps the child's edges to the device-pixel grid, while the ring and the 
 | --- | --- | --- |
 | Inset shadows | `inset` in the grammar, and drawing inside the shape | #275 |
 | Border styles and theme resources | setters on these plain properties | #109, #116 |
-| Hit testing through the clip | the walk skips a node's children outside its clip | #74 |
 | Accesskit child order | the tree walk | #54 |
 | Snapping the outline and clip to device pixels | the scale in `RenderCx`, so chrome can round its thickness as layout does | #295 |
 | `Image` clipping to rounded corners | the same `clip` hook and `inner` shape | #71 |

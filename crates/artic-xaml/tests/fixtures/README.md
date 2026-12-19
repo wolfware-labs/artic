@@ -14,9 +14,11 @@ invalid/<construct>/<case>.xaml   must fail; the snapshot is the rendered errors
 `namespaces`, `unsupported`, and so on. A file under `valid/` that doesn't parse, or a file under
 `invalid/` that does, fails the run with its errors or with "should have errors".
 
-`valid/` means "parses", not "resolves against the registry": a valid fixture can still name a type
-no crate declares. Back-end runs over this corpus (#61) add their own marker for that when they
-need one.
+A file in `valid/` parses but can still fail when its types, members, or values are resolved.
+The conformance suite lists resolving fixtures in `RESOLVES`. A fixture naming a code type that
+no linked crate declares goes in `SKIPS`. Both lists are in
+`crates/artic-xaml-lang/fixtures/conformance/tests/conformance.rs`. See
+[Adding a XAML conformance fixture](../../../../CONTRIBUTING.md#adding-a-xaml-conformance-fixture).
 
 ## Adding a fixture
 

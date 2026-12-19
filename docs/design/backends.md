@@ -30,12 +30,13 @@ artic owns everything that decides something: layout, the scene build, text shap
 
 ### Core
 
-Every target provides four things:
+Every target provides five things.
 
 1. **Surfaces.** At least one drawable area. Each reports `SurfaceInfo { size, scale, display, refresh_rate }` when it appears and whenever any of these change (a window dragged to another monitor), and reports when it's lost (mobile suspend, a closed window).
 2. **Events.** Input and lifecycle (section 5), delivered to artic.
 3. **Frames, per surface.** artic asks for a frame on a surface; the host calls back when that surface should draw (vsync, a browser animation frame, a timer). A 144 Hz display and a 60 Hz display each get their own frames.
 4. **Waking.** Another thread posts work to the `Dispatcher` (#16), and the host wakes its loop.
+5. **Time.** A monotonic clock (`HostContext::clock`). Every frame's time counts from its origin, and the dispatcher's timers (#79) and the frame's stage times (#477) read it.
 
 ```rust,ignore
 pub trait Host {
@@ -52,15 +53,15 @@ pub trait Host {
 }
 ```
 
-`AppHandler` is artic's side of the loop. The host calls its `started`, `woken`, `surface_changed`, `surface_lost`, `event` and `frame`, which carries the frame's time, each with a `HostContext` through which artic asks for frames, exits and reaches the capabilities; other threads wake the loop through a `Waker`. The [host design](host.md) (#39) fixes these traits; it moved the capabilities from `Host` to `HostContext`, since `run` consumes the host.
+`AppHandler` is artic's side of the loop. The host calls its `started`, `woken`, `surface_changed`, `surface_lost`, `event` and `frame`, which carries the frame's time, each with a `HostContext` through which artic asks for frames, exits, reads the clock and reaches the capabilities; other threads wake the loop through a `Waker`. The [host design](host.md) (#39) fixes these traits; it moved the capabilities from `Host` to `HostContext`, since `run` consumes the host.
 
 ### Capabilities
 
-Everything beyond the core is optional. Each capability is a `HostContext` method whose default returns `None`, so:
+Everything beyond the core is optional. Each capability is a `HostContext` method whose default returns `None`.
 
-- a framebuffer adapter implements `run` and nothing else;
-- adding a capability later is a new default method, and no existing adapter breaks;
-- artic must decide, at each call site, what to do without the capability. Each capability documents its fallback.
+- A framebuffer adapter can implement the core alone.
+- Adding a capability means adding a default method, so existing adapters keep compiling.
+- artic must decide at each call site what to do without the capability. Each capability documents its fallback.
 
 | Capability | What it does | Without it |
 | --- | --- | --- |
