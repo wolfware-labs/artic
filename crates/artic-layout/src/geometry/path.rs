@@ -295,7 +295,7 @@ fn cubic_estimate(start: Point, first: Point, second: Point, end: Point) -> f32 
     (48.0 * a.max(b)).sqrt()
 }
 
-/// Bound the work even if the estimate overflowed or lost precision.
+/// Bounds the work even if the estimate overflowed or lost precision.
 fn curve_pieces(estimate: f32) -> usize {
     const CAP: usize = 256;
     if estimate.is_finite() {
@@ -305,7 +305,7 @@ fn curve_pieces(estimate: f32) -> usize {
     }
 }
 
-/// Emit each successive endpoint, including the end of the curve.
+/// Emits each successive endpoint, including the end of the curve.
 fn flatten(estimate: f32, at: impl Fn(f32) -> Point, mut line: impl FnMut(Point)) {
     let pieces = curve_pieces(estimate);
     for step in 1..=pieces {
