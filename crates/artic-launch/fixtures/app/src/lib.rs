@@ -22,3 +22,16 @@ impl std::error::Error for Failure {
         Some(&self.0)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use artic::core::testing::wake_turn;
+    use artic_test::doubles::{Blank, WakeDriven};
+
+    // The shared fixture builds a runnable application without opening a window.
+    #[test]
+    fn fixture_runs_headlessly() {
+        let _turn = wake_turn();
+        artic::run(WakeDriven::new(|_| {}), Blank, super::app()).unwrap();
+    }
+}

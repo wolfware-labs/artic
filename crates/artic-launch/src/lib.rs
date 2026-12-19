@@ -51,7 +51,7 @@ mod tests {
     use super::__private::{launch, launch_with};
     use super::run;
     use artic::element::Application;
-    use artic::{App, Report};
+    use artic::{App, Report, UiTree};
     use std::io;
     use std::rc::Rc;
 
@@ -65,13 +65,19 @@ mod tests {
     #[test]
     fn both_shapes_reach_the_runner() {
         let token = Rc::new(());
-        let app = || {
+        let builder = || {
             let held = Rc::clone(&token);
-            App::new(move |tree| {
+            move |tree: &mut UiTree| {
                 drop(held);
                 Application::new().build(tree)
-            })
+            }
         };
+        let build = builder();
+        assert_eq!(Rc::strong_count(&token), 2);
+        build(&mut UiTree::new());
+        assert_eq!(Rc::strong_count(&token), 1);
+
+        let app = || App::new(builder());
         let mut calls = 0;
         let mut record = |received: App| {
             assert_eq!(Rc::strong_count(&token), 2);

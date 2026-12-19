@@ -49,8 +49,41 @@ impl std::error::Error for BadSeconds {}
 
 #[cfg(test)]
 mod tests {
-    use super::seconds;
+    use super::{exit_after, seconds};
+    use artic_core::testing::rerun;
     use std::time::Duration;
+
+    // A zero-second timer ends its own process. Without a timer the same child keeps running.
+    #[test]
+    fn timer_exits_the_child() {
+        const CHILD: &str = "ARTIC_TEST_TIMER_CHILD";
+        const LIMIT: &str = "ARTIC_TEST_TIMER_SECONDS";
+        if std::env::var_os(CHILD).is_some() {
+            println!("starting timer test");
+            exit_after(LIMIT).unwrap();
+            let wait = if std::env::var_os(LIMIT).is_some() {
+                5
+            } else {
+                0
+            };
+            std::thread::sleep(Duration::from_secs(wait));
+            println!("still running");
+            return;
+        }
+
+        for timed in [false, true] {
+            let mut child = rerun("tests::timer_exits_the_child", CHILD);
+            child.env_remove(LIMIT);
+            if timed {
+                child.env(LIMIT, "0");
+            }
+            let output = child.output().unwrap();
+            assert!(output.status.success(), "{output:?}");
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(stdout.contains("starting timer test"), "{stdout}");
+            assert_eq!(stdout.contains("still running"), !timed, "{stdout}");
+        }
+    }
 
     // Without a limit the example keeps running. With one it runs that many seconds.
     #[test]
