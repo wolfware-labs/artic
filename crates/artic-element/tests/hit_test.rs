@@ -329,6 +329,31 @@ fn hit_test_cache_drops_on_a_render_change() {
     assert_eq!(cached(&mut cache, &ui), Some(last));
 }
 
+// Render-only writes must invalidate a cached hit before the next layout.
+#[test]
+fn hit_test_cache_drops_on_render_only_writes() {
+    let writes: [fn(&Board); 3] = [
+        |board| board.interaction.is_hit_test_visible.set(false),
+        |board| board.appearance.visibility.set(Visibility::Hidden),
+        |board| {
+            board
+                .appearance
+                .render_transform
+                .set(Some(Transform::translate(100.0, 0.0)));
+        },
+    ];
+
+    for write in writes {
+        let (ui, child) = pair(Board::default(), Board::default());
+        let mut cache = HitCache::default();
+        assert_eq!(cached(&mut cache, &ui), Some(child));
+
+        write(ui.tree.get_as::<Board>(child).unwrap());
+
+        assert_eq!(cached(&mut cache, &ui), Some(ui.root));
+    }
+}
+
 // A resize alone turns an old miss into a hit.
 #[test]
 fn hit_test_cache_drops_when_layout_moves_without_a_mark() {
