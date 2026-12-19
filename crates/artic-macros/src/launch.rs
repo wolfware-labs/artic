@@ -1,7 +1,7 @@
 use crate::crate_root::{LAUNCH, crate_root};
+use crate::members::unraw_name;
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
-use syn::ext::IdentExt;
 use syn::spanned::Spanned;
 use syn::{Error, ItemFn, ReturnType, Safety, Signature};
 
@@ -31,7 +31,7 @@ fn validate(sig: &Signature) -> syn::Result<()> {
         Some(errors) => errors.combine(error),
         None => errors = Some(error),
     };
-    if sig.ident.unraw() == "main" {
+    if unraw_name(&sig.ident) == "main" {
         reject(Error::new_spanned(
             &sig.ident,
             "name the app's function something other than `main`, such as `app`. \
