@@ -49,6 +49,8 @@ pub trait AppHandler {
     /// Returns the next wake time on [`HostContext::clock`], or `None` to wait for an event.
     /// An elapsed deadline requests another turn immediately. When the deadline arrives the
     /// host calls [`woken`](Self::woken).
+    /// If the host calls the handler again before sleeping to report a window that `idle` opened
+    /// or closed, it takes another turn at once because the wake time may have changed.
     fn idle(&mut self, _cx: &mut dyn HostContext) -> Option<Duration> {
         None
     }

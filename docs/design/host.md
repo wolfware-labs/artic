@@ -98,7 +98,7 @@ pub trait Windows {
 
 A host builds its `Waker` in the loop. On the desktop, `artic-winit` uses winit's `EventLoopProxy`. When another thread calls `Dispatcher::post`, the wake hook calls the host's `Waker`. The host calls `AppHandler::woken` on its loop thread, where the runner drains the dispatcher's queues. The adapter needs no dispatcher dependency.
 
-Before sleeping, the host calls `AppHandler::idle` after drawing requested frames. It does so only after `started` and before the loop begins exiting. A handler that wraps a runner should forward `idle` to support timers and background jobs. The default returns `None`, which lets the host wait for an event.
+Before sleeping, the host calls `AppHandler::idle` after drawing requested frames. It does so only after `started` and before the loop begins exiting. A handler that wraps a runner should forward `idle` to support timers and background jobs. The default returns `None`, which lets the host wait for an event. If the host calls the handler again before sleeping to report a window that `idle` opened or closed, it takes another turn at once because the wake time may have changed.
 
 The runner installs the host clock before its first drain. At idle it runs at most one background job and settles the changes. If background work remains it returns `Some(Duration::ZERO)` for another turn. Otherwise it returns the earliest registered timer deadline on the host clock, or `None`. A deadline is an absolute reading. When it arrives the host calls `woken` so the dispatcher can wake the waiting futures.
 
@@ -125,7 +125,7 @@ A driver, generic over the event loop and window types, maps winit's `WindowId` 
 | `WindowEvent::Destroyed` (the OS destroyed the window without a close request) | forgets the window | `surface_lost(…, Gone)` |
 | `WindowEvent::RedrawRequested` | reads the current monitor again, then lends the window as `Target::Handles`, with a reading of the driver's clock (winit doesn't expose present times) | `surface_changed` if any fact changed, then `frame(cx, surface, target, time)`, unless the handler closed the window in that `surface_changed` |
 | `user_event` (a `Waker` fired) | | `event(AccessibilityRequested { surface })` for each window a screen reader started reading (#54, [accessibility design](accessibility.md) §6), then `woken` |
-| `about_to_wait` | `ControlFlow::WaitUntil` at the driver's start plus the returned deadline, or `ControlFlow::Wait` if there is no deadline or the addition overflows | `idle(cx)` |
+| `about_to_wait` | `ControlFlow::WaitUntil` at the driver's start plus the returned deadline, or `ControlFlow::Wait` if there is no deadline or the addition overflows. The loop takes another turn at once if it called the handler to report a window that `idle` opened or closed. | `idle(cx)` |
 | `new_events` with `StartCause::ResumeTimeReached` | takes the same wake path as `user_event` | `woken(cx)` after any accessibility requests |
 
 - `artic-winit` reads each frame's `time` from the clock that `HostContext::clock` hands out, so both count from the driver's start.
