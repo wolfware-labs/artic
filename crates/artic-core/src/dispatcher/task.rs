@@ -19,6 +19,13 @@ thread_local! {
     static TASKS: RefCell<Arena<Slot>> = const { RefCell::new(Arena::new()) };
 }
 
+/// Counts the tasks that still hold a slot on this thread.
+#[cfg(test)]
+#[must_use]
+pub(crate) fn live_tasks() -> usize {
+    TASKS.with_borrow(Arena::len)
+}
+
 struct TaskState<T> {
     output: Cell<Option<T>>,
     waiter: Cell<Option<Waker>>,

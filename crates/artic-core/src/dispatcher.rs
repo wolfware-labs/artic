@@ -635,9 +635,10 @@ mod tests {
         })
     }
 
-    // Cancellation releases captures outside the slot borrow, including another pending task.
+    // Cancellation frees both task slots and drops the child outside the slot borrow.
     #[test]
     fn dropping_a_task_cancels_its_future() {
+        let before = task::live_tasks();
         let token = Rc::new(());
         let child = Dispatcher::spawn(holding(Rc::clone(&token), std::future::pending::<()>()));
         let task = Dispatcher::spawn(child);
@@ -645,12 +646,14 @@ mod tests {
         assert_eq!(Rc::strong_count(&token), 2);
 
         drop(task);
+        assert_eq!(task::live_tasks(), before);
         assert_eq!(Rc::strong_count(&token), 1);
     }
 
-    // A detached task runs in its own turn even if it reuses a canceled task's slot.
+    // A detached task runs in its own turn and frees the slot it reused after cancellation.
     #[test]
     fn detached_task_keeps_running() {
+        let before = task::live_tasks();
         let log = Log::default();
         drop(Dispatcher::spawn(async { panic!("cancelled") }));
         Dispatcher::post_local(append(&log, "before"));
@@ -658,12 +661,14 @@ mod tests {
         Dispatcher::spawn(async move { done() }).detach();
 
         Dispatcher::run_pending();
+        assert_eq!(task::live_tasks(), before);
         assert_eq!(*log.borrow(), ["before", "after"]);
     }
 
-    // The panic reaches the caller, releases the future and leaves the handle pending.
+    // A poll panic propagates, frees the slot, drops the future and leaves the handle pending.
     #[test]
     fn a_panicking_poll_drops_the_task() {
+        let before = task::live_tasks();
         let token = Rc::new(());
         let held = Rc::clone(&token);
         let mut task = Dispatcher::spawn(async move {
@@ -672,6 +677,7 @@ mod tests {
         });
 
         assert!(catch_unwind(Dispatcher::run_pending).is_err());
+        assert_eq!(task::live_tasks(), before);
         assert_eq!(Rc::strong_count(&token), 1);
         assert!(poll(&mut task).is_pending());
     }
