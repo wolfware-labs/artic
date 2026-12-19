@@ -47,6 +47,11 @@ impl Ring {
         self.slots[index] = State::Ready(span);
     }
 
+    /// Reads the counters only after a successful mapping.
+    fn mapped(&mut self, index: usize, mapped: bool, read: impl FnOnce() -> Option<Duration>) {
+        self.ready(index, mapped.then(read).flatten());
+    }
+
     /// Frees completed slots and keeps the last valid measurement.
     fn read(&mut self) {
         while let State::Ready(span) = self.slots[self.oldest] {
@@ -168,14 +173,11 @@ impl GpuTimer {
         let _ = device.poll(wgpu::PollType::Poll);
         for (index, mapped) in self.receiver.try_iter() {
             let slot = &self.slots[index];
-            let span = if mapped {
+            self.ring.mapped(index, mapped, || {
                 let span = slot.span(self.period);
                 slot.readback.unmap();
                 span
-            } else {
-                None
-            };
-            self.ring.ready(index, span);
+            });
         }
         self.ring.read();
     }
@@ -239,6 +241,24 @@ mod tests {
         ring.read();
         assert_eq!(ring.take(), None);
         assert_eq!(ring.claim(), Some(third));
+    }
+
+    // A failed mapping releases its slot without reading counters or inventing an interval.
+    #[test]
+    fn mapping_settles_the_slot() {
+        let mut ring = Ring::default();
+        let failed = ring.claim().unwrap();
+        ring.mapped(failed, false, || panic!("unmapped counters"));
+        ring.read();
+        assert!(matches!(ring.slots[failed], State::Free));
+        assert_eq!(ring.take(), None);
+
+        let mapped = ring.claim().unwrap();
+        let interval = Some(Duration::from_nanos(7));
+        ring.mapped(mapped, true, || interval);
+        ring.read();
+        assert_eq!(ring.take(), interval);
+        assert_eq!(ring.take(), None);
     }
 
     // Equal intervals from separate draws each count once, even across repeated reads.
