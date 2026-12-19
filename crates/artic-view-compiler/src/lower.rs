@@ -533,6 +533,13 @@ mod tests {
     use artic_view::testing::*;
     use quote::ToTokens;
 
+    /// Checks the input before lowering it, keeping every diagnostic.
+    fn checked(root: Input) -> (CheckedView, Diagnostics) {
+        let mut diagnostics = CappedDiagnostics::new(usize::MAX);
+        let view = artic_view::check(&Document { root }, &mut diagnostics);
+        (view, diagnostics.finish())
+    }
+
     static SOLID: TypeInfo = info("SolidColorBrush", "paint::SolidColorBrush")
         .with_kind(TypeKind::Value)
         .with_properties(&[PropertyInfo::new("Opacity", "opacity", "f32").with_literal(number)]);
@@ -581,11 +588,21 @@ mod tests {
                 .with_object_conversion()],
         }]);
 
-    /// Checks the input before lowering it, keeping every diagnostic.
-    fn checked(root: Input) -> (CheckedView, Diagnostics) {
-        let mut diagnostics = CappedDiagnostics::new(usize::MAX);
-        let view = artic_view::check(&Document { root }, &mut diagnostics);
-        (view, diagnostics.finish())
+    // The collection built at run time matches each static's conversion setting and callbacks.
+    #[test]
+    fn items_at_run_time_match_their_statics() {
+        for ty in [&SET, &PALETTE] {
+            let content = ty.content.expect("collection content");
+            let convert_items = matches!(
+                content,
+                ContentInfo::Collection {
+                    convert_items: true,
+                    ..
+                }
+            );
+            let built = items(convert_items);
+            assert_eq!(format!("{built:?}"), format!("{content:?}"));
+        }
     }
 
     /// Returns the setter argument without the lint attribute on its outer block.
@@ -600,17 +617,11 @@ mod tests {
             view.traits.contains_key("::paint::FinishMethods"),
             name == "Paint"
         );
-        let [node] = &view.elements[..] else {
-            panic!("only the owner")
-        };
-        let [setter] = &node.setters[..] else {
-            panic!("one setter")
-        };
+        let [node] = view.elements.as_array().expect("only the owner");
+        let [setter] = node.setters.as_array().expect("one setter");
         let mut value = setter.value.clone();
         if let Expr::Block(block) = &mut value {
-            let [attr] = &block.attrs[..] else {
-                panic!("one lint attribute")
-            };
+            let [attr] = block.attrs.as_array().expect("one lint attribute");
             let expected = quote::quote! {
                 #[allow(
                     clippy::field_reassign_with_default,
