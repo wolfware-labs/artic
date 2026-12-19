@@ -29,6 +29,8 @@ crates/artic-view/src/lib.rs:1:pub const NAME: &str = \"x:Name\";
 crates/artic-view/src/lib.rs:3:x:Key = 1"
 check unlisted-facade-line 1 "$heading
 crates/artic-examples/Cargo.toml:2:artic = { workspace = true, features = [\"xaml-compiler\"] } # and more
+crates/artic-examples/Cargo.toml:4:xaml-runtime = [\"artic/xaml-runtime\"] # and more
+crates/artic-examples/Cargo.toml:6:required-features = [\"xaml-runtime\"] # and more
 crates/artic/Cargo.toml:3:xaml-preview = [\"xaml\"]
 crates/artic/Cargo.toml:4:name = \"xaml_load\" # and more
 crates/artic/Cargo.toml:5:required-features = [\"xaml-runtime\"] # and more

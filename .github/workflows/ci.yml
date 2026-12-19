@@ -118,6 +118,10 @@ jobs:
         timeout-minutes: 30
       - name: Test the facade's features
         run: cargo test --locked -p artic --all-features
+      - name: Test the loaded example
+        run: cargo test --locked -p artic-examples --features xaml-runtime --example loaded
+      - name: Test the loaded example in release
+        run: cargo test --locked --release -p artic-examples --features xaml-runtime --example loaded
       - name: Test the registry without literals
         run: cargo test --locked -p artic-registry
       # The workspace run builds the fixture app with its default `hot-reload` feature, so its
@@ -451,6 +455,9 @@ jobs:
       - name: Clippy
         if: ${{ !cancelled() }}
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Clippy, examples with the runtime loader
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked -p artic-examples --features xaml-runtime --all-targets -- -D warnings
       # The workspace run above builds the facade's tests and benches without `xaml-compiler`; the
       # first run here adds it. The second builds `xaml::Loader`, which the facade's dev-dependency
       # on itself turns on, without `view-compiler`, as an app that only loads views does.
