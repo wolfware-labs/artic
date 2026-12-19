@@ -4,6 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use tempfile::TempDir;
 
 /// The variables cargo sets for the package whose tests run, or that a coverage run sets for its
 /// own profiles and rustc wrapper, by name or prefix. The app is another package, so it gets none
@@ -52,18 +53,18 @@ fn target() -> PathBuf {
 pub struct App {
     /// Its directory.
     pub dir: PathBuf,
+    /// Keeps this app's files alive until the test drops it.
+    _folder: TempDir,
 }
 
 impl App {
     /// Writes the app `name`'s manifest, with `targets` (such as `[[bin]]` tables) in it, its build
-    /// script compiling the views under `views`, and the workspace's lock file, under the test's
-    /// temporary directory. `views` is emptied, for the test to write the views again.
+    /// script compiling the views under `views`, and the workspace's lock file, in a fresh
+    /// folder under the test's temporary directory.
     pub fn new(name: &str, targets: &str, views: &str) -> App {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a temporary folder");
+        let dir = folder.path().join(name);
         let views_dir = dir.join(views);
-        if views_dir.exists() {
-            fs::remove_dir_all(&views_dir).expect("the old views removed");
-        }
         fs::create_dir_all(&views_dir).expect("the app's directory");
         let artic = slashes(&repository().join("crates/artic"));
         let manifest = format!(
@@ -79,7 +80,10 @@ impl App {
         fs::write(dir.join("build.rs"), build_script).expect("the build script");
         fs::copy(repository().join("Cargo.lock"), dir.join("Cargo.lock"))
             .expect("the workspace's lock file");
-        App { dir }
+        App {
+            dir,
+            _folder: folder,
+        }
     }
 
     /// Runs `cargo` with `args` in the app, without the outer package's variables and with the
