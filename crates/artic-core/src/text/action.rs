@@ -29,4 +29,20 @@ pub enum Motion {
     WordBackward,
     /// The end of the word after the caret.
     WordForward,
+    /// The start of the logical line.
+    LineStart,
+    /// The end of the logical line before its newline.
+    LineEnd,
+    /// The visual line above, keeping the goal column.
+    VisualLineUp,
+    /// The visual line below, keeping the goal column.
+    VisualLineDown,
+    /// The start of the current visual line.
+    VisualLineStart,
+    /// The end of the current visual line.
+    VisualLineEnd,
+    /// The start of the buffer.
+    DocumentStart,
+    /// The end of the buffer.
+    DocumentEnd,
 }

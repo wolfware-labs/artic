@@ -2,9 +2,11 @@
 
 mod action;
 mod editor;
+mod lines;
 mod segment;
 #[cfg(test)]
 mod tests;
 
 pub use action::{EditAction, Motion};
 pub use editor::{Selection, TextEditor};
+pub use lines::{Affinity, Caret, Vertical, VisualLines};

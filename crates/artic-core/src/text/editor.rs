@@ -1,4 +1,4 @@
-use super::{EditAction, Motion, segment};
+use super::{Caret, EditAction, Motion, VisualLines, segment};
 use crate::reactive::Signal;
 use std::ops::Range;
 
@@ -6,7 +6,7 @@ use std::ops::Range;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Selection {
     anchor: usize,
-    active: usize,
+    active: Caret,
 }
 
 impl Selection {
@@ -14,13 +14,13 @@ impl Selection {
     fn collapsed(at: usize) -> Self {
         Self {
             anchor: at,
-            active: at,
+            active: Caret::downstream(at),
         }
     }
 
     /// The selected bytes, ordered regardless of which way the selection runs.
     fn range(self) -> Range<usize> {
-        self.anchor.min(self.active)..self.anchor.max(self.active)
+        self.anchor.min(self.active.offset)..self.anchor.max(self.active.offset)
     }
 
     /// The end that stays put when extending a selection.
@@ -29,7 +29,7 @@ impl Selection {
     }
 
     /// The end that follows the caret.
-    pub fn active(self) -> usize {
+    pub fn active(self) -> Caret {
         self.active
     }
 }
@@ -39,6 +39,7 @@ impl Selection {
 pub struct TextEditor {
     text: Signal<String>,
     selection: Selection,
+    goal_x: Option<f32>,
 }
 
 impl TextEditor {
@@ -47,6 +48,7 @@ impl TextEditor {
         Self {
             text: Signal::new_unowned(text.into()),
             selection: Selection::collapsed(0),
+            goal_x: None,
         }
     }
 
@@ -66,47 +68,52 @@ impl TextEditor {
     }
 
     /// Applies an action, notifying readers only if the text changes.
-    pub fn apply(&mut self, action: EditAction) {
+    /// Supply a layout of the current text for visual motions.
+    pub fn apply(&mut self, action: EditAction, lines: &dyn VisualLines) {
         let range = self.selection.range();
+        let mut goal = self.goal_x.take();
+        let active = self.selection.active;
+        let destination = |to, goal: &mut Option<f32>| {
+            self.text
+                .with_untracked(|text| active.destination(to, text, lines, goal))
+        };
         match action {
             EditAction::Insert(inserted) => self.replace(range, inserted),
             EditAction::Move { to, extend } => {
                 let collapse = !extend && !range.is_empty();
-                let offset = match to {
-                    Motion::GraphemeBackward if collapse => range.start,
-                    Motion::GraphemeForward if collapse => range.end,
-                    _ => self.destination(to),
+                let caret = match to {
+                    Motion::GraphemeBackward if collapse => Caret::downstream(range.start),
+                    Motion::GraphemeForward if collapse => Caret::downstream(range.end),
+                    _ => {
+                        let Some(target) = destination(to, &mut goal) else {
+                            return;
+                        };
+                        self.goal_x = goal;
+                        target
+                    }
                 };
-                self.selection.active = offset;
+                self.selection.active = caret;
                 if !extend {
-                    self.selection.anchor = offset;
+                    self.selection.anchor = caret.offset;
                 }
             }
             EditAction::Delete(to) => {
                 let mut selection = self.selection;
                 if range.is_empty() {
-                    selection.active = self.destination(to);
+                    let Some(target) = destination(to, &mut None) else {
+                        return;
+                    };
+                    selection.active = target;
                 }
                 self.replace(selection.range(), String::new());
             }
             EditAction::SelectAll => {
                 self.selection = Selection {
                     anchor: 0,
-                    active: self.text.with_untracked(String::len),
+                    active: Caret::downstream(self.text.with_untracked(String::len)),
                 };
             }
         }
-    }
-
-    /// Finds a destination starting at the active end.
-    fn destination(&self, to: Motion) -> usize {
-        let at = self.selection.active;
-        self.text.with_untracked(|text| match to {
-            Motion::GraphemeBackward => segment::prev_grapheme(text, at),
-            Motion::GraphemeForward => segment::next_grapheme(text, at),
-            Motion::WordBackward => segment::word_backward(text, at),
-            Motion::WordForward => segment::word_forward(text, at),
-        })
     }
 
     /// Replaces the selected bytes and puts the caret after the insertion.

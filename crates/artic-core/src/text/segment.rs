@@ -65,3 +65,15 @@ pub(super) fn word_backward(text: &str, at: usize) -> usize {
         .map_or(0, |(start, _)| start);
     snap_back(text, start)
 }
+
+/// The first byte after the previous newline.
+pub(super) fn line_start(text: &str, at: usize) -> usize {
+    text[..at].rfind('\n').map_or(0, |i| i + 1)
+}
+
+/// The start of the next newline, treating CRLF as one cluster.
+pub(super) fn line_end(text: &str, at: usize) -> usize {
+    text[at..]
+        .find('\n')
+        .map_or(text.len(), |i| snap_back(text, at + i))
+}

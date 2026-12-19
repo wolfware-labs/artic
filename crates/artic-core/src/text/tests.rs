@@ -1,13 +1,16 @@
 use crate::reactive::{Scope, assert_no_reactive_leaks, effect, flush_effects, live_counts};
-use crate::text::{EditAction, Motion, TextEditor};
+use crate::testing::FixedWidth;
+use crate::text::{Affinity, Caret, EditAction, Motion, TextEditor, Vertical, VisualLines};
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
+use std::ops::Range;
 use std::rc::Rc;
 
 /// Applies one action and returns the active byte offset.
 fn apply(editor: &mut TextEditor, action: EditAction) -> usize {
-    editor.apply(action);
-    editor.selection().active()
+    let layout = editor.with_text(|text| FixedWidth { columns: 4 }.layout(text));
+    editor.apply(action, &layout);
+    editor.selection().active().offset
 }
 
 /// Moves without extending the selection.
@@ -21,7 +24,7 @@ fn check_step(index: usize, start: usize, end: usize) {
     for _ in 0..index {
         go(&mut editor, Motion::GraphemeForward);
     }
-    assert_eq!(editor.selection().active(), start);
+    assert_eq!(editor.selection().active().offset, start);
     assert_eq!(go(&mut editor, Motion::GraphemeForward), end);
     assert_eq!(go(&mut editor, Motion::GraphemeBackward), start);
 }
@@ -115,8 +118,15 @@ fn a_move_does_not_rerun_it() {
 // A move reads the buffer internally without subscribing its caller.
 #[test]
 fn apply_inside_an_effect_subscribes_it_to_nothing() {
-    let run = |e: &mut TextEditor| {
-        go(e, Motion::GraphemeForward);
+    let layout = FixedWidth { columns: 4 }.layout("a");
+    let run = move |e: &mut TextEditor| {
+        e.apply(
+            EditAction::Move {
+                to: Motion::GraphemeForward,
+                extend: false,
+            },
+            &layout,
+        );
     };
     assert_eq!(effect_runs(run, EditAction::Insert("b".into())), 1);
 }
@@ -312,4 +322,141 @@ fn delete_that_joins_a_mark_snaps_back() {
         0
     );
     assert_eq!(editor.text(), "e\u{301}");
+}
+
+const WRAPPED: &str = "abcdefghij\nxy";
+
+// Hard lines span soft wraps and exclude both bytes of a CRLF.
+#[test]
+fn line_start_and_end_stop_at_newlines() {
+    let mut editor = TextEditor::new(WRAPPED);
+    assert_eq!(go(&mut editor, Motion::LineEnd), 10);
+    assert_eq!(go(&mut editor, Motion::GraphemeForward), 11);
+    assert_eq!(go(&mut editor, Motion::LineEnd), 13);
+    assert_eq!(go(&mut editor, Motion::LineStart), 11);
+    let mut editor = TextEditor::new("a\rb\r\nc");
+    assert_eq!(go(&mut editor, Motion::LineEnd), 3);
+    assert_eq!(go(&mut editor, Motion::GraphemeForward), 5);
+    assert_eq!(go(&mut editor, Motion::LineStart), 5);
+}
+
+// Extending to a document edge keeps the anchor, and a plain move resets it.
+#[test]
+fn document_start_and_end() {
+    let mut editor = TextEditor::new(WRAPPED);
+    go(&mut editor, Motion::GraphemeForward);
+    assert_eq!(extend(&mut editor, Motion::DocumentEnd), 13);
+    assert_eq!(editor.selection().anchor(), 1);
+    assert_eq!(go(&mut editor, Motion::DocumentStart), 0);
+    assert_eq!(editor.selection().anchor(), 0);
+}
+
+// A short line clips the caret but keeps the original target for the next line.
+#[test]
+fn down_keeps_the_goal_column_across_a_short_line() {
+    let mut editor = TextEditor::new("abcd\nx\nefgh");
+    for _ in 0..3 {
+        go(&mut editor, Motion::GraphemeForward);
+    }
+    assert_eq!(go(&mut editor, Motion::VisualLineDown), 6);
+    assert_eq!(go(&mut editor, Motion::VisualLineDown), 10);
+    assert_eq!(go(&mut editor, Motion::VisualLineDown), 11);
+    go(&mut editor, Motion::GraphemeBackward);
+    go(&mut editor, Motion::GraphemeBackward);
+    assert_eq!(go(&mut editor, Motion::VisualLineUp), 6);
+    assert_eq!(go(&mut editor, Motion::VisualLineUp), 2);
+}
+
+// Moving up at the top reaches byte zero.
+#[test]
+fn up_on_the_first_line_goes_to_the_start() {
+    let mut editor = TextEditor::new(WRAPPED);
+    go(&mut editor, Motion::GraphemeForward);
+    assert_eq!(go(&mut editor, Motion::VisualLineUp), 0);
+}
+
+// The wrap offset belongs to the line whose end the user requested.
+#[test]
+fn end_then_home_stay_on_a_wrapped_line() {
+    let mut editor = TextEditor::new(WRAPPED);
+    assert_eq!(go(&mut editor, Motion::VisualLineEnd), 4);
+    assert_eq!(editor.selection().active().affinity, Affinity::Upstream);
+    assert_eq!(go(&mut editor, Motion::VisualLineStart), 0);
+}
+
+// A vertical move can also reach the upstream side of a wrap.
+#[test]
+fn down_targets_the_end_of_the_next_wrapped_line() {
+    let mut editor = TextEditor::new(WRAPPED);
+    go(&mut editor, Motion::VisualLineEnd);
+    assert_eq!(go(&mut editor, Motion::VisualLineDown), 8);
+    assert_eq!(go(&mut editor, Motion::VisualLineStart), 4);
+}
+
+// Columns count whole graphemes, including the last one before a CRLF.
+#[test]
+fn fixed_width_counts_graphemes_and_empty_lines() {
+    let mut editor = TextEditor::new("🇯🇵\r\n\nxy\n");
+    assert_eq!(go(&mut editor, Motion::VisualLineEnd), 8);
+    assert_eq!(go(&mut editor, Motion::VisualLineDown), 10);
+    assert_eq!(go(&mut editor, Motion::VisualLineDown), 12);
+    assert_eq!(go(&mut editor, Motion::VisualLineDown), 14);
+}
+
+/// A layout whose line and vertical target may disagree with the editor's text.
+struct StaleLayout(Range<usize>);
+
+impl VisualLines for StaleLayout {
+    fn line(&self, _: Caret) -> Range<usize> {
+        self.0.clone()
+    }
+
+    fn x(&self, _: Caret) -> f32 {
+        0.0
+    }
+
+    fn caret_at(&self, _: Caret, _: Vertical, _: f32) -> Option<Caret> {
+        Some(Caret {
+            offset: self.0.end,
+            affinity: Affinity::Downstream,
+        })
+    }
+}
+
+/// Moves with a stale layout and returns the resulting offset.
+fn stale_move(editor: &mut TextEditor, to: Motion, range: Range<usize>) -> usize {
+    editor.apply(EditAction::Move { to, extend: false }, &StaleLayout(range));
+    editor.selection().active().offset
+}
+
+// A hook cannot split either a scalar or a cluster.
+#[test]
+fn hook_offset_inside_a_cluster_snaps_back() {
+    let mut editor = TextEditor::new("xe\u{301}");
+    assert_eq!(stale_move(&mut editor, Motion::VisualLineEnd, 0..2), 1);
+    assert_eq!(stale_move(&mut editor, Motion::VisualLineDown, 0..3), 1);
+}
+
+// A stale target beyond the last byte moves to the document end.
+#[test]
+fn hook_offset_past_the_end_is_clamped() {
+    let mut editor = TextEditor::new("é");
+    assert_eq!(
+        stale_move(&mut editor, Motion::VisualLineUp, 0..usize::MAX),
+        2
+    );
+}
+
+// A line that excludes the caret cannot supply its start or end.
+#[test]
+fn hook_line_missing_the_caret_is_ignored() {
+    let mut editor = TextEditor::new(WRAPPED);
+    assert_eq!(stale_move(&mut editor, Motion::VisualLineEnd, 1..4), 0);
+    go(&mut editor, Motion::DocumentEnd);
+    assert_eq!(stale_move(&mut editor, Motion::VisualLineStart, 0..4), 13);
+    editor.apply(
+        EditAction::Delete(Motion::VisualLineStart),
+        &StaleLayout(0..4),
+    );
+    assert_eq!(editor.text(), WRAPPED);
 }
