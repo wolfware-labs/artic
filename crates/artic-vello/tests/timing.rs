@@ -1,11 +1,12 @@
 mod common;
+#[path = "common/memory.rs"]
+mod memory;
 
 use artic_render::Renderer as _;
 use artic_test::{golden, require, scenes};
 use artic_vello::{Renderer, Settings};
 use std::io::Write;
 use std::time::Duration;
-use vello::wgpu::Backends;
 
 // A caller can turn timestamps on and back off before opening the device.
 #[test]
@@ -53,8 +54,10 @@ fn timed_pixels_report_the_gpu_work() {
     }
     let memory = renderer.gpu_memory();
     writeln!(std::io::stderr(), "gpu_memory={memory:?}").expect("report GPU memory");
-    let vulkan = Backends::from_env().map_or(cfg!(target_os = "linux"), |b| b == Backends::VULKAN);
-    if vulkan {
-        assert!(memory.is_some_and(|bytes| bytes > 0));
+    if memory::expects_report() {
+        assert!(
+            memory.is_some_and(|bytes| bytes > 0),
+            "the allocator must reserve GPU memory"
+        );
     }
 }

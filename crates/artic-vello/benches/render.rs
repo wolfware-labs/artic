@@ -14,6 +14,9 @@
 // Each scene checks once at each size, before timing, that the background is white, the shadow
 // is visible and the two top corners cast different shadows only for unequal radii.
 
+#[path = "../tests/common/memory.rs"]
+mod memory;
+
 use artic_core::error::Chain;
 use artic_layout::geometry::CornerRadius;
 use artic_render::{
@@ -127,7 +130,15 @@ fn render_to_pixels(c: &mut Criterion) {
         }
     }
     group.finish();
-    c.bench_function("gpu_memory", |b| b.iter(|| plain.gpu_memory()));
+    if memory::expects_report() {
+        assert!(
+            plain.gpu_memory().is_some(),
+            "the allocator must report GPU memory"
+        );
+        c.bench_function("gpu_memory", |b| b.iter(|| plain.gpu_memory()));
+    } else {
+        eprintln!("skipping gpu_memory because the benchmark requires Vulkan");
+    }
 }
 
 // Check each configuration before timing a fresh device and its teardown.
