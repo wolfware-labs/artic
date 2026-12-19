@@ -433,7 +433,7 @@ impl OneWindow {
     }
 
     /// Starts a turn for the given reason.
-    pub fn new_events(&mut self, cause: StartCause) {
+    pub fn begin_turn(&mut self, cause: StartCause) {
         self.driver.begin_turn(&self.event_loop, cause);
     }
 
@@ -500,12 +500,12 @@ mod tests {
         let deadline = start + delay;
         let mut window = OneWindow::starting_at(start, Some(delay));
         assert_eq!(window.wait(), ControlFlow::WaitUntil(deadline));
-        window.new_events(StartCause::WaitCancelled {
+        window.begin_turn(StartCause::WaitCancelled {
             start,
             requested_resume: Some(deadline),
         });
         assert_eq!(window.wakes(), 0);
-        window.new_events(StartCause::ResumeTimeReached {
+        window.begin_turn(StartCause::ResumeTimeReached {
             start,
             requested_resume: deadline,
         });

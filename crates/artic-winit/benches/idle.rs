@@ -31,7 +31,7 @@ fn wait(c: &mut Criterion) {
 }
 
 /// A timer wakes the app. An event that interrupts the wait leaves the timer pending.
-fn new_events(c: &mut Criterion) {
+fn begin_turn(c: &mut Criterion) {
     let start = Instant::now();
     let mut window = OneWindow::starting_at(start, Some(DELAY));
     let canceled = StartCause::WaitCancelled {
@@ -42,18 +42,18 @@ fn new_events(c: &mut Criterion) {
         start,
         requested_resume: start + DELAY,
     };
-    window.new_events(canceled);
+    window.begin_turn(canceled);
     assert_eq!(window.wakes(), 0);
-    window.new_events(reached);
+    window.begin_turn(reached);
     assert_eq!(window.wakes(), 1);
 
     c.bench_function("idle/wait_canceled", |b| {
-        b.iter(|| window.new_events(black_box(canceled)))
+        b.iter(|| window.begin_turn(black_box(canceled)))
     });
     c.bench_function("idle/resume_time_reached", |b| {
-        b.iter(|| window.new_events(black_box(reached)))
+        b.iter(|| window.begin_turn(black_box(reached)))
     });
 }
 
-criterion_group!(idle, wait, new_events);
+criterion_group!(idle, wait, begin_turn);
 criterion_main!(idle);
