@@ -752,26 +752,18 @@ mod tests {
         }
     }
 
-    /// Simulates a report pipe whose reader has gone away.
+    /// Returns the write end of a pipe after dropping its reader.
     #[cfg(target_os = "linux")]
-    struct Closed;
-
-    #[cfg(target_os = "linux")]
-    impl io::Write for Closed {
-        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
-            Err(io::ErrorKind::BrokenPipe.into())
-        }
-
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
+    fn closed_pipe() -> io::PipeWriter {
+        let (_, writer) = io::pipe().expect("report pipe");
+        writer
     }
 
     // A broken idle report must reach the thread that ends the child.
     #[cfg(target_os = "linux")]
     #[test]
     fn idle_reports_a_closed_pipe() {
-        let error = idle(Figures::default(), Duration::ZERO, &mut Closed).unwrap_err();
+        let error = idle(Figures::default(), Duration::ZERO, &mut closed_pipe()).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
     }
 
@@ -780,7 +772,7 @@ mod tests {
     #[test]
     fn idle_status_fails_on_a_closed_pipe() {
         assert_eq!(
-            idle_status(Figures::default(), Duration::ZERO, &mut Closed),
+            idle_status(Figures::default(), Duration::ZERO, &mut closed_pipe()),
             1
         );
         let mut report = Vec::new();
