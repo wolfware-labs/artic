@@ -321,12 +321,16 @@ mod tests {
             "view.xaml",
             r#"<A xmlns="https://artic.rs/ui" P="{Binding}"><A.Q><B/></A.Q></A>"#,
         );
-        let XamlNode::Object { mut members, .. } = artic_xaml::parse(&sources, file).unwrap().root
-        else {
-            panic!("expected an object");
-        };
-        let mut property = members.pop().unwrap();
-        property.value.extend(members.pop().unwrap().value);
+        let root = artic_xaml::parse(&sources, file).expect("a view").root;
+        let mut mixed = None;
+        if let XamlNode::Object { members, .. } = root {
+            let [provider, mut property]: [_; 2] = members
+                .try_into()
+                .expect("one attribute and one property element");
+            property.value.extend(provider.value);
+            mixed = Some(property);
+        }
+        let property = mixed.expect("an object at the root");
         let reader = Reader {
             registry: &Registry::from_link_time().unwrap(),
             namespaces: &NamespaceMap::new(),
