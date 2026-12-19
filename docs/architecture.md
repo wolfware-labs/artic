@@ -30,6 +30,14 @@ A crate's layer is its depth: one more than the deepest artic crate it depends o
 | 7 | `artic` | The facade that apps depend on |
 | outside | `artic-examples`, `artic-registry-fixture-a`, `artic-registry-fixture-b`, `artic-registry-linking`, `artic-xaml-compiler-fixture-app`, `artic-xaml-compiler-fixture-controls`, `artic-xaml-compiler-fixture-docking`, `artic-xaml-conformance`, `artic-xaml-hot-reload-caller`, `docs-check` | Test-only packages, `publish = false`: the examples, the fixtures and docs-check |
 
+## Launchers
+
+Only the crates listed here may depend on adapters within the layers. No crate in the layers may depend on a launcher, even for tests.
+
+| Launcher | Target |
+| --- | --- |
+| none | none |
+
 ## Dependency graph
 
 Arrows point from a crate to its dependency. A dotted arrow is optional (named by its feature) or planned.
@@ -141,7 +149,7 @@ The graph omits edges that a lower edge already implies (for example `artic-cont
 - An app links the runtime loader (`artic-view-loader`, and `artic-xaml-lang` for XAML) only when it enables the facade's `view-loader` feature, which `xaml-runtime` turns on and which `artic::xaml::Loader` builds on; `xaml-hot-reload`, which turns `xaml-runtime` on and adds the view file watcher (`notify`), is for development builds. Compiled views never touch the loader.
 - The facade's default features add no UI language, host or renderer. Each one comes with an opt-in feature named after it, such as `xaml`, so adding a language or a renderer never costs an app that doesn't use it. The facade depends on a crate only to re-export it or to use it in its own code, `artic::run`, which builds the `Runner` of `artic-platform` with the text engine of `artic-text`; an app never names either.
 - App-facing crates stay free of native-only dependencies, so the same app crate runs in a browser (D29, which keeps D24's rules). The `Wasm` CI job checks them; [web portability](design/web-portability.md) lists the crates it checks and the gaps left.
-- Backend adapters (`artic-winit`, `artic-vello`, the planned web adapters `artic-web` and `artic-vello-webgl`, and any third-party adapter) depend only on the public API of `artic-render` and `artic-platform`. Nothing in artic depends on an adapter: each target's launcher names its host and renderer ([backend design](design/backends.md)). `artic-render` and `artic-platform` have no backend dependencies (`wgpu`, `vello`, `winit` and the OS crates live in adapters). Examples that need both a host and a renderer live in `artic-examples`, so no adapter depends on another. The tables above list the crates in the workspace today; the web adapters join them when #461 and #462 add them.
+- Backend adapters (`artic-winit`, `artic-vello`, the planned web adapters `artic-web` and `artic-vello-webgl`, and any third-party adapter) depend only on the public API of `artic-render` and `artic-platform`. Each target's launcher names its host and renderer ([backend design](design/backends.md)). `artic-render` and `artic-platform` have no backend dependencies (`wgpu`, `vello`, `winit` and the OS crates live in adapters). Examples that need both a host and a renderer live in `artic-examples`, so no adapter depends on another. The tables above list the crates in the workspace today; the web adapters join them when #461 and #462 add them.
 
 ### Dev-dependencies against the layers
 
@@ -163,4 +171,4 @@ The first version of the spec drew `artic-core -> artic-layout -> artic-controls
 cargo test -p docs-check --test layers
 ```
 
-The test reads `cargo metadata` and the tables above, and fails on an edge one side has that the other lacks, a crate whose layer isn't its depth, a dev-dependency against the layers that the exceptions table doesn't list, a crate in the layers that depends on an adapter, and a facade dependency that adds a seam's crate by default; the facade's library denies rustc's `unused_crate_dependencies`, so a dependency it neither re-exports nor uses fails its build. It also checks the README's table of crates and layers. `cargo deny check bans` keeps `winit`, `vello` and `wgpu` in their adapters. A pull request that adds an edge updates this document in the same change.
+The test reads `cargo metadata` and the tables above, and fails on an edge one side has that the other lacks, a crate whose layer isn't its depth, a dev-dependency against the layers that the exceptions table doesn't list, a layered crate that depends on a launcher or reaches an adapter without a Launchers entry, and a facade dependency that adds a seam's crate by default; the facade's library denies rustc's `unused_crate_dependencies`, so a dependency it neither re-exports nor uses fails its build. It also checks the README's table of crates and layers. `cargo deny check bans` keeps `winit`, `vello` and `wgpu` in their adapters. A pull request that adds an edge updates this document in the same change.

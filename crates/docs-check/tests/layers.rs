@@ -1,7 +1,7 @@
 //! Checks the crate graph against `docs/architecture.md`: every edge Cargo has is in its tables and
 //! every edge there is in Cargo, each crate's layer is its depth, dev-dependencies break the layers
-//! only where the exceptions table says so, nothing in the layers reaches an adapter, and the
-//! facade adds no seam's crate by default.
+//! only where the exceptions table says so, only launchers in the layers reach adapters, no
+//! layered crate reaches a launcher, and the facade adds no seam's crate by default.
 
 mod common;
 
@@ -13,6 +13,7 @@ use std::process::Command;
 const ARCHITECTURE: &str = "docs/architecture.md";
 const SEAMS: &str = "| Seam | Interface | v1 |";
 const LAYERS: &str = "| Layer | Crates | Role |";
+const LAUNCHERS: &str = "| Launcher | Target |";
 const DEPENDENCIES: &str = "| Crate | Depends on | Dev-dependencies |";
 const EXCEPTIONS: &str = "| Crate | Dev-depends on | Why |";
 const README_LAYERS: &str = "| Layer | Crate | Responsibility |";
@@ -238,6 +239,7 @@ fn packages(json: &Value) -> BTreeMap<String, Package> {
 struct Architecture {
     seams: BTreeMap<String, Vec<String>>,
     layers: BTreeMap<String, Option<usize>>,
+    launchers: BTreeSet<String>,
     depends: BTreeMap<String, Vec<Edge>>,
     dev: BTreeMap<String, Vec<Edge>>,
     exceptions: Vec<(String, Vec<String>)>,
@@ -271,6 +273,10 @@ impl Architecture {
                 );
             }
         }
+        let launchers = table(document, ARCHITECTURE, LAUNCHERS)
+            .into_iter()
+            .flat_map(|row| names(&row[0]))
+            .collect();
         let mut depends = BTreeMap::new();
         let mut dev = BTreeMap::new();
         let mut rows = BTreeSet::new();
@@ -304,6 +310,7 @@ impl Architecture {
         Architecture {
             seams,
             layers,
+            launchers,
             depends,
             dev,
             exceptions,
@@ -336,6 +343,7 @@ impl Architecture {
                     .flatten()
                     .map(|edge| &edge.name),
             )
+            .chain(&self.launchers)
             .chain(self.exceptions.iter().flat_map(|(_, targets)| targets))
             .chain(
                 self.exceptions
@@ -579,12 +587,12 @@ mod rules {
         problems
     }
 
-    /// Only packages outside the layers depend on an adapter, of any kind.
+    /// Among layered crates, only launchers can depend on an adapter.
     pub fn nothing_depends_on_an_adapter(
         architecture: &Architecture,
         packages: &BTreeMap<String, Package>,
     ) -> Vec<String> {
-        let adapters: BTreeSet<&String> = ["Host", "Renderer"]
+        let adapters: BTreeSet<&str> = ["Host", "Renderer"]
             .iter()
             .flat_map(|seam| {
                 architecture
@@ -592,8 +600,37 @@ mod rules {
                     .get(*seam)
                     .unwrap_or_else(|| panic!("no {seam} row in Seams"))
             })
+            .map(String::as_str)
             .collect();
         assert!(!adapters.is_empty(), "the Seams table names no adapter");
+        forbidden_edges(
+            architecture,
+            packages,
+            |name, target| !architecture.launchers.contains(name) && adapters.contains(target),
+            "only launchers in the layers may depend on an adapter",
+        )
+    }
+
+    /// A launcher is an entry point for apps outside the layers.
+    pub fn nothing_depends_on_a_launcher(
+        architecture: &Architecture,
+        packages: &BTreeMap<String, Package>,
+    ) -> Vec<String> {
+        forbidden_edges(
+            architecture,
+            packages,
+            |_, target| architecture.launchers.contains(target),
+            "no crate in the layers may depend on a launcher",
+        )
+    }
+
+    /// Checks both normal and dev edges from layered crates.
+    fn forbidden_edges(
+        architecture: &Architecture,
+        packages: &BTreeMap<String, Package>,
+        forbidden: impl Fn(&str, &str) -> bool,
+        reason: &str,
+    ) -> Vec<String> {
         let mut problems = Vec::new();
         for (name, package) in packages {
             if architecture.layer(name).is_none() {
@@ -601,10 +638,8 @@ mod rules {
             }
             for (kind, targets) in &package.dependencies {
                 for target in targets.keys() {
-                    if adapters.contains(target) {
-                        problems.push(format!(
-                            "{name} -> {target} ({kind}): only packages outside the layers depend on an adapter"
-                        ));
+                    if forbidden(name, target) {
+                        problems.push(format!("{name} -> {target} ({kind}): {reason}"));
                     }
                 }
             }
@@ -748,6 +783,16 @@ fn nothing_depends_on_an_adapter() {
     ));
 }
 
+// The workspace follows rules::nothing_depends_on_a_launcher.
+#[test]
+fn nothing_depends_on_a_launcher() {
+    let (architecture, packages) = workspace();
+    assert_none(rules::nothing_depends_on_a_launcher(
+        &architecture,
+        &packages,
+    ));
+}
+
 // The facade follows rules::the_facade_adds_no_seam_by_default. That it uses every crate it depends
 // on, by re-exporting it or in its own code, is rustc's `unused_crate_dependencies`, which its
 // library denies.
@@ -808,9 +853,16 @@ Layers:
 | --- | --- | --- |
 | 0 | `core`, `ident` | Foundations |
 | 1 | `testing`, `lang`, `macros`, `winit`, `vello` | Test helpers, the UI language, macros and the adapters |
-| 2 | `view`, `style` | Views and styles |
+| 2 | `view`, `style`, `launch`, `other` | Views, styles and launchers |
 | 3 | `artic` | The facade |
 | outside | `examples`, `fixture` | Test-only packages |
+
+Launchers:
+
+| Launcher | Target |
+| --- | --- |
+| `launch` | Desktop |
+| `other` | Mobile |
 
 Dependencies:
 
@@ -823,6 +875,8 @@ Dependencies:
 | `macros` | `ident` | `lang` |
 | `winit` | `core` | none |
 | `vello` | `core` | none |
+| `launch` | `winit` | `vello` |
+| `other` | `vello` | none |
 | `view` | `core`, `lang`, `ident` (planned) | none |
 | `style` | `core`, `macros` (planned #2) | none |
 | `artic` | `view`, `style`, `lang` (feature `ui`, feature `full`) | `core` |
@@ -848,17 +902,20 @@ const FIXTURE_README: &str = "\
 | 1 | `vello` | The renderer adapter |
 | 2 | `view` | Views |
 | 2 | `style` | Styles |
+| 2 | `launch` | Desktop launcher |
+| 2 | `other` | Mobile launcher |
 | 3 | `artic` | The facade |
 ";
 
 /// Every rule [`Fixture::problems`] runs, by name.
-const RULES: [&str; 8] = [
+const RULES: [&str; 9] = [
     "validate",
     "every_member_has_a_layer",
     "the_table_lists_every_edge",
     "layers_are_depths",
     "dev_edges_follow_the_layers",
     "nothing_depends_on_an_adapter",
+    "nothing_depends_on_a_launcher",
     "the_facade_adds_no_seam_by_default",
     "readme_layers_match",
 ];
@@ -935,6 +992,13 @@ fn fixture_packages() -> BTreeMap<String, Package> {
         ),
         ("style".to_owned(), package().depends("normal", &["core"])),
         (
+            "launch".to_owned(),
+            package()
+                .depends("normal", &["winit"])
+                .depends("dev", &["vello"]),
+        ),
+        ("other".to_owned(), package().depends("normal", &["vello"])),
+        (
             "artic".to_owned(),
             package()
                 .depends("normal", &["view", "style"])
@@ -949,7 +1013,7 @@ fn fixture_packages() -> BTreeMap<String, Package> {
             "examples".to_owned(),
             package()
                 .unpublished()
-                .depends("normal", &["artic", "winit", "vello"])
+                .depends("normal", &["artic", "winit", "vello", "launch"])
                 .depends("dev", &["fixture"]),
         ),
         ("fixture".to_owned(), package().unpublished()),
@@ -1017,6 +1081,10 @@ impl Fixture {
             (
                 "nothing_depends_on_an_adapter",
                 rules::nothing_depends_on_an_adapter(architecture, packages),
+            ),
+            (
+                "nothing_depends_on_a_launcher",
+                rules::nothing_depends_on_a_launcher(architecture, packages),
             ),
             (
                 "the_facade_adds_no_seam_by_default",
@@ -1732,6 +1800,68 @@ fn an_any_crate_exception_skips_crates_its_target_reaches_indirectly() {
     );
 }
 
+// An unlisted launcher loses the adapter exception for both kinds of dependency.
+#[test]
+fn a_launcher_missing_from_the_table_is_reported() {
+    let problems = Fixture::new()
+        .architecture(|architecture| {
+            architecture.launchers.remove("launch");
+        })
+        .problems();
+
+    assert_eq!(
+        problems,
+        fired(&[(
+            "nothing_depends_on_an_adapter",
+            &[
+                "launch -> vello (dev): only launchers in the layers may depend on an adapter",
+                "launch -> winit (normal): only launchers in the layers may depend on an adapter"
+            ]
+        )])
+    );
+}
+
+// The launcher rule applies to normal and dev edges, even from another launcher.
+#[test]
+fn edges_to_a_launcher_are_reported() {
+    let problems = Fixture::new()
+        .package("view", |package| package.depends("normal", &["launch"]))
+        .package("other", |package| package.depends("dev", &["launch"]))
+        .problems();
+
+    assert_eq!(
+        problems,
+        fired(&[
+            (
+                "the_table_lists_every_edge",
+                &[
+                    "other -> launch (dev): in Cargo.toml, not in docs/architecture.md",
+                    "view -> launch (normal): in Cargo.toml, not in docs/architecture.md"
+                ]
+            ),
+            (
+                "nothing_depends_on_a_launcher",
+                &[
+                    "other -> launch (dev): no crate in the layers may depend on a launcher",
+                    "view -> launch (normal): no crate in the layers may depend on a launcher"
+                ]
+            ),
+        ])
+    );
+}
+
+// A launcher must be a workspace member in a layer.
+#[test]
+fn validate_reports_an_unknown_launcher() {
+    let problems = Fixture::new()
+        .architecture(|architecture| {
+            architecture.launchers.insert("ghost".to_owned());
+        })
+        .problems();
+
+    assert_eq!(problems, fired(&[("validate", &[GHOST])]));
+}
+
 // A layered crate's normal dependency on an adapter is reported.
 #[test]
 fn a_normal_edge_to_an_adapter_is_reported() {
@@ -1748,7 +1878,7 @@ fn a_normal_edge_to_an_adapter_is_reported() {
             ),
             (
                 "nothing_depends_on_an_adapter",
-                &["view -> winit (normal): only packages outside the layers depend on an adapter"]
+                &["view -> winit (normal): only launchers in the layers may depend on an adapter"]
             ),
         ])
     );
@@ -1770,7 +1900,7 @@ fn a_dev_edge_to_an_adapter_is_reported() {
             ),
             (
                 "nothing_depends_on_an_adapter",
-                &["view -> vello (dev): only packages outside the layers depend on an adapter"]
+                &["view -> vello (dev): only launchers in the layers may depend on an adapter"]
             ),
         ])
     );
@@ -1919,7 +2049,7 @@ fn parse_fails_on_a_bad_cell() {
     ));
 }
 
-// A document without one of the four tables fails.
+// A document without one of the five tables fails.
 #[test]
 #[should_panic(
     expected = "docs/architecture.md has no table headed | Crate | Dev-depends on | Why |"
