@@ -120,10 +120,13 @@ impl Path {
     /// Whether a fill covers the point, closing open figures and applying the path's fill rule.
     ///
     /// Curves are flattened to a tolerance of 1/64 of a logical pixel, up to 256 segments per
-    /// curve. Points on or near the outline can fall on either side.
+    /// curve. Points on or near the outline can fall on either side. A path with a nonfinite
+    /// vertex or control point covers nothing.
     #[must_use]
     pub fn contains(&self, point: Point) -> bool {
-        if !point_bounds(self.points()).contains(point) {
+        let mut finite = true;
+        let bounds = point_bounds(self.points().inspect(|point| finite &= point.is_finite()));
+        if !finite || !bounds.contains(point) {
             return false;
         }
         let mut winding = 0;
@@ -373,6 +376,53 @@ mod tests {
         assert!(!even_odd.contains(Point::new(5.0, 5.0)));
         assert!(non_zero.contains(Point::new(5.0, 5.0)));
         assert!(!non_zero.contains(Point::new(15.0, 5.0)));
+    }
+
+    // A nonfinite vertex invalidates the outline under either fill rule.
+    #[test]
+    fn path_contains_rejects_nonfinite_vertices() {
+        for rule in [FillRule::EvenOdd, FillRule::NonZero] {
+            let left = Path::builder(Point::ZERO)
+                .line_to(Point::new(f32::NAN, 10.0))
+                .line_to(Point::new(10.0, 10.0))
+                .line_to(Point::new(10.0, 0.0))
+                .close()
+                .fill_rule(rule)
+                .build();
+            let right = Path::builder(Point::ZERO)
+                .line_to(Point::new(10.0, 0.0))
+                .line_to(Point::new(f32::NAN, 10.0))
+                .line_to(Point::new(0.0, 10.0))
+                .close()
+                .fill_rule(rule)
+                .build();
+
+            assert!(!left.contains(Point::new(5.0, 5.0)), "left edge, {rule:?}");
+            assert!(
+                !right.contains(Point::new(5.0, 5.0)),
+                "right edge, {rule:?}"
+            );
+        }
+    }
+
+    // An invalid start or control invalidates even a separate, finite figure.
+    #[test]
+    fn path_contains_rejects_nonfinite_starts_and_controls() {
+        let bad = Point::new(0.0, f32::INFINITY);
+        for prefix in [
+            Path::builder(bad),
+            Path::builder(Point::ZERO).quad_to(bad, Point::ZERO),
+            Path::builder(Point::ZERO).cubic_to(Point::ZERO, bad, Point::ZERO),
+        ] {
+            let path = prefix
+                .move_to(Point::ZERO)
+                .line_to(Point::new(10.0, 0.0))
+                .line_to(Point::new(10.0, 10.0))
+                .close()
+                .build();
+
+            assert!(!path.contains(Point::new(7.0, 3.0)));
+        }
     }
 
     // A new figure and the end of the path each close the previous triangle.
