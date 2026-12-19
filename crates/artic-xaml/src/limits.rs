@@ -1,3 +1,5 @@
+use artic_diagnostics::{Diagnostic, Span};
+
 /// Seven limits for reading a XAML file. The defaults allow 1 MiB of text, 4,096 elements,
 /// 64 levels of nesting, 256 attributes per element, 32 nested markup extensions, 256 bytes
 /// per decoded namespace and 100 errors.
@@ -137,4 +139,15 @@ impl Limits {
         self.max_errors = max;
         self
     }
+}
+
+/// Reports that a file exceeds the size limit, even when its full length is unknown.
+#[must_use]
+pub fn size_error(limits: &Limits, span: Span) -> Diagnostic {
+    let max = limits.max_size();
+    Diagnostic::error(
+        span,
+        format!("the file is more than the limit of {max} bytes"),
+    )
+    .with_help("a caller that trusts the file raises `Limits::max_size`")
 }

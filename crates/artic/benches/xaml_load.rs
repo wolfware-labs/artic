@@ -295,10 +295,7 @@ fn refusal_cases(group: &mut BenchmarkGroup<'_, WallTime>) {
     let defaults = Limits::default();
     let plain = r#"<Border xmlns="https://artic.rs/ui"/>"#;
     let size_limit = plain.len() - 1;
-    let size_error = format!(
-        "the file is {} bytes, more than the limit of {size_limit}",
-        plain.len()
-    );
+    let size_error = format!("the file is more than the limit of {size_limit} bytes");
     let space_error = "`xml:space` must be `default` or `preserve`";
     let max = defaults.max_elements();
     let over = siblings(max + 1, FLAT);
