@@ -356,15 +356,21 @@ mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
 
-    // Two figures wound alike cancel only under the even-odd rule.
-    #[test]
-    fn path_contains_follows_the_fill_rule() {
-        let squares = Path::builder(Point::ZERO)
+    /// Draws the outer square and starts the inner one.
+    #[must_use]
+    fn nested_squares() -> PathBuilder {
+        Path::builder(Point::ZERO)
             .line_to(Point::new(10.0, 0.0))
             .line_to(Point::new(10.0, 10.0))
             .line_to(Point::new(0.0, 10.0))
             .close()
             .move_to(Point::new(2.0, 2.0))
+    }
+
+    // Two figures wound alike cancel only under the even-odd rule.
+    #[test]
+    fn path_contains_follows_the_fill_rule() {
+        let squares = nested_squares()
             .line_to(Point::new(8.0, 2.0))
             .line_to(Point::new(8.0, 8.0))
             .line_to(Point::new(2.0, 8.0))
@@ -376,6 +382,34 @@ mod tests {
         assert!(!even_odd.contains(Point::new(5.0, 5.0)));
         assert!(non_zero.contains(Point::new(5.0, 5.0)));
         assert!(!non_zero.contains(Point::new(15.0, 5.0)));
+    }
+
+    // Opposite windings cancel in the hole and leave the band filled.
+    #[test]
+    fn path_contains_nonzero_respects_direction() {
+        let ring = nested_squares()
+            .line_to(Point::new(2.0, 8.0))
+            .line_to(Point::new(8.0, 8.0))
+            .line_to(Point::new(8.0, 2.0))
+            .close()
+            .fill_rule(FillRule::NonZero)
+            .build();
+
+        assert!(!ring.contains(Point::new(5.0, 5.0)));
+        assert!(ring.contains(Point::new(1.0, 5.0)));
+    }
+
+    // The implicit closing edge completes the winding and cancels the left crossing.
+    #[test]
+    fn path_contains_nonzero_closes_the_last_figure() {
+        let triangle = Path::builder(Point::new(5.0, 0.0))
+            .line_to(Point::new(0.0, 10.0))
+            .line_to(Point::new(10.0, 10.0))
+            .fill_rule(FillRule::NonZero)
+            .build();
+
+        assert!(triangle.contains(Point::new(5.0, 5.0)));
+        assert!(!triangle.contains(Point::new(1.0, 5.0)));
     }
 
     // A nonfinite vertex invalidates the outline under either fill rule.
