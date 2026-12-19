@@ -25,11 +25,13 @@ impl Selection {
     }
 
     /// The end that stays put when extending a selection.
+    #[must_use]
     pub fn anchor(self) -> usize {
         self.anchor
     }
 
     /// The end that follows the caret.
+    #[must_use]
     pub fn active(self) -> Caret {
         self.active
     }
@@ -46,6 +48,7 @@ pub struct TextEditor {
 
 impl TextEditor {
     /// Creates an editor with the caret at the start of `text`.
+    #[must_use]
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             text: Signal::new_unowned(text.into()),
@@ -61,11 +64,13 @@ impl TextEditor {
     }
 
     /// Copies the text, subscribing the running observer to changes.
+    #[must_use]
     pub fn text(&self) -> String {
         self.text.get()
     }
 
     /// Returns the selection without subscribing to changes.
+    #[must_use]
     pub fn selection(&self) -> Selection {
         self.selection
     }

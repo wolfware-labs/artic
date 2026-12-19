@@ -70,6 +70,7 @@ pub struct FixedWidth {
 
 impl FixedWidth {
     /// Lays out the text at one unit per grapheme and keeps the resulting caret positions.
+    #[must_use]
     pub fn layout(self, text: &str) -> impl VisualLines + use<> {
         let mut rows = Vec::new();
         let mut row = vec![0];
