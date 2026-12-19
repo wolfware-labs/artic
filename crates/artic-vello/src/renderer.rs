@@ -147,17 +147,11 @@ impl Renderer {
         self.timer.is_some()
     }
 
-    /// The latest completed GPU draw time, or `None` until a measurement is available.
-    /// Polls without waiting. A frame without a free query pair keeps the previous reading.
-    #[must_use]
-    pub fn gpu_time(&mut self) -> Option<Duration> {
-        self.timer.as_mut()?.poll(&self.device)
-    }
-
     /// Takes the newest completed GPU draw time since the last call, without waiting.
     ///
     /// Returns `None` if no new measurement is available. If several draws finish together,
-    /// only the newest measurement is returned. [`Self::gpu_time`] keeps its latest reading.
+    /// only the newest measurement is returned. A draw with all query pairs busy leaves
+    /// any unread measurement available.
     #[must_use]
     pub fn take_gpu_time(&mut self) -> Option<Duration> {
         self.timer.as_mut()?.take(&self.device)

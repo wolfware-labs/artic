@@ -21,7 +21,6 @@ struct Ring {
     slots: [State; SLOTS],
     next: usize,
     oldest: usize,
-    latest: Option<Duration>,
     unread: Option<Duration>,
 }
 
@@ -43,19 +42,17 @@ impl Ring {
     }
 
     /// Frees completed slots and keeps the last valid measurement.
-    fn read(&mut self) -> Option<Duration> {
+    fn read(&mut self) {
         while let State::Ready(span) = self.slots[self.oldest] {
             if span.is_some() {
-                self.latest = span;
                 self.unread = span;
             }
             self.slots[self.oldest] = State::Free;
             self.oldest = (self.oldest + 1) % SLOTS;
         }
-        self.latest
     }
 
-    /// Takes the newest measurement once, leaving the last reading available.
+    /// Takes the newest unread measurement once.
     fn take(&mut self) -> Option<Duration> {
         self.unread.take()
     }
@@ -156,7 +153,7 @@ impl GpuTimer {
     }
 
     /// Processes available callbacks without waiting for the GPU.
-    pub(crate) fn poll(&mut self, device: &Device) -> Option<Duration> {
+    fn poll(&mut self, device: &Device) {
         let _ = device.poll(wgpu::PollType::Poll);
         let receiver = self
             .receiver
@@ -173,7 +170,7 @@ impl GpuTimer {
             };
             self.ring.ready(index, span);
         }
-        self.ring.read()
+        self.ring.read();
     }
 
     /// Polls for completed draws and takes the newest unread measurement.
@@ -220,10 +217,11 @@ mod tests {
         let third = ring.claim().unwrap();
         assert_eq!(ring.claim(), None);
         ring.ready(second, Some(Duration::from_nanos(2)));
-        assert_eq!(ring.read(), None);
+        ring.read();
+        assert_eq!(ring.take(), None);
         assert_eq!(ring.claim(), None);
         ring.ready(first, Some(Duration::from_nanos(1)));
-        assert_eq!(ring.read(), Some(Duration::from_nanos(2)));
+        ring.read();
         assert_eq!(ring.take(), Some(Duration::from_nanos(2)));
         assert_eq!(ring.take(), None);
         assert_eq!(ring.claim(), Some(first));
@@ -231,12 +229,12 @@ mod tests {
         assert_eq!(ring.claim(), None);
         assert_eq!(ring.take(), None);
         ring.ready(third, None);
-        assert_eq!(ring.read(), Some(Duration::from_nanos(2)));
+        ring.read();
         assert_eq!(ring.take(), None);
         assert_eq!(ring.claim(), Some(third));
     }
 
-    // Equal intervals from separate draws each count once, even after reading the latest value.
+    // Equal intervals from separate draws each count once, even across repeated reads.
     #[test]
     fn equal_intervals_are_separate_measurements() {
         let mut ring = Ring::default();
@@ -244,10 +242,10 @@ mod tests {
         for _ in 0..2 {
             let slot = ring.claim().unwrap();
             ring.ready(slot, span);
-            assert_eq!(ring.read(), span);
+            ring.read();
             assert_eq!(ring.take(), span);
+            ring.read();
             assert_eq!(ring.take(), None);
-            assert_eq!(ring.read(), span);
         }
     }
 

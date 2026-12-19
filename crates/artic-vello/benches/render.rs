@@ -113,9 +113,10 @@ fn render_to_pixels(c: &mut Criterion) {
         if let Some(renderer) = &mut timed {
             draw(renderer, &uniform, size, &mut data);
             check_frame(&data, size, false);
-            let elapsed = renderer.take_gpu_time();
-            assert!(elapsed.is_some());
-            assert_eq!(renderer.gpu_time(), elapsed);
+            assert!(
+                renderer.take_gpu_time().is_some(),
+                "a timed draw must supply a GPU interval"
+            );
             group.bench_function(BenchmarkId::new("gpu_timed", &dimensions), |b| {
                 b.iter(|| {
                     draw(renderer, &uniform, black_box(size), black_box(&mut data));

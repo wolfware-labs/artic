@@ -22,7 +22,6 @@ fn settings_toggle_gpu_timing() {
 fn timing_is_opt_in() {
     common::with_renderer(|renderer| {
         assert!(!renderer.gpu_timing());
-        assert_eq!(renderer.gpu_time(), None);
         assert_eq!(renderer.take_gpu_time(), None);
     });
 }
@@ -35,29 +34,25 @@ fn timed_pixels_report_the_gpu_work() {
         Ok(renderer) => renderer,
         Err(reason) => return require::no_gpu(reason),
     };
-    assert_eq!(renderer.gpu_time(), None);
+    assert_eq!(renderer.take_gpu_time(), None);
     let scene = scenes::box_shadow();
+    let enabled = renderer.gpu_timing();
     for _ in 0..2 {
         golden::render(&mut renderer, &scene, scenes::SIZE, 1.0).expect("renders");
         assert_eq!(renderer.waited(), Duration::ZERO);
+        let time = renderer.take_gpu_time();
+        if !cfg!(target_os = "macos") {
+            assert_eq!(time.is_some(), enabled);
+        }
+        assert_eq!(renderer.take_gpu_time(), None);
+        if let Some(span) = time {
+            assert!(span > Duration::ZERO);
+        }
+        writeln!(std::io::stderr(), "gpu_timing={enabled} draw_time={time:?}")
+            .expect("report GPU time");
     }
-    let enabled = renderer.gpu_timing();
-    let time = renderer.gpu_time();
-    assert_eq!(renderer.take_gpu_time(), time);
-    assert_eq!(renderer.take_gpu_time(), None);
-    assert_eq!(renderer.gpu_time(), time);
     let memory = renderer.gpu_memory();
-    writeln!(
-        std::io::stderr(),
-        "gpu_timing={enabled} gpu_time={time:?} gpu_memory={memory:?}"
-    )
-    .expect("report GPU readings");
-    if !cfg!(target_os = "macos") {
-        assert_eq!(time.is_some(), enabled);
-    }
-    if let Some(span) = time {
-        assert!(span > Duration::ZERO);
-    }
+    writeln!(std::io::stderr(), "gpu_memory={memory:?}").expect("report GPU memory");
     let vulkan = Backends::from_env().map_or(cfg!(target_os = "linux"), |b| b == Backends::VULKAN);
     if vulkan {
         assert!(memory.is_some_and(|bytes| bytes > 0));
