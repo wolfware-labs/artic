@@ -665,6 +665,19 @@ mod tests {
         assert!(!rounded.contains(Point::new(20.0, 10.0)));
     }
 
+    // Both lower arcs include their inner points, and either corner can stay square.
+    #[test]
+    fn rounded_rect_tests_each_bottom_corner() {
+        let rect = Rect::new(0.0, 0.0, 20.0, 20.0);
+        let rounded = RoundedRect::new(rect, CornerRadius::uniform(10.0));
+        let left = RoundedRect::new(rect, CornerRadius::new(0.0, 0.0, 0.0, 10.0));
+
+        assert!(rounded.contains(Point::new(3.0, 14.0)));
+        assert!(rounded.contains(Point::new(17.0, 14.0)));
+        assert!(!left.contains(Point::new(1.0, 19.0)));
+        assert!(left.contains(Point::new(19.0, 19.0)));
+    }
+
     // Large radii shrink together to fit the sides before testing a corner.
     #[test]
     fn rounded_rect_contains_with_fitted_radii() {
