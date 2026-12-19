@@ -20,6 +20,8 @@ exclude_globs = [
     "crates/artic-winit/src/host.rs",
     # Test doubles for the driver and the input benches; the driver's tests exercise them.
     "crates/artic-winit/src/testing.rs",
+    # Starting the desktop host and renderer needs a display. The examples do this in CI.
+    "crates/artic-launch/src/desktop.rs",
 ]
 
 exclude_re = [

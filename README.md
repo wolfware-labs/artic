@@ -91,6 +91,7 @@ The workspace is layered. A crate depends only on crates in lower layers, so the
 | 6 | `artic-test` | Golden images, headless layout and test helpers |
 | 6 | `artic-winit` | Default host adapter: desktop windows and the event loop through `winit` |
 | 7 | `artic` | Facade crate that apps depend on |
+| 8 | `artic-launch` | Desktop launcher for Windows, macOS and Linux |
 
 ```mermaid
 flowchart BT
@@ -102,7 +103,8 @@ flowchart BT
   L5["Layer 5: artic-controls, artic-platform, artic-cli"]
   L6["Layer 6: artic-theme, artic-test, artic-winit"]
   L7["Layer 7: artic"]
-  L0 --> L1 --> L2 --> L3 --> L4 --> L5 --> L6 --> L7
+  L8["Layer 8: artic-launch"]
+  L0 --> L1 --> L2 --> L3 --> L4 --> L5 --> L6 --> L7 --> L8
 ```
 
 [docs/architecture.md](docs/architecture.md) has the exact dependency edges and the rules behind them.

@@ -339,6 +339,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "artic-launch"
+version = "0.1.0"
+dependencies = [
+ "artic",
+ "artic-vello",
+ "artic-winit",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "artic-layout"
 version = "0.1.0"
 dependencies = [

@@ -28,6 +28,7 @@ A crate's layer is its depth: one more than the deepest artic crate it depends o
 | 5 | `artic-controls`, `artic-platform`, `artic-cli` | Controls, the `Host` seam and frame pipeline, and the CLI |
 | 6 | `artic-theme`, `artic-test`, `artic-winit` | The default theme, test utilities, and the default host adapter |
 | 7 | `artic` | The facade that apps depend on |
+| 8 | `artic-launch` | The desktop launcher |
 | outside | `artic-examples`, `artic-registry-fixture-a`, `artic-registry-fixture-b`, `artic-registry-linking`, `artic-xaml-compiler-fixture-app`, `artic-xaml-compiler-fixture-controls`, `artic-xaml-compiler-fixture-docking`, `artic-xaml-conformance`, `artic-xaml-hot-reload-caller`, `docs-check` | Test-only packages, `publish = false`: the examples, the fixtures and docs-check |
 
 ## Launchers
@@ -36,7 +37,7 @@ Only the crates listed here may depend on adapters within the layers. No crate i
 
 | Launcher | Target |
 | --- | --- |
-| none | none |
+| `artic-launch` | Windows, macOS and Linux |
 
 ## Dependency graph
 
@@ -44,6 +45,10 @@ Arrows point from a crate to its dependency. A dotted arrow is optional (named b
 
 ```mermaid
 flowchart TD
+  launch[artic-launch] --> artic
+  launch --> winit
+  launch --> vello
+
   artic -. planned .-> theme[artic-theme]
   artic --> controls[artic-controls]
   artic --> platform[artic-platform]
@@ -125,6 +130,7 @@ The graph omits edges that a lower edge already implies (for example `artic-cont
 | `artic-test` | `artic-core`, `artic-layout`, `artic-render`, `artic-text`, `artic-test-fonts`, `artic-element`, `artic-platform`, `artic-registry`, `artic-style` (planned) | `artic-render` |
 | `artic-winit` | `artic-render`, `artic-platform` | `artic-core` |
 | `artic-vello` | `artic-layout`, `artic-render` | `artic-controls`, `artic-core`, `artic-element`, `artic-test`, `artic-test-fonts`, `artic-text` |
+| `artic-launch` | `artic`, `artic-winit`, `artic-vello` | none |
 | `artic` | `artic-core`, `artic-element`, `artic-layout`, `artic-render`, `artic-controls`, `artic-macros`, `artic-registry`, `artic-platform`, `artic-text`, `artic-style` (planned #106), `artic-theme` (planned #106), `artic-xaml` (feature `xaml`), `artic-view-compiler` (feature `view-compiler`), `artic-diagnostics` (feature `view-compiler`, feature `view-loader`), `artic-xaml-lang` (feature `xaml-compiler`, feature `xaml-runtime`), `artic-view-loader` (feature `view-loader`) | `artic-test` |
 
 ## Rules
