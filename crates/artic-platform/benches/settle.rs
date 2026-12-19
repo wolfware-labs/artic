@@ -16,6 +16,11 @@
 //
 // The bench checks once, before it's timed, that a settle runs the hook once and asks for no frame,
 // and that each frame runs the hook once and renders only when it redraws.
+//
+// Before timing, `idle` checks that the runner returns the pending timer's deadline.
+// `idle_background` checks that two jobs take two turns. The first requests another turn
+// immediately and the second leaves no deadline. `started` checks that the runner starts
+// without exiting and that a new timer uses the host's clock.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -199,7 +204,10 @@ fn started(c: &mut Criterion) {
     };
     let start = |(mut runner, mut cx, waker): (Runner<Counter>, Context, Waker)| {
         runner.started(&mut cx, waker);
-        assert!(!cx.exited);
+        assert!(
+            !cx.exited,
+            "starting a runner with one window keeps the loop open"
+        );
     };
     start(setup());
     let timer = Dispatcher::spawn(Dispatcher::timer(DELAY));

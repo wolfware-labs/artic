@@ -16,6 +16,18 @@
 // before it's timed, that the drop releases them. `set_wake_refused` times what a second app pays
 // while another runner holds the hook: the refusal, which drops the hook it was given. It checks
 // once, before it's timed, that the call is refused and the live hook stays.
+//
+// Before timing, `priorities` checks that a batch drains in priority order and preserves the
+// posting order within each queue. `run_idle` checks that the whole background batch runs, with
+// one idle call per job.
+//
+// `spawn` detaches a batch of tasks and checks that all run and release their captures. `task_drop`
+// drops the handles before polling and checks that none run and all captures are released.
+// `wake` checks the count of self-wakes and `task_await` checks the sum of the child results.
+// `wake_from_thread` checks that every task finishes and the worker wakes the hook once per task.
+//
+// `timer` checks that one clock advance wakes the entire batch. `timer_drop` checks the registered
+// deadline before cancellation and that no deadline remains afterward.
 
 use artic_core::dispatcher::{Dispatcher, Priority, Task};
 use artic_core::testing::{ManualClock, counting_wake_hook};
