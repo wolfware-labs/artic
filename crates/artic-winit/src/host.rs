@@ -115,9 +115,7 @@ fn drive<A: AppHandler>(
 
 impl<A: AppHandler> ApplicationHandler for Driver<A, HostWindow> {
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
-        if matches!(cause, StartCause::ResumeTimeReached { .. }) {
-            self.wake(event_loop);
-        }
+        self.begin_turn(event_loop, cause);
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {

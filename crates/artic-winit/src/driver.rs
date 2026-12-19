@@ -15,7 +15,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::dpi::PhysicalSize as WinitSize;
-use winit::event::WindowEvent;
+use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::ControlFlow;
 
 /// The event loop, as the driver uses it.
@@ -90,7 +90,7 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
     }
 
     /// A driver whose clock counts from `start`.
-    fn starting_at(app: A, waker: Waker, start: Instant) -> Self {
+    pub(crate) fn starting_at(app: A, waker: Waker, start: Instant) -> Self {
         Driver {
             app,
             surfaces: Surfaces::default(),
@@ -315,6 +315,13 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
     /// Chooses the next wait on the same time scale as the host clock.
     pub(crate) fn wait<L: Loop<Window = W>>(&mut self, event_loop: &L) -> ControlFlow {
         control_flow(self.start, self.idle(event_loop))
+    }
+
+    /// Wakes the app when the loop resumes because a timer expired.
+    pub(crate) fn begin_turn<L: Loop<Window = W>>(&mut self, event_loop: &L, cause: StartCause) {
+        if matches!(cause, StartCause::ResumeTimeReached { .. }) {
+            self.wake(event_loop);
+        }
     }
 
     /// Reports each window a screen reader started reading, then counts it active,

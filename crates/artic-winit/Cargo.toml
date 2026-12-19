@@ -32,6 +32,10 @@ criterion.workspace = true
 pretty_assertions.workspace = true
 
 [[bench]]
+name = "idle"
+harness = false
+
+[[bench]]
 name = "input"
 harness = false
 
