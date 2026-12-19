@@ -57,7 +57,7 @@ fn fill<T: UiType>(
     add_children(tree, owner, children)
 }
 
-// The existing values may be copied once. No staged item needs a clone.
+// Each existing value is copied once. No staged item needs a clone.
 #[test]
 fn shared_slice_appends_a_thousand_staged_items_in_order() {
     let mut tree = UiTree::new();
@@ -69,7 +69,7 @@ fn shared_slice_appends_a_thousand_staged_items_in_order() {
 
     fill::<Shared>(&mut tree, owner, &children).unwrap();
 
-    assert!(CLONES.get() <= 2);
+    assert_eq!(CLONES.get(), 2);
     assert_eq!(tree.len(), 1);
     let items = &tree.get_as::<Shared>(owner).unwrap().items;
     assert!(items.iter().map(|item| item.number).eq(0..1002));
