@@ -1,4 +1,5 @@
-<!-- A dock whose children carry its attached Slot, in both forms, under an inherited font size. -->
+<!-- A dock with a palette of brushes. Its children inherit the font size and use both forms
+     of the attached Slot property. -->
 <Dock xmlns="https://fixture.example/docking" xmlns:ui="https://artic.rs/ui" xmlns:x="https://artic.rs/markup"
       ui:TextElement.FontSize="16">
   <Dock.Palette>
@@ -8,6 +9,10 @@
       </Palette.Accent>
       <ui:SolidColorBrush Color="#0000FF"/>
       <ui:RadialGradientBrush Opacity="0.5"/>
+      <ui:LinearGradientBrush>
+        <ui:GradientStop Offset="0.25" Color="#FF0000"/>
+        <ui:GradientStop Offset="0.75" Color="#0000FF"/>
+      </ui:LinearGradientBrush>
     </Palette>
   </Dock.Palette>
   <ui:TextBlock x:Name="top" Dock.Slot="1" Text="Top"/>

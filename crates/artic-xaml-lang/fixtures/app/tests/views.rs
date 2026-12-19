@@ -463,7 +463,7 @@ fn attached_properties_are_set_on_their_nodes() {
 // The compiler writes optional fields and converts each brush to the collection's item type.
 #[test]
 fn palette_fields_and_brush_items_are_concrete() {
-    use artic::render::{Brush, Color};
+    use artic::render::{Brush, Color, GradientStop};
 
     let mut tree = UiTree::new();
     let view = docking::build(&mut tree);
@@ -472,9 +472,16 @@ fn palette_fields_and_brush_items_are_concrete() {
     assert_eq!(palette.weight, Some(0.75));
     assert_eq!(palette.tint, None);
     assert_eq!(palette.accent, Some(Brush::from(Color::rgb(255, 0, 0))));
-    let [solid, radial] = &palette.items[..] else {
-        panic!("two brushes")
+    let [solid, radial, Brush::Linear(linear)] = &palette.items[..] else {
+        panic!("three brushes ending in a linear gradient")
     };
     assert_eq!(*solid, Brush::from(Color::rgb(0, 0, 255)));
     assert!(matches!(radial, Brush::Radial(brush) if brush.opacity == 0.5));
+    assert_eq!(
+        &*linear.stops,
+        &[
+            GradientStop::new(0.25, Color::rgb(255, 0, 0)),
+            GradientStop::new(0.75, Color::rgb(0, 0, 255)),
+        ]
+    );
 }

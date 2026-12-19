@@ -1,4 +1,5 @@
-//! A test-only owner for checking attached properties on children of an app-defined type.
+//! A test-only owner for checking attached properties on children of an app-defined type, with a
+//! `Palette` of brushes and an attached `Slot` property that only its children may carry.
 
 use artic_core::property::Property;
 use artic_element::Children;
