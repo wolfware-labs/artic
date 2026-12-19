@@ -14,6 +14,12 @@ static DOT: TypeInfo = info("Dot", "test_ui::Dot")
     .with_kind(TypeKind::Value)
     .with_properties(&[PropertyInfo::new("Size", "size", "f32")]);
 static POINTS: TypeInfo = points(|| Some(DOTS));
+/// A node with the same collection of dots as Points.
+static PLOT: TypeInfo = info("Plot", "test_ui::Plot").with_content(POINTS.content.unwrap());
+/// A collection of dots that markup cannot create.
+static PRESET: TypeInfo = TypeInfo::node("Preset", "test_ui::Preset", no_object)
+    .with_kind(TypeKind::Value)
+    .with_content(POINTS.content.unwrap());
 
 /// A collection with the given restriction on its items.
 const fn points(takes: fn() -> Option<&'static [&'static TypeInfo]>) -> TypeInfo {
@@ -33,10 +39,14 @@ const fn points(takes: fn() -> Option<&'static [&'static TypeInfo]>) -> TypeInfo
 static DOTS: &[&TypeInfo] = &[&DOT];
 static SERIES: &[&TypeInfo] = &[&POINTS];
 static SHAPES: &[&TypeInfo] = &[&DOT, &POINTS];
+static PLOTS: &[&TypeInfo] = &[&PLOT];
+static PRESETS: &[&TypeInfo] = &[&PRESET];
 static GRAPH: TypeInfo = info("Graph", "test_ui::Graph").with_properties(&[
     PropertyInfo::new("Origin", "origin", "Dot").with_objects(|| DOTS),
     PropertyInfo::new("Series", "series", "Points").with_objects(|| SERIES),
     PropertyInfo::new("Shape", "shape", "Shape").with_objects(|| SHAPES),
+    PropertyInfo::new("Nodes", "nodes", "Plot").with_objects(|| PLOTS),
+    PropertyInfo::new("Fixed", "fixed", "Preset").with_objects(|| PRESETS),
     PropertyInfo::new("Title", "title", "String"),
 ]);
 
@@ -91,6 +101,43 @@ fn implicit_collection_keeps_items_in_order() {
             assert_eq!(item.ty.span.start, 21 + index * 10);
         }
     }
+}
+
+// A node collection cannot wrap values in an object property.
+#[test]
+fn implicit_collection_requires_a_value_type() {
+    let (view, diagnostics) = graph("Nodes", vec![dot(20), dot(30)]);
+    assert_eq!(
+        reported(&diagnostics),
+        [at("`Nodes` takes `Plot`, not `Dot`", 20)]
+    );
+    assert_eq!(view.elements.len(), 1);
+}
+
+// A wrapper needs a constructor even when its items have one.
+#[test]
+fn implicit_collection_requires_a_constructor() {
+    let (view, diagnostics) = graph("Fixed", vec![dot(20), dot(30)]);
+    assert_eq!(
+        reported(&diagnostics),
+        [at("`Fixed` takes `Preset`, not `Dot`", 20)]
+    );
+    assert_eq!(view.elements.len(), 1);
+}
+
+// A value at the root cannot declare a code type for the view.
+#[test]
+fn value_root_has_no_code_type() {
+    let root = element(file(), &DOT, 0, vec![code_type(file(), "app::Dot", 5)]);
+    let (view, diagnostics) = check(&Document { root });
+    assert_eq!(
+        reported(&diagnostics),
+        [
+            at("`Dot` is a value, not an element of the tree", 0),
+            at("`Dot` is a value: it has no code type", 5),
+        ]
+    );
+    assert!(view.code_type.is_none());
 }
 
 // An explicit collection receives its own items once.
