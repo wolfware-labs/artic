@@ -59,6 +59,7 @@ pub(crate) trait Updates {
 
 /// A window's accessibility: its adapter, whether a screen reader reads it, and the root of the
 /// last whole tree it handed over.
+#[derive(Debug)]
 pub(crate) struct Access<A> {
     pub(crate) adapter: RefCell<A>,
     activation: Arc<Activation>,
@@ -147,42 +148,11 @@ impl ActionHandler for NoActions {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
+    use crate::testing::{FakeAdapter, incremental, whole};
     use accesskit::TreeId;
     use std::sync::atomic::AtomicUsize;
-
-    /// An adapter that applies updates while `connected`, keeping them.
-    #[derive(Default)]
-    pub(crate) struct FakeAdapter {
-        connected: bool,
-        pub(crate) applied: Vec<TreeUpdate>,
-    }
-
-    impl FakeAdapter {
-        pub(crate) fn connected() -> Self {
-            Self {
-                connected: true,
-                ..Self::default()
-            }
-        }
-    }
-
-    impl Updates for FakeAdapter {
-        fn update_if_active(&mut self, updater: impl FnOnce() -> TreeUpdate) {
-            if self.connected {
-                self.applied.push(updater());
-            }
-        }
-    }
-
-    /// A whole tree rooted at node 1.
-    pub(crate) fn whole() -> TreeUpdate {
-        TreeUpdate {
-            tree: Some(TreeInfo::new(NodeId(1))),
-            ..incremental()
-        }
-    }
 
     // A window keeps the root of the whole trees it hands over, and when its reader restarted
     // before an incremental update reaches the adapter, it hands over that root alone instead.
@@ -229,16 +199,6 @@ pub(crate) mod tests {
             target_node: NodeId(1),
             data: None,
         });
-    }
-
-    /// An incremental update of node 7, with the root, 1, focused.
-    fn incremental() -> TreeUpdate {
-        TreeUpdate {
-            nodes: vec![(NodeId(7), Node::new(Role::Label))],
-            tree: None,
-            tree_id: TreeId::ROOT,
-            focus: NodeId(1),
-        }
     }
 
     // An update for a window still read goes as it is.

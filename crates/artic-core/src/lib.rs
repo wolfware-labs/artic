@@ -7,7 +7,7 @@
 //!   a visual tree, with per-node dirty flags.
 //! - [`Object`]: the trait every node type implements.
 //! - [`event`]: [`Event`](event::Event), the field type that declares a node's events.
-//! - [`input`]: [`InputEvent`](input::InputEvent), the input an element receives.
+//! - [`input`] holds raw host input and the [`InputEvent`](input::InputEvent) an element receives.
 //! - [`dispatcher`]: [`Dispatcher`](dispatcher::Dispatcher), the UI thread's task queue, which
 //!   flushes effects after each task.
 //! - [`time`]: [`Clock`](time::Clock), a monotonic time source the host supplies.
@@ -22,6 +22,7 @@
 //! `wake_turn`, which makes the tests of a process that install the dispatcher's wake hook take
 //! turns, `counting_wake_hook`, a hook that counts its calls, `frozen`, a clock that always reads
 //! zero, and `scripted`, a clock that reads a sequence of times supplied by a test.
+//! `testing::NAMED_KEYS` and `testing::CODES` list key names and physical codes for tests.
 
 pub(crate) mod arena;
 mod defer;

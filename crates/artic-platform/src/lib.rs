@@ -28,6 +28,11 @@ mod waker;
 mod window;
 
 pub use accessibility::AccessTree;
+pub use artic_core::input::{
+    Code, Key, KeyState, KeyValue, Modifiers, NamedKey, PhysicalPoint, Pointer, PointerButton,
+    PointerButtons, PointerId, PointerKind, PointerPhase, PointerWheel, TextInput, Tilt,
+    WheelDelta,
+};
 pub use artic_core::time::Clock;
 pub use artic_element::Chrome;
 pub use error::Error;

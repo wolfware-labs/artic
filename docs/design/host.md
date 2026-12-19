@@ -81,13 +81,15 @@ pub trait Windows {
 | `SurfaceInfo` | `artic-platform` | `size: PhysicalSize`, `scale: f32` (device pixels per logical unit), `display: DisplayId`, `refresh_rate: Option<f32>` (some platforms don't report it) |
 | `SurfaceLoss` | `artic-platform` | why a surface went away: `Suspended`, reported again after `Resumed`, or `Gone`, closed, destroyed, never created or the loop exiting |
 | `DisplayId` | `artic-platform` | an opaque id the host assigns per display |
-| `HostEvent` | `artic-platform` | `#[non_exhaustive]`: `CloseRequested { surface }`, `Suspended`, `Resumed`, `AccessibilityRequested { surface }` (#54) |
+| `HostEvent` | `artic-platform` | `#[non_exhaustive]` with `Pointer`, `PointerWheel`, `Key`, `TextInput`, `CloseRequested`, `Suspended`, `Resumed` and `AccessibilityRequested` (#54). Each event except `Suspended` and `Resumed` identifies a surface. |
 | `Waker` | `artic-platform` | `Clone + Send + Sync`; `wake()` makes the host call `AppHandler::woken` on its loop. An adapter builds one with `Waker::new(hook)`, where `hook` is any `Fn() + Send + Sync + 'static` that wakes its loop. |
 | `Clock` | `artic-core`, re-exported by `artic-platform` | `Clone + Send + Sync`. `now()` reads the time since the host's epoch. An adapter builds one with `Clock::new(read)`, where `read` is any `Fn() -> Duration + Send + Sync + 'static` that never goes back. |
 
 `SurfaceId`, `PhysicalSize`, `Target` and `TargetKind` are `artic-render`'s, shared with the renderer seam.
 
-`HostEvent` holds only what a desktop host reports today. Raw input takes the same path: #73 adds its variants to `HostEvent`, so `event` carries pointer, key and gamepad input too, with payload types in `artic-core` so controls see them without the platform; until then a host reports none. `AccessibilityRequested { surface }` arrives with #54 ([accessibility design](accessibility.md) §5), `ColorSchemeChanged` with #118, and `Back` and `MemoryWarning` with the mobile hosts. `#[non_exhaustive]` lets each land without breaking an adapter or a handler. Surface facts (size, scale, display, refresh rate) aren't events: they arrive through `surface_changed`.
+`HostEvent` carries raw pointer, wheel, key and text input (#73). `artic-core` defines the payloads so controls can use them without a platform dependency. `artic-platform` re-exports them. Positions are physical pixels from the top left of the surface. At the layout boundary, `Point::from_physical` divides by the surface's scale. A wheel delta keeps its units until scrolling converts lines to pixels (#92). The runner settles after each event. Routing follows in #76.
+
+`AccessibilityRequested` tells the app when a screen reader starts reading a window ([accessibility design](accessibility.md) §5). `ColorSchemeChanged` follows with #118, and `Back` and `MemoryWarning` with the mobile hosts. `#[non_exhaustive]` lets each land without breaking an adapter or a handler. The host reports surface facts (size, scale, display, refresh rate) through `surface_changed`.
 
 `CloseRequested` asks; it doesn't close. artic decides, by closing the window through `Windows::close` (then `surface_lost` follows) or by exiting.
 
@@ -97,7 +99,9 @@ pub trait Windows {
 
 ## 5. `artic-winit`
 
-The desktop adapter, at layer 6, depending on `artic-platform`, `artic-render` and `winit`. It exports `Host` and `Error`: `Host::new() -> Result<Host, Error>` fails if the event loop can't be created, such as with no display, and `Error` boxes winit's error as its `source()`, so no `winit` type appears in a public item. Inside, a driver, generic over the event loop and window types, does what the table says, and keeps a map from winit's `WindowId` to artic's `SurfaceId`; `host.rs` forwards winit's `ApplicationHandler` callbacks to it and implements its traits for winit's types.
+The desktop adapter sits at layer 6 and depends on `artic-platform`, `artic-render` and `winit`. It exports `Host` and `Error`. `Host::new() -> Result<Host, Error>` fails if the event loop can't be created, such as when no display is available. `Error` boxes winit's error as its `source()`. Only the hidden `testing` module for benchmarks exposes `winit` types.
+
+A driver, generic over the event loop and window types, maps winit's `WindowId` to artic's `SurfaceId` and handles the events below. `host.rs` forwards winit's `ApplicationHandler` callbacks to the driver and implements its traits for winit's types.
 
 | winit | `artic-winit` | `AppHandler` |
 | --- | --- | --- |
@@ -105,6 +109,13 @@ The desktop adapter, at layer 6, depending on `artic-platform`, `artic-render` a
 | `suspended` | (mobile: the GPU surfaces are destroyed) until resumed, ignores frame requests, redraws and surface changes | `surface_lost(…, Suspended)` for each surface, in open order, then `event(Suspended)` |
 | later `resumed` | (mobile: the surfaces are recreated) | `event(Resumed)`, then `surface_changed` for each surface, stopping if the handler asked to exit |
 | `WindowEvent::Resized`, `ScaleFactorChanged`, `Moved` | rebuilds the surface's `SurfaceInfo`, with the current monitor as its `DisplayId` and its refresh rate | `surface_changed`, if anything differs from what was last reported |
+| `WindowEvent::CursorMoved` | saves the physical position | `event(Pointer)` with `Move`, preceded by `event(Pointer)` with `Enter` on the first move or after `CursorEntered` |
+| `WindowEvent::CursorEntered` | marks an enter pending until the next position | none |
+| `WindowEvent::CursorLeft` | clears the last position and any pending enter | `event(Pointer)` with `Leave` at the last position, if known |
+| `WindowEvent::MouseInput` | updates the held buttons | `event(Pointer)` with `Down(button)` or `Up(button)` at the last position, if known |
+| `WindowEvent::MouseWheel` | keeps lines or physical pixels and reverses both signs so positive y scrolls down | `event(PointerWheel)` at the last position, if known |
+| `WindowEvent::KeyboardInput` | maps the logical key and physical code to W3C names, keeps state and repeat, and skips synthetic presses | `event(Key)`, then `event(TextInput)` for a press whose text passes the text rule below |
+| `WindowEvent::ModifiersChanged` | saves Shift, Control, Alt and Meta for pointer, wheel and key events | none |
 | `WindowEvent::CloseRequested` | | `event(CloseRequested { surface })` |
 | `WindowEvent::Destroyed` (the OS destroyed the window without a close request) | forgets the window | `surface_lost(…, Gone)` |
 | `WindowEvent::RedrawRequested` | reads the current monitor again, then lends the window as `Target::Handles`, with a reading of the driver's clock (winit doesn't expose present times) | `surface_changed` if any fact changed, then `frame(cx, surface, target, time)`, unless the handler closed the window in that `surface_changed` |
@@ -122,14 +133,30 @@ The desktop adapter, at layer 6, depending on `artic-platform`, `artic-render` a
 - A window opened during a handler call reports its first `surface_changed` right after that call returns, since the context can't call the handler while it's in a call. A window that couldn't be created reports `surface_lost(…, Gone)` the same way.
 - `run` returns `Error::Loop` if winit's loop ends with an error, such as a lost connection to the display server. winit 0.30 calls its `exiting` callback, which reports the surfaces lost, before it returns that error; its API doesn't promise that, so a surface left unreported is dropped with the app when `run` returns.
 
-`translate` reads a winit `WindowEvent` and says what the event means: new surface facts, a close request, a frame, a move or the window's destruction. A scale change reads its new size through a callback the host passes, `|| window.inner_size()`, since winit's `ScaleFactorChanged` carries a size writer rather than a size. Unit tests build the other events and call `translate` with no window; winit builds `ScaleFactorChanged` only inside its loop, so the smoke example covers that one.
+`translate` handles surface changes, close requests, redraws, window moves and destruction. A scale change reads the new size through the callback `|| window.inner_size()` because `ScaleFactorChanged` carries a size writer. Only winit's loop can build that event, so the smoke example covers it.
+
+For other events, `Input::translate` uses the window's own modifiers, held buttons, cursor position and pending enter. A drag outside after `CursorLeft` produces moves without an enter until `CursorEntered`. The driver checks that the window still exists before it delivers a second event. Tests pass a `KeyParts` to `Input::key` because a private field prevents them from constructing winit's `KeyEvent`.
+
+**Text rule.** A press can produce text only if the key has text. On targets with winit's modifier supplement, the adapter reads that text with all modifiers applied. It drops empty text and text containing control characters. Shift never changes which row applies.
+
+| Row | Held (besides Shift) | Windows | macOS | Linux and other Unix |
+|---|---|---|---|---|
+| R1 | Meta, with anything else | no text | no text | no text |
+| R2 | Control without Alt | no text | no text | no text |
+| R3 | Control and Alt | text (left Control+Alt types AltGr characters) | no text | no text |
+| R4 | Alt without Control | no text | text (Option types) | no text |
+| R5 | none | text | text | text |
+
+Linux reports AltGr with Alt clear, and Windows clears Control and Alt while the AltGr key is held, so AltGr+Q uses R5 on both. On Windows, a left Control+Alt chord produces no text when the layout supplies no modified character.
 
 ## 6. Testing
 
 - The `WindowId` → `SurfaceId` map gives distinct ids and maps each back; displays get stable ids, distinct monitors distinct ones, and a window on no monitor one of its own.
 - The driver, with a fake loop and windows and a handler that records its calls: each row of the table in §5, the reports a call makes after it returns, and the windows opened while the loop exits.
+- Chord tests cover Shift+A on every column, Control+1, Control+=, Control+A, Command+A, Super+A, Alt+A, AltGr+Q, Control+Alt+Q, Control+Alt+A and Option+E.
+- Seven `normalize_*` tests cover mouse buttons, motion, both wheel units, modifiers, repeat and text. Layout checks scaling in `normalize_cursor_move_scaled`. The key tests cover the Super and Space renames and round-trip every supported name and code. The driver's `input_reaches_the_app` checks event order across two windows and closes one on enter. Run `cargo run -p artic-examples --example input` to print events from a real window.
 - `artic-platform`: `Waker` is `Clone + Send + Sync` and `wake()` runs the host's hook; a minimal fake host drives a recording `AppHandler`, showing a host can be written against the seam alone, as `TestHost` (#101) will be.
-- `cargo deny` bans `winit` everywhere but `artic-winit`, and no `winit` type appears in `artic-winit`'s public items.
+- `cargo deny` bans `winit` everywhere but `artic-winit`, and no `winit` type appears in `artic-winit`'s public items outside the hidden `testing` module its benches use.
 - A smoke example, `artic-examples/examples/smoke.rs`: an `AppHandler` that opens one window in `started`, through `HostContext::windows()` with a `WindowDesc` it builds itself, and asks for a frame after each frame; with `ARTIC_SMOKE_FRAMES=N` it exits after N frames, otherwise it runs until the window closes. It calls only `Host::new()` and `run`, with no target-specific code, and draws nothing: it checks the host alone, without the runner, and the `frames` example draws through the runner. #53 runs it in CI; the PR records manual runs on Windows, macOS and Linux.
 
 ## 7. What this changes

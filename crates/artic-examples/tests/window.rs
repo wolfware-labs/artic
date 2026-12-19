@@ -4,12 +4,15 @@
 // winit's loop must own the main thread, so this test runs without the harness. It needs X11:
 // without an X server it skips, or fails when `ARTIC_REQUIRE_DISPLAY` is `1`. A run that hasn't
 // finished after a minute fails.
+// The test takes keyboard focus, sends keys to the second window and checks key and text events
+// only if `GITHUB_ACTIONS=true` or a nonempty `ARTIC_PRIVATE_DISPLAY` matches `DISPLAY`, skipping
+// this step otherwise.
 
 use artic_core::error::Chain;
 use artic_layout::geometry::Rect;
 use artic_platform::{
-    AppHandler, Axes, Chrome, Host as _, HostContext, HostEvent, LogicalSize, SurfaceInfo,
-    SurfaceLoss, Waker, WindowDesc,
+    AppHandler, Axes, Chrome, Code, Host as _, HostContext, HostEvent, Key, KeyState, KeyValue,
+    LogicalSize, Modifiers, SurfaceInfo, SurfaceLoss, TextInput, Waker, WindowDesc,
 };
 use artic_render::{
     Color, PhysicalSize, RawHandles, Renderer as _, Scene, SurfaceId, SurfaceView, Target,
@@ -17,11 +20,16 @@ use artic_render::{
 use artic_test::require;
 use raw_window_handle::RawWindowHandle;
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use x11rb::protocol::xproto::{ConnectionExt as _, ImageFormat};
+use x11rb::CURRENT_TIME;
+use x11rb::connection::Connection as _;
+use x11rb::protocol::xproto::{
+    ConnectionExt as _, EventMask, ImageFormat, InputFocus, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
+    KeyButMask, KeyPressEvent, Window,
+};
 use x11rb::rust_connection::RustConnection;
 
 const RED: [u8; 3] = [255, 0, 0];
@@ -30,7 +38,8 @@ const GREEN: [u8; 3] = [0, 255, 0];
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 // A window shows what the renderer draws, at its first size and after a resize, and a surface the
-// host reports lost is dropped, so its id can name another window's surface.
+// host reports lost is dropped, so its id can name another window's surface. On a private display,
+// the second window also receives a repeated A and Control+A.
 fn main() {
     if cfg!(any(target_os = "macos", windows)) {
         require::no_display("the window test reads pixels from an X server");
@@ -44,9 +53,7 @@ fn main() {
     unsafe { std::env::remove_var("WAYLAND_DISPLAY") };
     std::thread::spawn(|| {
         std::thread::sleep(TIMEOUT);
-        eprintln!(
-            "the window test timed out: a window never drew, or the window manager didn't resize it"
-        );
+        eprintln!("the window test timed out waiting for drawing, resizing or keyboard delivery");
         std::process::exit(1);
     });
     let renderer = match artic_vello::Renderer::new() {
@@ -73,8 +80,7 @@ fn main() {
     assert!(done.get(), "the loop ended before the last step");
 }
 
-/// What the next frame checks.
-#[derive(Clone, Copy)]
+/// What the next frame or keyboard event checks.
 enum Step {
     /// Window A's first frame: sizes without pixels, then red at its size.
     Draw,
@@ -84,6 +90,8 @@ enum Step {
     /// Window B's first frame, after A was drawn: green to B under A's id, once A's surface is
     /// lost.
     Reused { lost: SurfaceId },
+    /// The remaining key and text events for window B.
+    Keyboard(VecDeque<HostEvent>),
 }
 
 struct Script {
@@ -93,7 +101,52 @@ struct Script {
     done: Rc<Cell<bool>>,
 }
 
+/// CI uses Xvfb. Elsewhere, only the matching private display may take keyboard focus.
+fn private_display() -> bool {
+    std::env::var_os("GITHUB_ACTIONS").is_some_and(|value| value == "true")
+        || std::env::var_os("ARTIC_PRIVATE_DISPLAY")
+            .is_some_and(|name| !name.is_empty() && std::env::var_os("DISPLAY") == Some(name))
+}
+
+/// Holding A repeats both the key and its text. Control+A produces only key events.
+fn keyboard_events(surface: SurfaceId) -> VecDeque<HostEvent> {
+    let plain = Modifiers::default();
+    let control = Modifiers {
+        control: true,
+        ..plain
+    };
+    let key = |state, repeat, modifiers| HostEvent::Key {
+        surface,
+        key: Key {
+            logical: KeyValue::Character("a".into()),
+            physical: Code::KeyA,
+            state,
+            repeat,
+            modifiers,
+        },
+    };
+    let text = HostEvent::TextInput {
+        surface,
+        text: TextInput { text: "a".into() },
+    };
+    VecDeque::from([
+        key(KeyState::Down, false, plain),
+        text.clone(),
+        key(KeyState::Down, true, plain),
+        text,
+        key(KeyState::Up, false, plain),
+        key(KeyState::Down, false, control),
+        key(KeyState::Up, false, control),
+    ])
+}
+
 impl Script {
+    /// Ends the loop once all required checks have passed.
+    fn finish(&self, cx: &mut dyn HostContext) {
+        self.done.set(true);
+        cx.exit();
+    }
+
     /// Fills `size` of the window behind `handles`, drawing as surface `id`, with `color`.
     fn fill(
         &mut self,
@@ -149,7 +202,17 @@ impl AppHandler for Script {
     fn surface_lost(&mut self, _cx: &mut dyn HostContext, _surface: SurfaceId, _loss: SurfaceLoss) {
     }
 
-    fn event(&mut self, _cx: &mut dyn HostContext, _event: HostEvent) {}
+    fn event(&mut self, cx: &mut dyn HostContext, event: HostEvent) {
+        if let Step::Keyboard(expected) = &mut self.step
+            && matches!(event, HostEvent::Key { .. } | HostEvent::TextInput { .. })
+        {
+            assert_eq!(Some(event), expected.pop_front());
+            if expected.is_empty() {
+                eprintln!("window B received A, repeat, release and Control+A");
+                self.finish(cx);
+            }
+        }
+    }
 
     fn frame(
         &mut self,
@@ -226,10 +289,15 @@ impl AppHandler for Script {
                     GREEN,
                     "the second window",
                 );
-                self.done.set(true);
-                cx.exit();
+                if private_display() {
+                    self.step = Step::Keyboard(keyboard_events(surface));
+                    send_keys(handles);
+                } else {
+                    eprintln!("skipped keyboard check: the display is not marked private");
+                    self.finish(cx);
+                }
             }
-            Step::Resized(_) | Step::Reused { .. } => {}
+            Step::Resized(_) | Step::Reused { .. } | Step::Keyboard(_) => {}
         }
     }
 }
@@ -248,10 +316,9 @@ fn desc(title: &str, width: f32, height: f32) -> WindowDesc {
     }
 }
 
-/// Checks that the window behind `handles` shows `expected` at `x`, `y`, waiting up to 2 s for the
-/// presented frame to reach the X server, which refuses to read a window it hasn't shown yet.
-fn assert_shows(handles: &dyn RawHandles, x: u32, y: u32, expected: [u8; 3], what: &str) {
-    let window = match handles
+/// The X11 id of the window the host supplied for this frame.
+fn window_id(handles: &dyn RawHandles) -> Window {
+    match handles
         .window_handle()
         .expect("the window's handle")
         .as_raw()
@@ -259,7 +326,47 @@ fn assert_shows(handles: &dyn RawHandles, x: u32, y: u32, expected: [u8; 3], wha
         RawWindowHandle::Xlib(handle) => u32::try_from(handle.window).expect("an X11 window id"),
         RawWindowHandle::Xcb(handle) => handle.window.get(),
         other => panic!("not an X11 window: {other:?}"),
-    };
+    }
+}
+
+/// Sends the A key (evdev 30 plus the X11 offset of 8) only to this window's owner.
+fn send_keys(handles: &dyn RawHandles) {
+    let window = window_id(handles);
+    let (connection, screen) = RustConnection::connect(None).expect("the X server");
+    connection
+        .set_input_focus(InputFocus::PARENT, window, CURRENT_TIME)
+        .expect("requests keyboard focus")
+        .check()
+        .expect("the window accepts focus");
+    let plain = KeyButMask::default();
+    for (response_type, state) in [
+        (KEY_PRESS_EVENT, plain),
+        (KEY_PRESS_EVENT, plain),
+        (KEY_RELEASE_EVENT, plain),
+        (KEY_PRESS_EVENT, KeyButMask::CONTROL),
+        (KEY_RELEASE_EVENT, KeyButMask::CONTROL),
+    ] {
+        let event = KeyPressEvent {
+            response_type,
+            detail: 38,
+            root: connection.setup().roots[screen].root,
+            event: window,
+            state,
+            same_screen: true,
+            ..KeyPressEvent::default()
+        };
+        connection
+            .send_event(false, window, EventMask::NO_EVENT, event)
+            .expect("sends a key to the window owner")
+            .check()
+            .expect("the server accepts the key");
+    }
+}
+
+/// Checks that the window behind `handles` shows `expected` at `x`, `y`, waiting up to 2 s for the
+/// presented frame to reach the X server, which refuses to read a window it hasn't shown yet.
+fn assert_shows(handles: &dyn RawHandles, x: u32, y: u32, expected: [u8; 3], what: &str) {
+    let window = window_id(handles);
     let (connection, _) = RustConnection::connect(None).expect("the X server");
     let x = i16::try_from(x).expect("a pixel inside the window");
     let y = i16::try_from(y).expect("a pixel inside the window");

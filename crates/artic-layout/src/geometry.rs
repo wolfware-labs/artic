@@ -6,6 +6,7 @@ mod relative;
 mod transform;
 
 use crate::finite;
+use artic_core::input::PhysicalPoint;
 pub use parse::{GeometryProblem, ParseGeometryError};
 pub use path::{FillRule, Path, PathBuilder, PathElement};
 pub use relative::{RelativePoint, RelativeScalar, Scaling};
@@ -54,6 +55,15 @@ impl Point {
     #[must_use]
     pub const fn new(x: f32, y: f32) -> Point {
         Point { x, y }
+    }
+
+    /// Converts a surface position from physical to logical pixels.
+    ///
+    /// Pass the surface's positive, finite `scale` in device pixels per logical pixel.
+    /// A zero or NaN scale can produce infinite or NaN coordinates.
+    #[must_use]
+    pub const fn from_physical(point: PhysicalPoint, scale: f32) -> Point {
+        Point::new(point.x / scale, point.y / scale)
     }
 
     /// Returns whether both coordinates are finite.
@@ -624,6 +634,13 @@ impl Display for CornerRadius {
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
+
+    // A cursor move covers half as many logical pixels on a display at double scale.
+    #[test]
+    fn normalize_cursor_move_scaled() {
+        let position = PhysicalPoint { x: 200.0, y: 100.0 };
+        assert_eq!(Point::from_physical(position, 2.0), Point::new(100.0, 50.0));
+    }
 
     // Either coordinate alone can make a point nonfinite.
     #[test]

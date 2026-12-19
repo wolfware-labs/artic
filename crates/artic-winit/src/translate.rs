@@ -15,12 +15,12 @@ pub(crate) enum Translated {
     Redraw,
     Moved,
     Destroyed,
-    Ignored,
+    Other,
 }
 
 /// What `event` means: new surface facts, a close request, a frame, a move, the window's
-/// destruction, or nothing. A scale change carries no size the host can read, so its new size is
-/// read with `inner_size`.
+/// destruction, or anything else, which the window's `Input` translates. A scale change carries
+/// no size the host can read, so its new size is read with `inner_size`.
 pub(crate) fn translate(
     event: &WindowEvent,
     inner_size: impl FnOnce() -> WinitSize<u32>,
@@ -38,7 +38,7 @@ pub(crate) fn translate(
         WindowEvent::RedrawRequested => Translated::Redraw,
         WindowEvent::Moved(_) => Translated::Moved,
         WindowEvent::Destroyed => Translated::Destroyed,
-        _ => Translated::Ignored,
+        _ => Translated::Other,
     }
 }
 
@@ -92,7 +92,7 @@ mod tests {
         );
         assert_eq!(
             translate(&WindowEvent::Focused(true), unread),
-            Translated::Ignored
+            Translated::Other
         );
     }
 }

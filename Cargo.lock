@@ -553,8 +553,12 @@ version = "0.1.0"
 dependencies = [
  "accesskit",
  "accesskit_winit",
+ "artic-core",
  "artic-platform",
  "artic-render",
+ "artic-winit",
+ "cfg_aliases",
+ "criterion",
  "pretty_assertions",
  "thiserror 2.0.21",
  "winit",

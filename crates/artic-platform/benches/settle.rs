@@ -8,6 +8,8 @@
 //   cargo bench -p artic-platform --bench settle -- --save-baseline main
 //   cargo bench -p artic-platform --bench settle -- --baseline main
 //
+// `event_pointer` sends a mouse move to a drawn window. It settles without asking for a frame.
+//
 // A frame settles too, whether it draws or returns early. `frame_redraw` times an OS redraw of the
 // window, which presents the last scene again and settles; `frame_suspended` times a frame for the
 // same window once it's suspended, which draws nothing and settles.
@@ -18,11 +20,15 @@
 #[path = "../tests/common/mod.rs"]
 mod common;
 
-use artic_platform::{AppHandler, Runner, SurfaceLoss, Waker};
+use artic_platform::{
+    AppHandler, HostEvent, Modifiers, PhysicalPoint, Pointer, PointerButtons, PointerId,
+    PointerKind, PointerPhase, Runner, SurfaceLoss, Waker,
+};
 use artic_render::SurfaceId;
 use common::{Context, Counter, count_after_drain, info, one_window, pixels, target};
 use criterion::{Criterion, criterion_group, criterion_main};
 use std::cell::Cell;
+use std::hint::black_box;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -62,6 +68,35 @@ fn drawn() -> (Runner<Counter>, Context, Counter, Rc<Cell<u64>>) {
     runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
     cx.clear();
     (runner, cx, renderer, runs)
+}
+
+/// A mouse move that settles without requesting a frame.
+fn event_pointer(c: &mut Criterion) {
+    let (mut runner, mut cx, _, runs) = drawn();
+    let pointer = Pointer {
+        id: PointerId::MOUSE,
+        kind: PointerKind::Mouse,
+        phase: PointerPhase::Move,
+        position: PhysicalPoint { x: 12.0, y: 24.0 },
+        buttons: PointerButtons::default(),
+        pressure: None,
+        tilt: None,
+        modifiers: Modifiers::default(),
+    };
+    let event = || HostEvent::Pointer {
+        surface: FIRST,
+        pointer,
+    };
+    let before = runs.get();
+    runner.event(&mut cx, event());
+    assert_eq!(runs.get(), before + 1);
+    assert!(cx.frames.is_empty(), "a mouse move asks for no frame");
+
+    let mut group = c.benchmark_group("settle");
+    group.bench_function("event_pointer", |b| {
+        b.iter(|| runner.event(&mut cx, black_box(event())))
+    });
+    group.finish();
 }
 
 /// An OS redraw of a drawn window, which presents the last scene again and settles.
@@ -105,5 +140,11 @@ fn frame_suspended(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(settle, after_drain, frame_redraw, frame_suspended);
+criterion_group!(
+    settle,
+    after_drain,
+    event_pointer,
+    frame_redraw,
+    frame_suspended
+);
 criterion_main!(settle);
