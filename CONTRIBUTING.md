@@ -98,6 +98,40 @@ run alone. Keep idle CPU at 1% and PSS growth since warm-up at 5%. Write the res
 `budgets` and the factors or fixed limits to `margins`. The harness prints the margins and
 compares against the stored budgets directly.
 
+## Binary size
+
+To measure the cost of enabling `xaml-runtime`, build `hello` with and without it. Both builds compile the view ahead of time. To measure an app that uses the loader, compare `loaded` with the default build of `hello`. Both examples show the same greeting. The second comparison includes differences in the example code, such as the fallback window.
+
+To reproduce a published measurement, use the commit and toolchain it names. Even a rustdoc edit can change the unstripped binary's symbol string table.
+
+Run these commands from the workspace root on Linux with GNU `strip` and `stat`. Build one example at a time so the features of other packages stay out of the measurement. Save each binary before the next build can replace it.
+
+```sh
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}"
+bin="$CARGO_TARGET_DIR/release/examples"
+out=$(mktemp -d) || exit 1
+
+cargo build --locked --release -p artic-examples --example hello &&
+    cp "$bin/hello" "$out/hello-off" || exit 1
+cargo build --locked --release -p artic-examples --features xaml-runtime --example hello &&
+    cp "$bin/hello" "$out/hello-on" || exit 1
+cargo build --locked --release -p artic-examples --features xaml-runtime --example loaded &&
+    cp "$bin/loaded" "$out/loaded" || exit 1
+
+for name in hello-off hello-on loaded; do
+    strip -o "$out/$name-stripped" "$out/$name" || exit 1
+done
+for suffix in "" "-stripped"; do
+    base=$(stat -c %s "$out/hello-off$suffix") || exit 1
+    for name in hello-on loaded; do
+        size=$(stat -c %s "$out/$name$suffix") || exit 1
+        printf '%s%s added %d bytes\n' "$name" "$suffix" "$((size - base))"
+    done
+done
+```
+
+Record the commit, Rust version, target, profile and both differences before and after stripping in the facade's feature docs.
+
 ## Golden images
 
 Rendering tests compare an image against a PNG checked in beside the test. On a mismatch, `<name>.actual.png` and `<name>.diff.png` land beside the golden, and CI keeps them as an artifact of the failed job (`goldens-Linux`, `goldens-Windows` or `goldens-macOS`). When a change to rendering is intended, write the new goldens with `ARTIC_UPDATE_GOLDENS=1 cargo test --workspace` on a machine with a GPU or lavapipe, review the PNGs in the pull request, and commit them. One set of goldens serves all three platforms, and the tests draw text with the fonts in `artic-test-fonts`, not the system's, so a golden that passes on one platform and fails on another shows a renderer difference: look at that job's diff before writing anything.

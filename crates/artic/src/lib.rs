@@ -32,6 +32,10 @@
 //!   `view-loader` on. The loader bounds untrusted input. A view can name only types
 //!   registered for markup and linked into the app. Use `#[derive(UiType)]` to register a type.
 //!   Use `Loader::load_as::<T>` to allow a specific code type for one load.
+//!   In a release build at `04f89788` (rustc 1.99.1, `x86_64-unknown-linux-gnu`), enabling
+//!   the feature added 746,664 bytes to `hello` (404,992 after stripping). Compared with
+//!   the same default build of `hello`, the `loaded` example that reads the view at run time
+//!   added 1,192,592 bytes (766,304 after stripping). See “Binary size” in `CONTRIBUTING.md`.
 //! - `xaml-hot-reload`: turns `xaml-runtime` on, adds `xaml::HotReload` and makes `hot_reload!`
 //!   start it, which watches the app's views folder and loads each view saved there again, in debug
 //!   builds only: release builds compile it out. An app turns it on for development, as through a
