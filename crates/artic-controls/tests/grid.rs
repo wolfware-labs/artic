@@ -468,6 +468,26 @@ fn span_grows_only_auto_tracks() {
     }
 }
 
+// A single row in a star column grows before a span in an Auto column is shared.
+#[test]
+fn single_rows_grow_before_spans() {
+    let mut layout = Headless::new();
+    let tall = layout.add("span", Fixed::new(40.0, 120.0));
+    let first = layout.add("first", Fixed::new(20.0, 100.0));
+    let second = layout.add("second", Fixed::new(0.0, 0.0));
+    Grid::set_row_span(layout.tree(), tall, span(2));
+    Grid::set_column(layout.tree(), first, 1);
+    Grid::set_row(layout.tree(), second, 1);
+    let root = layout.parent("grid", grid("Auto,*", "Auto,Auto"), &[tall, first, second]);
+
+    layout.run(root, Size::new(400.0, 400.0), 1.0);
+
+    layout.assert_desired(root, Size::new(60.0, 120.0));
+    layout.assert_rect(tall, Rect::new(0.0, 0.0, 40.0, 120.0));
+    layout.assert_rect(first, Rect::new(40.0, 0.0, 360.0, 110.0));
+    layout.assert_rect(second, Rect::new(0.0, 110.0, 40.0, 10.0));
+}
+
 // Shorter spans grow first, then equal spans in document order, even in star columns.
 #[test]
 fn row_spans_grow_in_order() {

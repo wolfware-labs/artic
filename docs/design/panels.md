@@ -279,12 +279,13 @@ throughout measure. This gives the following order.
 
 1. Start fixed tracks at their lengths. Measure children that need no star sizes. Also measure
    children in Auto columns and star rows at infinite height so they can size the columns.
-2. Size each Auto track to the largest request on that track alone. Then process spans from
+2. Grow each Auto track to the largest request on that track alone. Spread column spans from
    shortest to longest, in document order for ties. Divide the excess above the sum of the
    spanned minimums equally among the Auto tracks. With minimums of 50 and 30, a span needing
    120 adds 20 to each. Fixed and finite star tracks never grow from a span.
 3. Split the remaining width among star columns. Measure children that need star widths but
-   no star heights, growing Auto rows by the same rules.
+   no star heights, growing individual Auto rows. Then spread the row spans from steps 1 and 3
+   together, shortest first and in document order for ties, using the same rule as for columns.
 4. Split the remaining height among star rows. Measure their children. Only a child that needed
    infinite height in step 1 to size an Auto column is measured twice. Its second measure keeps
    infinite width and uses the resolved row height.

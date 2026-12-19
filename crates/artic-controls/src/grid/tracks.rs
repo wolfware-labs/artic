@@ -160,7 +160,7 @@ impl Axis {
     }
 
     /// Splits each span's unmet demand equally over its Auto tracks, shortest spans first.
-    pub(super) fn grow_spans(&mut self) {
+    fn grow_spans(&mut self) {
         for (span, desired) in std::mem::take(&mut self.spans).into_iter().flatten() {
             let tracks = &mut self.tracks[span.start..span.end];
             let excess = desired - minimum(tracks);
@@ -181,7 +181,7 @@ impl Axis {
         }
     }
 
-    /// Splits the length left after fixed and Auto tracks among the stars.
+    /// Spreads the spans first, then splits the remaining length among the stars.
     pub(super) fn resolve(&mut self) {
         self.grow_spans();
         if self.available.is_finite() {
