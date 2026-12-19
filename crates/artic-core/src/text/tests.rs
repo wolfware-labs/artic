@@ -255,6 +255,24 @@ fn word_forward_from_inside_a_word_ends_it() {
     assert_eq!(go(&mut editor, Motion::WordForward), 5);
 }
 
+// A word ending inside a grapheme still advances and deletes that whole grapheme.
+#[test]
+fn word_forward_from_a_prepend_cluster_passes_it() {
+    let mut editor = TextEditor::new("\u{0D4E} x");
+    let end = go(&mut editor, Motion::WordForward);
+    go(&mut editor, Motion::DocumentStart);
+    apply(&mut editor, EditAction::Delete(Motion::WordForward));
+    assert_eq!((end, editor.text()), (4, "x".to_owned()));
+}
+
+// The word starts after a prepend character in the same grapheme.
+#[test]
+fn word_backward_includes_the_prepend_character() {
+    let mut editor = TextEditor::new("\u{0600}東");
+    go(&mut editor, Motion::DocumentEnd);
+    assert_eq!(go(&mut editor, Motion::WordBackward), 0);
+}
+
 // When only punctuation remains, a word step reaches the corresponding edge.
 #[test]
 fn word_moves_skip_to_the_edges() {

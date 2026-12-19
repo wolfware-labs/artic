@@ -1,5 +1,6 @@
 use artic_core::testing::FixedWidth;
 use artic_core::text::{EditAction, Motion, TextEditor};
+use pretty_assertions::assert_eq;
 use proptest::prelude::*;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -19,6 +20,8 @@ fn fragment() -> impl Strategy<Value = String> {
         '🇵',
         '東',
         'я',
+        '\u{0D4E}',
+        '\u{0600}',
     ];
     prop::collection::vec(prop::sample::select(alphabet), 0..=12)
         .prop_map(|chars| chars.into_iter().collect())
@@ -83,12 +86,14 @@ fn word_target(text: &str, at: usize, action: &EditAction) -> Option<usize> {
             .map_or(0, |word| word.start),
         _ => return None,
     };
-    Some(
+    let snapped = if *to == Motion::WordForward {
+        boundaries(text).find(|&offset| offset >= target)
+    } else {
         boundaries(text)
             .take_while(|&offset| offset <= target)
             .last()
-            .unwrap(),
-    )
+    };
+    Some(snapped.expect("the boundaries include both ends of the text"))
 }
 
 /// Enumerates all legal caret positions, including the end of an empty document.

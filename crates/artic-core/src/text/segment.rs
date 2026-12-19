@@ -23,7 +23,7 @@ fn is_grapheme_boundary(text: &str, at: usize) -> bool {
         .expect("the cursor has the whole buffer")
 }
 
-/// Skips the rest of a cluster that now spans the insertion point.
+/// Rounds a scalar boundary up to the next grapheme boundary if it falls inside a cluster.
 pub(super) fn snap_forward(text: &str, at: usize) -> usize {
     if is_grapheme_boundary(text, at) {
         at
@@ -53,7 +53,7 @@ pub(super) fn word_forward(text: &str, at: usize) -> usize {
         .split_word_bound_indices()
         .find(|(_, part)| is_word(part))
         .map_or(text.len(), |(start, part)| at + start + part.len());
-    snap_back(text, end)
+    snap_forward(text, end)
 }
 
 /// Finds the previous word start, including the start of the current word.
