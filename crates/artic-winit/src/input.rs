@@ -178,6 +178,10 @@ impl Input {
                     text,
                     ..
                 } = event;
+                #[cfg(modifier_supplement)]
+                let modified = modified_text(event);
+                #[cfg(not(modifier_supplement))]
+                let modified = text.as_deref();
                 return self.key(
                     surface,
                     KeyParts {
@@ -186,7 +190,7 @@ impl Input {
                         state: *state,
                         repeat: *repeat,
                         text: text.as_deref(),
-                        modified: modified_text(event),
+                        modified,
                         synthetic: *is_synthetic,
                     },
                 );
@@ -248,12 +252,6 @@ impl Input {
 #[cfg(modifier_supplement)]
 fn modified_text(event: &impl KeyEventExtModifierSupplement) -> Option<&str> {
     event.text_with_all_modifiers()
-}
-
-/// The key's ordinary text where winit has no modifier supplement.
-#[cfg(not(modifier_supplement))]
-fn modified_text(event: &KeyEvent) -> Option<&str> {
-    event.text.as_deref()
 }
 
 #[cfg(test)]
