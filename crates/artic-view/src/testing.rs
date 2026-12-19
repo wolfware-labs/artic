@@ -492,7 +492,7 @@ mod tests {
         let _ = add_child(&mut tree, parent, child);
     }
 
-    // The batch stub rejects a tree build just as the single-child stub does.
+    // The stub that adds children panics: a test that reaches it built a tree it says it doesn't.
     #[test]
     #[should_panic(expected = "these tests never add children")]
     fn add_children_panics() {
