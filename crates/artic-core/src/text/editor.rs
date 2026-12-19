@@ -71,18 +71,23 @@ impl TextEditor {
         match action {
             EditAction::Insert(inserted) => self.replace(range, inserted),
             EditAction::Move { to, extend } => {
-                let offset = if !extend && !range.is_empty() {
-                    match to {
-                        Motion::GraphemeBackward => range.start,
-                        Motion::GraphemeForward => range.end,
-                    }
-                } else {
-                    self.destination(to)
+                let collapse = !extend && !range.is_empty();
+                let offset = match to {
+                    Motion::GraphemeBackward if collapse => range.start,
+                    Motion::GraphemeForward if collapse => range.end,
+                    _ => self.destination(to),
                 };
                 self.selection.active = offset;
                 if !extend {
                     self.selection.anchor = offset;
                 }
+            }
+            EditAction::Delete(to) => {
+                let mut selection = self.selection;
+                if range.is_empty() {
+                    selection.active = self.destination(to);
+                }
+                self.replace(selection.range(), String::new());
             }
             EditAction::SelectAll => {
                 self.selection = Selection {
@@ -99,6 +104,8 @@ impl TextEditor {
         self.text.with_untracked(|text| match to {
             Motion::GraphemeBackward => segment::prev_grapheme(text, at),
             Motion::GraphemeForward => segment::next_grapheme(text, at),
+            Motion::WordBackward => segment::word_backward(text, at),
+            Motion::WordForward => segment::word_forward(text, at),
         })
     }
 
@@ -114,7 +121,12 @@ impl TextEditor {
         self.text.update(|text| {
             let end = range.start + inserted.len();
             text.replace_range(range, &inserted);
-            self.selection = Selection::collapsed(segment::snap_forward(text, end));
+            let offset = if inserted.is_empty() {
+                segment::snap_back(text, end)
+            } else {
+                segment::snap_forward(text, end)
+            };
+            self.selection = Selection::collapsed(offset);
         });
     }
 }

@@ -210,3 +210,106 @@ fn identical_replacement_leaves_readers_alone() {
     );
     assert_eq!(runs, 1);
 }
+
+const ASCII: &str = "hello world, foo_bar 3.14";
+const MIXED: &str = "naïve café 東京タワー мир!";
+
+/// Checks the word ends on the way out and their starts on the way back.
+fn check_words(text: &str, ends: &[usize], starts: &[usize]) {
+    let mut editor = TextEditor::new(text);
+    for &end in ends {
+        assert_eq!(go(&mut editor, Motion::WordForward), end);
+    }
+    for &start in starts {
+        assert_eq!(go(&mut editor, Motion::WordBackward), start);
+    }
+}
+
+// A decimal point and an underscore can occur inside a word.
+#[test]
+fn word_moves_on_ascii() {
+    check_words(ASCII, &[5, 11, 20, 25], &[21, 13, 6, 0]);
+}
+
+// Each Han ideograph is a word while the katakana run stays together.
+#[test]
+fn word_moves_on_mixed_script() {
+    check_words(MIXED, &[6, 12, 16, 19, 28, 35], &[29, 19, 16, 13, 7, 0]);
+}
+
+// A word motion from inside a word finishes that word.
+#[test]
+fn word_forward_from_inside_a_word_ends_it() {
+    let mut editor = TextEditor::new(ASCII);
+    go(&mut editor, Motion::GraphemeForward);
+    assert_eq!(go(&mut editor, Motion::WordForward), 5);
+}
+
+// When only punctuation remains, a word step reaches the corresponding edge.
+#[test]
+fn word_moves_skip_to_the_edges() {
+    check_words("... ", &[4], &[0]);
+}
+
+// A backward word deletion includes intervening separators.
+#[test]
+fn delete_word_backward_on_ascii() {
+    let mut editor = TextEditor::new("hello, world");
+    go(&mut editor, Motion::WordForward);
+    go(&mut editor, Motion::GraphemeForward);
+    go(&mut editor, Motion::GraphemeForward);
+    assert_eq!(
+        apply(&mut editor, EditAction::Delete(Motion::WordBackward)),
+        0
+    );
+    assert_eq!(editor.text(), "world");
+}
+
+// The ideograph after the space ends the forward deletion.
+#[test]
+fn delete_word_forward_on_mixed_script() {
+    let mut editor = TextEditor::new(MIXED);
+    go(&mut editor, Motion::WordForward);
+    go(&mut editor, Motion::WordForward);
+    assert_eq!(
+        apply(&mut editor, EditAction::Delete(Motion::WordForward)),
+        12
+    );
+    assert_eq!(editor.text(), "naïve café京タワー мир!");
+}
+
+// Backspace removes both regional indicators.
+#[test]
+fn delete_grapheme_backward_removes_a_whole_flag() {
+    let mut editor = TextEditor::new("🇯🇵ab");
+    go(&mut editor, Motion::GraphemeForward);
+    assert_eq!(
+        apply(&mut editor, EditAction::Delete(Motion::GraphemeBackward)),
+        0
+    );
+    assert_eq!(editor.text(), "ab");
+}
+
+// The selection takes precedence even when the deletion points away from it.
+#[test]
+fn delete_with_a_selection_removes_only_it() {
+    let mut editor = TextEditor::new("ab");
+    extend(&mut editor, Motion::GraphemeForward);
+    assert_eq!(
+        apply(&mut editor, EditAction::Delete(Motion::GraphemeForward)),
+        0
+    );
+    assert_eq!(editor.text(), "b");
+}
+
+// Removing a newline joins the standalone accent to the preceding letter.
+#[test]
+fn delete_that_joins_a_mark_snaps_back() {
+    let mut editor = TextEditor::new("e\n\u{301}");
+    go(&mut editor, Motion::GraphemeForward);
+    assert_eq!(
+        apply(&mut editor, EditAction::Delete(Motion::GraphemeForward)),
+        0
+    );
+    assert_eq!(editor.text(), "e\u{301}");
+}

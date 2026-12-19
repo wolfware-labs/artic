@@ -1,4 +1,4 @@
-use unicode_segmentation::GraphemeCursor;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 /// Advances one extended grapheme, stopping at the end.
 pub(super) fn next_grapheme(text: &str, at: usize) -> usize {
@@ -30,4 +30,38 @@ pub(super) fn snap_forward(text: &str, at: usize) -> usize {
     } else {
         next_grapheme(text, at)
     }
+}
+
+/// Clamps an offset to the buffer and rounds down to an extended grapheme boundary.
+pub(super) fn snap_back(text: &str, at: usize) -> usize {
+    let at = text.floor_char_boundary(at);
+    if is_grapheme_boundary(text, at) {
+        at
+    } else {
+        prev_grapheme(text, at)
+    }
+}
+
+/// Word motion skips segments without letters or numbers.
+fn is_word(part: &str) -> bool {
+    part.chars().any(char::is_alphanumeric)
+}
+
+/// Finds the next word end, including the rest of the current word.
+pub(super) fn word_forward(text: &str, at: usize) -> usize {
+    let end = text[at..]
+        .split_word_bound_indices()
+        .find(|(_, part)| is_word(part))
+        .map_or(text.len(), |(start, part)| at + start + part.len());
+    snap_back(text, end)
+}
+
+/// Finds the previous word start, including the start of the current word.
+pub(super) fn word_backward(text: &str, at: usize) -> usize {
+    let start = text[..at]
+        .split_word_bound_indices()
+        .rev()
+        .find(|(_, part)| is_word(part))
+        .map_or(0, |(start, _)| start);
+    snap_back(text, start)
 }
