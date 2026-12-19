@@ -412,11 +412,11 @@ impl Check<'_> {
         }
         let value = match value {
             Ok(PropertyValue::Value(value)) => value,
-            Ok(PropertyValue::Elements { span, .. }) => {
-                self.diagnostics.push(Diagnostic::error(
-                    *span,
-                    "an attached property is set from text",
-                ));
+            Ok(PropertyValue::Elements { elements, span }) => {
+                self.text_only(
+                    &format!("{}.{name}", owner.info.name),
+                    elements.first().map_or(*span, |element| element.span),
+                );
                 return;
             }
             Err(problem) => {
@@ -671,7 +671,7 @@ impl Check<'_> {
             match node {
                 Content::Text { text, .. } => value.push_str(text),
                 Content::Element(element) => {
-                    self.text_only(property.info, element.span);
+                    self.text_only(property.info.name, element.span);
                     return;
                 }
                 Content::Unsupported(problem) => {

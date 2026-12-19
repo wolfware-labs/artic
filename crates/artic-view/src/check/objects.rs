@@ -29,10 +29,10 @@ impl Check<'_> {
     }
 
     /// An element written where the property needs text.
-    pub(super) fn text_only(&mut self, property: &PropertyInfo, span: Span) {
+    pub(super) fn text_only(&mut self, name: &str, span: Span) {
         self.diagnostics.push(Diagnostic::error(
             span,
-            format!("`{}` is set from text, not an element", property.name),
+            format!("`{name}` is set from text, not an element"),
         ));
     }
 
@@ -51,7 +51,7 @@ impl Check<'_> {
         };
         let objects = (property.objects)();
         if objects.is_empty() {
-            self.text_only(property, first.span);
+            self.text_only(name, first.span);
             return None;
         }
         if elements.len() == 1 && takes_value(Some(objects), first) {

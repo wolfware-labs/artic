@@ -271,14 +271,14 @@ fn attached_property_refuses_an_object() {
     };
     *value = Ok(PropertyValue::Elements {
         elements: vec![dot(20)],
-        span: span(file(), 20, 21),
+        span: span(file(), 15, 21),
     });
     let (_, diagnostics) = check(&Document {
         root: element(file(), &GRAPH, 0, vec![member]),
     });
     assert_eq!(
         reported(&diagnostics),
-        [at("an attached property is set from text", 20)]
+        [at("`Options.Limit` is set from text, not an element", 20)]
     );
 }
 
