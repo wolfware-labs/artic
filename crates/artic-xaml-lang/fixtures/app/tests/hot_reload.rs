@@ -20,7 +20,7 @@ use artic::UiType as _;
 use artic::controls::{StackPanel, TextBlock};
 use artic::core::property::Affects;
 use artic::core::reactive::live_counts;
-use artic::core::testing::wake_turn;
+use artic::core::testing::{frozen, wake_turn};
 use artic::core::tree::{Handle, LinkError, NodeId, TreeKind, UiTree};
 use artic::element::Application;
 use artic::render::{SurfaceId, TargetKind};
@@ -31,7 +31,7 @@ use artic::xaml::testing::{
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use artic::xaml::testing::{make_unseen_subfolder, report_rescan};
 use artic::xaml::{HotReload, Reload, namespaces};
-use artic_platform::{AppHandler, Host, HostContext, Waker, WindowDesc, Windows};
+use artic_platform::{AppHandler, Clock, Host, HostContext, Waker, WindowDesc, Windows};
 use artic_test::doubles::{Blank, Idle, WakeDriven, WakeLoop};
 use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
 use artic_xaml_compiler_fixture_app::views::login::LoginView;
@@ -1875,6 +1875,10 @@ impl HostContext for Windowed {
 
     fn exit(&mut self) {
         self.exited = true;
+    }
+
+    fn clock(&self) -> Clock {
+        frozen()
     }
 
     fn windows(&mut self) -> Option<&mut dyn Windows> {

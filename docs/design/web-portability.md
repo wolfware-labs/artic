@@ -38,7 +38,7 @@ Native-only by design, and never checked: `artic-winit` (a backend adapter, [arc
 | --- | --- | --- |
 | Entry point | Ready. `Host::run` takes a `'static` app and may return at once: a host whose loop can't block installs its callbacks and returns `Ok(())`. A web launcher is an `async` start function, since the GPU opens asynchronously. | #39 (closed), #461 |
 | Renderer construction | Not built. `artic_vello::Renderer::new()` blocks on `pollster`, which hangs a browser's main thread; an async constructor is needed. | #460 |
-| Frame time | Ready. `AppHandler::frame` gets a `Duration` from an epoch the host picks, never an `Instant`, which panics on `wasm32-unknown-unknown`. `artic-winit`'s driver uses `Instant`, which is fine there, since it never runs on the web. | #39 (closed) |
+| Frame time | Ready. `AppHandler::frame` gets a `Duration` from the origin of the host's clock, never an `Instant`, which panics on `wasm32-unknown-unknown`. `artic-winit`'s driver uses `Instant`, which is fine there, since it never runs on the web. | #39 (closed) |
 | Font loading | Not reachable. `Engine::with_fonts` takes font bytes and needs no file system, but `artic::run` always builds `Engine::system()`, which finds no fonts in a browser. | #469 |
 | Clipboard | Not built. Reading is async, a `Task` (§12, #91). | #91, #465 |
 | File dialogs | Not built. The result is a `PickedFile` handle, not a path (#157). | #157, #172, #468 |

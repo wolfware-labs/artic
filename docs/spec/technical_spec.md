@@ -691,12 +691,13 @@ pub trait AppHandler {                                                // artic's
 pub trait HostContext {                                               // handed to every call
     fn request_frame(&mut self, surface: SurfaceId);
     fn exit(&mut self);
+    fn clock(&self) -> Clock;
     fn windows(&mut self) -> Option<&mut dyn Windows> { None }        // capabilities: None = not available
     // … displays, clipboard, text input, cursor, accessibility, color scheme, insets, dialogs, menus
 }
 ```
 
-- Core, required of every host: surfaces, each reporting `SurfaceInfo { size, scale, display, refresh_rate }` when it appears or changes and when it's lost; raw events (§9, plus gamepads), delivered as `HostEvent` variants that #73 adds; frames per surface; waking the loop when another thread posts to the `Dispatcher`.
+- Every host provides the core services. It reports `SurfaceInfo { size, scale, display, refresh_rate }` for each surface when it appears or changes and when it's lost. It delivers raw events (§9, plus gamepads) as `HostEvent` variants that #73 adds. It supplies frames per surface and a monotonic clock (`HostContext::clock`) that every frame's time counts from, and wakes the loop when another thread posts to the `Dispatcher`.
 - Everything else is a capability whose default is `None`; artic decides the fallback at each use (no `clipboard`: Copy does nothing; no `windows`: each open `Surface` takes one whole host surface, in tree order, and one with no host surface left stays unbound). A new capability is a new default method, so existing adapters keep compiling.
 - Several displays: a windowed host reports one surface per window, moving between displays with its scale and refresh rate; a host without `windows` reports one full-screen surface per display. The app's `Surface`s are assigned to OS windows (on the primary display; choosing another is #267) or to display surfaces in tree order, so a multi-screen app runs unchanged on both.
 - The [host design](../design/host.md) (#39) fixes these traits: artic acts on the host only through the context it's handed, the target is lent only in `frame`, and a `Waker` lets other threads wake the loop, after which artic drains the `Dispatcher`.

@@ -1,6 +1,6 @@
 //! The traits a host adapter implements and calls.
 
-use crate::{HostEvent, SurfaceInfo, SurfaceLoss, Waker, WindowDesc};
+use crate::{Clock, HostEvent, SurfaceInfo, SurfaceLoss, Waker, WindowDesc};
 use artic_render::{SurfaceId, Target, TargetKind};
 use std::time::Duration;
 
@@ -55,9 +55,11 @@ pub trait AppHandler {
 
     /// Time to draw `surface`, whose `target` is lent for this call only.
     ///
-    /// `time` is monotonic, from an epoch the host picks, and is its best estimate of when the
-    /// frame will be presented, or now if the platform doesn't say; animations read it. It's a
-    /// `Duration` rather than an `Instant`, which panics on `wasm32-unknown-unknown`.
+    /// `time` is monotonic, counted from the origin of [`HostContext::clock`], and is the host's
+    /// best estimate of when the frame will be presented, or now if the platform doesn't say.
+    /// On a host that estimates presentation, `time` may be later than a clock reading taken
+    /// during the call, so code that compares the two uses `saturating_sub`. Animations read it.
+    /// It's a `Duration` rather than an `Instant`, which panics on `wasm32-unknown-unknown`.
     fn frame(
         &mut self,
         cx: &mut dyn HostContext,
@@ -69,9 +71,9 @@ pub trait AppHandler {
 
 /// What artic can ask of the host during an [`AppHandler`] call.
 ///
-/// The capabilities return `None` by default: a host implements what its target has, and artic
-/// decides what to do without the rest. A new capability is a new default method, so existing
-/// hosts keep compiling.
+/// Every host implements `request_frame`, `exit` and `clock`. Capabilities default to `None`.
+/// A host implements what its target has, and artic decides what to do without the rest.
+/// A new capability is a new default method, so existing hosts keep compiling.
 pub trait HostContext {
     /// Asks for a [`frame`](AppHandler::frame) on `surface`. Requests before the frame merge into
     /// one; the host decides when it comes.
@@ -79,6 +81,12 @@ pub trait HostContext {
 
     /// Ends the loop. Surfaces still open are reported lost before it ends.
     fn exit(&mut self);
+
+    /// The host's monotonic clock measures time since an origin the host chooses. Every call
+    /// returns a clock over the same source, so readings never go back across calls, and every
+    /// [`frame`](AppHandler::frame)'s `time` counts from the same origin. Every host has one
+    /// because it already times its frames.
+    fn clock(&self) -> Clock;
 
     /// Opening and closing windows, on hosts that have them.
     fn windows(&mut self) -> Option<&mut dyn Windows> {
