@@ -42,5 +42,9 @@ test = true
 name = "window"
 harness = false
 
+[[test]]
+name = "dispatcher"
+harness = false
+
 [lints]
 workspace = true
