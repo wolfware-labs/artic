@@ -417,6 +417,38 @@ mod tests {
     use winit::dpi::PhysicalPosition;
     use winit::event::DeviceId;
 
+    // A fake window identifies itself without exposing native handles.
+    #[test]
+    fn fake_window_has_no_native_handles() {
+        let event_loop = FakeLoop::default();
+        let window = event_loop
+            .create_window(&desc("main"), &Waker::new(|| {}))
+            .unwrap();
+        assert_eq!(format!("{window:?}"), "FakeWindow { id: 1, .. }");
+        assert!(matches!(
+            window.handles().window_handle(),
+            Err(HandleError::Unavailable)
+        ));
+        assert!(matches!(
+            window.handles().display_handle(),
+            Err(HandleError::Unavailable)
+        ));
+    }
+
+    // A wake, a redraw and a lost surface leave the count of delivered events alone.
+    #[test]
+    fn one_window_counts_only_host_events() {
+        let mut window = OneWindow::default();
+        window.handle(&WindowEvent::CloseRequested);
+        assert_eq!(window.events(), 1);
+        window.driver.wake(&window.event_loop);
+        window.handle(&WindowEvent::RedrawRequested);
+        window.handle(&WindowEvent::Destroyed);
+        assert_eq!(window.events(), 1);
+        assert_eq!(format!("{window:?}"), "OneWindow { events: 1, .. }");
+        assert_eq!(&*window.event_loop.log.borrow(), &["dropped 1"]);
+    }
+
     // The first move enters the window, and each move adds one event.
     #[test]
     fn one_window_delivers_a_move() {

@@ -181,6 +181,15 @@ mod tests {
         }
     }
 
+    // Renamed keys and unknown codes have no identically spelled host mapping.
+    #[test]
+    fn reverse_maps_skip_renamed_and_unknown_keys() {
+        assert_eq!(winit_name(NamedKey::Meta), None);
+        for code in [Code::MetaLeft, Code::MetaRight, Code::Unidentified] {
+            assert_eq!(winit_code(code), None);
+        }
+    }
+
     // Every named key and known code has a host spelling that maps back to it.
     #[test]
     fn every_artic_name_round_trips() {
