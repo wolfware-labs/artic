@@ -6,8 +6,8 @@ use artic_platform::{
     PointerId, PointerKind, PointerPhase, PointerWheel, TextInput, WheelDelta,
 };
 use artic_render::SurfaceId;
-use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
-use winit::keyboard::{Key as WinitKey, PhysicalKey};
+use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::keyboard::{Key as WinitKey, PhysicalKey, SmolStr};
 #[cfg(modifier_supplement)]
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
@@ -172,30 +172,20 @@ impl Input {
                 is_synthetic,
                 ..
             } => {
-                let KeyEvent {
-                    logical_key,
-                    physical_key,
-                    state,
-                    repeat,
-                    text,
-                    ..
-                } = event;
                 #[cfg(modifier_supplement)]
                 let modified = modified_text(event);
                 #[cfg(not(modifier_supplement))]
-                let modified = text.as_deref();
-                return self.key(
-                    surface,
-                    KeyParts {
-                        logical: logical_key,
-                        physical: *physical_key,
-                        state: *state,
-                        repeat: *repeat,
-                        text: text.as_deref(),
-                        modified,
-                        synthetic: *is_synthetic,
-                    },
+                let modified = event.text.as_deref();
+                let key = key_parts(
+                    &event.logical_key,
+                    event.physical_key,
+                    event.state,
+                    event.repeat,
+                    &event.text,
+                    modified,
+                    *is_synthetic,
                 );
+                return self.key(surface, key);
             }
             _ => {}
         }
@@ -247,6 +237,27 @@ impl Input {
                 },
             });
         [Some(HostEvent::Key { surface, key }), text]
+    }
+}
+
+/// Borrows the key and its text from the public fields of a keyboard event.
+fn key_parts<'a>(
+    logical: &'a WinitKey,
+    physical: PhysicalKey,
+    state: ElementState,
+    repeat: bool,
+    text: &'a Option<SmolStr>,
+    modified: Option<&'a str>,
+    synthetic: bool,
+) -> KeyParts<'a> {
+    KeyParts {
+        logical,
+        physical,
+        state,
+        repeat,
+        text: text.as_deref(),
+        modified,
+        synthetic,
     }
 }
 
@@ -495,6 +506,29 @@ mod tests {
             surface: SURFACE,
             text: TextInput { text: text.into() },
         })
+    }
+
+    // A repeated key keeps its logical value and delivers the modified character.
+    #[test]
+    fn keyboard_parts_preserve_repeat_and_modified_text() {
+        let logical = WinitKey::Character("a".into());
+        let text = Some("a".into());
+        let key = key_parts(
+            &logical,
+            PhysicalKey::Code(KeyCode::KeyA),
+            ElementState::Pressed,
+            true,
+            &text,
+            Some("á"),
+            false,
+        );
+        assert_eq!(
+            Input::default().key(SURFACE, key),
+            [
+                expected_key(KeyState::Down, true, Modifiers::default()),
+                typed("á")
+            ]
+        );
     }
 
     // The most recent modifier update replaces the window's previous set.
