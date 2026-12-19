@@ -66,7 +66,7 @@ Each layer builds on the ones below it. The exact dependency edges and the rules
 
 | Crate | Responsibility | Key public types |
 | --- | --- | --- |
-| `artic-core` | Signals, effects, `Property<T>`, styled-property metadata, visual/logical tree, `Object` trait, resources, dispatcher | `Signal`, `effect`, `Property`, `Node`, `UiTree`, `Dispatcher` |
+| `artic-core` | Signals, effects, `Property<T>`, styled-property metadata, visual/logical tree, `Object` trait, resources, dispatcher, text editor | `Signal`, `effect`, `Property`, `Node`, `UiTree`, `Dispatcher`, `TextEditor` |
 | `artic-registry` | Type descriptors any UI language uses: type name → constructor, properties, content, attached properties, events, value providers; a type's namespace is its crate | `TypeInfo`, `PropertyInfo`, `Registry`, `Lookup` |
 | `artic-macros` | `#[derive(UiType)]`, `#[element]`, `#[derive(UiProperties)]`, `#[derive(UiEnum)]`, `#[derive(ViewModel)]`, `#[ui_class]` | proc macros |
 | `artic-diagnostics` | Source files, spans and diagnostics every UI language reports through | `SourceMap`, `Span`, `Diagnostic` |
@@ -795,7 +795,7 @@ Accessibility, text editing, and input are cross-cutting: every control implemen
 
 - Fonts: `FontFamily` accepts a list (`"Inter, Segoe UI, sans-serif"`); resolution through `fontique`, falling back to the engine's default family (`system-ui`, which `fontique` maps per platform); app fonts bundled via `Source="crate://…"`. In a browser artic can't read the system's fonts: `fontique` has no system backend on `wasm32-unknown-unknown`, and the Local Font Access API is Chromium-only behind a permission prompt (#469). So the web host ships one default Latin UI font under the SIL Open Font License, the app adds its own, and fallback fonts for other scripts and emoji are fetched from the app's own origin (never a third-party CDN) when a glyph is missing.
 - `TextBlock`: shaping, bidi, line breaking (UAX #14), `TextWrapping`, `TextTrimming`, `TextAlignment`, `MaxLines`, `LineHeight`, inline runs with per-run brush/weight/style. The font and `Foreground` inherit down the logical tree through `TextElement`'s attached properties.
-- `TextBox` editing model: `TextEditor` service (in `artic-core::text`) owns the rope-like buffer, selection, undo/redo, and word/line navigation; `TextBox` is a thin control over it. Grapheme-cluster cursor movement, `Ctrl/Alt+Arrow` word jumps, platform shortcut mapping (`Cmd` on Apple).
+- `TextBox` editing model: `TextEditor` service (in `artic-core::text`) owns a `String` buffer, selection, undo/redo and word/line navigation. `TextBox` is a thin control over it. Grapheme-cluster cursor movement, `Ctrl/Alt+Arrow` word jumps, platform shortcut mapping (`Cmd` on Apple).
 - IME: composition events (`ImeStart/Update/Commit`) from the platform draw the preedit inline with underline styling; the control reports the cursor rect through `set_ime` so candidate windows and the mobile keyboard position correctly. `InputMode` (`Text`, `Numeric`, `Decimal`, `Tel`, `Email`, `Url`, `Search`, as HTML `inputmode`) maps to keyboard types on mobile. On the web the host owns the IME glue: a hidden text element at the caret receives composition events and raises the soft keyboard (D29), and takes app strings only as text, as the accessibility bullet says.
 - Clipboard: plain text in v1; rich text v2. Reading is async so the web host can implement it (D24, D29); keyboard paste on the web comes from the browser's `paste` event, which needs no permission prompt.
 

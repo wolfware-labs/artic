@@ -1,6 +1,6 @@
 [package]
 name = "artic-core"
-description = "Signals, properties, the node tree and the UI dispatcher for artic."
+description = "Signals, properties, the node tree, the UI dispatcher and the text editor for artic."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,7 @@ repository.workspace = true
 
 [dependencies]
 thiserror.workspace = true
+unicode-segmentation.workspace = true
 
 [features]
 # Adds the `testing` module and `reactive::assert_no_reactive_leaks`, for tests.
@@ -28,6 +29,10 @@ harness = false
 
 [[bench]]
 name = "reactive"
+harness = false
+
+[[bench]]
+name = "text"
 harness = false
 
 [[bench]]

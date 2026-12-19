@@ -79,6 +79,9 @@ pub mod docs_design_surface {}
 #[doc = include_str!("../../../docs/design/text-block.md")]
 pub mod docs_design_text_block {}
 
+#[doc = include_str!("../../../docs/design/text-editor.md")]
+pub mod docs_design_text_editor {}
+
 #[doc = include_str!("../../../docs/design/text.md")]
 pub mod docs_design_text {}
 

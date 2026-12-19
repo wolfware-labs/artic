@@ -277,6 +277,7 @@ dependencies = [
  "proptest",
  "static_assertions",
  "thiserror 2.0.21",
+ "unicode-segmentation",
 ]
 
 [[package]]
