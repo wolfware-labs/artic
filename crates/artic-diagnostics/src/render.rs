@@ -4,7 +4,8 @@ use std::fmt::Write;
 use std::ops::Range;
 
 impl Diagnostic {
-    /// Renders the first line of the diagnostic, with its position, severity and escaped message.
+    /// Returns the first line of the formatted diagnostic. Line breaks in the path and
+    /// message appear as escapes. See [`Self::render`] for the complete diagnostic.
     #[must_use]
     pub fn headline(&self, sources: &SourceMap) -> String {
         format!(

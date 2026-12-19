@@ -10,15 +10,15 @@
 //! The watcher thread holds only paths. It sends each file whose writes have stopped for
 //! [`INTERVAL`] to its service, through a channel the service owns, and posts a task with
 //! [`Dispatcher::post`] that only wakes the UI thread, when nothing it sent waits there yet, so a
-//! burst of files wakes it once. The runner's after-drain hook, [`reload_due`], takes what the
-//! channel holds, then loads each due file, swaps the live views of the code type it names in
-//! place, which the service records as `create` builds them, and hands the result to the app's
-//! `on_reload`. A service that stops takes its channel with it, and whatever its thread sent: a
-//! wake that reaches the service that replaced it finds that service's channel empty, so a save
-//! sent before a restart doesn't load in the new service. A folder that appears under the folder,
-//! created or renamed there, waits like a file, and once due counts each view under it as written,
-//! since the watcher names only the folder: scanned then, it holds the views written into it before
-//! the watcher watched it, as on Linux, whose watcher watches a new folder only after reporting it.
+//! burst of files wakes it once. The runner's after-drain hook calls [`reload_due`] to read the
+//! channel, swap live views in place and deliver the results to the app's `on_reload`. The hook
+//! then updates each window's overlay from the service active after those callbacks.
+//! Stopping a service drops its channel and any pending messages. A wake posted before a
+//! restart reads from the new service's channel and cannot replay an earlier save.
+//! A folder created or renamed under the watched folder waits like a file. Once due, it
+//! counts each view under it as written, since the watcher names only the folder. Scanning
+//! then finds views written before the watcher began watching the folder. On Linux the
+//! watcher reports a new folder before it starts watching it.
 //! A view that still waits on writes the watcher reported for it, or for a subfolder above it, is
 //! left out, and loads once they stop, so a burst of writes loads it once. When the watcher asks
 //! for a rescan, since it lost events, the folder waits the same way, and every view under it
@@ -126,12 +126,12 @@ pub(super) fn start(
     );
 }
 
-/// Registers [`reload_due`] as `runner`'s after-drain hook, taking over `build`'s hold. When the
-/// app's build closure started hot reload, or a start outside any app did before it (as in `main`
-/// before `run`), the runner becomes its owner, so dropping it ends the service then current: the
-/// one started, or any that replaced it while the runner ran. Otherwise the runner holds nothing.
-/// Hot reload started while a runner runs, as by `on_reload`, stays with the runner that holds it,
-/// or with none when none does, since every runner's hook clears the record of the start.
+/// Registers an after-drain hook that calls [`reload_due`] and then updates the overlays.
+///
+/// The runner takes ownership if hot reload started in the app's build closure or before
+/// `run` outside any app. Dropping that runner stops the current service, even if a callback
+/// replaced the original one. Otherwise the runner owns no service. Each hook invocation
+/// clears the start record so the next runner never takes over a start from this app.
 pub(crate) fn register<R: Renderer>(runner: &mut Runner<R>, build: BuildGuard) {
     let owner = build.into_owner();
     let application = runner.application();
@@ -253,8 +253,7 @@ impl Outbox {
     }
 }
 
-/// The task a watcher thread posts: it only wakes the UI thread, whose after-drain hook,
-/// [`reload_due`], takes what was sent to the service current then.
+/// Wakes the UI thread so [`reload_due`] can read the current service's channel after the drain.
 fn wake() {}
 
 /// A service's side of the channel its watcher thread sends on, with the [`Outbox`] it hands the
@@ -818,12 +817,11 @@ fn with_service<R>(id: u64, f: impl FnOnce(&mut Service) -> R) -> Option<R> {
     })
 }
 
-/// The runner's after-drain hook: takes what the watcher thread sent the current service, then
-/// loads each file due, once however many of its paths were reported, by the first reported,
-/// mapping the others to it, swaps the live views of the code type it names (`Service::swap`),
-/// and hands the result to `on_reload`, which may create views itself, since the service lends it
-/// out meanwhile. Once `on_reload` stops hot reload or starts it again, the files still due load no
-/// more: they belong to the service the batch came from.
+/// Processes the current service's pending files without updating the window overlays.
+/// Loads each file once by its first reported path, maps the other paths to it, swaps the live
+/// views of its code type and calls `on_reload`. A path that no longer names a file skips the
+/// callback and clears any matching failure. If the callback stops or replaces the service,
+/// the remaining files in that batch belong to the old service and are skipped.
 pub fn reload_due(tree: &mut UiTree) {
     let taken = SERVICE.with(|service| {
         let mut service = service.borrow_mut();
@@ -991,11 +989,8 @@ impl Debounce {
     }
 }
 
-/// The service's parts, for the facade's own tests and benches and an app's: the watcher thread's,
-/// with its debounce interval, what it sends the current service, the folder it watches, the path
-/// it reports for a view, the ways an editor saves one, how long a test waits for a reload, the
-/// after-drain hook, the views it recorded, how many watcher threads run, and the log lines a
-/// thread wrote. Not part of the stable API.
+/// Helpers for tests and benchmarks that drive the watcher, process reloads, inspect recorded
+/// views and logs, and exercise the runner's overlay updates. Outside the stable API.
 #[cfg(feature = "testing")]
 pub mod testing {
     pub use super::overlay::{Overlay, Revision, overlay_text, show_overlay};

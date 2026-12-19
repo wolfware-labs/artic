@@ -40,11 +40,12 @@
 //!   See “Binary size” in `CONTRIBUTING.md`.
 //! - `xaml-hot-reload`: turns `xaml-runtime` on, adds `xaml::HotReload` and makes `hot_reload!`
 //!   start it. In debug builds the watcher reloads saved views and shows failed loads in an
-//!   accessible overlay in each window. Release builds compile out the watcher and overlay.
+//!   accessible overlay in each window. Release builds omit both unless `testing` is on.
 //!
-//! The `testing` feature adds hot reload's watcher parts and after-drain hook, a start that watches
-//! in release builds too, a count of its watcher threads and the log lines a thread wrote, for the
-//! facade's own tests and benches and the fixture app's; it isn't part of the stable API.
+//! With `xaml-hot-reload`, the `testing` feature exposes the watcher, overlay and after-drain
+//! hook to tests and benchmarks. Its `testing::start` can watch files even in release builds.
+//! The public `HotReload::start` still requires debug assertions. The testing helpers are
+//! outside the stable API.
 
 #![deny(unused_crate_dependencies)]
 

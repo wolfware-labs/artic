@@ -57,7 +57,7 @@ The vocabulary splits by layer. App code says `Surface`, with platform settings 
 
 ### Overlay layer
 
-The content is the surface's only logical child. Overlay children follow it in the visual tree and share its full layout box. Only the content sizes the surface. On each axis sized to content, the surface measures overlays at the content's desired size so text wraps to the window. Each overlay child sets its own `z_index`. At equal values, the child later in visual order draws on top.
+A surface can have one logical child, its content. The content comes first in the visual tree when present. Overlays are visual children only and share the surface's layout box. Only the content determines the surface's desired size. On each axis the surface measures overlays with the available space. If that space is unbounded, it uses the content's desired size on that axis, or zero without content. Each overlay child sets its own `z_index`. At equal values, the child later in visual order draws on top.
 
 ## 3. Platform settings
 

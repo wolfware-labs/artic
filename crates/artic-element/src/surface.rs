@@ -21,8 +21,10 @@ pub struct Application {
 
 impl ElementImpl for Application {}
 
-/// A root the host presents: a window on a desktop, the whole screen on a phone. Its content
-/// fills it.
+/// A root the host presents as a window on a desktop or the whole screen on a phone.
+///
+/// The optional content fills the surface and determines its desired size. Overlays are visual
+/// children only. They follow the content and share the surface's layout box.
 ///
 /// Only an [`Application`]'s logical children are presented. Settings that mean something to one
 /// platform family are attached properties of that family's owner, such as [`Desktop`].
