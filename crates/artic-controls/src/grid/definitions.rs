@@ -1,3 +1,4 @@
+use super::Grid;
 use artic_core::{RustExpr, ToRust};
 use artic_layout::{GridLength, ParseGridLengthError};
 use artic_macros::UiType;
@@ -39,11 +40,12 @@ macro_rules! definitions {
             type Err = ParseGridLengthError;
 
             fn from_str(text: &str) -> Result<Self, Self::Err> {
-                let lengths =
-                    GridLength::parse_list(text).map_err(|error| ParseGridLengthError {
+                let lengths = GridLength::parse_list(text, Grid::MAX_TRACKS).map_err(|error| {
+                    ParseGridLengthError {
                         type_name: stringify!($list),
                         ..error
-                    })?;
+                    }
+                })?;
                 let items = lengths.into_iter().map(|$size| $track { $size }).collect();
                 Ok(Self { items })
             }

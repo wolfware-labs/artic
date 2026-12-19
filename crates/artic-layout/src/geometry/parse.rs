@@ -372,18 +372,23 @@ fn parse<T>(
 }
 
 fn read_numbers(text: &str, sign: Sign) -> Result<Vec<f32>, GeometryProblem> {
-    values(text)?
+    values(text, usize::MAX)?
         .into_iter()
         .map(|value| number(value, sign))
         .collect()
 }
 
-/// Comma or whitespace separated values, with no empty segments.
-pub(crate) fn values(text: &str) -> Result<Vec<&str>, GeometryProblem> {
+/// Splits comma or whitespace separated values, refusing empty segments and the first excess item.
+pub(crate) fn values(text: &str, limit: usize) -> Result<Vec<&str>, GeometryProblem> {
     let mut values = Vec::new();
     for segment in text.split(',') {
         let before = values.len();
-        values.extend(segment.split_whitespace());
+        for value in segment.split_whitespace() {
+            if values.len() == limit {
+                return Err(GeometryProblem::Count(values.len() + 1));
+            }
+            values.push(value);
+        }
         if values.len() == before {
             return Err(GeometryProblem::Empty);
         }
@@ -402,7 +407,7 @@ fn number(text: &str, sign: Sign) -> Result<f32, GeometryProblem> {
 fn read_relative(text: &str) -> Result<(Vec<f32>, Scaling), GeometryProblem> {
     let mut numbers = Vec::new();
     let mut scaling = None;
-    for value in values(text)? {
+    for value in values(text, usize::MAX)? {
         let (digits, this) = match value.strip_suffix('%') {
             Some(digits) if digits.is_empty() || digits.ends_with('%') => {
                 return Err(GeometryProblem::NotAPercent(value.to_owned()));

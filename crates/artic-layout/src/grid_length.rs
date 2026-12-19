@@ -27,10 +27,16 @@ impl GridLength {
     ///
     /// # Errors
     ///
-    /// Returns the first empty item or invalid length, with the whole list as its source text.
-    pub fn parse_list(text: &str) -> Result<Vec<Self>, ParseGridLengthError> {
-        let values = geometry::values(text)
-            .map_err(|_| ParseGridLengthError::new(text, GridLengthProblem::Empty))?;
+    /// Returns an error for an empty item, an invalid length or more than `limit` items.
+    /// The error carries the whole list as its source text.
+    pub fn parse_list(text: &str, limit: usize) -> Result<Vec<Self>, ParseGridLengthError> {
+        let values = geometry::values(text, limit).map_err(|error| {
+            let problem = match error {
+                geometry::GeometryProblem::Count(_) => GridLengthProblem::TooMany { limit },
+                _ => GridLengthProblem::Empty,
+            };
+            ParseGridLengthError::new(text, problem)
+        })?;
         values
             .into_iter()
             .map(Self::read)
@@ -116,6 +122,12 @@ pub enum GridLengthProblem {
     /// A length is missing.
     #[error("a value is empty")]
     Empty,
+    /// The list exceeds the number of tracks allowed on this axis.
+    #[error("more than {limit} items")]
+    TooMany {
+        /// The maximum number of tracks.
+        limit: usize,
+    },
     /// A length or weight is not a finite number.
     #[error(transparent)]
     Number(#[from] NumberProblem),

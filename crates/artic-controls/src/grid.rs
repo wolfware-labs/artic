@@ -100,6 +100,9 @@ impl Tracks {
 }
 
 impl Grid {
+    /// The maximum number of tracks per axis in a row or column definition string.
+    pub const MAX_TRACKS: usize = 1_024;
+
     /// Clamps the child's attached position and spans to the available tracks.
     fn cell(tree: &UiTree, child: NodeId, columns: usize, rows: usize) -> Cell {
         Cell {

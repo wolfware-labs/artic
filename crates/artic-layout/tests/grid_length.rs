@@ -31,14 +31,28 @@ fn parses_a_single_track() {
 fn separates_tracks_by_commas_or_whitespace() {
     for text in ["Auto,*,2*", "Auto * 2*", " Auto, *, 2* ", "Auto\t*\n2*"] {
         assert_eq!(
-            GridLength::parse_list(text).expect("valid tracks"),
+            GridLength::parse_list(text, 3).expect("valid tracks"),
             [Auto, Star(1.0), Star(2.0)]
         );
     }
     assert_eq!(
-        GridLength::parse_list("2 *").expect("valid tracks"),
+        GridLength::parse_list("2 *", 3).expect("valid tracks"),
         [Fixed(2.0), Star(1.0)]
     );
+}
+
+// The first excess track ends the list before a later empty item can change the error.
+#[test]
+fn track_limit_stops_at_the_first_extra_item() {
+    assert_eq!(
+        GridLength::parse_list("Auto 20,*", 3).unwrap(),
+        [Auto, Fixed(20.0), Star(1.0)]
+    );
+    for text in ["Auto,20,*,2*", "Auto 20 * 2*", "Auto 20,*,2*,,"] {
+        let error = GridLength::parse_list(text, 3).expect_err("four tracks");
+        assert_eq!(error.problem, GridLengthProblem::TooMany { limit: 3 });
+        assert_eq!(error.text, text);
+    }
 }
 
 // Negative zero has one spelling in debug output and generated Rust.
@@ -62,7 +76,7 @@ fn normalizes_negative_zero_in_both_backends() {
 #[test]
 fn refuses_empty_tracks() {
     for text in ["", "  ", "Auto,,*", ",Auto", "Auto,", "*, ,*"] {
-        let error = GridLength::parse_list(text).expect_err("empty track");
+        let error = GridLength::parse_list(text, 3).expect_err("empty track");
         assert_eq!(error.text, text);
         assert_eq!(error.problem, GridLengthProblem::Empty);
     }
@@ -82,7 +96,7 @@ fn rejects_invalid_lengths_and_weights() {
         assert_eq!(error.text, text);
     }
     let error: ParseGridLengthError =
-        GridLength::parse_list("Auto,inf,*").expect_err("invalid track");
+        GridLength::parse_list("Auto,inf,*", 3).expect_err("invalid track");
     assert_eq!(
         error.problem,
         GridLengthProblem::Number(NumberProblem::NotFinite("inf".into()))

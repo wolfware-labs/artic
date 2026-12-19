@@ -90,6 +90,33 @@ fn rows_take_row_definitions() {
     assert!(RowDefinitions::default().items.is_empty());
 }
 
+// Each axis accepts exactly the track limit and names its own list on overflow.
+#[test]
+fn definition_text_has_a_limit_per_axis() {
+    assert_eq!(Grid::MAX_TRACKS, 1_024);
+    let text = vec!["Auto"; Grid::MAX_TRACKS].join(",");
+    let columns = text.parse::<ColumnDefinitions>().expect("column limit");
+    let rows = text.parse::<RowDefinitions>().expect("row limit");
+    assert_eq!(columns.items.len(), Grid::MAX_TRACKS);
+    assert_eq!(rows.items.len(), Grid::MAX_TRACKS);
+
+    let extra = format!("{text},*");
+    for (name, error) in [
+        (
+            "ColumnDefinitions",
+            extra.parse::<ColumnDefinitions>().unwrap_err(),
+        ),
+        (
+            "RowDefinitions",
+            extra.parse::<RowDefinitions>().unwrap_err(),
+        ),
+    ] {
+        let message = error.to_string();
+        assert!(message.contains(name), "{message}");
+        assert!(message.contains("more than 1024 items"), "{message}");
+    }
+}
+
 // An error reports the list type and the offending input.
 #[test]
 fn invalid_track_in_list() {
