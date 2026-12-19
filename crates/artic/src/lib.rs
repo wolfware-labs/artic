@@ -5,7 +5,7 @@
 //! features it adds no UI language, host or renderer: each comes with a feature named after it.
 //!
 //! An app crate's `pub fn app() -> artic::App` says how to build its tree, and a launcher runs it
-//! with [`run`], naming a host and a renderer.
+//! with [`run`], naming a host and a renderer. The launcher's `main` returns [`Report`] on error.
 //!
 //! [`ui_class`] makes a struct the code type of a compiled view: the element at its root, holding
 //! its named nodes. The root also has what an app's own code writes: the reactive types, the tree
@@ -72,6 +72,7 @@ pub use artic_element::{Element, ElementImpl, ElementKind};
 pub use artic_macros::{UiEnum, UiType, element};
 pub use artic_platform::Error;
 pub use artic_registry::UiType;
+pub use report::Report;
 
 /// What a view needs in scope: the tree, typed handles and the builder methods of the property
 /// groups every element has, such as `.margin(…)` and `.width(…)`.
@@ -85,6 +86,7 @@ pub mod prelude {
 
 mod app;
 mod hooks;
+mod report;
 #[cfg(any(feature = "view-compiler", feature = "view-loader"))]
 pub mod view;
 #[cfg(feature = "xaml")]

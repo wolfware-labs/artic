@@ -643,7 +643,7 @@ impl LoginView {
 Backends are adapters. A **`Host`** drives the screen (surfaces, input, the event loop) and a **`Renderer`** turns the `Scene` into pixels; an adapter crate implements one or both, and anyone can add one without changing app or artic code. The [backend design](../design/backends.md) (#240) fixes the seams. v1 ships four adapters: `artic-winit` (the host on the five native targets), `artic-web` (the host in browsers), `artic-vello` (the renderer, on WebGPU in browsers) and `artic-vello-webgl` (the WebGL2 renderer, the web fallback). Each target has a launcher of a few lines naming a host, a renderer and the app; a web launcher is an `async` start function, since the GPU opens asynchronously in a browser:
 
 ```rust,ignore
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), artic::Report> {
     artic::run(artic_winit::Host::new()?, artic_vello::Renderer::new()?, my_app::app())?;
     Ok(())
 }

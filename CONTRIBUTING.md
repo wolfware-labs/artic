@@ -86,7 +86,7 @@ tree diff or both diagnostic texts. Review any parser and compiler snapshots the
 
 ## Errors
 
-An error's message says what failed at its own layer and never formats its cause. The cause is `#[source]` (or `#[from]`, or the whole error is `transparent`), so a chain reporter such as `anyhow` prints each cause once. Code that shows an error to a person, in a panic, a log line or a `main`, shows `artic_core::error::Chain(&error)`, which prints the message and then each `source()`.
+An error's message says what failed at its own layer and never formats its cause. The cause is `#[source]` (or `#[from]`, or the whole error is `transparent`), so a chain reporter such as `anyhow` prints each cause once. When a panic, a log line or a `main` shows an error, use `artic_core::error::Chain(&error)` to print the message and then each `source()`. A launcher's `main` returns `Result<(), artic::Report>` so Rust prints the same chain on failure.
 
 ## Dependencies
 

@@ -55,6 +55,10 @@ name = "accessibility"
 harness = false
 
 [[bench]]
+name = "report"
+harness = false
+
+[[bench]]
 name = "xaml_load"
 harness = false
 required-features = ["xaml-runtime"]

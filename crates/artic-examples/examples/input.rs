@@ -3,11 +3,11 @@
 //
 // Run with `cargo run -p artic-examples --example input`.
 
+use artic::Report;
 use artic::controls::{Border, TextBlock};
 use artic_core::error::Chain;
 use artic_core::tree::{TreeKind, UiTree};
 use artic_element::{Application, Desktop, Surface};
-use artic_examples::Report;
 use artic_layout::geometry::Thickness;
 use artic_layout::text::TextWrapping;
 use artic_platform::{

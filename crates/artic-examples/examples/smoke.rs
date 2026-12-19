@@ -7,7 +7,7 @@
 //
 // Run with `ARTIC_SMOKE_FRAMES=120 cargo run -p artic-examples --example smoke`.
 
-use artic_examples::Report;
+use artic::Report;
 use artic_platform::{
     AppHandler, Axes, Chrome, Host as _, HostContext, HostEvent, LogicalSize, SurfaceInfo,
     SurfaceLoss, Waker, WindowDesc,
