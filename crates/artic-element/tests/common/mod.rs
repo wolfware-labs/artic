@@ -47,6 +47,19 @@ impl ElementImpl for Clipped {
 #[derive(Debug, Default)]
 pub struct Counted {
     pub calls: Cell<u32>,
+    /// Whether every call hits, even for a point outside the leaf.
+    everywhere: bool,
+}
+
+impl Counted {
+    /// Creates a leaf that accepts every point it receives.
+    #[must_use]
+    pub fn everywhere() -> Self {
+        Self {
+            everywhere: true,
+            ..Self::default()
+        }
+    }
 }
 
 impl Object for Counted {
@@ -66,7 +79,11 @@ impl Element for Counted {
 
     fn hit_test(&self, cx: &HitTestCx<'_>, point: Point) -> HitTestResult {
         self.calls.set(self.calls.get() + 1);
-        cx.bounds_test(point)
+        if self.everywhere {
+            HitTestResult::Hit
+        } else {
+            cx.bounds_test(point)
+        }
     }
 
     fn accessibility(&self, _cx: &AccessCx<'_>) -> accesskit::Node {

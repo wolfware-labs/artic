@@ -17,7 +17,7 @@ fn hit(ui: &Fixture, x: f32, y: f32) -> Option<NodeId> {
 }
 
 /// A parent and a child filling the same rectangle.
-fn pair(parent: impl artic_core::Object, child: Board) -> (Fixture, NodeId) {
+fn pair(parent: impl artic_core::Object, child: impl artic_core::Object) -> (Fixture, NodeId) {
     let mut ui = laid_out(parent, SIZE);
     let child = ui.add(ui.root, child);
     ui.run(SIZE);
@@ -228,6 +228,28 @@ fn hit_test_nan_point_hits_nothing() {
 
     assert_eq!(hit(&ui, f32::NAN, 1.0), None);
     assert_eq!(hit(&ui, 1.0, f32::NAN), None);
+}
+
+// Neither a nonfinite query nor an overflowing inverse mapping can reach a leaf.
+#[test]
+fn hit_test_rejects_nonfinite_points_before_the_leaf() {
+    let (ui, child) = pair(Board::default(), Counted::everywhere());
+    let leaf = ui.tree.get_as::<Counted>(child).unwrap();
+
+    for (x, y) in [(f32::NAN, 1.0), (1.0, f32::NAN), (f32::INFINITY, 1.0)] {
+        assert_eq!(hit(&ui, x, y), None);
+        assert_eq!(leaf.calls.get(), 0);
+    }
+
+    let root = Board::default();
+    root.appearance
+        .render_transform
+        .set(Some(Transform::scale(1e-20, 1e-20)));
+    let (ui, child) = pair(root, Counted::everywhere());
+    let leaf = ui.tree.get_as::<Counted>(child).unwrap();
+
+    assert_eq!(hit(&ui, 1e30, 1.0), None);
+    assert_eq!(leaf.calls.get(), 0);
 }
 
 // A clip that cannot be drawn excludes the child even inside its bounds.
