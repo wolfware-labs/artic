@@ -8,6 +8,8 @@
 // so the cost follows the node's property count: `Border.Padding` is a property of the type itself,
 // `TextBlock.HorizontalAlignment` one of the layout group every control holds.
 //
+// `Border.IsEnabled` accepts `True` and `false` in turn and refuses `yes` in a separate case.
+//
 // Besides text, a property's access takes a node as the value (`set_node`) and a staged object
 // (`set_object`), which a property not taken from objects takes out of the tree and refuses.
 //
@@ -31,6 +33,7 @@
 // Each bench checks once, before it's timed, that both ways write the value they say they do.
 
 use artic_controls::{Border, StackPanel, TextBlock, TextElement};
+use artic_core::Written;
 use artic_core::property::{Precedence, Property};
 use artic_core::tree::{NodeId, UiTree};
 use artic_diagnostics::{SourceId, SourceMap};
@@ -52,6 +55,7 @@ use std::hint::black_box;
 
 /// Two texts written in turn, so no write is skipped as setting the value already there.
 const PADDINGS: [&str; 2] = ["4,8", "8,4"];
+const BOOLS: [&str; 2] = ["True", "false"];
 const ALIGNMENTS: [&str; 2] = ["Left", "Right"];
 const COLORS: [&str; 2] = ["#3B82F6", "SteelBlue"];
 const OPACITIES: [&str; 2] = ["0.5", "0.25"];
@@ -169,6 +173,56 @@ fn own_property(c: &mut Criterion) {
         (padding.set_text)(tree, node, text, Precedence::Local).expect("a Thickness");
     };
     compare(c, "loader/own_property", &mut tree, PADDINGS, loaded, typed);
+}
+
+/// Both ways of setting IsEnabled parse the same two words in turn.
+fn bool_property(c: &mut Criterion) {
+    let (mut tree, node) = one(Border::TYPE_INFO);
+    let is_enabled = access(Border::TYPE_INFO, "IsEnabled");
+    let loaded = |tree: &mut UiTree, text: &str| {
+        (is_enabled.set_text)(tree, node, text, Precedence::Local).expect("a bool");
+    };
+    let typed = |tree: &mut UiTree, text: &str| {
+        let value = <bool as Written>::from_text(text).expect("a bool");
+        tree.get_as::<Border>(node)
+            .expect("a Border node")
+            .interaction
+            .is_enabled
+            .set_at(Precedence::Local, value);
+    };
+    let read = |tree: &UiTree| {
+        let border = tree.get_as::<Border>(node).expect("a Border node");
+        let enabled = &border.interaction.is_enabled;
+        (enabled.get(), enabled.effective_source())
+    };
+    loaded(&mut tree, BOOLS[0]);
+    assert_eq!(read(&tree), (true, Precedence::Local));
+    typed(&mut tree, BOOLS[1]);
+    assert_eq!(read(&tree), (false, Precedence::Local));
+
+    compare(c, "loader/bool_property", &mut tree, BOOLS, loaded, typed);
+}
+
+/// A refused word builds the error and leaves IsEnabled at its default.
+fn bool_refused(c: &mut Criterion) {
+    let (mut tree, node) = one(Border::TYPE_INFO);
+    let is_enabled = access(Border::TYPE_INFO, "IsEnabled");
+    let set =
+        |tree: &mut UiTree, text: &str| (is_enabled.set_text)(tree, node, text, Precedence::Local);
+    assert!(matches!(
+        set(&mut tree, "yes"),
+        Err(ValueError::Parse { .. })
+    ));
+    let border = tree.get_as::<Border>(node).expect("a Border node");
+    assert!(border.interaction.is_enabled.get());
+    assert_eq!(
+        border.interaction.is_enabled.effective_source(),
+        Precedence::Default
+    );
+
+    c.bench_function("loader/bool_refused", |b| {
+        b.iter(|| set(&mut tree, black_box("yes")));
+    });
 }
 
 /// `TextBlock.HorizontalAlignment`, a property of the layout group every control holds.
@@ -698,6 +752,8 @@ fn load_view(c: &mut Criterion) {
 criterion_group!(
     benches,
     own_property,
+    bool_property,
+    bool_refused,
     group_property,
     object_property,
     gradient_property,

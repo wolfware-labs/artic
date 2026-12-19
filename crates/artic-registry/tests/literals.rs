@@ -51,7 +51,7 @@ fn option_writes_its_inner_value() {
     );
 }
 
-// Text the value type refuses returns its `FromStr` error.
+// A rejected width returns the default float parser's error.
 #[cfg(feature = "literals")]
 #[test]
 fn bad_text_returns_the_parse_error() {

@@ -1,10 +1,13 @@
 use crate::tree::NodeId;
+use std::fmt::Display;
+use std::str::FromStr;
 
 /// How a UI language writes a value of this type, and whether a staged object can become one.
 ///
 /// A property's value type implements it, and the code a UI type's derive generates picks the
-/// value's conversions by its two types alone. A type set from text implements it beside its
-/// `FromStr` and [`ToRust`](crate::ToRust), with [`text_value!`](crate::text_value):
+/// value's conversions by its two associated types. Text goes through [`Written::from_text`],
+/// which calls [`FromStr`] by default. A text value can use [`text_value!`](crate::text_value)
+/// alongside its [`FromStr`] and [`ToRust`](crate::ToRust) implementations.
 ///
 /// ```
 /// use artic_core::{RustExpr, ToRust};
@@ -45,6 +48,16 @@ pub trait Written {
     type As;
     /// [`TakesObject`] when a staged object becomes this value, else [`RefusesObject`].
     type FromObject;
+
+    /// Parses text from a UI language. By default this calls [`FromStr`] and displays its error.
+    /// A standard type such as `bool` can override this when its UI spelling differs from Rust's.
+    fn from_text(text: &str) -> Result<Self, String>
+    where
+        Self: Sized + FromStr,
+        <Self as FromStr>::Err: Display,
+    {
+        Self::from_str(text).map_err(|error| error.to_string())
+    }
 }
 
 /// The value is written as text, which parses into it and is written back as Rust.
@@ -67,8 +80,8 @@ pub enum TakesObject {}
 #[derive(Debug)]
 pub enum RefusesObject {}
 
-/// Implements [`Written`] for each type given as one written as text and not taken from an object:
-/// a type that implements `FromStr` and [`ToRust`](crate::ToRust).
+/// Implements [`Written`] for text values that implement [`FromStr`] and [`ToRust`](crate::ToRust).
+/// [`Written::from_text`] uses the default [`FromStr`] parser. These values refuse staged objects.
 #[macro_export]
 macro_rules! text_value {
     ($($ty:ty),+ $(,)?) => {$(

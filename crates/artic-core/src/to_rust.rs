@@ -15,8 +15,8 @@ pub use rust_expr::RustExpr;
 
 /// A value that can write the Rust expression that builds it, for code generated at build time.
 ///
-/// A value type set from text implements it beside its `FromStr`, so a build script parses the
-/// text once and writes the value into the code it generates, and says it is written as text with
+/// A build script parses the text once through [`Written::from_text`] and writes the value into
+/// the code it generates. Types that use the default `FromStr` parser can register it with
 /// [`text_value!`](crate::text_value). An impl names its own type with
 /// [`RustExpr::type_path`] and `env!("CARGO_CRATE_NAME")`, and standard types in full with
 /// [`RustExpr::raw`].

@@ -1,0 +1,2 @@
+<!-- Both back ends read bool attributes in any ASCII letter case. -->
+<Border xmlns="https://artic.rs/ui" IsEnabled="True" Focusable="TRUE" IsHitTestVisible="False"/>

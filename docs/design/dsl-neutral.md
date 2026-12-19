@@ -38,7 +38,7 @@ XAML's concepts keep their names where they already say what they do without XAM
 | attached property | attached property |
 | content property | content |
 | markup extension (`{Binding Name}`) | value provider: a type that computes a property's value when the UI is built, such as a binding or a resource lookup. A code language calls it like a function; "markup extension" assumed markup |
-| type converter | a value written as text, through `FromStr` |
+| type converter | a value written as text, through `Written::from_text` (by default, `FromStr`) |
 | collection element | `UiCollection` |
 
 `#[element]`, `.xaml` files, MS-XAML syntax, the `x:` directives, the XAML crates' names, and `artic-lsp`, `artic-cli` and the facade's `xaml-compiler`, `xaml-runtime` and `xaml-hot-reload` features, which are about XAML, don't change.
@@ -110,7 +110,7 @@ A control library therefore never depends on or mentions XAML, and neither the p
 1. **Who it's for, and the two paths.** A language is a front end that builds artic's tree through the registry. It interprets at run time, as the XAML loader will, or generates Rust at build time, as the XAML compiler will. Both paths build the same tree. A glossary keeps neighboring names apart (section 1).
 2. **Finding types** by namespace (crate) and name, or by the Rust path where the type is defined; ambiguity, and what a language does with it. A language's own aliases, such as XAML's URIs, belong to the language.
 3. **Creating nodes** with `TypeInfo::new`.
-4. **Properties**: lookup by name, values written as text (`FromStr`, `ValueError`), values that are objects (`UiType`), and the precedence a language sets at (local).
+4. **Properties**: lookup by name, values written as text (`Written::from_text`, `ValueError`), values that are objects (`UiType`), and the precedence a language sets at (local).
 5. **Attached properties**: declared by an owner type, the target rule (any node, or children of the owner), and setting one on a node.
 6. **Content and children**: the content kinds (one child, a collection, text), `UiCollection`, and whitespace.
 7. **Events**: lookup by name, and how a handler name binds to code.

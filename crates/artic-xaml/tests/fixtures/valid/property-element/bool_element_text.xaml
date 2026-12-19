@@ -1,0 +1,6 @@
+<!-- Whitespace around a mixed-case bool in property text leaves its value unchanged. -->
+<Border xmlns="https://artic.rs/ui">
+  <Border.IsEnabled>
+    False
+  </Border.IsEnabled>
+</Border>

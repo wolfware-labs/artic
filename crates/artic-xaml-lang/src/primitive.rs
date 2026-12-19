@@ -2,6 +2,7 @@
 
 use crate::unsupported;
 use artic_diagnostics::Diagnostic;
+use artic_registry::Written;
 use artic_view::conversion_error;
 use artic_view::document::{Problem, Text};
 use artic_xaml::infoset::{Directive, MarkupType, Member, MemberKey, TypeRef, XamlNode};
@@ -49,14 +50,12 @@ impl Primitive {
     }
 }
 
-/// Checks the spelling of a typed literal with its Rust parser.
-fn check_literal<T: FromStr>(text: &str) -> Result<(), String>
+/// Checks a typed literal with the same text parser its type uses for attributes.
+fn check_literal<T: Written + FromStr>(text: &str) -> Result<(), String>
 where
     T::Err: Display,
 {
-    text.parse::<T>()
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+    T::from_text(text).map(drop)
 }
 
 /// A primitive object's type and its members, when the node is one.

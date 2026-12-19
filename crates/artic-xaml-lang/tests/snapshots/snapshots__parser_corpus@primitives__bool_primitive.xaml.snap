@@ -1,0 +1,29 @@
+---
+source: crates/artic-xaml-lang/tests/snapshots.rs
+expression: output
+input_file: crates/artic-xaml/tests/fixtures/valid/primitives/bool_primitive.xaml
+---
+// Generated from valid/primitives/bool_primitive.xaml.
+
+use ::artic::core::tree::{Handle, UiTree};
+use ::artic::element::InteractionMethods as _;
+use ::artic::controls as _;
+use ::artic::core as _;
+use ::artic::element as _;
+use ::artic::layout as _;
+use ::artic::render as _;
+/// The type the view's code is, which takes the root's place, as the view names it.
+#[allow(dead_code, reason = "only a code type's macro reads it")]
+pub const CODE_TYPE: Option<&str> = None;
+/// The nodes of `valid/primitives/bool_primitive.xaml`: its root and one handle per named element.
+#[derive(Clone, Copy, Debug)]
+pub struct View {
+    /// The view's root.
+    pub root: Handle<::artic::controls::Border>,
+}
+/// Builds `valid/primitives/bool_primitive.xaml` in `tree` and returns its nodes.
+pub fn build(tree: &mut UiTree) -> View {
+    // valid/primitives/bool_primitive.xaml:2:2
+    let __e0 = ::artic::controls::Border::new().is_enabled(false).build(tree);
+    View { root: __e0 }
+}

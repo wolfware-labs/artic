@@ -119,6 +119,21 @@ fn border_loads_with_its_values() {
     assert_eq!(title.format.font_size.get(), 18.0);
 }
 
+// Bool attributes set their values regardless of letter case.
+#[test]
+fn bool_values_load_in_any_letter_case() {
+    let mut tree = UiTree::new();
+    let text = r#"<Border xmlns="https://artic.rs/ui"
+        IsEnabled="True" Focusable="TRUE" IsHitTestVisible="False"/>"#;
+    let (result, sources) = load_text(&mut tree, "bool.xaml", text);
+    let view = result.unwrap_or_else(|errors| panic!("{}", errors.render(&sources)));
+    let interaction = &node::<Border>(&tree, view.root).interaction;
+
+    assert!(interaction.is_enabled.get());
+    assert!(interaction.focusable.get());
+    assert!(!interaction.is_hit_test_visible.get());
+}
+
 // A panel's children load in document order, the nested border holding its own text.
 #[test]
 fn stack_panel_loads_its_children_in_order() {

@@ -1,0 +1,4 @@
+<!-- Both back ends refuse the same invalid word in property text. -->
+<Border xmlns="https://artic.rs/ui">
+  <Border.IsEnabled>yes</Border.IsEnabled>
+</Border>

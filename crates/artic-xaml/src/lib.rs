@@ -35,8 +35,8 @@
 //! - `xml:space="preserve"` keeps text as written in its subtree, and `xml:space="default"`
 //!   restores the rules.
 //!
-//! Attribute values only get XML's attribute normalization; trimming them is up to each type's
-//! `FromStr`. A line break between East Asian characters becomes a space like any other, so write
+//! Attribute values only get XML's attribute normalization. Each value type decides whether to
+//! trim them. A line break between East Asian characters becomes a space like any other, so write
 //! such text on one line, or use `xml:space="preserve"`.
 //!
 //! ```
