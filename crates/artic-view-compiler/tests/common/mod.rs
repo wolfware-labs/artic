@@ -7,6 +7,18 @@ use artic_registry::{Registry, TypeInfo};
 use artic_view::Language;
 use artic_view::document::{Document, Element, TypeUse};
 use artic_view::testing::{CRATES, HOST, LABEL, PANEL, info};
+use std::fs;
+use std::path::{Path, PathBuf};
+use tempfile::TempDir;
+
+/// Creates a named folder in a fresh temporary directory under Cargo's test directory.
+/// Copies of the same test can run at once. Dropping the guard removes the whole directory.
+pub fn scratch(name: impl AsRef<Path>) -> (TempDir, PathBuf) {
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a temporary folder");
+    let root = dir.path().join(name);
+    fs::create_dir_all(&root).expect("a writable test folder");
+    (dir, root)
+}
 use artic_view_compiler::Extension;
 
 /// Takes no content; a code type can take its place.

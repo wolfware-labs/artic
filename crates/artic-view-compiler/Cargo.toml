@@ -29,6 +29,7 @@ artic-core = { workspace = true, features = ["testing"] }
 artic-view = { workspace = true, features = ["testing"] }
 pretty_assertions.workspace = true
 syn = { workspace = true, features = ["full"] }
+tempfile.workspace = true
 
 [lints]
 workspace = true

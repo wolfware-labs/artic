@@ -529,6 +529,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 
