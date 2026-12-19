@@ -84,6 +84,7 @@ Each layer builds on the ones below it. The exact dependency edges and the rules
 | `artic-render` | `Renderer` trait, scene graph (display list), `Target`. No backend dependencies | `Renderer`, `Scene`, `Target`, `DrawingContext` |
 | `artic-text` | Text shaping and line breaking via `parley`, system fonts via `fontique` | `Engine` |
 | `artic-platform` | `Host`, `AppHandler` and `HostContext` with its capabilities, `artic_platform::run(host, runner)`, which the facade's `artic::run(host, renderer, app)` calls ([facade design](../design/facade.md)), frame pipeline (with facade-registered hooks). No backend dependencies | `Host`, `AppHandler`, `HostContext`, `SurfaceInfo` |
+| `artic-launch` | Desktop entry on Windows, macOS and Linux | `run`, `#[artic_launch::main]` |
 | `artic-winit` | Adapter: the desktop and mobile `Host` on `winit`, with `muda`, `rfd`, `arboard`, `accesskit_winit` | `Host` |
 | `artic-vello` | Adapter: the default `Renderer`, `vello` on `wgpu` | `Renderer` |
 | `artic-web` (planned) | Adapter: the browser `Host` on `web-sys`: a canvas surface, DOM input, a hidden text agent for IME, the clipboard, history, and the DOM accessibility adapter (its crate is open, #466) | `Host` |
@@ -640,7 +641,24 @@ impl LoginView {
 
 ## 10. Rendering, windowing, platform layer
 
-Backends are adapters. A **`Host`** drives the screen (surfaces, input, the event loop) and a **`Renderer`** turns the `Scene` into pixels; an adapter crate implements one or both, and anyone can add one without changing app or artic code. The [backend design](../design/backends.md) (#240) fixes the seams. v1 ships four adapters: `artic-winit` (the host on the five native targets), `artic-web` (the host in browsers), `artic-vello` (the renderer, on WebGPU in browsers) and `artic-vello-webgl` (the WebGL2 renderer, the web fallback). Each target has a launcher of a few lines naming a host, a renderer and the app; a web launcher is an `async` start function, since the GPU opens asynchronously in a browser:
+Backends are adapters. A **`Host`** drives the screen (surfaces, input, the event loop) and a **`Renderer`** turns the `Scene` into pixels; an adapter crate implements one or both, and anyone can add one without changing app or artic code. The [backend design](../design/backends.md) (#240) fixes the seams. v1 ships four adapters: `artic-winit` (the host on the five native targets), `artic-web` (the host in browsers), `artic-vello` (the renderer, on WebGPU in browsers) and `artic-vello-webgl` (the WebGL2 renderer, the web fallback). Launchers select the adapters for their targets.
+
+On Windows, macOS and Linux, `artic-launch` chooses `artic-winit` and `artic-vello`. An app can use the attribute, call the launcher from its own `main`, or pass explicit adapters to `artic::run`. The annotated function returns `artic::App` or `Result<artic::App, E>` with `E: Into<artic::Report>`. Construction errors reach `main` before a window opens.
+
+The snippets are alternative entry points for an application with a `my_app` library. They use `rust,ignore` because that library is application code.
+
+```rust,ignore
+#[artic_launch::main]
+fn app() -> artic::App {
+    my_app::app()
+}
+```
+
+```rust,ignore
+fn main() -> Result<(), artic::Report> {
+    artic_launch::run(my_app::app())
+}
+```
 
 ```rust,ignore
 fn main() -> Result<(), artic::Report> {
@@ -648,6 +666,8 @@ fn main() -> Result<(), artic::Report> {
     Ok(())
 }
 ```
+
+The browser needs an asynchronous start function because the GPU opens asynchronously. This sketch uses the planned web adapters.
 
 ```rust,ignore
 #[wasm_bindgen(start)]

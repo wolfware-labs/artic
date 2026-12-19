@@ -169,18 +169,33 @@ artic maps raw events to **actions**, so every adapter gets them:
 
 ## 6. Launchers and the event loop
 
-The app is a library; each target has a **launcher**, a few lines that name a host, a renderer and the app:
+On Windows, macOS and Linux, `artic-launch` creates the winit host, then the vello renderer, then calls `artic::run` on the calling thread. The first two forms below use those defaults. The third shows how to supply both adapters explicitly.
+
+The snippets are alternative entry points for an application with a `my_app` library. They use `rust,ignore` because that library is application code.
 
 ```rust,ignore
-// The app crate (a library), the same for every target.
-pub fn app() -> artic::App { /* … */ }
+#[artic_launch::main]
+fn app() -> artic::App {
+    my_app::app()
+}
+```
 
-// launchers/desktop/src/main.rs
+```rust,ignore
+fn main() -> Result<(), artic::Report> {
+    artic_launch::run(my_app::app())
+}
+```
+
+```rust,ignore
 fn main() -> Result<(), artic::Report> {
     artic::run(artic_winit::Host::new()?, artic_vello::Renderer::new()?, my_app::app())?;
     Ok(())
 }
+```
 
+A launcher for a different display can supply other adapters. This sketch assumes the framebuffer and software renderer crates exist.
+
+```rust,ignore
 // launchers/pi/src/main.rs
 fn main() -> Result<(), artic::Report> {
     artic::run(artic_fbdev::Host::new()?, artic_tiny_skia::Renderer::new()?, my_app::app())?;
@@ -188,7 +203,7 @@ fn main() -> Result<(), artic::Report> {
 }
 ```
 
-- **Entry points differ per platform anyway:** `main` on desktop, `android_main` on Android, a `wasm_bindgen` start function in a browser. The launcher is the one place that's platform-specific; the app crate and artic never change. `cargo artic new` generates the common launchers.
+- **Entry points differ per platform anyway:** `main` on desktop, `android_main` on Android, a `wasm_bindgen` start function in a browser. The attribute generates a desktop entry today. It reports a compile error for Android, iOS and the web until those entries are available.
 - **`artic::run` is generic** over `H: Host` and `R: Renderer`, so the common case uses no trait objects. It checks that the renderer accepts what the host offers (section 3) before starting the host.
 - **The loop is the host's.** A desktop host blocks inside `run` until the app quits. A browser host installs its callbacks and returns, and the callbacks keep driving the `App`. App code can't tell the difference (D24).
 - **No link-time registration of backends.** `linkme` doesn't support wasm, and it couldn't produce `android_main` either. The type registry has the same `linkme` gap on wasm; that is #241.
@@ -204,6 +219,7 @@ The seams live in crates with no backend dependencies, and each backend is an ad
 | `artic-platform` | `Host`, `AppHandler` and `HostContext` with its capabilities, `artic::run`'s pairing check, the frame pipeline | `winit`, `muda`, `rfd`, `arboard` |
 | `artic-core` | raw input event types (controls see them without the platform, as today) | |
 | `artic-element` | the action mapping and directional focus, next to focus navigation | |
+| `artic-launch` | Desktop entry through the winit and vello adapters | UI languages |
 | **`artic-winit`** (adapter) | the desktop `Host`: `winit`, `muda`, `rfd`, `arboard`, `accesskit_winit` | |
 | **`artic-vello`** (adapter) | the default `Renderer`: `vello` on `wgpu` | |
 

@@ -1,11 +1,13 @@
 //! artic: a cross-platform UI framework with views in a UI language and logic in Rust.
 //!
 //! This facade re-exports the public API. The crates with UI and value types are its modules:
-//! [`controls`], [`core`], [`element`](mod@element), [`layout`] and [`render`]. With default
-//! features it adds no UI language, host or renderer: each comes with a feature named after it.
+//! [`controls`], [`core`], [`element`](mod@element), [`layout`] and [`render`]. Enable a
+//! feature to add a UI language. The facade never selects a host or renderer.
 //!
-//! An app crate's `pub fn app() -> artic::App` says how to build its tree, and a launcher runs it
-//! with [`run`], naming a host and a renderer. The launcher's `main` returns [`Report`] on error.
+//! An app crate's `pub fn app() -> artic::App` says how to build its tree. On the desktop,
+//! `artic-launch` selects the host and renderer for `#[artic_launch::main]` and
+//! `artic_launch::run(app())`. To select your own adapters, pass them to [`run`].
+//! A launcher's `main` returns [`Report`] on error.
 //!
 //! [`ui_class`] makes a struct the code type of a compiled view: the element at its root, holding
 //! its named nodes. The root also has what an app's own code writes: the reactive types, the tree
