@@ -47,9 +47,9 @@ use artic_view::Language;
 
 /// Compiles one document of `language` to the Rust module body for it.
 ///
-/// The file's path in `sources` is written into the output's header and doc comments, with its
-/// control characters and bidirectional controls escaped, so pass a path relative to the crate,
-/// such as `src/views/login.ui`.
+/// Use a path relative to the crate in `sources`, such as `src/views/login.ui`. The header and
+/// doc comments show that path, escaping tabs and any character that
+/// `artic_diagnostics::shows_as_is` rejects.
 ///
 /// # Errors
 ///
