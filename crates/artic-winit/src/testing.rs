@@ -343,6 +343,7 @@ struct Counts {
 pub(crate) struct Counter {
     counts: Rc<Counts>,
     deadline: Option<Duration>,
+    close_at_idle: bool,
 }
 
 impl AppHandler for Counter {
@@ -354,7 +355,12 @@ impl AppHandler for Counter {
         self.counts.wakes.set(self.counts.wakes.get() + 1);
     }
 
-    fn idle(&mut self, _cx: &mut dyn HostContext) -> Option<Duration> {
+    fn idle(&mut self, cx: &mut dyn HostContext) -> Option<Duration> {
+        if std::mem::take(&mut self.close_at_idle) {
+            cx.windows()
+                .expect("the driver has windows")
+                .close(SurfaceId::new(1));
+        }
         self.deadline
     }
 
@@ -412,11 +418,23 @@ impl OneWindow {
 
     /// Starts the driver's clock at `start`. Each idle turn returns `deadline`.
     pub fn starting_at(start: Instant, deadline: Option<Duration>) -> Self {
+        Self::build(start, deadline, false)
+    }
+
+    /// Starts the driver's clock at `start`. The app closes its window on the first idle turn
+    /// and returns no deadline on any turn.
+    pub fn closing_at_idle(start: Instant) -> Self {
+        Self::build(start, None, true)
+    }
+
+    /// Starts a driver with the given idle deadline and window behavior.
+    fn build(start: Instant, deadline: Option<Duration>, close_at_idle: bool) -> Self {
         let event_loop = FakeLoop::default();
         let counts = Rc::new(Counts::default());
         let app = Counter {
             counts: Rc::clone(&counts),
             deadline,
+            close_at_idle,
         };
         let mut driver = Driver::starting_at(app, Waker::new(|| {}), start);
         driver.resume(&event_loop);
@@ -510,6 +528,15 @@ mod tests {
             requested_resume: deadline,
         });
         assert_eq!(window.wakes(), 1);
+    }
+
+    // Closing the window at idle requests one more turn before the driver waits for an event.
+    #[test]
+    fn one_window_closing_at_idle_comes_back_at_once() {
+        let start = Instant::now();
+        let mut window = OneWindow::closing_at_idle(start);
+        assert_eq!(window.wait(), ControlFlow::WaitUntil(start));
+        assert_eq!(window.wait(), ControlFlow::Wait);
     }
 
     // Without a deadline the driver waits for an event.
