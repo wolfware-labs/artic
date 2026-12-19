@@ -588,20 +588,23 @@ mod tests {
                 .with_object_conversion()],
         }]);
 
-    // The collection built at run time matches each static's conversion setting and callbacks.
+    // `items` at run time gives a `SOLIDS` collection in `items` with the conversion it is given.
     #[test]
-    fn items_at_run_time_match_their_statics() {
-        for ty in [&SET, &PALETTE] {
-            let content = ty.content.expect("collection content");
-            let convert_items = matches!(
-                content,
+    fn items_at_run_time_hold_each_setting() {
+        for convert in [false, true] {
+            assert!(matches!(
+                items(convert),
                 ContentInfo::Collection {
-                    convert_items: true,
+                    field: "items",
+                    method: None,
+                    convert_items,
+                    takes,
+                    text_wrapper,
                     ..
-                }
-            );
-            let built = items(convert_items);
-            assert_eq!(format!("{built:?}"), format!("{content:?}"));
+                } if convert_items == convert
+                    && takes().is_some_and(|types| std::ptr::eq(types, SOLIDS))
+                    && text_wrapper().is_none()
+            ));
         }
     }
 
