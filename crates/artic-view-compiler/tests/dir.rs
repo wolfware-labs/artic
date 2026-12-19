@@ -47,6 +47,14 @@ fn a_second_setup_of_a_case_leaves_the_first_alone() {
     assert!(first.join("views/a.view").is_file());
 }
 
+// Dropping a case's guard removes its folder and the views written inside it.
+#[test]
+fn a_case_folder_goes_with_its_guard() {
+    let (dir, root) = setup("dropped", &[("a.view", PANEL)]);
+    drop(dir);
+    assert!(!root.exists());
+}
+
 // The public walk returns matching files in order and checks its directory before reading it.
 #[test]
 fn view_walk_finds_nested_files() {
