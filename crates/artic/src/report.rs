@@ -28,7 +28,7 @@ mod common;
 
 #[cfg(test)]
 mod tests {
-    use super::{Report, common};
+    use super::*;
 
     // A launcher's `main` propagates the error with `?` and prints each cause once, in order.
     #[test]
