@@ -4,6 +4,7 @@ use artic_core::{RustExpr, ToRust};
 use std::str::FromStr;
 
 /// The height of a grid row or the width of a grid column.
+/// A grid treats a negative or nonfinite length or weight as zero.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum GridLength {
     /// Take the space the contents need.

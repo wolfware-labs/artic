@@ -154,6 +154,30 @@ fn grid(columns: &str, rows: &str) -> Grid {
     grid
 }
 
+// A negative or nonfinite length or weight leaves all the space to the other star.
+#[test]
+fn unusable_lengths_take_no_space() {
+    for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -10.0] {
+        for width in [GridLength::Fixed(value), GridLength::Star(value)] {
+            let mut layout = Headless::new();
+            let first = layout.add("unusable", Fixed::new(40.0, 20.0));
+            let second = layout.add("star", Fixed::new(60.0, 20.0));
+            Grid::set_column(layout.tree(), second, 1);
+            let grid = Grid::default();
+            grid.column_definitions.set(ColumnDefinitions {
+                items: [ColumnDefinition { width }, ColumnDefinition::default()].into(),
+            });
+            let root = layout.parent("grid", grid, &[first, second]);
+
+            layout.run(root, WINDOW, 1.0);
+
+            layout.assert_desired(root, Size::new(60.0, 20.0));
+            layout.assert_rect(first, Rect::new(0.0, 0.0, 0.0, WINDOW.height));
+            layout.assert_rect(second, Rect::from_size(WINDOW));
+        }
+    }
+}
+
 // Auto tracks take their largest child's size. Fixed tracks keep their declared length.
 #[test]
 fn fixed_and_auto_tracks() {
