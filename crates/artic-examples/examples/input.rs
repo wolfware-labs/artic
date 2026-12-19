@@ -13,19 +13,23 @@ use artic_layout::text::TextWrapping;
 use artic_platform::{
     AppHandler, Host as _, HostContext, HostEvent, Runner, SurfaceInfo, SurfaceLoss, Waker,
 };
-use artic_render::{Color, SurfaceId, Target};
+use artic_render::{Color, Renderer, SurfaceId, Target};
 use std::time::Duration;
 
 /// Prints the window's input before passing it to the runner.
-struct LogInput(Runner<artic_vello::Renderer>);
+struct LogInput<R>(Runner<R>);
 
-impl AppHandler for LogInput {
+impl<R: Renderer> AppHandler for LogInput<R> {
     fn started(&mut self, cx: &mut dyn HostContext, waker: Waker) {
         self.0.started(cx, waker);
     }
 
     fn woken(&mut self, cx: &mut dyn HostContext) {
         self.0.woken(cx);
+    }
+
+    fn idle(&mut self, cx: &mut dyn HostContext) -> Option<Duration> {
+        self.0.idle(cx)
     }
 
     fn surface_changed(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, info: SurfaceInfo) {
@@ -98,4 +102,18 @@ fn main() -> Result<(), Report> {
         .on_error(|error| eprintln!("{}", Chain(error)));
     artic_winit::Host::new()?.run(LogInput(runner))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod common;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The input wrapper forwards the runner's idle answer.
+    #[test]
+    fn input_forwards_idle() {
+        common::check_idle(LogInput);
+    }
 }
