@@ -3,6 +3,7 @@
 #[path = "../benches/common/mod.rs"]
 mod common;
 
+use artic::core::testing::rerun;
 use common::{Display, SAMPLES, configure, matches_client, prepare, wait_for_fill, warm};
 use std::ffi::OsStr;
 use std::io;
@@ -146,16 +147,14 @@ fn missing_display() {
         return;
     }
     for required in [false, true] {
-        let mut test = Command::new(std::env::current_exe().unwrap());
-        test.args(["--exact", "missing_display", "--nocapture"])
-            .env("ARTIC_TEST_NO_DISPLAY", "1")
-            .env_remove("DISPLAY")
+        let mut test = rerun("missing_display", "ARTIC_TEST_NO_DISPLAY");
+        test.env_remove("DISPLAY")
             .env_remove("ARTIC_REQUIRE_DISPLAY");
         if required {
             test.env("ARTIC_REQUIRE_DISPLAY", "1");
         }
         let output = test.output().unwrap();
-        assert_eq!(output.status.success(), !required);
+        assert_eq!(output.status.code(), Some(if required { 101 } else { 0 }));
         let message = if required {
             "ARTIC_REQUIRE_DISPLAY=1"
         } else {
