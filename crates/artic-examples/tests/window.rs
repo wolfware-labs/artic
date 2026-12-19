@@ -4,6 +4,9 @@
 // winit's loop must own the main thread, so this test runs without the harness. It needs X11:
 // without an X server it skips, or fails when `ARTIC_REQUIRE_DISPLAY` is `1`. A run that hasn't
 // finished after a minute fails.
+// The test takes keyboard focus, sends keys to the second window and checks key and text events
+// only if `GITHUB_ACTIONS=true` or a nonempty `ARTIC_PRIVATE_DISPLAY` matches `DISPLAY`, skipping
+// this step otherwise.
 
 use artic_core::error::Chain;
 use artic_layout::geometry::Rect;
@@ -35,7 +38,8 @@ const GREEN: [u8; 3] = [0, 255, 0];
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 // A window shows what the renderer draws, at its first size and after a resize, and a surface the
-// host reports lost is dropped, so its id can name another window's surface.
+// host reports lost is dropped, so its id can name another window's surface. On a private display,
+// the second window also receives a repeated A and Control+A.
 fn main() {
     if cfg!(any(target_os = "macos", windows)) {
         require::no_display("the window test reads pixels from an X server");
