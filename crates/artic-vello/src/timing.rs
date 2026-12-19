@@ -1,17 +1,23 @@
 //! Nonblocking timestamp queries around vello's draw calls.
 
-use std::sync::{Mutex, PoisonError, mpsc};
+use std::sync::mpsc;
 use std::time::Duration;
 use vello::wgpu::{self, BufferUsages, Device, Queue};
 
+/// Three slots allow two earlier frames to await readback while the current frame draws.
 const SLOTS: usize = 3;
+/// Two 64-bit timestamps, one at each end of the draw.
 const PAIR_BYTES: u64 = 16;
 
+/// A query pair stays reserved until the ring retires its result in submission order.
 #[derive(Default)]
 enum State {
+    /// Available for the next frame.
     #[default]
     Free,
+    /// Claimed for a draw or waiting for its mapping callback.
     Pending,
+    /// The draw finished, with no interval if the draw, mapping or timing failed.
     Ready(Option<Duration>),
 }
 
@@ -95,14 +101,19 @@ impl Slot {
         }
     }
 
-    /// Submits a timestamp in an empty pass before or after the scene's work.
-    fn stamp(&self, device: &Device, queue: &Queue, end: bool) {
+    /// Writes the first timestamp before submitting the scene.
+    fn start(&self, device: &Device, queue: &Queue) {
+        self.stamp(device, queue, Some(0), None);
+    }
+
+    /// Writes the final timestamp after the scene and copies the pair for readback.
+    fn end(&self, device: &Device, queue: &Queue) {
+        self.stamp(device, queue, None, Some(1));
+    }
+
+    /// Submits an empty pass and resolves the pair once the last timestamp is written.
+    fn stamp(&self, device: &Device, queue: &Queue, first: Option<u32>, last: Option<u32>) {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let (first, last) = if end {
-            (None, Some(1))
-        } else {
-            (Some(0), None)
-        };
         drop(encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: None,
             timestamp_writes: Some(wgpu::ComputePassTimestampWrites {
@@ -111,7 +122,7 @@ impl Slot {
                 end_of_pass_write_index: last,
             }),
         }));
-        if end {
+        if last.is_some() {
             encoder.resolve_query_set(&self.query, 0..2, &self.resolve, 0);
             encoder.copy_buffer_to_buffer(&self.resolve, 0, &self.readback, 0, PAIR_BYTES);
         }
@@ -133,7 +144,7 @@ pub(crate) struct GpuTimer {
     ring: Ring,
     period: f32,
     sender: mpsc::Sender<(usize, bool)>,
-    receiver: Mutex<mpsc::Receiver<(usize, bool)>>,
+    receiver: mpsc::Receiver<(usize, bool)>,
 }
 
 impl GpuTimer {
@@ -148,18 +159,14 @@ impl GpuTimer {
             ring: Ring::default(),
             period: queue.get_timestamp_period(),
             sender,
-            receiver: Mutex::new(receiver),
+            receiver,
         })
     }
 
     /// Processes available callbacks without waiting for the GPU.
     fn poll(&mut self, device: &Device) {
         let _ = device.poll(wgpu::PollType::Poll);
-        let receiver = self
-            .receiver
-            .get_mut()
-            .unwrap_or_else(PoisonError::into_inner);
-        for (index, mapped) in receiver.try_iter() {
+        for (index, mapped) in self.receiver.try_iter() {
             let slot = &self.slots[index];
             let span = if mapped {
                 let span = slot.span(self.period);
@@ -183,7 +190,7 @@ impl GpuTimer {
     pub(crate) fn begin(&mut self, device: &Device, queue: &Queue) -> Option<usize> {
         self.poll(device);
         let index = self.ring.claim()?;
-        self.slots[index].stamp(device, queue, false);
+        self.slots[index].start(device, queue);
         Some(index)
     }
 
@@ -194,7 +201,7 @@ impl GpuTimer {
             return;
         }
         let slot = &self.slots[index];
-        slot.stamp(device, queue, true);
+        slot.end(device, queue);
         let sender = self.sender.clone();
         slot.readback
             .slice(..)
