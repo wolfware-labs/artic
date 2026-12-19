@@ -71,7 +71,8 @@ impl AppHandler for Steps {
     fn frame(&mut self, _: &mut dyn HostContext, _: SurfaceId, _: Target<'_>, _: Duration) {}
 }
 
-// Winit must run on the main thread and allows one event loop per process.
+// A worker post and a timer each wake the loop. Winit needs the main thread and allows only
+// one event loop per process.
 fn main() {
     let host = match artic_winit::Host::new() {
         Ok(host) => host,

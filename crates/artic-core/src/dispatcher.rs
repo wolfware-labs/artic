@@ -648,7 +648,7 @@ mod tests {
         assert_eq!(Rc::strong_count(&token), 1);
     }
 
-    // A queued poll of a cancelled task cannot reach a new task in its old slot.
+    // A detached task runs in its own turn even if it reuses a canceled task's slot.
     #[test]
     fn detached_task_keeps_running() {
         let log = Log::default();
