@@ -20,10 +20,6 @@ criterion.workspace = true
 trybuild.workspace = true
 x11rb.workspace = true
 
-[[bin]]
-name = "minimal-window"
-path = "src/bin/minimal-window.rs"
-
 [[bench]]
 name = "startup"
 harness = false
