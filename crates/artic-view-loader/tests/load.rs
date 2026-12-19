@@ -409,6 +409,7 @@ struct Marks {
     items: Vec<NumberedMark>,
 }
 
+/// One numbered item in a collection of marks.
 #[derive(Debug, Default, Clone, PartialEq, UiType)]
 #[ui(value)]
 struct NumberedMark {

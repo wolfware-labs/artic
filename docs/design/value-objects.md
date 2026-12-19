@@ -65,10 +65,10 @@ pub struct SolidColorBrush {
 | The type must be `Clone` and implement `Default` itself | Each use gets its own copy; `new` stages the default |
 | It implements `UiValue` and gets no builder methods | `UiValue` is how a value takes itself (below); the type keeps its own constructors, such as `SolidColorBrush::new(color)` |
 
-A type that accepts both text and elements can use `#[ui(value, text)]` with `FromStr` and
-`ToRust`. Grid's definition lists use this form. A text assignment parses the list, while the
-element form builds the same value from individual definitions. A value declared with just
-`#[ui(value)]` accepts its object form.
+#67 will let a type accept both text and elements through `#[ui(value, text)]` with
+`FromStr` and `ToRust`. Grid's definition lists will use this form. A text assignment
+will parse the list, while individual definition elements will build the same value.
+A value declared with `#[ui(value)]` accepts its object form.
 
 ## From a staged object to the property's type
 
@@ -109,8 +109,9 @@ order.
 3. If the property accepts exactly one type, and that type is a constructible value with a
    collection as its content and no builder method, the checker can supply the collection
    implicitly. Every item must be a value that the collection's `takes` accepts. The checker
-   inserts the collection around the items in their written order. This lets
-   `<Grid.RowDefinitions>` hold individual `RowDefinition` elements.
+   inserts the collection around the items in their written order. Once #67 registers
+   `RowDefinition`, this rule will let `<Grid.RowDefinitions>` hold individual
+   `RowDefinition` elements.
 4. Otherwise the first unacceptable element gets an error. A second direct object where the
    property takes only one value also points back to the first. When a list mixes items and
    direct values, the checker reports the first direct value as an item of the collection.
