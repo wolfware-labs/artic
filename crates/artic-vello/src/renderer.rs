@@ -695,6 +695,7 @@ async fn adapter(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use artic_core::error::Chain;
     use artic_test::require;
 
     /// An instance on the platform's GPU API, its backends, and the names of its adapters.
@@ -717,6 +718,28 @@ mod tests {
             require::no_gpu(reason);
         } else {
             test(&instance, backends, &names);
+        }
+    }
+
+    // A failed draw leaves no interval and all three query pairs available.
+    #[test]
+    fn failed_draw_releases_its_query_pair() {
+        let settings = Settings::default().with_gpu_timing(true);
+        let mut renderer = match Renderer::with_settings(settings) {
+            Err(error @ (Error::Adapter(_) | Error::UnsupportedAdapter(_))) => {
+                return require::no_gpu(Chain(&error));
+            }
+            result => result.unwrap(),
+        };
+        let Some(timer) = &mut renderer.timer else {
+            eprintln!("skipping GPU timing because the device has no timestamp queries");
+            return;
+        };
+        let index = timer.begin(&renderer.device, &renderer.queue).unwrap();
+        timer.finish(&renderer.device, &renderer.queue, index, false);
+        assert_eq!(timer.take(&renderer.device), None);
+        for _ in 0..3 {
+            assert!(timer.begin(&renderer.device, &renderer.queue).is_some());
         }
     }
 
