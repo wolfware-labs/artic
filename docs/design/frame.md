@@ -63,7 +63,7 @@ After drawing requested frames, the host calls `idle` before sleeping. The runne
 
 The runner ends every `AppHandler` call by **settling**:
 
-1. The runner calls `Dispatcher::run_pending()` and then `flush_effects()` until the foreground queues are empty. The dispatcher flushes effects after each task. The extra flush handles writes made directly in a callback or hook, even with no task queued. An effect can post another task. After the first drain the runner calls the `after_drain` hooks with the tree, then drains again so their writes and tasks settle in the same call.
+1. **Drain** the foreground queues. The runner calls `Dispatcher::run_pending()` and then `flush_effects()` until those queues are empty. The dispatcher flushes effects after each task. The extra flush handles writes made directly in a callback or hook, even with no task queued. An effect can post another task. After the first drain the runner calls the `after_drain` hooks with the tree, then drains again so their writes and tasks settle in the same call.
 2. If `tree.take_pending()` is true, every live surface gets `needs_frame` and a `cx.request_frame`.
 3. **Reconcile**: when `UiTree::structure_generation()` moved since the last check, the runner first checks the `Application`'s shape (only `Surface` children, each a visual child of it, none inside another) and lists its surfaces again; then the host is made to match those surfaces, opening, updating and closing them ([surface design](surface.md) §4), so an `IsOpen` or `Desktop` write from any call reaches the host in the same settle.
 

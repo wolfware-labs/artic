@@ -766,13 +766,12 @@ The UI is single-threaded by construction: the tree, signals, and view-models ar
 - `Background` waits for idle. `Dispatcher::run_idle()` runs foreground work and at most one background job. The runner settles and checks `Dispatcher::has_background_work()` before sleeping, so even work added during that settle gets another turn.
 - `Dispatcher::spawn(future)` queues a first poll at normal priority and returns a local `Task<T>`. The future can hold UI state across an await. Await the handle for its value, drop it to cancel, or call `detach()` to let it finish without waiting. A panic during a poll propagates to the caller draining the queue and leaves the handle pending.
 - Wakes coalesce until the queued poll runs. A wake from a different thread goes through `post`. Only the owning thread can poll the task. If another thread receives the post it discards the wake. With no wake hook the post waits, and further wakes coalesce until a hook owner runs it.
-- The planned `Dispatcher::spawn_blocking(f) -> Task<T>` will use a caller-supplied `BlockingPool` through `BlockingSpawner`. The proposed defaults are a small thread pool on native targets and main-thread jobs on the web (see Threads).
+- The planned `Dispatcher::spawn_blocking(f) -> Task<T>` (#80) will use a caller-supplied `BlockingPool` through `BlockingSpawner`. The proposed defaults are a small thread pool on native targets and main-thread jobs on the web (see Threads).
 
 ### Runtime-agnostic contract
 
 - Framework futures use only `std::future` + `Waker`; no `tokio::` types in public APIs.
-- Apps can already run work with `tokio::task::spawn` and post the result to the UI thread. The planned blocking pool integration would also support `App::new().with_blocking(TokioSpawner(handle))`.
-
+- Apps can already run work with `tokio::task::spawn` and post the result to the UI thread. The planned blocking pool integration (#80) would also support `App::new().with_blocking(TokioSpawner(handle))`.
 - `Dispatcher::timer(delay)` returns a `Timer` future. The deadline starts when the caller creates the timer. A zero delay is ready immediately. If the deadline exceeds `Duration::MAX`, the timer stays pending forever. Other timers register on the first poll and unregister on drop. The dispatcher wakes due timers when the foreground queues empty.
 - `started` sets the host clock before the first drain. Calling `timer` without a clock panics at the caller. A future spawned while building the app can create a timer on its first poll. The clock stays until the next `set_clock`, which also changes the time source for outstanding deadlines.
 - On the desktop, the host uses `ControlFlow::WaitUntil` for deadlines it can represent and `ControlFlow::Wait` otherwise. Timers need no thread of their own.
