@@ -22,6 +22,8 @@ use std::env;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, BufRead, BufReader};
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
 use std::process::{self, Command, Stdio};
 use std::rc::Rc;
 use std::sync::mpsc;
@@ -144,8 +146,11 @@ impl Output {
     }
 }
 
-/// Waits for the child's output and exit with a single deadline, even after an early EOF.
+/// Bounds both output and exit by one deadline. On failure before reaping the child, stop
+/// its process group and leave the reader detached in case another process holds stdout.
 fn collect(mut command: Command, start: Instant, end: Instant) -> io::Result<(Duration, Figures)> {
+    #[cfg(unix)]
+    command.process_group(0);
     let mut child = command.stdout(Stdio::piped()).spawn()?;
     let stdout = child.stdout.take().expect("piped child output");
     let (tx, rx) = mpsc::channel();
@@ -171,10 +176,7 @@ fn collect(mut command: Command, start: Instant, end: Instant) -> io::Result<(Du
         }
         loop {
             if let Some(status) = child.try_wait()? {
-                if !status.success() {
-                    return Err(io::Error::other(format!("child exited with {status}")));
-                }
-                return output.finish();
+                return Ok((output, status));
             }
             let left = end
                 .checked_duration_since(Instant::now())
@@ -182,14 +184,27 @@ fn collect(mut command: Command, start: Instant, end: Instant) -> io::Result<(Du
             thread::sleep(left.min(Duration::from_millis(10)));
         }
     })();
-    if result.is_err() {
-        let _ = child.kill();
-        child.wait()?;
+    let (output, status) = match result {
+        Ok(done) => done,
+        Err(error) => {
+            #[cfg(unix)]
+            let _ = Command::new("kill")
+                .args(["-KILL", "--"])
+                .arg(format!("-{}", child.id()))
+                .status();
+            let _ = child.kill();
+            child.wait()?;
+            return Err(error);
+        }
+    };
+    if !status.success() {
+        return Err(io::Error::other(format!("child exited with {status}")));
     }
+    let report = output.finish()?;
     reader
         .join()
         .map_err(|_| io::Error::other("child output reader panicked"))?;
-    result
+    Ok(report)
 }
 
 /// Discards a priming run, then compares the cold run and the warm medians to their budgets.
@@ -667,6 +682,20 @@ mod tests {
         assert_eq!(run, Figures::default());
     }
 
+    // A complete report is returned after the child exits and the reader finishes.
+    #[cfg(unix)]
+    #[test]
+    fn child_report() {
+        let mut command = Command::new("printf");
+        command
+            .args(["%s\\n", PRESENTED])
+            .arg(format!("{FIGURES_LINE}{}", Figures::default().line()));
+        let start = Instant::now();
+        let (elapsed, run) = collect(command, start, start + Duration::from_secs(10)).unwrap();
+        assert!(elapsed <= start.elapsed());
+        assert_eq!(run, Figures::default());
+    }
+
     // Even with no output from the child, the parent returns by its deadline.
     #[cfg(unix)]
     #[test]
@@ -679,7 +708,7 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(10));
     }
 
-    // Closing stdout early cannot hide a hung or failed process.
+    // The deadline covers an early EOF and a grandchild that keeps stdout open.
     #[cfg(unix)]
     #[test]
     fn child_status() {
@@ -687,12 +716,17 @@ mod tests {
             ("exec 1>&-; exec sleep 60", io::ErrorKind::TimedOut),
             ("exit 3", io::ErrorKind::Other),
             ("exit 0", io::ErrorKind::UnexpectedEof),
+            ("sleep 20 & exit 0", io::ErrorKind::TimedOut),
         ] {
             let mut command = Command::new("sh");
             command.args(["-c", script]);
             let start = Instant::now();
             let error = collect(command, start, start + Duration::from_secs(1)).unwrap_err();
             assert_eq!(error.kind(), kind, "{script}: {error}");
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "late return for {script}"
+            );
         }
     }
 
