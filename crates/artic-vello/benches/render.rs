@@ -2,6 +2,7 @@
 // frame's width, drawn by vello and read back. A 5K frame takes more than one vello pass, so this
 // is the bench that shows what the band split costs. The gpu_timed cases also read the draw's
 // timestamps. gpu_memory measures reading the allocator report after drawing.
+// renderer/open measures opening and dropping a renderer with and without timestamp queries.
 //
 // It needs a GPU: without a usable adapter it skips, as the goldens do, and registers nothing. CI's
 // Benches job draws each size once on lavapipe, which checks the frame but times nothing; compare
@@ -26,9 +27,13 @@ use std::hint::black_box;
 const SIZES: [PhysicalSize; 2] = [PhysicalSize::new(3840, 2160), PhysicalSize::new(5120, 2880)];
 
 /// The renderer, or `None` after skipping through [`require::no_gpu`] when there's no usable
-/// adapter.
+/// adapter. Skip the timed cases when the adapter lacks timestamp queries.
 fn renderer(settings: Settings) -> Option<Renderer> {
     match Renderer::with_settings(settings) {
+        Ok(renderer) if settings.gpu_timing && !renderer.gpu_timing() => {
+            eprintln!("skipping GPU timing because the device has no timestamp queries");
+            None
+        }
         Ok(renderer) => Some(renderer),
         Err(error @ (Error::Adapter(_) | Error::UnsupportedAdapter(_))) => {
             require::no_gpu(Chain(&error));
@@ -84,11 +89,7 @@ fn render_to_pixels(c: &mut Criterion) {
     let Some(mut plain) = renderer(Settings::default()) else {
         return;
     };
-    let mut timed = renderer(Settings::default().with_gpu_timing(true))
-        .filter(|renderer| renderer.gpu_timing());
-    if timed.is_none() {
-        eprintln!("skipping gpu_timed because the device has no timestamp queries");
-    }
+    let mut timed = renderer(Settings::default().with_gpu_timing(true));
     let uniform = scenes::box_shadow();
     let unequal = scenes::box_shadow_with_radii(CornerRadius::new(0.0, 4.0, 8.0, 12.0));
     let mut group = c.benchmark_group("render_to_pixels");
@@ -129,5 +130,29 @@ fn render_to_pixels(c: &mut Criterion) {
     c.bench_function("gpu_memory", |b| b.iter(|| plain.gpu_memory()));
 }
 
-criterion_group!(benches, render_to_pixels);
+// Check each configuration before timing a fresh device and its teardown.
+fn open(c: &mut Criterion) {
+    let mut group = c.benchmark_group("renderer/open");
+    group.sample_size(10);
+    for (name, settings, expected) in [
+        ("default", Settings::default(), false),
+        (
+            "gpu_timing",
+            Settings::default().with_gpu_timing(true),
+            true,
+        ),
+    ] {
+        let Some(probe) = renderer(settings) else {
+            break;
+        };
+        assert_eq!(probe.gpu_timing(), expected, "timing for {name}");
+        drop(probe);
+        group.bench_function(name, |b| {
+            b.iter(|| Renderer::with_settings(black_box(settings)).expect("the device opens"));
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(benches, render_to_pixels, open);
 criterion_main!(benches);
