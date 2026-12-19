@@ -33,13 +33,13 @@ mod tests {
     // A launcher's `main` propagates the error with `?` and prints each cause once, in order.
     #[test]
     fn report_prints_the_message_and_each_cause() {
-        fn launch() -> Result<(), Report> {
-            Err(common::failure())?;
+        fn launch(result: Result<(), impl std::error::Error + 'static>) -> Result<(), Report> {
+            result?;
             Ok(())
         }
 
-        let report = launch().unwrap_err();
-
+        assert!(launch(Ok::<_, std::io::Error>(())).is_ok());
+        let report = launch(Err(common::failure())).unwrap_err();
         assert_eq!(format!("{report:?}"), "outer: middle: inner");
     }
 }
