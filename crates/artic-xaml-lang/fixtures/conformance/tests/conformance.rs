@@ -150,13 +150,17 @@ fn load(
     (sources, loaded)
 }
 
-/// Removes only the loader's first refusal of the unregistered code type.
-fn without_code_type_error(errors: Diagnostics, source: &str) -> Diagnostics {
+/// Recognizes the loader's refusal to build a declared code type in an untyped load.
+fn is_code_type_refusal(message: &str) -> bool {
+    message.ends_with(CODE_TYPE_REFUSAL)
+}
+
+/// Removes only the loader's first refusal of the view's code type.
+fn without_code_type_error(errors: Diagnostics) -> Diagnostics {
     let mut remaining = Diagnostics::new();
     let mut errors = errors.into_iter();
     for error in errors.by_ref() {
-        let path = &source[error.span.start..error.span.end];
-        if error.message == format!("`{path}` {UNREGISTERED_TYPE}") {
+        if is_code_type_refusal(&error.message) {
             break;
         }
         remaining.push(error);
@@ -180,7 +184,7 @@ fn diagnostic_problems(loader: &Loader, cases: &[Case], skips: &[(&str, &str)]) 
             Ok(_) => String::from("built a tree"),
             Err(errors) => {
                 let errors = if skips.iter().any(|&(path, _)| path == case.path) {
-                    without_code_type_error(errors, case.source)
+                    without_code_type_error(errors)
                 } else {
                     errors
                 };
@@ -254,7 +258,7 @@ fn skip_problems(loader: &Loader, cases: &[Case], skips: &[(&str, &str)]) -> Vec
         let rendered = errors.render(&sources);
         if let Some(refusal) = errors
             .iter()
-            .find(|error| error.message.ends_with(CODE_TYPE_REFUSAL))
+            .find(|error| is_code_type_refusal(&error.message))
         {
             let code_type = &case.source[refusal.span.start..refusal.span.end];
             if registry.type_by_rust_path(code_type).is_some() {
@@ -506,9 +510,10 @@ fn a_skip_still_reports_other_diagnostic_differences() {
 fn the_code_type_exemption_applies_only_to_listed_skips() {
     let compiled = FOREIGN_VIEW_ERRORS;
     let missing = concat!(
-        "sample.xaml:3:10: error: `app::Missing` isn't a registered type\n",
+        "sample.xaml:3:10: error: this view names the code type `app::Missing`, ",
+        "which this load doesn't build\n",
         "3 | x:Class=\"app::Missing\">\n  |          ^^^^^^^^^^^^\n",
-        "help: the code type's crate must be linked into the app"
+        "help: load the view as its code type, so the caller names the code type it builds"
     );
     let loaded = compiled.replacen("\n\n", &format!("\n\n{missing}\n\n"), 1);
     let expected = [format!(
