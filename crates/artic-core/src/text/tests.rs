@@ -168,6 +168,15 @@ fn shift_forward_extends_by_one_grapheme() {
     assert_eq!(editor.selection().anchor(), 0);
 }
 
+// A second extension moves past the selected grapheme and keeps the original anchor.
+#[test]
+fn extending_a_selection_keeps_moving_the_active_end() {
+    let mut editor = TextEditor::new("abc");
+    extend(&mut editor, Motion::GraphemeForward);
+    assert_eq!(extend(&mut editor, Motion::GraphemeForward), 2);
+    assert_eq!(editor.selection().anchor(), 0);
+}
+
 // Typing also replaces a selection made in reverse.
 #[test]
 fn typing_replaces_the_selection() {
