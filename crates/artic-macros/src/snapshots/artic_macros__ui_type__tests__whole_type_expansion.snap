@@ -90,6 +90,7 @@ const _: () = {
             name: (&__KEY_WIDTH).name(),
             field: "width",
             value_type: ::core::stringify!(f32),
+            nullable: false,
             affects: (&__KEY_WIDTH).affects(),
             inherits: (&__KEY_WIDTH).inherits(),
             literal: __artic::literal!(f32),
@@ -132,6 +133,7 @@ const _: () = {
             name: (&__KEY_ENABLED).name(),
             field: "enabled",
             value_type: ::core::stringify!(bool),
+            nullable: false,
             affects: (&__KEY_ENABLED).affects(),
             inherits: (&__KEY_ENABLED).inherits(),
             literal: __artic::literal!(bool),
@@ -174,6 +176,7 @@ const _: () = {
             name: SHARED.key().name(),
             field: "shared",
             value_type: ::core::stringify!(i32),
+            nullable: false,
             affects: SHARED.key().affects(),
             inherits: SHARED.key().inherits(),
             literal: __artic::literal!(i32),
@@ -216,6 +219,7 @@ const _: () = {
             name: (&__KEY_TEXT).name(),
             field: "text",
             value_type: ::core::stringify!(Option < String >),
+            nullable: true,
             affects: (&__KEY_TEXT).affects(),
             inherits: (&__KEY_TEXT).inherits(),
             literal: __artic::literal!(String),
@@ -275,6 +279,7 @@ const _: () = {
         __artic::AttachedPropertyInfo {
             name: "Row",
             value_type: ::core::stringify!(usize),
+            nullable: false,
             target: __artic::AttachedTarget::ChildrenOfOwner,
             literal: __artic::literal!(usize),
             access: __artic::access!(
@@ -315,6 +320,7 @@ const _: () = {
         __artic::AttachedPropertyInfo {
             name: "ColumnSpan",
             value_type: ::core::stringify!(usize),
+            nullable: false,
             target: __artic::AttachedTarget::Any,
             literal: __artic::literal!(usize),
             access: __artic::access!(

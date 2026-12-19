@@ -10,7 +10,9 @@ use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_element::{Desktop, SizeToContent};
 use artic_layout::geometry::Size;
 use artic_platform::{
-    AppHandler, Axes, Chrome, FrameStats, LogicalSize, Runner, SurfaceInfo, Waker, WindowDesc,
+    AppHandler, Axes, Chrome, Code, FrameStats, Key, KeyState, KeyValue, LogicalSize, Modifiers,
+    PhysicalPoint, Pointer, PointerButtons, PointerId, PointerKind, PointerPhase, PointerWheel,
+    Runner, SurfaceInfo, TextInput, Waker, WheelDelta, WindowDesc,
 };
 use artic_render::SurfaceId;
 use common::{
@@ -2074,6 +2076,58 @@ fn accessibility_request_waits_for_a_suspended_window() {
 
     let (_, update) = fixture.cx.accessibility_updates.pop().expect("an update");
     assert_eq!((asked, update.tree.is_some()), (vec![], true));
+}
+
+// Each raw input event runs the after-drain hook once and asks for no frame.
+#[test]
+fn input_events_only_settle() {
+    let _turn = wake_turn();
+    let mut fixture = Fixture::new(|_| {});
+    let runs = count_after_drain(&mut fixture.runner);
+    let position = PhysicalPoint { x: 12.0, y: 24.0 };
+    let modifiers = Modifiers::default();
+    for event in [
+        HostEvent::Pointer {
+            surface: FIRST,
+            pointer: Pointer {
+                id: PointerId::MOUSE,
+                kind: PointerKind::Mouse,
+                phase: PointerPhase::Move,
+                position,
+                buttons: PointerButtons::default(),
+                pressure: None,
+                tilt: None,
+                modifiers,
+            },
+        },
+        HostEvent::PointerWheel {
+            surface: FIRST,
+            wheel: PointerWheel {
+                delta: WheelDelta::Lines { x: 0.0, y: 1.0 },
+                position,
+                modifiers,
+            },
+        },
+        HostEvent::Key {
+            surface: FIRST,
+            key: Key {
+                logical: KeyValue::Character("a".into()),
+                physical: Code::KeyA,
+                state: KeyState::Down,
+                repeat: false,
+                modifiers,
+            },
+        },
+        HostEvent::TextInput {
+            surface: FIRST,
+            text: TextInput { text: "a".into() },
+        },
+    ] {
+        let before = runs.get();
+        fixture.runner.event(&mut fixture.cx, event);
+        assert_eq!(runs.get(), before + 1);
+        assert!(fixture.cx.frames.is_empty());
+    }
 }
 
 // A screen reader on a surface the runner doesn't present, and the app's background and foreground

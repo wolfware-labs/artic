@@ -7,33 +7,37 @@ valid/primitives/all.xaml:1:2: error: no type `ResourceDictionary` in `https://a
 1 | <ResourceDictionary xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup">
   |  ^^^^^^^^^^^^^^^^^^ unknown type
 
-valid/primitives/all.xaml:2:4: error: XAML primitives come with #62
+valid/primitives/all.xaml:2:4: error: `x:String` is a value: write it as a property's value
 2 |   <x:String x:Key="Title">artic</x:String>
   |    ^^^^^^^^
+help: put `<x:String>…</x:String>` inside a property element
 
 valid/primitives/all.xaml:2:13: error: resources come with #111
 2 |   <x:String x:Key="Title">artic</x:String>
   |             ^^^^^
 
-valid/primitives/all.xaml:3:4: error: XAML primitives come with #62
+valid/primitives/all.xaml:3:4: error: `x:Int32` is a value: write it as a property's value
 3 |   <x:Int32 x:Key="Count">3</x:Int32>
   |    ^^^^^^^
+help: put `<x:Int32>…</x:Int32>` inside a property element
 
 valid/primitives/all.xaml:3:12: error: resources come with #111
 3 |   <x:Int32 x:Key="Count">3</x:Int32>
   |            ^^^^^
 
-valid/primitives/all.xaml:4:4: error: XAML primitives come with #62
+valid/primitives/all.xaml:4:4: error: `x:Double` is a value: write it as a property's value
 4 |   <x:Double x:Key="Ratio">1.5</x:Double>
   |    ^^^^^^^^
+help: put `<x:Double>…</x:Double>` inside a property element
 
 valid/primitives/all.xaml:4:13: error: resources come with #111
 4 |   <x:Double x:Key="Ratio">1.5</x:Double>
   |             ^^^^^
 
-valid/primitives/all.xaml:5:4: error: XAML primitives come with #62
+valid/primitives/all.xaml:5:4: error: `x:Boolean` is a value: write it as a property's value
 5 |   <x:Boolean x:Key="Enabled">true</x:Boolean>
   |    ^^^^^^^^^
+help: put `<x:Boolean>…</x:Boolean>` inside a property element
 
 valid/primitives/all.xaml:5:14: error: resources come with #111
 5 |   <x:Boolean x:Key="Enabled">true</x:Boolean>

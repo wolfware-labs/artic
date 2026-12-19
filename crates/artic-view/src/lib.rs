@@ -22,7 +22,7 @@ pub use check::{
     CheckedAttached, CheckedContent, CheckedElement, CheckedName, CheckedView, FieldVisibility,
     check,
 };
-pub use conversion::conversion_error;
+pub use conversion::{conversion_error, null_error};
 pub use document::Document;
 pub use language::Language;
 pub use names::field_name;

@@ -75,9 +75,15 @@ pub struct TypeUse {
 /// One member of an element.
 #[derive(Debug, Clone)]
 pub enum Member {
-    /// A property set to text: `name` as written, the member's `span`, and the value or what the
-    /// checker reports once it finds the property.
-    Property { name: String, span: Span, value: Result<Text, Problem> },
+    /// A property with its name, span and either a value or a problem.
+    Property { name: String, span: Span, value: Result<Value, Problem> },
+    /// An attached property also names the type that owns it.
+    Attached {
+        owner: Result<TypeUse, Problem>,
+        name: String,
+        span: Span,
+        value: Result<Value, Problem>,
+    },
     /// The name the view's code reaches the element by.
     Name(Result<Text, Problem>),
     /// The Rust type the view's code is, such as `app::views::login::LoginView`: written on the
@@ -103,8 +109,15 @@ pub enum Content {
     Unsupported(Problem),
 }
 
+/// The value of an ordinary or attached property.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Value {
+    Text(Text),
+    Null { span: Span },
+}
+
 /// Text with the span it was written at.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Text {
     pub text: String,
     pub span: Span,
@@ -120,11 +133,11 @@ pub struct Problem {
 }
 ```
 
-- `Property::span` is where the member is named: an attribute's name, or a property element's start tag. An unknown property is underlined there. `value`'s span is that of the value's only node, or the member's when the value is several nodes or none; an empty property element sets `""`.
+- The `span` of `Member::Property` or `Member::Attached` marks the attribute name or the property element's start tag. The checker underlines an unknown property there. Ordinary text takes the span of its only node or the member's span for several nodes or none. An empty property element sets `""`. A primitive keeps its trimmed text span or its type's span if empty. An explicit null keeps the span of the markup extension.
 - `Content::span` runs from the first node to the last, the span a content property's text is set at.
 - `module` keeps the module a document named, as XAML's `using:` does, so generated code names the type there. Without one, the type is reached at its crate's root, the [convention](xaml-compiler.md#naming-types-in-generated-code) every artic crate follows.
 - `Content::Text` carries both forms because blank text written between two elements of a type whose whitespace is significant (`Whitespace::Significant`) counts as one space, which `raw` tells apart from no text at all; the rules that make `text` are the language's own.
-- The document holds only what artic can build today. A construct a later issue adds is an `Unsupported` problem until that issue adds it: an element as a property's value (#438), value providers (#94, #112, #113, #85, #62), resource keys (#111). The code type and field visibility come with #52 and the data type with #94, each as a member of the document, so the loader (#58) gets them from the same document as the compiler.
+- The front end records a problem for object values (#438), unsupported value providers (#94, #112, #113, #85, #62) and resource keys (#111). It stores each property value's problem on its member so the checker can resolve the property first.
 - The types are `artic_view::document::Element` and the like; code that also uses `artic_element::Element` names the module.
 
 ## A language
@@ -165,7 +178,7 @@ pub fn field_name(name: &str) -> Result<String, &'static str>;
 The checker is `lower.rs`'s member half, unchanged in behavior, and needs no registry: each `TypeInfo` it holds answers for its own properties. It walks the document in member order, children where their content member is, and, for each element it reaches:
 
 1. reports the type's problem and goes on: properties are checked only when the type was found; names, code types, field visibilities and `Unsupported` members always; the elements in the content always when the type wasn't found, and as step 5 says when it was;
-2. for a property, finds it by name; an unknown name is reported (an event's name gives "event handlers come with #82") and ends that member, its value and "set twice" never checked; for a found property, reports the value's problem if it has one, and otherwise a property set twice;
+2. looks up the property by name. An unknown property ends the check for that member. An event name gives "event handlers come with #82". For an attached property the checker also verifies the owner and target. It then checks the value for a problem, a duplicate assignment and a null the property cannot take, in that order. It reports the first error.
 3. for a name, reports its problem, then a name `field_name` refuses, with the reason as help, then two elements with one name, so a name that's invalid twice is reported twice; a name on the root of a view with a code type is reported and gives no field;
 4. for a code type, reports its problem, then a code type below the root or named a second time; a root whose type's `code_type_root` is false is reported when the view has a code type, and so is a root whose content isn't `Child` or `Children` ([facade design](facade.md#3-a-code-type-on-an-application)); for a field visibility, reports its problem, then any text but `pub` or `pub(crate)`, then a visibility on an element without a name;
 5. for content, applies the type's rule: text for a content property, where the first element or `Unsupported` node is reported and ends the content; the text sets the property as a `Property` member would, so a property set by both is reported as set twice; children for a `Child` field or another collection of elements, where text is reported with the help "put the text in an element, such as a `TextBlock`", every child element but a value counts toward "takes one child" whether its type was found or not, and the child taken is the only found one; nothing for a type that takes none, where text and elements are reported and the elements still checked; and, for a collection of values, "value collections come with #438" when it holds anything but blank text, the elements inside it never reached;
@@ -218,9 +231,18 @@ pub enum FieldVisibility {
 #[derive(Debug, Clone)]
 pub struct CheckedElement {
     pub ty: TypeUse,
-    /// Each property with the text it's set to, in member order.
-    pub properties: Vec<(PropertyRef, Text)>,
+    /// Each property with its value, in member order.
+    pub properties: Vec<(PropertyRef, Value)>,
+    pub attached: Vec<CheckedAttached>,
     pub content: CheckedContent,
+}
+
+/// An attached property with its owner and value.
+#[derive(Debug, Clone)]
+pub struct CheckedAttached {
+    pub owner: TypeUse,
+    pub info: &'static AttachedPropertyInfo,
+    pub value: Value,
 }
 
 /// The children an element's content method takes.
@@ -232,7 +254,7 @@ pub enum CheckedContent {
 }
 ```
 
-Values stay text. The compiler writes each one as Rust at build time, and the loader sets it with the property's text thunk, so `CheckedView` holds no expression and `artic-view` needs no `syn`. A value its type refuses is therefore reported by the back end that converts it: the compiler at build time, the loader when it loads.
+The checker keeps text as `Value::Text`. The compiler converts it to Rust at build time. The loader converts it through the property's text setter when the view loads. Each back end reports any conversion error. The checker rejects a null if the property cannot take one. Otherwise `Value::Null` reaches both back ends with its source span. `CheckedView` still holds no expression and `artic-view` needs no `syn`.
 
 ## Writing Rust
 
@@ -312,8 +334,8 @@ pub fn compile_into(
 
 `artic-xaml-lang` holds `Xaml`, which implements `Language` and names its files' extension in `Xaml::EXTENSION`, `xaml`. Its `read` parses the file and builds the `Document` from the infoset, member for member:
 
-- each object element's type through a URI's crates or a `using:` module, or a problem: an undeclared URI (`once` set to `namespace:` and the URI), an unknown type with the linking hint when the type's crate is the one `with_app_crate` names, an ambiguous one ("use a `using:` namespace to pick one"), an `x:` primitive (#62), or a value provider written as an element;
-- each property member, attribute or property element, as one `Member::Property`; a markup extension in it (the issue that adds it, or an unknown value provider) or an element in it (#438) is the value's problem;
+- For an object element, it looks up the type in the URI's crates or the `using:` module. It reports each undeclared URI once per view, suggests linking the app crate for a missing app type, and suggests a `using:` namespace for an ambiguous type. A misplaced primitive gives "`x:Int32` is a value: write it as a property's value". A value provider written as an element also gives an error.
+- An attribute or property element supplies `Member::Property` or `Member::Attached`. An attribute whose whole value is `{x:Null}` supplies `Value::Null`. The front end checks the spelling of a primitive that fills a property element and keeps its text as `Value::Text`. A provider written as an element gets the same error here as at the root. Other object values come with #438.
 - `x:Name` as `Member::Name`, or the problem "`x:Name` takes a name written as text"; `x:Key` (#111) as `Unsupported`; `Owner.Name` as `Member::Attached`, or as `Member::Property` on an element of the owner's own type that has a property by that name (#50); `x:Class` and `x:FieldModifier` as `Member::CodeType` and `Member::FieldVisibility` (#52); `x:DataType` as nothing until #94 reads it into the document's data type; `x:Uid` as nothing until localization (#168);
 - content as `Member::Content`, its text with its MS-XAML form and its raw form. XAML's parser writes markup extensions only in attribute values, so XAML's content has no `Unsupported` node; the variant is for a language whose content can hold one.
 

@@ -153,10 +153,12 @@ Each property gets its own `PropertyKey` unless `#[ui(key = FONT_SIZE)]` names a
 | Item | Fields | Consumer |
 | --- | --- | --- |
 | `TypeInfo` | name, Rust path (its first segment is the namespace, `TypeInfo::namespace()`), `new: Option<fn(&mut UiTree) -> NodeId>` (`None` for a type with a `#[ui(required)]` field, such as a view's code type), `from_view: Option<FromView>` (a code type built from its view's named nodes, or every `ViewError`; `Some` only for a code type and with the registry's `access` feature), `rebind_view: Option<RebindView>` (points a node of the code type at another node's named nodes, under the same conditions), content (`ContentInfo`: a property or a collection field), properties, `groups` (flattened property groups such as `Layout`), events, attached properties, `value_provider: Option<&ValueProviderInfo>`, whitespace, `kind` (node or value, from the value objects design) | compiler, loader |
-| `PropertyInfo` | name, Rust field path, value type path, `affects: Layout \| Render`, `inherits`, `access: Option<&PropertyAccess>` (typed thunks found by the property's key, see below; `Some` only with the registry's `access` feature, which the loader turns on) | compiler emits `node.field.set(v)` directly; loader calls the `access` thunks |
-| `AttachedPropertyInfo` | owner, name, value type, target (`AttachedTarget::ChildrenOfOwner` for `Grid.Row`, `Any` for `Accessibility.Name`), `access: Option<&PropertyAccess>` (the same thunks, writing the node's attached value of the owner's key; `Some` only with the registry's `access` feature) | compiler calls the owner's setter; loader calls the `access` thunks |
+| `PropertyInfo` | name, Rust field path, value type path, `affects: Layout \| Render`, `inherits`, `nullable`, `access: Option<&PropertyAccess>` (typed thunks found by the property's key, available only with the registry's `access` feature) | The compiler emits `node.field.set(v)` directly. The loader enables `access` and calls its thunks. |
+| `AttachedPropertyInfo` | owner, name, value type, target (`AttachedTarget::ChildrenOfOwner` for `Grid.Row`, `Any` for `Accessibility.Name`), `nullable`, `access: Option<&PropertyAccess>` (thunks that write the attached value under the owner's key, available only with the registry's `access` feature) | The compiler calls the owner's setter. The loader calls the `access` thunks. |
 | `EventInfo` | name, args type path; `subscribe: fn(&mut UiTree, NodeId, HandlerId)` comes with event routing (#82) | both |
 | `ValueProviderInfo` | positional and named argument schema (the value provider's properties); `expand`, which resolves a value provider in the loader, comes with bindings (#96) | both |
+
+The derive sets `nullable` for an `Option<T>` value on an ordinary or attached property. Both descriptors expose this flag even when the registry's `access` feature is off. A descriptor built by hand defaults to `false` and opts in with `with_nullable()`. The checker rejects null when the flag is false.
 
 The loader path needs a way to turn a language's text and objects into typed property values. The original `Value` enum with a `Parsed(TypeId, Box<dyn Any>)` variant is rejected (D9). Instead, the derive emits typed thunks per property (`PropertyInfo.access`), whose signatures are type-free and whose bodies call `FromStr` and `Property::set_at`; see [the loader values design](../design/loader-values.md) (M0-19), implemented in M2-01. Values written as object elements (brushes, `RowDefinition`, `KeyBinding`) are value types (`TypeInfo.kind` of `Value`): staged through `TypeInfo::new`, converted into the property's type with `FromUiObject` in the loader and `Into` in compiled code; see [the value objects design](../design/value-objects.md) (M0-31). The compiled path never calls these thunks.
 
@@ -196,9 +198,9 @@ The parser implements MS-XAML 2012 §5 (XML → XAML Infoset) for the constructs
 | `x:Class` | root only | Names the `#[ui_class]` struct, which becomes the root element |
 | `x:Type` | `{x:Type Button}` | Yields a `TypeInfo` reference |
 | `x:Static` | `{x:Static local::CONSTANTS::MAX}` | Rust path to a `const`/`static` registered with `#[ui_static]`; resolves in both paths (D23) |
-| `x:Null` | `{x:Null}` |  |
+| `x:Null` | `ToolTip="{x:Null}"` | Takes no arguments. Sets a local `None` on a nullable property. |
 | `x:Uid`, `x:FieldModifier` |  | `x:Uid` is accepted with no meaning yet; `x:FieldModifier` sets a named node's field to `pub` or `pub(crate)` |
-| Primitives | `<x:String>`, `<x:Int32>`, `<x:Double>`, `<x:Boolean>` | XAML 2009 primitives |
+| Primitives | `<x:String>`, `<x:Int32>`, `<x:Double>`, `<x:Boolean>` | A primitive must fill a property element. The reader checks its literal, then the property converts the text ([typed literals](dsl.md#9-language-features)). |
 | `x:DataType` | on `DataTemplate` and root | Enables compiled bindings (§6) |
 | XML comments, CDATA, `xml:space="preserve"` |  | Per MS-XAML whitespace rules |
 
@@ -698,7 +700,7 @@ pub trait HostContext {                                               // handed 
 }
 ```
 
-- Every host provides the core services. It reports `SurfaceInfo { size, scale, display, refresh_rate }` for each surface when it appears or changes and when it's lost. It delivers raw events (§9, plus gamepads) as `HostEvent` variants that #73 adds. It supplies frames per surface and a monotonic clock (`HostContext::clock`) that every frame's time counts from, and wakes the loop when another thread posts to the `Dispatcher`.
+- Every host reports `SurfaceInfo { size, scale, display, refresh_rate }` when a surface appears or changes, and reports when the surface is lost. It delivers raw events (§9, plus gamepads) as `HostEvent` variants. #73 covers pointer, wheel, key and text input. Each host drives frames per surface and supplies a monotonic clock (`HostContext::clock`). Every frame's time counts from that clock's origin. The host wakes the loop when another thread posts to the `Dispatcher`.
 - Everything else is a capability whose default is `None`; artic decides the fallback at each use (no `clipboard`: Copy does nothing; no `windows`: each open `Surface` takes one whole host surface, in tree order, and one with no host surface left stays unbound). A new capability is a new default method, so existing adapters keep compiling.
 - Several displays: a windowed host reports one surface per window, moving between displays with its scale and refresh rate; a host without `windows` reports one full-screen surface per display. The app's `Surface`s are assigned to OS windows (on the primary display; choosing another is #267) or to display surfaces in tree order, so a multi-screen app runs unchanged on both.
 - The [host design](../design/host.md) (#39) fixes these traits: artic acts on the host only through the context it's handed, the target is lent only in `frame`, and a `Waker` lets other threads wake the loop, after which artic drains the `Dispatcher`.
@@ -806,8 +808,8 @@ Accessibility, text editing, and input are cross-cutting: every control implemen
 | Mouse | `Pointer{ kind: Mouse, buttons, position }` |
 | Touch (multi-point) | one `Pointer{ kind: Touch, id }` per contact; gesture recognizers combine contacts |
 | Pen | `Pointer{ kind: Pen, pressure, tilt }` |
-| Trackpad/wheel | `PointerWheel{ delta, precise: bool }` (precise = pixel deltas for smooth scrolling) |
-| Keyboard | `Key{ logical, physical, modifiers, repeat }`, `TextInput{ text }` |
+| Trackpad/wheel | `PointerWheel{ delta, position, modifiers }` with `delta` in lines or physical pixels |
+| Keyboard | `Key{ logical, physical, state, repeat, modifiers }`, `TextInput{ text }` |
 
 - Hit testing walks the visual tree in reverse paint order, honoring `IsHitTestVisible`, clips, transforms and `ZIndex`. `HitCache` reuses the last answer for the same root and point while `UiTree::structure_generation`, `UiTree::dirty_generation` and `LayoutManager::arrange_generation` match.
 - Pointer capture (`cx.capture_pointer()`) routes subsequent events to the capturing element until release; required for `Slider` and `ScrollViewer` drags.

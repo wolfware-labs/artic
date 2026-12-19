@@ -3,11 +3,82 @@
 mod common;
 
 use artic_diagnostics::Diagnostic;
-use artic_view::document::{Content, Document, Member, Text, TypeUse};
+use artic_view::document::{Content, Document, Member, Text, TypeUse, Value};
 use artic_view::testing::*;
 use artic_view::{CheckedContent, FieldVisibility, check};
 use common::*;
 use pretty_assertions::assert_eq;
+
+/// The text held by a checked property value.
+fn written(value: &Value) -> &str {
+    match value {
+        Value::Text(text) => &text.text,
+        Value::Null { .. } => panic!("expected text, got null"),
+    }
+}
+
+// A null is kept with its source span when the property's descriptor accepts it.
+#[test]
+fn an_optional_property_keeps_its_null() {
+    let file = file();
+    let (view, diagnostics) = check(&Document {
+        root: element(file, &OPTIONS, 0, vec![null(file, None, "Width", 10)]),
+    });
+
+    assert!(diagnostics.is_empty(), "{diagnostics}");
+    assert_eq!(
+        view.elements[0].properties[0].1,
+        Value::Null {
+            span: span(file, 11, 12)
+        }
+    );
+}
+
+// A null on an ordinary or attached nonoptional property reports one error at the value.
+#[test]
+fn a_nonoptional_property_refuses_null_at_its_value() {
+    let file = file();
+    for (owner, property, qualified) in [(None, "Width", "Width"), (Some(&RACK), "Tag", "Rack.Tag")]
+    {
+        let (_, diagnostics) = check(&Document {
+            root: element(file, &PANEL, 0, vec![null(file, owner, property, 10)]),
+        });
+        let errors: Vec<_> = diagnostics.iter().collect();
+        let [error] = &errors[..] else {
+            panic!("expected one error: {diagnostics}")
+        };
+        assert_eq!(error.span, span(file, 11, 12));
+        assert_eq!(
+            error.message,
+            artic_registry::ValueError::NotNullable { property }.to_string()
+        );
+        assert_eq!(error.label, Some(format!("for `{qualified}`")));
+        assert_eq!(
+            error.help.as_deref(),
+            Some("only a property whose type is an `Option` takes null")
+        );
+    }
+}
+
+// Mixing a null and text still sets the same property twice.
+#[test]
+fn a_null_and_text_on_one_property_are_set_twice() {
+    let file = file();
+    let (_, diagnostics) = check(&Document {
+        root: element(
+            file,
+            &OPTIONS,
+            0,
+            vec![
+                null(file, None, "Width", 10),
+                property(file, "Width", 20, "8"),
+            ],
+        ),
+    });
+    assert_eq!(reported(&diagnostics), [at("`Width` is set twice", 21)]);
+    let error = diagnostics.iter().next().unwrap();
+    assert_eq!(error.labels[0].span, span(file, 11, 12));
+}
 
 // An unknown property is reported at its name, and its value is never read.
 #[test]
@@ -214,7 +285,7 @@ fn property_set_twice_points_at_both() {
     let diagnostic = diagnostics.iter().next().expect("one diagnostic");
     assert_eq!(diagnostic.labels[0].span, span(file(), 11, 12));
     assert_eq!(view.elements[0].properties.len(), 1);
-    assert_eq!(view.elements[0].properties[0].1.text, "1");
+    assert_eq!(written(&view.elements[0].properties[0].1), "1");
 }
 
 // A value's problem is reported once its property is found, and the property isn't set.
@@ -261,7 +332,7 @@ fn content_text_sets_the_content_property() {
     let (property, value) = &view.elements[0].properties[0];
     assert_eq!(property.info.name, "Text");
     assert_eq!(
-        (value.text.as_str(), value.span),
+        (written(value), value.span()),
         ("Hello", span(file(), 20, 21))
     );
 }
@@ -281,7 +352,7 @@ fn content_text_reads_the_ruled_text() {
 
     let (view, _) = check(&document);
 
-    assert_eq!(view.elements[0].properties[0].1.text, "a b");
+    assert_eq!(written(&view.elements[0].properties[0].1), "a b");
 }
 
 // Content text sets the content property as an attribute does, so setting both is "set twice".
@@ -302,7 +373,7 @@ fn content_text_and_its_attribute_are_set_twice() {
     let (view, diagnostics) = check(&document);
 
     assert_eq!(reported(&diagnostics), [at("`Text` is set twice", 20)]);
-    assert_eq!(view.elements[0].properties[0].1.text, "Hi");
+    assert_eq!(written(&view.elements[0].properties[0].1), "Hi");
 }
 
 // An element in a content property's text is reported and ends the content: the element is
@@ -1176,12 +1247,7 @@ fn text_becomes_wrapper_elements() {
     let pieces: Vec<Option<&str>> = view
         .elements
         .iter()
-        .map(|element| {
-            element
-                .properties
-                .first()
-                .map(|(_, value)| value.text.as_str())
-        })
+        .map(|element| element.properties.first().map(|(_, value)| written(value)))
         .collect();
     assert_eq!(pieces, [Some("Hello "), None, Some(" "), None, None]);
     assert_eq!(view.elements[0].ty.info.name, "Code");
@@ -1310,7 +1376,7 @@ fn blank_text_at_the_edges_adds_nothing() {
         view.elements[3].content,
         CheckedContent::Children(vec![0, 1, 2])
     );
-    assert_eq!(view.elements[1].properties[0].1.text, "x");
+    assert_eq!(written(&view.elements[1].properties[0].1), "x");
 }
 
 // Blank text between two elements of a significant type with no usable wrapper adds nothing and
@@ -1386,7 +1452,7 @@ fn attached_target_follows_the_parent() {
         reported(&diagnostics),
         [at(misplaced, 8), at(misplaced, 60)]
     );
-    assert_eq!(view.elements[0].attached[0].value.text, "1");
+    assert_eq!(written(&view.elements[0].attached[0].value), "1");
     let root = view.elements.last().expect("the root");
     assert_eq!(root.attached.len(), 1);
     assert_eq!(root.attached[0].info.name, "Tag");
@@ -1424,10 +1490,10 @@ fn attached_problems_are_reported() {
         owner: Err(Diagnostic::error(span(file(), 20, 21), "no type `Dock`").into()),
         name: "Side".to_owned(),
         span: span(file(), 20, 21),
-        value: Ok(Text {
+        value: Ok(Value::Text(Text {
             text: "Left".to_owned(),
             span: span(file(), 21, 22),
-        }),
+        })),
     };
     let bad_value = Member::Attached {
         owner: Ok(TypeUse {

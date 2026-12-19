@@ -20,7 +20,7 @@ pub enum ValueError {
         message: String,
     },
     /// A null value for a property whose type isn't `Option<T>`.
-    #[error("{property} can't be null")]
+    #[error("`{property}` can't be null")]
     NotNullable {
         /// The property's name.
         property: &'static str,
@@ -81,7 +81,7 @@ mod tests {
             property: "Background",
         };
 
-        assert_eq!(error.to_string(), "Background can't be null");
+        assert_eq!(error.to_string(), "`Background` can't be null");
     }
 
     // A child of a kind the content doesn't take names what it takes.

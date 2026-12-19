@@ -40,16 +40,16 @@ pub struct TypeUse {
 /// One member of an element.
 #[derive(Debug, Clone)]
 pub enum Member {
-    /// A property set to text.
+    /// A property set to a value.
     Property {
         /// The property's name as written.
         name: String,
         /// Where the member is named: an unknown property is reported here.
         span: Span,
         /// The value, or what the checker reports once it finds the property.
-        value: Result<Text, Problem>,
+        value: Result<Value, Problem>,
     },
-    /// An attached property set to text, such as `Grid.Row`.
+    /// An attached property set to a value, such as `Grid.Row`.
     Attached {
         /// The type that owns the property, or what the checker reports when it isn't found.
         owner: Result<TypeUse, Problem>,
@@ -58,7 +58,7 @@ pub enum Member {
         /// Where the member is named: an unknown or misplaced property is reported here.
         span: Span,
         /// The value, or what the checker reports once it finds the property.
-        value: Result<Text, Problem>,
+        value: Result<Value, Problem>,
     },
     /// The name the view's code reaches the element by.
     Name(Result<Text, Problem>),
@@ -96,6 +96,29 @@ pub enum Content {
     Element(Element),
     /// A node the document can't hold yet, reported if the checker reads the content as text.
     Unsupported(Problem),
+}
+
+/// A value assigned to an ordinary or attached property.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Value {
+    /// Text that the property's declared type converts.
+    Text(Text),
+    /// An explicit null at its source span.
+    Null {
+        /// Where the null was written.
+        span: Span,
+    },
+}
+
+impl Value {
+    /// Where the value is written.
+    #[must_use]
+    pub fn span(&self) -> Span {
+        match self {
+            Self::Text(text) => text.span,
+            Self::Null { span } => *span,
+        }
+    }
 }
 
 /// Text with the span it was written at.

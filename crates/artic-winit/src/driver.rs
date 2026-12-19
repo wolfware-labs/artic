@@ -283,7 +283,18 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
                     app.frame(cx, surface, Target::Handles(window.handles()), time)
                 });
             }
-            Translated::Ignored => {}
+            Translated::Other => {
+                let Some(input) = self.surfaces.input(surface) else {
+                    return;
+                };
+                let events = input.translate(surface, event);
+                for (index, event) in events.into_iter().flatten().enumerate() {
+                    if index > 0 && self.surfaces.window(surface).is_none() {
+                        break;
+                    }
+                    self.call(event_loop, |app, cx| app.event(cx, event));
+                }
+            }
         }
     }
 
@@ -419,242 +430,12 @@ impl<L: Loop> Windows for Context<'_, L> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::accessibility::Activation;
-    use crate::accessibility::tests::{FakeAdapter, whole};
-    use artic_platform::{Axes, Chrome, LogicalSize};
+    use crate::testing::{FakeLoop, FakeWindow, Log, Script, State, desc, open, whole};
     use pretty_assertions::assert_eq;
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
     use std::panic::{AssertUnwindSafe, catch_unwind};
-    use std::sync::Arc;
     use std::time::Duration;
     use winit::dpi::PhysicalPosition;
-    use winit::raw_window_handle::{
-        DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
-    };
-
-    type Log = Rc<RefCell<Vec<String>>>;
-
-    /// A window's state, which the test changes and reads.
-    struct State {
-        size: Cell<(u32, u32)>,
-        scale: Cell<f64>,
-        monitor: Cell<Option<u8>>,
-        redraws: Cell<usize>,
-        steps: RefCell<Vec<Step>>,
-        access: Access<FakeAdapter>,
-        events: Cell<usize>,
-    }
-
-    /// A window that logs its drop.
-    struct FakeWindow {
-        id: u32,
-        state: Rc<State>,
-        handles: Arc<dyn RawHandles>,
-        log: Log,
-    }
-
-    impl Drop for FakeWindow {
-        fn drop(&mut self) {
-            self.log.borrow_mut().push(format!("dropped {}", self.id));
-        }
-    }
-
-    /// The handles of a fake window, which has none.
-    struct FakeHandles;
-
-    impl HasWindowHandle for FakeHandles {
-        fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
-            Err(HandleError::Unavailable)
-        }
-    }
-
-    impl HasDisplayHandle for FakeHandles {
-        fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
-            Err(HandleError::Unavailable)
-        }
-    }
-
-    impl Window for FakeWindow {
-        type Id = u32;
-        type Monitor = FakeMonitor;
-        type Adapter = FakeAdapter;
-
-        fn id(&self) -> u32 {
-            self.id
-        }
-
-        fn handles(&self) -> &Arc<dyn RawHandles> {
-            &self.handles
-        }
-
-        fn inner_size(&self) -> WinitSize<u32> {
-            let (width, height) = self.state.size.get();
-            WinitSize::new(width, height)
-        }
-
-        fn scale_factor(&self) -> f64 {
-            self.state.scale.get()
-        }
-
-        fn current_monitor(&self) -> Option<FakeMonitor> {
-            self.state.monitor.get().map(FakeMonitor)
-        }
-
-        fn request_redraw(&self) {
-            self.state.redraws.set(self.state.redraws.get() + 1);
-        }
-
-        fn apply(&self, step: Step) {
-            self.state.steps.borrow_mut().push(step);
-        }
-
-        fn access(&self) -> &Access<FakeAdapter> {
-            &self.state.access
-        }
-
-        fn accessibility_event(&self, _event: &WindowEvent) {
-            self.state.events.set(self.state.events.get() + 1);
-        }
-    }
-
-    #[derive(PartialEq, Eq, PartialOrd, Ord)]
-    struct FakeMonitor(u8);
-
-    impl Monitor for FakeMonitor {
-        fn refresh_rate_millihertz(&self) -> Option<u32> {
-            Some(60_000)
-        }
-    }
-
-    /// Hands out windows, numbered from 1 and logging to `log`, keeping each one's state for the
-    /// test, and refuses them while `refuse` is set.
-    #[derive(Default)]
-    struct FakeLoop {
-        log: Log,
-        windows: RefCell<Vec<Rc<State>>>,
-        refuse: Cell<bool>,
-        exited: Cell<bool>,
-    }
-
-    impl FakeLoop {
-        fn window(&self, index: usize) -> Rc<State> {
-            Rc::clone(&self.windows.borrow()[index])
-        }
-    }
-
-    impl Loop for FakeLoop {
-        type Window = FakeWindow;
-
-        fn create_window(&self, _desc: &WindowDesc, _waker: &Waker) -> Option<FakeWindow> {
-            if self.refuse.get() {
-                return None;
-            }
-            let state = Rc::new(State {
-                size: Cell::new((30, 20)),
-                scale: Cell::new(1.0),
-                monitor: Cell::new(Some(0)),
-                redraws: Cell::new(0),
-                steps: RefCell::new(Vec::new()),
-                access: Access::new(FakeAdapter::connected(), Arc::new(Activation::default())),
-                events: Cell::new(0),
-            });
-            let mut windows = self.windows.borrow_mut();
-            windows.push(Rc::clone(&state));
-            Some(FakeWindow {
-                id: windows.len() as u32,
-                state,
-                handles: Arc::new(FakeHandles),
-                log: Rc::clone(&self.log),
-            })
-        }
-
-        fn exit(&self) {
-            self.exited.set(true);
-        }
-    }
-
-    /// Records each call as a line, then runs `react` with the line and the context.
-    struct Script<R> {
-        log: Log,
-        /// The `time` of the last frame.
-        frame_time: Option<Duration>,
-        react: R,
-    }
-
-    impl<R> Drop for Script<R> {
-        fn drop(&mut self) {
-            self.log.borrow_mut().push("dropped app".into());
-        }
-    }
-
-    impl<R: FnMut(&str, &mut dyn HostContext)> Script<R> {
-        fn record(&mut self, cx: &mut dyn HostContext, line: String) {
-            self.log.borrow_mut().push(line.clone());
-            (self.react)(&line, cx);
-        }
-    }
-
-    impl<R: FnMut(&str, &mut dyn HostContext)> AppHandler for Script<R> {
-        fn started(&mut self, cx: &mut dyn HostContext, _waker: Waker) {
-            self.record(cx, "started".into());
-        }
-
-        fn woken(&mut self, cx: &mut dyn HostContext) {
-            self.record(cx, "woken".into());
-        }
-
-        fn surface_changed(
-            &mut self,
-            cx: &mut dyn HostContext,
-            surface: SurfaceId,
-            info: SurfaceInfo,
-        ) {
-            let SurfaceInfo {
-                size,
-                scale,
-                display,
-                refresh_rate,
-            } = info;
-            let line = format!(
-                "changed {} {}x{} @{scale} on {display:?} {refresh_rate:?}",
-                surface.get(),
-                size.width,
-                size.height
-            );
-            self.record(cx, line);
-        }
-
-        fn surface_lost(
-            &mut self,
-            cx: &mut dyn HostContext,
-            surface: SurfaceId,
-            loss: SurfaceLoss,
-        ) {
-            self.record(cx, format!("lost {} {loss:?}", surface.get()));
-        }
-
-        fn event(&mut self, cx: &mut dyn HostContext, event: HostEvent) {
-            let line = match event {
-                HostEvent::CloseRequested { surface } => format!("close {}", surface.get()),
-                HostEvent::AccessibilityRequested { surface } => {
-                    format!("reader {}", surface.get())
-                }
-                other => format!("{other:?}").to_lowercase(),
-            };
-            self.record(cx, line);
-        }
-
-        fn frame(
-            &mut self,
-            cx: &mut dyn HostContext,
-            surface: SurfaceId,
-            _target: Target<'_>,
-            time: Duration,
-        ) {
-            self.frame_time = Some(time);
-            self.record(cx, format!("frame {}", surface.get()));
-        }
-    }
 
     /// An app that runs `react`, and its log.
     fn script<R>(react: R) -> (Script<R>, Log)
@@ -727,24 +508,6 @@ mod tests {
         });
         *window.borrow_mut() = Some(fixture.event_loop.window(index));
         fixture
-    }
-
-    fn desc(title: &str) -> WindowDesc {
-        WindowDesc {
-            title: title.into(),
-            size: LogicalSize {
-                width: Some(30.0),
-                height: Some(20.0),
-            },
-            chrome: Chrome::System,
-            resizable: Axes::BOTH,
-        }
-    }
-
-    fn open(cx: &mut dyn HostContext) -> SurfaceId {
-        cx.windows()
-            .expect("the driver has windows")
-            .open(&desc("main"))
     }
 
     fn take(log: &Log) -> Vec<String> {
@@ -1228,6 +991,33 @@ mod tests {
             (take(&log), event_loop.window(0).redraws.get()),
             (vec!["woken".to_string()], 1)
         );
+    }
+
+    // Each window gets its own enter, and closing on enter cuts the pair short.
+    #[test]
+    fn input_reaches_the_app() {
+        let Fixture {
+            mut driver,
+            event_loop,
+            log,
+        } = running(2, |line, cx| {
+            if line == "pointer 2 Enter" {
+                cx.windows()
+                    .expect("the driver has windows")
+                    .close(SurfaceId::new(2));
+            }
+        });
+        let moved = WindowEvent::CursorMoved {
+            device_id: winit::event::DeviceId::dummy(),
+            position: PhysicalPosition::new(10.0, 20.0),
+        };
+
+        driver.handle(&event_loop, 1, &moved);
+        assert_eq!(take(&log), ["pointer 1 Enter", "pointer 1 Move"]);
+        driver.handle(&event_loop, 2, &moved);
+        assert_eq!(take(&log), ["pointer 2 Enter", "lost 2 Gone", "dropped 2"]);
+        driver.handle(&event_loop, 1, &moved);
+        assert_eq!(take(&log), ["pointer 1 Move"]);
     }
 
     // Events for a window the driver doesn't know are ignored.

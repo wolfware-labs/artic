@@ -1,0 +1,9 @@
+---
+source: crates/artic-xaml-lang/tests/snapshots.rs
+expression: output
+input_file: crates/artic-xaml/tests/fixtures/valid/attribute/null_refused.xaml
+---
+valid/attribute/null_refused.xaml:2:79: error: `ZIndex` can't be null
+2 | <Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup" ZIndex="{x:Null}"/>
+  |                                                                               ^^^^^^^^ for `ZIndex`
+help: only a property whose type is an `Option` takes null

@@ -173,12 +173,14 @@ pub fn property_info(field: &PropertyField) -> TokenStream {
     let (inner, value) = (field.inner, field.value);
     let key = key_path(field);
     let field_name = field.ident.to_string();
-    let access = property_access(field);
+    let optional = is_optional(inner);
+    let access = property_access(field, optional);
     quote! {
         __artic::PropertyInfo {
             name: #key.name(),
             field: #field_name,
             value_type: ::core::stringify!(#inner),
+            nullable: #optional,
             affects: #key.affects(),
             inherits: #key.inherits(),
             literal: __artic::literal!(#value),
@@ -189,11 +191,11 @@ pub fn property_info(field: &PropertyField) -> TokenStream {
 
 /// The `PropertyAccess` of one property: thunks whose bodies know its value type and find the
 /// property on any node by its key, at the level the loader passes.
-fn property_access(field: &PropertyField) -> TokenStream {
+fn property_access(field: &PropertyField, optional: bool) -> TokenStream {
     let key = key_path(field);
     access_tokens(&Access {
         value: field.value,
-        optional: is_optional(field.inner),
+        optional,
         name: quote!(#key.name()),
         level: quote!(level),
         write: &|value| quote!(__artic::set_property(tree, node, #key, level, #value)),
@@ -206,12 +208,14 @@ fn property_access(field: &PropertyField) -> TokenStream {
 fn value_field_info(owner: &Ident, field: &ValueField) -> TokenStream {
     let (name, ty, value) = (&field.ui_name, field.ty, field.value);
     let field_name = field.ident.to_string();
-    let access = value_field_access(owner, field);
+    let optional = is_optional(ty);
+    let access = value_field_access(owner, field, optional);
     quote! {
         __artic::PropertyInfo {
             name: #name,
             field: #field_name,
             value_type: ::core::stringify!(#ty),
+            nullable: #optional,
             affects: __artic::Affects::NONE,
             inherits: false,
             literal: __artic::literal!(#value),
@@ -224,12 +228,12 @@ fn value_field_info(owner: &Ident, field: &ValueField) -> TokenStream {
 /// value. A value has no precedence levels, so the level is ignored, and clearing the field puts
 /// back the type's default. The field takes no node: a value taken out of the tree would leave the
 /// node there with no owner, so a `NodeId` field fails the plain value check.
-fn value_field_access(owner: &Ident, field: &ValueField) -> TokenStream {
+fn value_field_access(owner: &Ident, field: &ValueField, optional: bool) -> TokenStream {
     let (ident, name) = (field.ident, &field.ui_name);
     let reach = quote!(|owner: &mut #owner| &mut owner.#ident);
     access_tokens(&Access {
         value: field.value,
-        optional: is_optional(field.ty),
+        optional,
         name: quote!(#name),
         level: quote!(_),
         write: &|value| quote!(__artic::set_field(tree, node, #reach, #value)),

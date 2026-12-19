@@ -139,15 +139,20 @@ The block above is a view without a code type. The builder design's sample is a 
 | An attached property its owner doesn't declare | "`TextElement` has no attached property `FontColor`", at the name |
 | An attached property its target rule doesn't allow there | "`Grid.Row` can only be set on a child of a `Grid`", at the name |
 | An attached property set twice | the parser's "this member is set twice on the same element" when both are written alike; when two spellings resolve to one owner, "`Rack.Slot` is set twice", at the second value, pointing at the first |
-| A markup extension | "`{StaticResource}` comes with #112" (`{Binding}` #94, `{DynamicResource}` #113, `{TemplateBinding}` #85, `{x:Static}`, `{x:Null}`, `{x:Type}` #62); any other: unknown value provider |
-| `<x:String>` and the other `x:` primitives, also written as a markup extension (`{x:String a}`) | "XAML primitives come with #62" |
+| An unsupported markup extension | "`{StaticResource}` comes with #112" (`{Binding}` #94, `{DynamicResource}` #113, `{TemplateBinding}` #85, `{x:Static}` and `{x:Type}` #62). Other names give "unknown value provider". |
+| `ZIndex="{x:Null}"` | "`ZIndex` can't be null", labeled "for `ZIndex`" with the help "only a property whose type is an `Option` takes null" |
+| `{x:Null a}` | "`x:Null` takes no arguments" |
+| An `<x:Int32>` outside a property element or mixed with another value | "`x:Int32` is a value: write it as a property's value" |
+| A primitive written as a markup extension, such as `{x:Int32 3}` | "a primitive is written as an element, `<x:Int32>3</x:Int32>`" |
+| `<x:Int32>3.5</x:Int32>` | The Rust integer parser's "invalid digit found in string" at `3.5`, labeled "for `x:Int32`" |
+| A provider inside a property element, such as `<Border.ToolTip><x:Null/></Border.ToolTip>` | "`x:Null` is a value provider, not an element" at `x:Null` |
 | An object value for a property, such as `<Border.Background><SolidColorBrush/></Border.Background>` | "value objects come with #438" |
 | `x:Key` outside a resource dictionary | "resources come with #111" |
 | Text inside a type with no content, or text in a collection of elements | the type takes no text content |
 | A second child for a `Child` content | the type takes one child |
 | A child of a type its collection doesn't list, such as a `Border` in a `TextBlock` | the type takes only the listed types, naming them |
 | A collection content of values, such as gradient stops | "value collections come with #438" |
-| A value provider written as an element, the root included, `<x:Null/>` too | the type is a value provider, not an element |
+| A value provider at the root or in element content, such as `<x:Null/>` | the type is a value provider, not an element |
 | A value type written as an element outside a property's value, the root included, such as a `GradientStop` in a `StackPanel` | the type is a value, not an element of the tree, with help to set it as a property's value |
 | An element inside a type with no content | the type takes no child elements |
 | A property given both as an attribute and as content | the property is set twice |
