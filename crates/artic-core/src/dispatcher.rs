@@ -2,8 +2,8 @@
 //!
 //! Everything that touches the UI runs as a task on the UI thread: an input handler, a binding
 //! update, the continuation of background work. [`Dispatcher::post_local`] queues a task and
-//! [`Dispatcher::run_pending`] runs the queue in order, flushing effects after each task, so every
-//! task is one flush point and its writes reach effects once.
+//! [`Dispatcher::run_pending`] runs tasks in priority order, flushing effects after each one.
+//! [`Dispatcher::run_idle`] also runs one background task when the host is idle.
 //!
 //! ```
 //! use artic_core::dispatcher::Dispatcher;
@@ -43,7 +43,23 @@ use std::marker::PhantomData;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, ThreadId};
 
-type Task = Box<dyn FnOnce()>;
+/// The order in which the dispatcher runs local work. Equal priorities run in posting order.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Priority {
+    /// Input runs first.
+    Input,
+    /// Rendering follows input.
+    Render,
+    /// Ordinary work, including tasks posted from other threads.
+    #[default]
+    Normal,
+    /// Work that waits for [`Dispatcher::run_idle`].
+    Background,
+}
+
+type Job = Box<dyn FnOnce()>;
+type Jobs = RefCell<VecDeque<Job>>;
 type SendTask = Box<dyn FnOnce() + Send>;
 type Wake = Arc<dyn Fn() + Send + Sync>;
 
@@ -77,24 +93,35 @@ fn receive_posted() {
     };
     QUEUE.with(|queue| {
         queue
-            .tasks
+            .normal
             .borrow_mut()
-            .extend(tasks.into_iter().map(|task| -> Task { task }));
+            .extend(tasks.into_iter().map(|task| -> Job { task }));
     });
 }
 
+#[derive(Default)]
 struct Queue {
-    tasks: RefCell<VecDeque<Task>>,
+    input: Jobs,
+    render: Jobs,
+    normal: Jobs,
+    background: Jobs,
     is_running: Cell<bool>,
 }
 
+impl Queue {
+    fn foreground(&self) -> [&Jobs; 3] {
+        [&self.input, &self.render, &self.normal]
+    }
+
+    fn next(&self) -> Option<Job> {
+        self.foreground()
+            .into_iter()
+            .find_map(|jobs| jobs.borrow_mut().pop_front())
+    }
+}
+
 thread_local! {
-    static QUEUE: Queue = const {
-        Queue {
-            tasks: RefCell::new(VecDeque::new()),
-            is_running: Cell::new(false),
-        }
-    };
+    static QUEUE: Queue = Queue::default();
 }
 
 /// The queue of work waiting to run on the UI thread.
@@ -105,7 +132,7 @@ thread_local! {
 pub struct Dispatcher(PhantomData<*const ()>);
 
 impl Dispatcher {
-    /// Adds `task` to the end of the current thread's queue.
+    /// Adds `task` to the current thread's [`Priority::Normal`] queue.
     ///
     /// # Examples
     ///
@@ -117,17 +144,29 @@ impl Dispatcher {
     /// assert!(!Dispatcher::is_idle());
     /// ```
     pub fn post_local(task: impl FnOnce() + 'static) {
-        QUEUE.with(|queue| queue.tasks.borrow_mut().push_back(Box::new(task)));
+        Self::post_local_with(Priority::Normal, task);
+    }
+
+    /// Queues `task` on this thread after earlier tasks of the same priority.
+    pub fn post_local_with(priority: Priority, task: impl FnOnce() + 'static) {
+        QUEUE.with(|queue| {
+            let jobs = match priority {
+                Priority::Input => &queue.input,
+                Priority::Render => &queue.render,
+                Priority::Normal => &queue.normal,
+                Priority::Background => &queue.background,
+            };
+            jobs.borrow_mut().push_back(Box::new(task));
+        });
     }
 
     /// Adds `task` to the UI thread's work from any thread, and calls the wake hook so the UI
     /// thread's loop runs it.
     ///
     /// The task runs on the thread that installed the hook with [`set_wake`](Dispatcher::set_wake),
-    /// in that thread's next [`run_pending`](Dispatcher::run_pending), after the tasks already in
-    /// its queue. While no hook is installed, before the first or after one drops, posted tasks
-    /// wait. The hook runs after the task is queued and the queue released, on the posting thread,
-    /// so a hook may post again.
+    /// in that thread's next [`run_pending`](Dispatcher::run_pending), after the normal tasks
+    /// already queued. Without a hook, posted tasks wait. The hook runs on the posting thread
+    /// after the task is queued and the lock released, so a hook may post again.
     ///
     /// The task must be `Send`, so it can't carry the tree, signals or anything else that belongs
     /// to the UI thread:
@@ -210,17 +249,15 @@ impl Dispatcher {
         Ok(WakeHook(PhantomData))
     }
 
-    /// Runs the current thread's tasks in the order they were posted, flushing effects after each
-    /// one, until the queue is empty.
+    /// Runs input, render and normal tasks, picking the highest priority after each task.
+    /// Background work waits for [`run_idle`](Self::run_idle).
     ///
-    /// Each task is a flush point: the writes it makes reach effects once, when it returns, as if
-    /// it ran inside [`batch`](crate::reactive::batch). A task posted while the queue runs joins
-    /// the end of the queue and runs in the same call, so a task that always posts itself again
-    /// keeps this call from returning.
+    /// Each task is a flush point. Its writes reach effects once when it returns, as if it ran
+    /// inside [`batch`](crate::reactive::batch). A task that keeps posting itself at a foreground
+    /// priority keeps this call from returning.
     ///
-    /// On the thread that installed the wake hook, the tasks [`post`](Dispatcher::post)ed from
-    /// other threads join the end of the queue when the call starts, and again each time the queue
-    /// empties. Other threads leave them queued.
+    /// On the thread that installed the wake hook, tasks posted with [`post`](Self::post) join
+    /// the normal queue at the start and whenever the foreground queues empty.
     ///
     /// Calling `run_pending` from inside a task does nothing: the call already running drains the
     /// queue.
@@ -249,25 +286,55 @@ impl Dispatcher {
     /// assert!(Dispatcher::is_idle());
     /// ```
     pub fn run_pending() {
-        if QUEUE.with(|queue| queue.is_running.replace(true)) {
-            return;
-        }
-        let _running = defer(|| QUEUE.with(|queue| queue.is_running.set(false)));
-        receive_posted();
-        let next = || QUEUE.with(|queue| queue.tasks.borrow_mut().pop_front());
-        while let Some(task) = next().or_else(|| {
-            receive_posted();
-            next()
-        }) {
-            task();
-            flush_effects();
-        }
+        Self::run(false);
     }
 
-    /// Returns `true` if the current thread's queue holds no task.
+    /// Runs [`run_pending`](Self::run_pending), then one background task and its effects.
+    /// Returns whether background work remains. A nested call does nothing and returns `false`.
+    ///
+    /// # Panics
+    ///
+    /// A task panic propagates as in [`run_pending`](Self::run_pending).
+    #[must_use]
+    pub fn run_idle() -> bool {
+        Self::run(true)
+    }
+
+    fn run(idle: bool) -> bool {
+        QUEUE.with(|queue| {
+            if queue.is_running.replace(true) {
+                return false;
+            }
+            let _running = defer(|| queue.is_running.set(false));
+            receive_posted();
+            while let Some(task) = queue.next().or_else(|| {
+                receive_posted();
+                queue.next()
+            }) {
+                task();
+                flush_effects();
+            }
+            if !idle {
+                return false;
+            }
+            let background = queue.background.borrow_mut().pop_front();
+            if let Some(task) = background {
+                task();
+                flush_effects();
+            }
+            !queue.background.borrow().is_empty()
+        })
+    }
+
+    /// Returns whether the local input, render and normal queues are empty.
     #[must_use]
     pub fn is_idle() -> bool {
-        QUEUE.with(|queue| queue.tasks.borrow().is_empty())
+        QUEUE.with(|queue| {
+            queue
+                .foreground()
+                .iter()
+                .all(|jobs| jobs.borrow().is_empty())
+        })
     }
 }
 
@@ -340,6 +407,67 @@ mod tests {
     fn append(log: &Log, entry: &'static str) -> impl FnOnce() + 'static {
         let log = Rc::clone(log);
         move || log.borrow_mut().push(entry)
+    }
+
+    // The next job always comes from the highest priority queue, even during a drain.
+    #[test]
+    fn priority_order_input_before_background() {
+        let log = Log::default();
+        let input = append(&log, "input");
+        Dispatcher::post_local_with(Priority::Background, append(&log, "background"));
+        Dispatcher::post_local(move || Dispatcher::post_local_with(Priority::Input, input));
+        Dispatcher::post_local(append(&log, "normal"));
+
+        assert!(!Dispatcher::run_idle());
+        assert_eq!(*log.borrow(), ["input", "normal", "background"]);
+    }
+
+    // Equal priorities preserve insertion order and normal is the default.
+    #[test]
+    fn render_runs_before_normal() {
+        let log = Log::default();
+        assert_eq!(Priority::default(), Priority::Normal);
+        Dispatcher::post_local(append(&log, "normal"));
+        Dispatcher::post_local_with(Priority::Render, append(&log, "first"));
+        Dispatcher::post_local_with(Priority::Input, append(&log, "input"));
+        Dispatcher::post_local_with(Priority::Render, append(&log, "second"));
+
+        Dispatcher::run_pending();
+        assert_eq!(*log.borrow(), ["input", "first", "second", "normal"]);
+    }
+
+    // Background work waits through normal drains and cannot reenter one.
+    #[test]
+    fn background_runs_only_when_idle() {
+        let log = Log::default();
+        Dispatcher::post_local_with(Priority::Background, append(&log, "background"));
+        Dispatcher::post_local(|| assert!(!Dispatcher::run_idle()));
+
+        Dispatcher::run_pending();
+        assert!(Dispatcher::is_idle());
+        assert!(log.borrow().is_empty());
+        assert!(!Dispatcher::run_idle());
+        assert_eq!(*log.borrow(), ["background"]);
+    }
+
+    // Each idle call runs at most one background job, flushes it and reports any left.
+    #[test]
+    fn run_idle_runs_one_background_task() {
+        let count = Signal::new(0);
+        let seen = Rc::new(Cell::new(0));
+        let observer = Rc::clone(&seen);
+        effect(move || observer.set(count.get()));
+        Dispatcher::post_local_with(Priority::Background, move || {
+            count.set(1);
+            Dispatcher::post_local_with(Priority::Background, move || count.set(2));
+            assert!(!Dispatcher::run_idle());
+        });
+
+        assert!(Dispatcher::run_idle());
+        assert_eq!(seen.get(), 1);
+        assert!(!Dispatcher::run_idle());
+        assert_eq!(seen.get(), 2);
+        assert!(!Dispatcher::run_idle());
     }
 
     // Tasks run in the order they were posted, and the queue is idle afterwards.
