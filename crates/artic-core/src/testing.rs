@@ -1,14 +1,18 @@
 //! Helpers for tests that must run alone in a process of their own, or take turns with the other
-//! tests in theirs, and for tests of the dispatcher's wake hook, input adapters and clocks.
+//! tests in theirs, and for tests of the dispatcher's wake hook, input adapters, clocks and text
+//! editing.
 
 use crate::dispatcher::{Dispatcher, WakeHook};
 use crate::input::{Code, NamedKey};
+use crate::text::{Affinity, Caret, Vertical, VisualLines};
 use crate::time::Clock;
 use std::collections::VecDeque;
+use std::ops::Range;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
+use unicode_segmentation::UnicodeSegmentation;
 
 /// The named logical keys an input adapter can report.
 pub const NAMED_KEYS: &[NamedKey] = NamedKey::ALL;
@@ -66,6 +70,85 @@ pub fn run_child(command: &mut Command) -> String {
         "the child ran no test: {stdout}"
     );
     stdout
+}
+
+/// A test layout that wraps after a fixed number of graphemes.
+#[derive(Clone, Copy, Debug)]
+pub struct FixedWidth {
+    /// Graphemes per line. Zero behaves like one.
+    pub columns: usize,
+}
+
+impl FixedWidth {
+    /// Lays out the text at one unit per grapheme and keeps the resulting caret positions.
+    #[must_use]
+    pub fn layout(self, text: &str) -> impl VisualLines + use<> {
+        let mut rows = Vec::new();
+        let mut row = vec![0];
+        for (at, grapheme) in text.grapheme_indices(true) {
+            let next = at + grapheme.len();
+            if grapheme.ends_with('\n') {
+                rows.push(row);
+                row = vec![next];
+            } else {
+                if row.len() > self.columns.max(1) {
+                    rows.push(row);
+                    row = vec![at];
+                }
+                row.push(next);
+            }
+        }
+        rows.push(row);
+        FixedLines(rows)
+    }
+}
+
+/// Each row holds the byte offset of every possible caret, including both ends.
+struct FixedLines(Vec<Vec<usize>>);
+
+impl FixedLines {
+    /// Finds the row whose first caret is at or before this one, respecting soft wraps.
+    fn row(&self, caret: Caret) -> usize {
+        let i = self.0.partition_point(|row| row[0] <= caret.offset) - 1;
+        if caret.affinity == Affinity::Upstream
+            && i > 0
+            && self.0[i - 1].last() == Some(&caret.offset)
+        {
+            i - 1
+        } else {
+            i
+        }
+    }
+}
+
+impl VisualLines for FixedLines {
+    fn line(&self, caret: Caret) -> Range<usize> {
+        let row = &self.0[self.row(caret)];
+        row[0]..row[row.len() - 1]
+    }
+
+    fn x(&self, caret: Caret) -> f32 {
+        self.0[self.row(caret)].partition_point(|&at| at < caret.offset) as f32
+    }
+
+    fn caret_at(&self, from: Caret, step: Vertical, x: f32) -> Option<Caret> {
+        let i = self.row(from);
+        let next = match step {
+            Vertical::Up => i.checked_sub(1)?,
+            Vertical::Down => i + 1,
+        };
+        let row = self.0.get(next)?;
+        let col = (x.round() as usize).min(row.len() - 1);
+        let affinity = if col > 0 && col == row.len() - 1 {
+            Affinity::Upstream
+        } else {
+            Affinity::Downstream
+        };
+        Some(Caret {
+            offset: row[col],
+            affinity,
+        })
+    }
 }
 
 /// A clock that always reads zero, for a host in a test that has no time of its own.

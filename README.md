@@ -65,7 +65,7 @@ The workspace is layered. A crate depends only on crates in lower layers, so the
 
 | Layer | Crate | Responsibility |
 | --- | --- | --- |
-| 0 | `artic-core` | Signals, effects, `Property<T>`, the node tree and trees, the UI dispatcher |
+| 0 | `artic-core` | Signals, effects, `Property<T>`, the node tree, the UI dispatcher and the text editor |
 | 0 | `artic-diagnostics` | Source files, spans and diagnostics for every UI language |
 | 0 | `artic-test-fonts` | The font artic's tests shape text with, as byte constants |
 | 0 | `artic-ident` | Rust identifier rules the code generators share: case conversions, keywords, and how a name is written as an identifier |
