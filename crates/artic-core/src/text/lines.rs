@@ -1,4 +1,3 @@
-use super::{Motion, segment};
 use std::ops::Range;
 
 /// Which line owns a caret at a soft wrap.
@@ -49,57 +48,5 @@ impl Caret {
             offset,
             affinity: Affinity::Downstream,
         }
-    }
-
-    /// Finds the next position or rejects a layout that excludes the current caret.
-    pub(super) fn destination(
-        self,
-        to: Motion,
-        text: &str,
-        lines: &dyn VisualLines,
-        goal: &mut Option<f32>,
-    ) -> Option<Self> {
-        let at = self.offset;
-        let previous = goal.take();
-        let offset = match to {
-            Motion::GraphemeBackward => segment::prev_grapheme(text, at),
-            Motion::GraphemeForward => segment::next_grapheme(text, at),
-            Motion::WordBackward => segment::word_backward(text, at),
-            Motion::WordForward => segment::word_forward(text, at),
-            Motion::LineStart => segment::line_start(text, at),
-            Motion::LineEnd => segment::line_end(text, at),
-            Motion::DocumentStart => 0,
-            Motion::DocumentEnd => text.len(),
-            Motion::VisualLineStart | Motion::VisualLineEnd => {
-                let line = lines.line(self);
-                if !(line.start..=line.end).contains(&at) {
-                    return None;
-                }
-                if to == Motion::VisualLineEnd {
-                    return Some(Self {
-                        offset: segment::snap_back(text, line.end),
-                        affinity: Affinity::Upstream,
-                    });
-                }
-                segment::snap_back(text, line.start)
-            }
-            Motion::VisualLineUp | Motion::VisualLineDown => {
-                let x = previous.unwrap_or_else(|| lines.x(self));
-                *goal = Some(x);
-                let (step, edge) = if to == Motion::VisualLineUp {
-                    (Vertical::Up, 0)
-                } else {
-                    (Vertical::Down, text.len())
-                };
-                if let Some(target) = lines.caret_at(self, step, x) {
-                    return Some(Self {
-                        offset: segment::snap_back(text, target.offset),
-                        affinity: target.affinity,
-                    });
-                }
-                edge
-            }
-        };
-        Some(Self::downstream(offset))
     }
 }
