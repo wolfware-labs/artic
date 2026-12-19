@@ -155,9 +155,7 @@ fn hand_built_view_compiles() {
     }
 }
 
-// A file name is written with its line breaks and bidirectional controls escaped, in the header
-// and the doc comments, so a newline can't end the `//` header and put its own Rust in the module.
-// Other characters, accents and quotes among them, are written as they are.
+// Generated headers escape line breaks, bidirectional controls and combining marks in file names.
 #[test]
 fn file_name_cant_add_code() {
     let rust = compile_named("a\nfn x() {}\n.view", form, |_| {}).expect("a valid view");
@@ -170,7 +168,7 @@ fn file_name_cant_add_code() {
     for (path, header) in [
         ("a\nb.view", r"a\nb.view"),
         ("a\u{202e}b.view", r"a\u{202e}b.view"),
-        ("cafe\u{301}'s.view", "cafe\u{301}'s.view"),
+        ("cafe\u{301}'s.view", r"cafe\u{301}'s.view"),
     ] {
         let rust = compile_named(path, form, |_| {}).expect("a valid view");
         let expected = format!("// Generated from {header}.");

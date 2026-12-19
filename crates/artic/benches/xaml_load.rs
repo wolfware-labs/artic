@@ -351,7 +351,7 @@ fn boundary_cases(group: &mut BenchmarkGroup<'_, WallTime>, loader: &Loader) {
     );
     let controls = sources.add(
         "controls.xaml",
-        "<Border xmlns=\"https://artic.rs/ui\" Other=\"\x1b\"/>",
+        "<Border xmlns=\"https://artic.rs/ui\" Other=\"\x1b\u{2028}\"/>",
     );
     let refusal = |file, expected: &str| {
         let errors = loader
@@ -383,8 +383,8 @@ fn boundary_cases(group: &mut BenchmarkGroup<'_, WallTime>, loader: &Loader) {
         ),
     );
     let rendered = errors.render(&sources);
-    assert!(rendered.contains("Other=\"\u{fffd}\""));
-    assert!(!rendered.contains('\x1b'));
+    assert!(rendered.contains("Other=\"\u{fffd}\u{fffd}\""));
+    assert!(!rendered.contains(['\x1b', '\u{2028}']));
     group.bench_function("render_control_characters", |b| {
         b.iter(|| black_box(&errors).render(black_box(&sources)));
     });

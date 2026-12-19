@@ -1,5 +1,4 @@
-use crate::Span;
-use crate::control::escaped;
+use crate::{Span, escape_for_display};
 use std::error::Error;
 use std::fmt::{Display, Formatter, Result};
 
@@ -216,7 +215,7 @@ impl<'a> IntoIterator for &'a Diagnostics {
 
 impl Display for Diagnostics {
     /// Writes `severity: message`, one diagnostic per line.
-    /// Messages escape control characters and bidirectional controls except tabs.
+    /// Messages use [`escape_for_display`] to keep each diagnostic on one line.
     fn fmt(&self, formatter: &mut Formatter<'_>) -> Result {
         for (index, diagnostic) in self.0.iter().enumerate() {
             if index > 0 {
@@ -226,7 +225,7 @@ impl Display for Diagnostics {
                 formatter,
                 "{}: {}",
                 diagnostic.severity,
-                escaped(&diagnostic.message)
+                escape_for_display(&diagnostic.message)
             )?;
         }
         Ok(())

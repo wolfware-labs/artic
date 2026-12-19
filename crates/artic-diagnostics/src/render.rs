@@ -1,5 +1,4 @@
-use crate::control::escaped;
-use crate::{Diagnostic, Diagnostics, SourceMap, Span, is_display_control};
+use crate::{Diagnostic, Diagnostics, SourceMap, Span, escape_for_display, shows_as_is};
 use std::borrow::Cow;
 use std::fmt::Write;
 use std::ops::Range;
@@ -12,8 +11,8 @@ impl Diagnostic {
     /// place underlined by `-` after a `:::` line naming its position, and the help text. A span
     /// that covers no bytes gets one `^`, and a span over several lines is underlined to the end of
     /// its first line. Lines over 240 characters show a window around each label.
-    /// Control characters and bidirectional controls except tabs appear as escapes in messages,
-    /// labels, help and paths and as U+FFFD in source lines.
+    /// Characters that [`shows_as_is`] rejects appear as escapes in messages, labels, help
+    /// and paths and as U+FFFD in source lines.
     ///
     /// # Examples
     ///
@@ -53,7 +52,7 @@ impl Diagnostic {
             "{}: {}: {}",
             position(sources, self.span),
             self.severity,
-            escaped(&self.message)
+            escape_for_display(&self.message)
         );
         snippet(
             &mut output,
@@ -80,7 +79,7 @@ impl Diagnostic {
             );
         }
         if let Some(help) = &self.help {
-            let _ = write!(output, "\nhelp: {}", escaped(help));
+            let _ = write!(output, "\nhelp: {}", escape_for_display(help));
         }
         output
     }
@@ -103,7 +102,7 @@ fn position(sources: &SourceMap, span: Span) -> String {
     let start = file.line_col(span.start);
     format!(
         "{}:{}:{}",
-        escaped(&file.path().to_string_lossy()),
+        escape_for_display(&file.path().to_string_lossy()),
         start.line,
         start.column
     )
@@ -137,16 +136,16 @@ fn snippet(
     let _ = write!(output, "\n{:>width$} | {shown}", start.line);
     let _ = write!(output, "\n{:>width$} | {indent}{marks}", "");
     if let Some(label) = label {
-        let _ = write!(output, " {}", escaped(label));
+        let _ = write!(output, " {}", escape_for_display(label));
     }
 }
 
 /// Keeps one source column per character, even when it cannot be shown directly.
 fn source_character(character: char) -> char {
-    if is_display_control(character) {
-        char::REPLACEMENT_CHARACTER
-    } else {
+    if shows_as_is(character) {
         character
+    } else {
+        char::REPLACEMENT_CHARACTER
     }
 }
 
@@ -157,10 +156,10 @@ fn window(text: &str, start: usize, end: usize) -> (Cow<'_, str>, Range<usize>) 
     let start = start.min(len);
     let end = end.clamp(start, len);
     if len <= WIDTH {
-        let shown = if text.contains(is_display_control) {
-            Cow::Owned(text.chars().map(source_character).collect())
-        } else {
+        let shown = if text.chars().all(shows_as_is) {
             Cow::Borrowed(text)
+        } else {
+            Cow::Owned(text.chars().map(source_character).collect())
         };
         return (shown, start..end);
     }
@@ -299,18 +298,16 @@ mod tests {
         assert_eq!(rendered.lines().nth(2), Some("  | \t         ^"));
     }
 
-    // Tabs stay in diagnostics, and both bidirectional ranges stop at their boundaries.
+    // A line separator takes one source column and cannot split the message.
     #[test]
-    fn display_control_boundaries() {
-        for character in ['\x1b', '\x7f', '\u{85}'] {
-            assert!(is_display_control(character));
-        }
-        assert!(!is_display_control('\t'));
-        for (before, after) in [('\u{2029}', '\u{202f}'), ('\u{2065}', '\u{206a}')] {
-            assert!(!is_display_control(before));
-            assert!(!is_display_control(after));
-            assert!((before..after).skip(1).all(is_display_control));
-        }
+    fn line_separator_keeps_the_mark_under_the_value() {
+        let (sources, file) = login("a\u{2028}b");
+        let rendered = Diagnostic::error(Span::new(file, 4, 5), "bad '\u{2028}'").render(&sources);
+
+        assert_eq!(
+            rendered,
+            "views/login.ui:1:3: error: bad '\\u{2028}'\n1 | a\u{fffd}b\n  |   ^"
+        );
     }
 
     // A control takes one source column, and a quoted value shows the escape in the message.
