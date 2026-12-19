@@ -267,7 +267,7 @@ Each text `Value` keeps both forms: `text` after these rules (empty for whitespa
 
 ## 5. XAML pipeline: compiler, runtime loader, hot reload
 
-One parser, one infoset, two back ends that must produce identical object trees; a conformance test suite (§13) loads every sample both ways and diffs the trees.
+The compiler and runtime loader share one parser and infoset. The conformance suite (§13) compares the serialized trees of fixtures that resolve and the rendered diagnostics of fixtures that fail. The fixture app's views exercise code types through both back ends. A fixture naming a code type that no linked crate declares is listed as skipped.
 
 ```mermaid
 flowchart LR
@@ -838,7 +838,7 @@ Build order follows the dependency graph in §2: nothing above a layer starts un
 | Layer | Method |
 | --- | --- |
 | Parser | fixture corpus of `.xaml` → infoset snapshots (`insta`), including MS-XAML whitespace and markup-extension edge cases |
-| Compiler vs runtime | every fixture loaded both ways; object trees serialized and diffed — must be identical |
+| Compiler vs runtime | compare serialized trees for resolving fixtures and rendered diagnostics for failing fixtures. Fixture app views cover code types. Fixtures naming a code type that no linked crate declares are listed as skipped. |
 | Signals | property-based tests (`proptest`) for glitch-freedom and disposal; leak checks via tree counts |
 | Layout | headless `UiTree` with no renderer: measure/arrange assertions per panel; fuzzed constraints |
 | Rendering | golden-image tests via `vello` to an offscreen `wgpu` texture; tolerance-based compare, per-platform goldens only where fonts differ; `artic-vello-webgl` runs the same scenes in a browser, with its own golden only where its output differs (#462) |

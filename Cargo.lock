@@ -531,6 +531,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 
@@ -606,6 +607,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "artic-xaml-conformance"
+version = "0.1.0"
+dependencies = [
+ "artic",
+ "artic-registry",
+ "artic-test",
+ "artic-view",
+ "artic-view-compiler",
+ "artic-xaml-compiler-fixture-app",
+ "artic-xaml-compiler-fixture-controls",
+ "artic-xaml-compiler-fixture-docking",
+ "similar",
+]
+
+[[package]]
 name = "artic-xaml-hot-reload-caller"
 version = "0.1.0"
 dependencies = [
@@ -628,6 +644,7 @@ dependencies = [
  "pretty_assertions",
  "proc-macro2",
  "syn 3.0.10",
+ "tempfile",
 ]
 
 [[package]]

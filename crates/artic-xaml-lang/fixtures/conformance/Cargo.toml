@@ -1,0 +1,32 @@
+[package]
+name = "artic-xaml-conformance"
+description = "Compares the compiler and runtime loader on the same XAML fixtures."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+artic = { workspace = true, features = ["xaml-runtime"] }
+artic-xaml-compiler-fixture-controls = { path = "../controls" }
+artic-xaml-compiler-fixture-docking = { path = "../docking" }
+
+[build-dependencies]
+artic = { workspace = true, features = ["xaml-compiler"] }
+artic-registry.workspace = true
+artic-view.workspace = true
+artic-view-compiler.workspace = true
+artic-xaml-compiler-fixture-app = { path = "../app", default-features = false }
+artic-xaml-compiler-fixture-controls = { path = "../controls" }
+artic-xaml-compiler-fixture-docking = { path = "../docking" }
+
+[dev-dependencies]
+artic-test.workspace = true
+artic-xaml-compiler-fixture-app = { path = "../app", default-features = false }
+similar.workspace = true
+
+[lints]
+workspace = true

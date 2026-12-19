@@ -6,6 +6,16 @@ mod common;
 use common::app::App;
 use std::fs;
 
+// Two apps of one name get folders of their own. Making the second leaves the first's views.
+#[test]
+fn a_second_app_of_a_name_leaves_the_first_alone() {
+    let first = App::new("twice", "", "src/views");
+    fs::write(first.dir.join("src/views/a.xaml"), "").expect("a view");
+    let second = App::new("twice", "", "src/views");
+    assert_ne!(first.dir, second.dir);
+    assert!(first.dir.join("src/views/a.xaml").is_file());
+}
+
 // Two broken views, one with two errors, all reported in one build at `path:line:col`, with the
 // source line and a caret under it, and Cargo's summary after them.
 #[test]

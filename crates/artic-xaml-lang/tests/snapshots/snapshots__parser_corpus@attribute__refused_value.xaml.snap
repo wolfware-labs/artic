@@ -1,0 +1,8 @@
+---
+source: crates/artic-xaml-lang/tests/snapshots.rs
+expression: output
+input_file: crates/artic-xaml/tests/fixtures/valid/attribute/refused_value.xaml
+---
+valid/attribute/refused_value.xaml:2:46: error: invalid Thickness 'wide': 'wide' is not a number; expected "4", "4,8" or "1,2,3,4"
+2 | <Border xmlns="https://artic.rs/ui" Padding="wide"/>
+  |                                              ^^^^ for `Padding`

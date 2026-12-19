@@ -48,7 +48,7 @@ CI runs these on every pull request. Run them locally before pushing:
 
 On Windows PowerShell, set the docs flag with `$env:RUSTDOCFLAGS="-D warnings"` before running `cargo doc`.
 
-The required status checks for `main` are `Test (windows-latest)`, `Test (macos-latest)`, `Test (ubuntu-latest)`, `Lint`, `Wasm`, `Docs`, `Deny`, `Benches`, `Coverage gate`, `petri/mutants` and `Socket Security: Pull Request Alerts`. `Wasm` checks that the crates app code uses still build for `wasm32-unknown-unknown`, the web host's target ([web portability](docs/design/web-portability.md)). Socket checks the dependencies a pull request adds or changes for known vulnerabilities and supply-chain risks. `petri/mutants` comes from petri, which mutates the lines a pull request changes on its own runners and fails when a mutant survives, that is when no test fails with it; a mutant that makes the tests hang is listed and passes. On a pull request from a fork, petri runs nothing until an organization admin or a code owner comments `/petri run <full head sha>` naming the head, and then runs it without any token of the repository. A weekly workflow, `mutants-full.yml`, mutates the whole workspace on GitHub's runners. The Ubuntu job's `Test` step runs on lavapipe, a Vulkan driver on the CPU, and Xvfb, a virtual X server, with `ARTIC_REQUIRE_GPU=1` and `ARTIC_REQUIRE_DISPLAY=1`, so the goldens and the window test run there instead of skipping. The Windows job runs the goldens on lavapipe too, from Mesa's Windows build, since vello refuses the runners' WARP adapter; the macOS job runs them on the runners' Metal adapter. On Ubuntu the host examples run under Xvfb and again under weston, a Wayland compositor with no screen, where `smoke`'s log must name the display server it got and `frames`' the lavapipe adapter.
+The required status checks for `main` are `Test (windows-latest)`, `Test (macos-latest)`, `Test (ubuntu-latest)`, `Lint`, `Wasm`, `Docs`, `Deny`, `Benches`, `Coverage gate`, `petri/mutants` and `Socket Security: Pull Request Alerts`. The XAML conformance suite runs in each of the three required `Test` jobs. `Wasm` checks that the crates app code uses still build for `wasm32-unknown-unknown`, the web host's target ([web portability](docs/design/web-portability.md)). Socket checks the dependencies a pull request adds or changes for known vulnerabilities and supply-chain risks. `petri/mutants` comes from petri, which mutates the lines a pull request changes on its own runners and fails when a mutant survives, that is when no test fails with it; a mutant that makes the tests hang is listed and passes. On a pull request from a fork, petri runs nothing until an organization admin or a code owner comments `/petri run <full head sha>` naming the head, and then runs it without any token of the repository. A weekly workflow, `mutants-full.yml`, mutates the whole workspace on GitHub's runners. The Ubuntu job's `Test` step runs on lavapipe, a Vulkan driver on the CPU, and Xvfb, a virtual X server, with `ARTIC_REQUIRE_GPU=1` and `ARTIC_REQUIRE_DISPLAY=1`, so the goldens and the window test run there instead of skipping. The Windows job runs the goldens on lavapipe too, from Mesa's Windows build, since vello refuses the runners' WARP adapter; the macOS job runs them on the runners' Metal adapter. On Ubuntu the host examples run under Xvfb and again under weston, a Wayland compositor with no screen, where `smoke`'s log must name the display server it got and `frames`' the lavapipe adapter.
 
 ## Golden images
 
@@ -63,6 +63,26 @@ cargo insta review
 ```
 
 Commit the updated `.snap` files with the change that caused them. Never commit `.snap.new` files.
+
+## Adding a XAML conformance fixture
+
+- For parser input, add a `.xaml` file under `crates/artic-xaml/tests/fixtures/valid/` or
+  `invalid/`. A valid file must parse. It can still fail when the back ends resolve its types,
+  members, or values.
+- For compiler input, add a `.xaml` file under `crates/artic-xaml-lang/tests/fixtures/`. The suite
+  discovers files in both fixture folders.
+- For a fixture app view, add it under `crates/artic-xaml-lang/fixtures/app/src/views/` and add
+  an `APP` row that builds it and provides its named handles. Use the fixture app to exercise
+  code types through both back ends.
+
+The lists and app rows live in `crates/artic-xaml-lang/fixtures/conformance/tests/conformance.rs`.
+Add the path of a resolving parser or compiler fixture to `RESOLVES`, starting with the crate
+name. The suite compares its serialized trees. Leave a failing fixture off that list to compare
+its full rendered diagnostics. If the fixture names a code type that no linked crate declares,
+add its path to `SKIPS` with the reason.
+
+Run `cargo test -p artic-xaml-conformance`. A mismatch shows the fixture path and either a unified
+tree diff or both diagnostic texts. Review any parser and compiler snapshots the fixture changes.
 
 ## Errors
 

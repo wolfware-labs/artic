@@ -10,7 +10,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-artic.workspace = true
+artic = { workspace = true, features = ["xaml"] }
 artic-xaml-compiler-fixture-controls = { path = "../controls" }
 artic-xaml-compiler-fixture-docking = { path = "../docking" }
 
