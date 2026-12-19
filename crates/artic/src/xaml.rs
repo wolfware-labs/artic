@@ -278,7 +278,7 @@ impl Loader {
 
 /// One error at the start of `source`.
 #[cfg(feature = "xaml-runtime")]
-pub(crate) fn problem(source: SourceId, message: impl Into<String>) -> Diagnostics {
+fn problem(source: SourceId, message: impl Into<String>) -> Diagnostics {
     Diagnostic::error(Span::new(source, 0, 0), message).into()
 }
 
