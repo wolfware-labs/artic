@@ -71,7 +71,8 @@ labels and one background each frame for 60 seconds, then sits idle for 5 second
 window primes the page cache. The next measures cold startup with shader caches disabled.
 The last four run with caches enabled. Startup ends at the first presentation. The table
 shows the cold run and the median of the warm runs. `--runs` accepts 3 through 50 and defaults
-to 5, excluding the priming run.
+to 5, excluding the priming run. If the harness exits, the child quits at the next
+presentation or finishes its idle phase.
 
 Frame times include display pacing. Render times exclude the wait for the next swapchain
 image. GPU percentiles count only completed timings. Compare `gpu_samples` with `frames`.

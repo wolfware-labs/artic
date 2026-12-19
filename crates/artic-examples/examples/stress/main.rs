@@ -37,25 +37,32 @@ const FIGURES_LINE: &str = "stress: figures ";
 #[derive(Debug, PartialEq)]
 enum Mode {
     Runs(usize),
-    Child,
+    Child(u32),
 }
 
 /// Parses a measured run count or the private invocation for one window.
 fn mode(args: &[impl AsRef<OsStr>]) -> io::Result<Mode> {
-    let usage = || io::Error::other("usage: stress [--runs 3..50 | --child]");
-    match args {
-        [] => Ok(Mode::Runs(5)),
-        [arg] if arg.as_ref() == "--child" => Ok(Mode::Child),
-        [flag, count] if flag.as_ref() == "--runs" => count
-            .as_ref()
-            .to_str()
-            .filter(|n| n.bytes().all(|b| b.is_ascii_digit()))
+    let usage = || io::Error::other("usage: stress [--runs 3..50 | --child <pid>]");
+    let (flag, value) = match args {
+        [] => return Ok(Mode::Runs(5)),
+        [flag, value] => (flag.as_ref(), value.as_ref()),
+        _ => return Err(usage()),
+    };
+    let digits = value
+        .to_str()
+        .filter(|n| n.bytes().all(|b| b.is_ascii_digit()));
+    match flag.to_str() {
+        Some("--child") => digits
+            .and_then(|n| n.parse().ok())
+            .filter(|n| *n != 0)
+            .map(Mode::Child),
+        Some("--runs") => digits
             .and_then(|n| n.parse().ok())
             .filter(|n| (3..=50).contains(n))
-            .map(Mode::Runs)
-            .ok_or_else(usage),
-        _ => Err(usage()),
+            .map(Mode::Runs),
+        _ => None,
     }
+    .ok_or_else(usage)
 }
 
 /// Reads and validates the reference file before starting a window.
@@ -83,7 +90,6 @@ fn driver_env(
     Ok(values)
 }
 
-// Keep driver and shader cache settings in sync with the launcher fixture's configure.
 /// Gives every run the same driver selection. Only run one disables shader caches.
 fn configure(command: &mut Command, env: &[Option<String>; 4], cold: bool) {
     for (key, value) in VARIABLES.into_iter().zip(env) {
@@ -247,7 +253,7 @@ fn measure(count: usize, budgets: Budgets) -> io::Result<()> {
         };
         println!("run {index} {label}");
         let mut command = Command::new(&binary);
-        command.arg("--child");
+        command.arg("--child").arg(process::id().to_string());
         configure(&mut command, &env, index == 1);
         let start = Instant::now();
         let Measurement {
@@ -287,7 +293,7 @@ fn main() -> Result<(), Report> {
     }
     let budgets = load_budgets()?;
     match mode {
-        Mode::Child => window(budgets.phases()),
+        Mode::Child(parent) => window(budgets.phases(), parent),
         Mode::Runs(count) => Ok(measure(count, budgets)?),
     }
 }
@@ -572,8 +578,14 @@ fn fail(error: impl std::fmt::Display) -> ! {
     process::exit(1)
 }
 
+/// Returns true if the harness that launched the window is gone.
+#[cfg(unix)]
+fn orphaned(parent: u32) -> bool {
+    std::os::unix::process::parent_id() != parent
+}
+
 /// Draws the workload until the idle sampler prints the results and exits.
-fn window(phases: [Duration; 3]) -> Result<(), Report> {
+fn window(phases: [Duration; 3], _parent: u32) -> Result<(), Report> {
     let renderer = artic_vello::Renderer::with_settings(Settings::default().with_gpu_timing(true))?;
     eprintln!("{renderer:?}");
     let gpu = Gpu {
@@ -605,6 +617,10 @@ fn window(phases: [Duration; 3]) -> Result<(), Report> {
     let mut run = Run::default();
     runner.hooks().after_present(move |_, _, stats| {
         if active.get() {
+            #[cfg(unix)]
+            if orphaned(_parent) {
+                fail("the harness exited");
+            }
             let surface = info.get().expect("layout precedes presentation");
             match run.presented(&gpu, stats, surface, phases) {
                 Ok(keep_drawing) => active.set(keep_drawing),
@@ -625,7 +641,7 @@ mod tests {
     #[test]
     fn arguments() {
         assert_eq!(mode(&[] as &[&str]).unwrap(), Mode::Runs(5));
-        assert_eq!(mode(&["--child"]).unwrap(), Mode::Child);
+        assert_eq!(mode(&["--child", "42"]).unwrap(), Mode::Child(42));
         for count in [3, 50] {
             assert_eq!(
                 mode(&["--runs", &count.to_string()]).unwrap(),
@@ -641,6 +657,12 @@ mod tests {
             &["--runs", "+5"],
             &["--runs", "05x"],
             &["other"],
+            &["--child"],
+            &["--child", "0"],
+            &["--child", "x"],
+            &["--child", "-1"],
+            &["--child", "+42"],
+            &["--child", "4294967296"],
             &["--child", "--runs", "5"],
         ] {
             assert!(
@@ -648,6 +670,16 @@ mod tests {
                 "{args:?}"
             );
         }
+    }
+
+    // Only the process that launched the window can be its harness.
+    #[cfg(unix)]
+    #[test]
+    fn a_new_parent_means_the_harness_exited() {
+        assert!(!orphaned(std::os::unix::process::parent_id()));
+        let mut child = Command::new("true").spawn().unwrap();
+        assert!(child.wait().unwrap().success());
+        assert!(orphaned(child.id()));
     }
 
     // Invalid text must fail in arguments and in driver settings.
