@@ -396,10 +396,40 @@ struct Gpu {
     interval: Rc<Cell<Option<Duration>>>,
 }
 
-impl Gpu {
-    /// Samples the process and this renderer's memory.
+/// The process, device and clock readings taken at presentation.
+trait Probe {
+    /// The current time on the run's monotonic clock.
+    fn now(&self) -> Instant;
+    /// Process and device memory at this point in the run.
+    fn memory(&self) -> io::Result<Memory>;
+    /// CPU ticks used by the process.
+    fn ticks(&self) -> io::Result<u64>;
+    /// The adapter name and driver description.
+    fn adapter(&self) -> (String, String);
+    /// Takes the latest unread GPU interval.
+    fn interval(&self) -> Option<Duration>;
+}
+
+impl Probe for Gpu {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
     fn memory(&self) -> io::Result<Memory> {
         Memory::read(|| self.renderer.borrow().gpu_memory())
+    }
+
+    fn ticks(&self) -> io::Result<u64> {
+        process_ticks()
+    }
+
+    fn adapter(&self) -> (String, String) {
+        let adapter = self.renderer.borrow().adapter_info();
+        (adapter.name, adapter.driver_info)
+    }
+
+    fn interval(&self) -> Option<Duration> {
+        self.interval.take()
     }
 }
 
@@ -582,20 +612,22 @@ impl Run {
     /// Starts each phase on a presentation and hands the busy results to the idle sampler.
     fn presented(
         &mut self,
-        gpu: &Gpu,
+        probe: &impl Probe,
         stats: &FrameStats,
         info: SurfaceInfo,
-        [warmup, busy, idle_time]: [Duration; 3],
+        [warmup, busy]: [Duration; 2],
+        report: &mut impl Write,
+        hand_off: impl FnOnce(Figures),
     ) -> io::Result<bool> {
-        let now = Instant::now();
+        let now = probe.now();
         self.observe_refresh(info.refresh_rate);
         let Some(first) = self.first else {
-            println!("{PRESENTED}");
+            writeln!(report, "{PRESENTED}")?;
             self.first = Some(now);
             self.out.set("width", Some(f64::from(info.size.width)));
             self.out.set("height", Some(f64::from(info.size.height)));
             self.out.set("scale", Some(f64::from(info.scale)));
-            gpu.memory()?.record(&mut self.out, "start");
+            probe.memory()?.record(&mut self.out, "start");
             return Ok(true);
         };
         if self.out.get("width") != Some(f64::from(info.size.width))
@@ -610,30 +642,29 @@ impl Run {
             return Ok(true);
         }
         let Some((start, ticks, pss)) = self.busy else {
-            let adapter = gpu.renderer.borrow().adapter_info();
+            let (gpu, driver) = probe.adapter();
             let machine = Machine {
-                gpu: adapter.name,
-                driver: adapter.driver_info,
+                gpu,
+                driver,
                 refresh_hz: self.refresh_hz,
             };
-            println!("{MACHINE_LINE}{}", machine.line());
-            let warm = gpu.memory()?.record(&mut self.out, "warm");
-            self.busy = Some((Instant::now(), process_ticks()?, warm));
+            writeln!(report, "{MACHINE_LINE}{}", machine.line())?;
+            let warm = probe.memory()?.record(&mut self.out, "warm");
+            self.busy = Some((probe.now(), probe.ticks()?, warm));
             return Ok(true);
         };
-        self.samples.push(now, stats, gpu.interval.take());
+        self.samples.push(now, stats, probe.interval());
         if now - start < busy {
             return Ok(true);
         }
         self.out.set(
             "cpu_busy_percent",
-            Some(cpu(ticks, process_ticks()?, now - start)?),
+            Some(cpu(ticks, probe.ticks()?, now - start)?),
         );
-        let end = gpu.memory()?.record(&mut self.out, "end");
+        let end = probe.memory()?.record(&mut self.out, "end");
         self.out.set("pss_growth_percent", Some(growth(pss, end)?));
         self.samples.record(&mut self.out)?;
-        let out = std::mem::take(&mut self.out);
-        thread::spawn(move || process::exit(idle_status(out, idle_time, &mut io::stdout().lock())));
+        hand_off(std::mem::take(&mut self.out));
         Ok(false)
     }
 }
@@ -701,7 +732,18 @@ fn window(phases: [Duration; 3], _parent: u32) -> Result<(), Report> {
                 fail("the harness exited");
             }
             let surface = info.get().expect("layout precedes presentation");
-            match run.presented(&gpu, stats, surface, phases) {
+            match run.presented(
+                &gpu,
+                stats,
+                surface,
+                [phases[0], phases[1]],
+                &mut io::stdout(),
+                |out| {
+                    thread::spawn(move || {
+                        process::exit(idle_status(out, phases[2], &mut io::stdout().lock()))
+                    });
+                },
+            ) {
                 Ok(keep_drawing) => active.set(keep_drawing),
                 Err(error) => fail(error),
             }
@@ -800,6 +842,11 @@ mod tests {
         (Budgets::parse(&file.to_string()).unwrap(), env)
     }
 
+    /// The device and refresh rate sent by the sample child.
+    fn reference_machine() -> Machine {
+        Machine::parse(DEVICE_LINE.strip_prefix(MACHINE_LINE).unwrap()).unwrap()
+    }
+
     /// A report from the reference display, with startup still to be recorded by the parent.
     fn measurement(ms: u64) -> Measurement {
         let mut figures = Figures::default();
@@ -813,7 +860,7 @@ mod tests {
         figures.set("scale", Some(1.0));
         Measurement {
             startup: Duration::from_millis(ms),
-            machine: Machine::parse(DEVICE_LINE.strip_prefix(MACHINE_LINE).unwrap()).unwrap(),
+            machine: reference_machine(),
             figures,
         }
     }
@@ -1085,6 +1132,282 @@ mod tests {
         assert_eq!(report.machine.gpu, "GPU");
         assert_eq!(report.machine.driver, "driver");
         assert_eq!(report.machine.refresh_hz, Some(60.0));
+    }
+
+    /// Presentation readings the test advances independently of the host.
+    struct FakeProbe {
+        now: Cell<Instant>,
+        pss: Option<u64>,
+        ticks: Option<u64>,
+        interval: Cell<Option<Duration>>,
+    }
+
+    impl Probe for FakeProbe {
+        fn now(&self) -> Instant {
+            self.now.get()
+        }
+
+        fn memory(&self) -> io::Result<Memory> {
+            let pss = self.pss.ok_or_else(|| io::Error::other("memory failed"))?;
+            self.advance(Duration::from_millis(50));
+            Ok(Memory {
+                rss: 200,
+                anon: 140,
+                file: 60,
+                pss,
+                device: Some(40),
+            })
+        }
+
+        fn ticks(&self) -> io::Result<u64> {
+            self.ticks.ok_or_else(|| io::Error::other("ticks failed"))
+        }
+
+        fn adapter(&self) -> (String, String) {
+            ("GPU".into(), "driver".into())
+        }
+
+        fn interval(&self) -> Option<Duration> {
+            self.interval.take()
+        }
+    }
+
+    impl FakeProbe {
+        /// Starts the clock with a known process footprint and CPU usage.
+        fn new() -> Self {
+            Self {
+                now: Cell::new(Instant::now()),
+                pss: Some(80),
+                ticks: Some(20),
+                interval: Cell::new(None),
+            }
+        }
+
+        /// Moves the next presentation or reading forward by this much.
+        fn advance(&self, span: Duration) {
+            self.now.set(self.now() + span);
+        }
+    }
+
+    const PHASES: [Duration; 2] = [Duration::from_secs(1); 2];
+    const SCREEN: SurfaceInfo = SurfaceInfo {
+        size: artic_render::PhysicalSize::new(1280, 800),
+        scale: 1.0,
+        display: artic_platform::DisplayId::new(1),
+        refresh_rate: Some(60.0),
+    };
+
+    /// A frame that recorded one item and counts toward the busy interval.
+    fn busy_frame() -> FrameStats {
+        FrameStats {
+            rendered: true,
+            recorded: 1,
+            ..FrameStats::default()
+        }
+    }
+
+    /// Presents a frame before the idle sampler can take over.
+    fn present(
+        run: &mut Run,
+        probe: &FakeProbe,
+        info: SurfaceInfo,
+        report: &mut impl Write,
+    ) -> io::Result<bool> {
+        run.presented(probe, &busy_frame(), info, PHASES, report, |_| {
+            panic!("unexpected handoff")
+        })
+    }
+
+    /// Checks all five memory figures from the fake probe for one phase.
+    fn check_memory(out: &Figures, at: &str, pss: f64) {
+        for (key, expected) in [
+            ("rss", 200.0),
+            ("anon", 140.0),
+            ("file", 60.0),
+            ("pss", pss),
+            ("gpu", 40.0),
+        ] {
+            let name = format!("{key}_{at}_bytes");
+            assert_eq!(out.get(&name), Some(expected), "{name}");
+        }
+    }
+
+    // The first frame reports its size and memory. Warm-up keeps the first refresh rate.
+    #[test]
+    fn presentation_warms_up() {
+        let mut run = Run::default();
+        let mut probe = FakeProbe::new();
+        let mut out = Vec::new();
+        assert!(present(&mut run, &probe, SCREEN, &mut out).unwrap());
+        assert_eq!(out, b"stress: presented\n");
+        assert_eq!(run.out.get("width"), Some(1280.0));
+        assert_eq!(run.out.get("height"), Some(800.0));
+        assert_eq!(run.out.get("scale"), Some(1.0));
+        check_memory(&run.out, "start", 80.0);
+
+        out.clear();
+        let later = SurfaceInfo {
+            refresh_rate: Some(75.0),
+            ..SCREEN
+        };
+        probe.advance(Duration::from_millis(949));
+        assert!(present(&mut run, &probe, later, &mut out).unwrap());
+        assert!(out.is_empty());
+        probe.advance(Duration::from_millis(1));
+        probe.pss = Some(100);
+        assert!(present(&mut run, &probe, later, &mut out).unwrap());
+        let line = std::str::from_utf8(&out).unwrap();
+        let json = line
+            .strip_prefix(MACHINE_LINE)
+            .unwrap()
+            .strip_suffix('\n')
+            .unwrap();
+        assert_eq!(Machine::parse(json).unwrap(), reference_machine());
+        check_memory(&run.out, "warm", 100.0);
+        assert_eq!(run.busy, Some((probe.now(), 20, 100)));
+    }
+
+    // A change on either axis or to the scale invalidates the run.
+    #[test]
+    fn presentation_requires_the_same_display() {
+        let mut run = Run::default();
+        let probe = FakeProbe::new();
+        let mut out = Vec::new();
+        assert!(present(&mut run, &probe, SCREEN, &mut out).unwrap());
+        let [mut wider, mut taller, mut scaled] = [SCREEN; 3];
+        wider.size.width += 1;
+        taller.size.height += 1;
+        scaled.scale = 2.0;
+        for info in [wider, taller, scaled] {
+            let error = present(&mut run, &probe, info, &mut out).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                "display size or scale changed during a run"
+            );
+        }
+    }
+
+    /// Presents the first frame and ends warm-up with a fresh busy interval.
+    fn busy_run(probe: &FakeProbe) -> Run {
+        let mut run = Run::default();
+        let mut report = Vec::new();
+        assert!(present(&mut run, probe, SCREEN, &mut report).unwrap());
+        probe.advance(PHASES[0]);
+        assert!(present(&mut run, probe, SCREEN, &mut report).unwrap());
+        run
+    }
+
+    // The last busy frame transfers the complete figures once and stops drawing.
+    #[test]
+    fn presentation_hands_off_busy_figures() {
+        let mut probe = FakeProbe::new();
+        let mut run = busy_run(&probe);
+        let mut out = Vec::new();
+        for _ in 0..100 {
+            probe.interval.set(Some(Duration::from_millis(3)));
+            assert!(present(&mut run, &probe, SCREEN, &mut out).unwrap());
+            probe.advance(Duration::from_millis(10));
+        }
+        probe.pss = Some(100);
+        probe.ticks = Some(50);
+        probe.interval.set(Some(Duration::from_millis(3)));
+        let mut handed = None;
+        let drawing = run
+            .presented(&probe, &busy_frame(), SCREEN, PHASES, &mut out, |figures| {
+                handed = Some(figures);
+            })
+            .unwrap();
+        assert!(!drawing);
+        assert!(out.is_empty());
+        assert_eq!(run.out, Figures::default());
+        let figures = handed.expect("idle figures");
+        assert_eq!(figures.get("frames"), Some(100.0));
+        assert_eq!(figures.get("cpu_busy_percent"), Some(30.0));
+        assert_eq!(figures.get("pss_growth_percent"), Some(25.0));
+        assert_eq!(figures.get("gpu_samples"), Some(100.0));
+        assert_eq!(figures.get("gpu_p50_ms"), Some(3.0));
+        check_memory(&figures, "end", 100.0);
+    }
+
+    // A run with too few frames never reaches the idle sampler.
+    #[test]
+    fn presentation_refuses_short_sample() {
+        let probe = FakeProbe::new();
+        let mut run = busy_run(&probe);
+        probe.advance(PHASES[1]);
+        let error = present(&mut run, &probe, SCREEN, &mut Vec::new()).unwrap_err();
+        assert_eq!(error.to_string(), "fewer than 100 busy frames");
+    }
+
+    // Read failures reach the caller on the first frame and at the end of warm-up.
+    #[test]
+    fn presentation_propagates_probe_errors() {
+        let mut probe = FakeProbe::new();
+        let mut out = Vec::new();
+        probe.pss = None;
+        let error = present(&mut Run::default(), &probe, SCREEN, &mut out).unwrap_err();
+        assert_eq!(error.to_string(), "memory failed");
+
+        let mut run = Run::default();
+        probe.pss = Some(80);
+        assert!(present(&mut run, &probe, SCREEN, &mut out).unwrap());
+        probe.advance(PHASES[0]);
+        probe.ticks = None;
+        let error = present(&mut run, &probe, SCREEN, &mut out).unwrap_err();
+        assert_eq!(error.to_string(), "ticks failed");
+    }
+
+    // A lost report reader fails both the presentation and machine lines.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn presentation_reports_a_closed_pipe() {
+        let mut run = Run::default();
+        let probe = FakeProbe::new();
+        let error = present(&mut run, &probe, SCREEN, &mut closed_pipe()).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+        assert!(present(&mut run, &probe, SCREEN, &mut Vec::new()).unwrap());
+        probe.advance(PHASES[0]);
+        let error = present(&mut run, &probe, SCREEN, &mut closed_pipe()).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+    }
+
+    // The live probe reads this renderer and consumes each GPU interval exactly once.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn gpu_probe() {
+        let renderer = match artic_vello::Renderer::new() {
+            Err(
+                error
+                @ (artic_vello::Error::Adapter(_) | artic_vello::Error::UnsupportedAdapter(_)),
+            ) => {
+                return artic_test::require::no_gpu(Chain(&error));
+            }
+            result => result.unwrap(),
+        };
+        let adapter = renderer.adapter_info();
+        let device = renderer.gpu_memory();
+        let mut gpu = Gpu {
+            renderer: Rc::new(RefCell::new(renderer)),
+            interval: Rc::new(Cell::new(Some(Duration::from_millis(4)))),
+        };
+        let check = |gpu: &Gpu| {
+            assert!(gpu.accepts(TargetKind::Pixels));
+            assert!(gpu.accepts(TargetKind::Handles));
+            assert!(!gpu.accepts(TargetKind::Custom));
+        };
+        check(&gpu);
+        gpu.surface_lost(SurfaceId::new(1));
+        check(&gpu);
+        assert_eq!(gpu.interval(), Some(Duration::from_millis(4)));
+        assert_eq!(gpu.interval(), None);
+        assert_eq!(gpu.adapter(), (adapter.name, adapter.driver_info));
+        let memory = gpu.memory().unwrap();
+        assert!(memory.rss > 0);
+        assert_eq!(memory.device, device);
+        assert!(gpu.ticks().is_ok());
+        let before = Instant::now();
+        let now = gpu.now();
+        assert!((before..=Instant::now()).contains(&now));
     }
 
     // Wayland may attach a display only after the first presentation.
