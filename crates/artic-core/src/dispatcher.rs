@@ -297,20 +297,20 @@ impl Dispatcher {
     }
 
     /// Runs [`run_pending`](Self::run_pending), then one background task and its effects.
-    /// Returns whether background work remains. A nested call does nothing and returns `false`.
+    /// A nested call does nothing. Check [`has_background_work`](Self::has_background_work)
+    /// for jobs still waiting.
     ///
     /// # Panics
     ///
     /// A task panic propagates as in [`run_pending`](Self::run_pending).
-    #[must_use]
-    pub fn run_idle() -> bool {
-        Self::run(true)
+    pub fn run_idle() {
+        Self::run(true);
     }
 
-    fn run(idle: bool) -> bool {
+    fn run(idle: bool) {
         QUEUE.with(|queue| {
             if queue.is_running.replace(true) {
-                return false;
+                return;
             }
             let _running = defer(|| queue.is_running.set(false));
             receive_posted();
@@ -323,15 +323,14 @@ impl Dispatcher {
                 flush_effects();
             }
             if !idle {
-                return false;
+                return;
             }
             let background = queue.background.borrow_mut().pop_front();
             if let Some(task) = background {
                 task();
                 flush_effects();
             }
-            Self::has_background_work()
-        })
+        });
     }
 
     /// Returns whether this thread has background jobs waiting for [`run_idle`](Self::run_idle).
@@ -438,7 +437,8 @@ mod tests {
         Dispatcher::post_local(move || Dispatcher::post_local_with(Priority::Input, input));
         Dispatcher::post_local(append(&log, "normal"));
 
-        assert!(!Dispatcher::run_idle());
+        Dispatcher::run_idle();
+        assert!(!Dispatcher::has_background_work());
         assert_eq!(*log.borrow(), ["input", "normal", "background"]);
     }
 
@@ -461,16 +461,17 @@ mod tests {
     fn background_runs_only_when_idle() {
         let log = Log::default();
         Dispatcher::post_local_with(Priority::Background, append(&log, "background"));
-        Dispatcher::post_local(|| assert!(!Dispatcher::run_idle()));
+        Dispatcher::post_local(Dispatcher::run_idle);
 
         Dispatcher::run_pending();
         assert!(Dispatcher::is_idle());
         assert!(log.borrow().is_empty());
-        assert!(!Dispatcher::run_idle());
+        Dispatcher::run_idle();
+        assert!(!Dispatcher::has_background_work());
         assert_eq!(*log.borrow(), ["background"]);
     }
 
-    // Each idle call runs at most one background job, flushes it and reports any left.
+    // Each idle call runs at most one background job and flushes its effects.
     #[test]
     fn run_idle_runs_one_background_task() {
         let count = Signal::new(0);
@@ -480,14 +481,17 @@ mod tests {
         Dispatcher::post_local_with(Priority::Background, move || {
             count.set(1);
             Dispatcher::post_local_with(Priority::Background, move || count.set(2));
-            assert!(!Dispatcher::run_idle());
+            Dispatcher::run_idle();
         });
 
-        assert!(Dispatcher::run_idle());
+        Dispatcher::run_idle();
+        assert!(Dispatcher::has_background_work());
         assert_eq!(seen.get(), 1);
-        assert!(!Dispatcher::run_idle());
+        Dispatcher::run_idle();
+        assert!(!Dispatcher::has_background_work());
         assert_eq!(seen.get(), 2);
-        assert!(!Dispatcher::run_idle());
+        Dispatcher::run_idle();
+        assert!(!Dispatcher::has_background_work());
     }
 
     // Tasks run in the order they were posted, and the queue is idle afterwards.

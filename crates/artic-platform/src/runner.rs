@@ -574,7 +574,7 @@ impl<R: Renderer> AppHandler for Runner<R> {
     }
 
     fn idle(&mut self, cx: &mut dyn HostContext) -> Option<Duration> {
-        let _ = Dispatcher::run_idle();
+        Dispatcher::run_idle();
         self.settle(cx);
         if Dispatcher::has_background_work() {
             Some(Duration::ZERO)

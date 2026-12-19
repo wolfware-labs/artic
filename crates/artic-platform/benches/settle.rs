@@ -163,7 +163,11 @@ struct DrainLast;
 
 impl Drop for DrainLast {
     fn drop(&mut self) {
-        assert!(!Dispatcher::run_idle());
+        Dispatcher::run_idle();
+        assert!(
+            !Dispatcher::has_background_work(),
+            "the last idle call drains the second job"
+        );
     }
 }
 

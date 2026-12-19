@@ -145,7 +145,9 @@ fn run_idle() -> u64 {
         let ran = Rc::clone(&count);
         Dispatcher::post_local_with(Priority::Background, move || ran.set(ran.get() + 1));
     }
-    while Dispatcher::run_idle() {}
+    while Dispatcher::has_background_work() {
+        Dispatcher::run_idle();
+    }
     count.get()
 }
 
