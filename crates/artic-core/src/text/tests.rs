@@ -553,6 +553,17 @@ fn a_new_word_starts_a_new_step() {
     assert_eq!(editor.text(), "");
 }
 
+// Consecutive spaces belong to the preceding word in the undo history.
+#[test]
+fn consecutive_spaces_stay_in_the_same_undo_step() {
+    let mut editor = TextEditor::new("");
+    type_ascii(&mut editor, "a  b");
+    apply(&mut editor, EditAction::Undo);
+    assert_eq!(editor.text(), "a  ");
+    apply(&mut editor, EditAction::Undo);
+    assert_eq!(editor.text(), "");
+}
+
 // A paste cannot join either neighbor.
 #[test]
 fn a_multi_grapheme_insert_is_its_own_step() {
