@@ -213,6 +213,40 @@ fn implicit_collection_reports_an_unknown_type_after_a_direct_value() {
     assert_eq!(reported(&diagnostics), [at("no type `Gauge`", 31)]);
 }
 
+// The first direct value in a mixed list gets the collection's item error.
+#[test]
+fn implicit_collection_reports_the_first_direct_value() {
+    let (_, diagnostics) = graph(
+        "Series",
+        vec![
+            dot(20),
+            element(file(), &POINTS, 30, vec![]),
+            element(file(), &POINTS, 40, vec![]),
+        ],
+    );
+    assert_eq!(
+        reported(&diagnostics),
+        [at("`Points` takes `Dot`, not `Points`", 30)]
+    );
+}
+
+// The first element that fits neither the collection nor the property gets the error.
+#[test]
+fn implicit_collection_reports_the_first_unaccepted_element() {
+    let (_, diagnostics) = graph(
+        "Series",
+        vec![
+            dot(20),
+            element(file(), &LABEL, 30, vec![]),
+            element(file(), &LABEL, 40, vec![]),
+        ],
+    );
+    assert_eq!(
+        reported(&diagnostics),
+        [at("`Series` takes `Points`, not `Label`", 30)]
+    );
+}
+
 // An explicit collection can refuse another kind of value.
 #[test]
 fn explicit_collection_checks_each_item() {
