@@ -40,6 +40,12 @@ impl Xaml {
         }
     }
 
+    /// The parsing limits for files this language reads.
+    #[must_use]
+    pub const fn limits(&self) -> &Limits {
+        &self.limits
+    }
+
     /// Sets the parsing limits for files this language reads.
     #[must_use]
     pub fn with_limits(self, limits: Limits) -> Xaml {

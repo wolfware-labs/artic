@@ -117,7 +117,6 @@ pub fn compile_dir(
 #[derive(Debug)]
 pub struct Loader {
     registry: Registry,
-    max_errors: usize,
     xaml: artic_xaml_lang::Xaml,
 }
 
@@ -133,7 +132,6 @@ impl Loader {
     pub fn new(namespaces: NamespaceMap) -> Result<Loader, RegistryError> {
         Ok(Loader {
             registry: Registry::from_link_time()?,
-            max_errors: Limits::default().max_errors(),
             xaml: artic_xaml_lang::Xaml::new(namespaces),
         })
     }
@@ -142,7 +140,6 @@ impl Loader {
     #[must_use]
     pub fn with_limits(mut self, limits: Limits) -> Loader {
         self.xaml = self.xaml.with_limits(limits);
-        self.max_errors = limits.max_errors();
         self
     }
 
@@ -201,7 +198,13 @@ impl Loader {
         sources: &SourceMap,
         file: SourceId,
     ) -> artic_view_loader::Checked<'_> {
-        artic_view_loader::check(sources, file, &self.xaml, &self.registry, self.max_errors)
+        artic_view_loader::check(
+            sources,
+            file,
+            &self.xaml,
+            &self.registry,
+            self.xaml.limits().max_errors(),
+        )
     }
 }
 
