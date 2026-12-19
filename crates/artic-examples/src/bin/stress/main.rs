@@ -21,7 +21,7 @@ use std::cell::{Cell, RefCell};
 use std::env;
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{self, BufRead, BufReader};
+use std::io::{self, BufRead, BufReader, Write};
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::process::{self, Command, Stdio};
@@ -480,7 +480,7 @@ fn process_ticks() -> io::Result<u64> {
 }
 
 /// Lets the event loop sleep while another thread measures its idle cost.
-fn idle(mut out: Figures, duration: Duration) -> io::Result<()> {
+fn idle(mut out: Figures, duration: Duration, report: &mut impl Write) -> io::Result<()> {
     let ticks = process_ticks()?;
     let start = Instant::now();
     thread::sleep(duration);
@@ -488,7 +488,7 @@ fn idle(mut out: Figures, duration: Duration) -> io::Result<()> {
         "cpu_idle_percent",
         Some(cpu(ticks, process_ticks()?, start.elapsed())?),
     );
-    println!("{FIGURES_LINE}{}", out.line());
+    writeln!(report, "{FIGURES_LINE}{}", out.line())?;
     Ok(())
 }
 
@@ -564,10 +564,12 @@ impl Run {
         self.out.set("pss_growth_percent", Some(growth(pss, end)?));
         self.samples.record(&mut self.out)?;
         let out = std::mem::take(&mut self.out);
-        thread::spawn(move || match idle(out, idle_time) {
-            Ok(()) => process::exit(0),
-            Err(error) => fail(error),
-        });
+        thread::spawn(
+            move || match idle(out, idle_time, &mut io::stdout().lock()) {
+                Ok(()) => process::exit(0),
+                Err(error) => fail(error),
+            },
+        );
         Ok(false)
     }
 }
@@ -725,6 +727,26 @@ mod tests {
                 );
             }
         }
+    }
+
+    // A broken idle report must reach the thread that ends the child.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn idle_reports_a_closed_pipe() {
+        struct Closed;
+
+        impl io::Write for Closed {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::BrokenPipe.into())
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let error = idle(Figures::default(), Duration::ZERO, &mut Closed).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
     }
 
     // A run includes every phase and one minute for startup and shutdown.
