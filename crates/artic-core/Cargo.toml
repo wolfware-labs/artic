@@ -1,6 +1,6 @@
 [package]
 name = "artic-core"
-description = "Signals, properties, the node tree and the UI dispatcher for artic."
+description = "Signals, properties, the node tree, the UI dispatcher and the text editor for artic."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

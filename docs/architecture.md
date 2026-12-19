@@ -20,7 +20,7 @@ A crate's layer is its depth: one more than the deepest artic crate it depends o
 
 | Layer | Crates | Role |
 | --- | --- | --- |
-| 0 | `artic-core`, `artic-diagnostics`, `artic-ident`, `artic-test-fonts` | Foundations with no artic dependencies: the reactive core and tree, spans and diagnostics, Rust identifier rules, and the test font |
+| 0 | `artic-core`, `artic-diagnostics`, `artic-ident`, `artic-test-fonts` | Foundations with no artic dependencies: the reactive core, tree and text editor, spans and diagnostics, Rust identifier rules, and the test font |
 | 1 | `artic-macros`, `artic-registry`, `artic-i18n`, `artic-xaml` | The proc macros, type metadata, localization, the XAML parser |
 | 2 | `artic-layout`, `artic-style`, `artic-view` | Geometry, layout and text values; styling; the view every UI language reads into, and its checks |
 | 3 | `artic-render`, `artic-text`, `artic-view-compiler`, `artic-view-loader`, `artic-xaml-lang` | The `Renderer` seam and scene; text shaping and fonts; the compiler and the runtime loader every UI language uses; XAML as a UI language |
