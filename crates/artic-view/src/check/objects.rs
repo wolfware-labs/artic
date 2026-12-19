@@ -1,7 +1,10 @@
 //! A value is staged only for a property or collection that accepts its type.
 
-use super::*;
-use artic_registry::PropertyInfo;
+use super::{Check, CheckedContent, CheckedValue, Members, Parent, accepts, is_value, null};
+use crate::document::{Content, Element, Member, PropertyValue};
+use crate::field_name;
+use artic_diagnostics::{Diagnostic, Span};
+use artic_registry::{ContentInfo, PropertyInfo, TypeInfo, TypeKind, type_names};
 
 impl Check<'_> {
     /// Checks the scalar or element the property takes, after the duplicate check.
@@ -198,7 +201,5 @@ impl Check<'_> {
 
 /// No node can become a property value, even for a collection with no type restriction.
 fn takes_value(types: Option<&[&TypeInfo]>, item: &Element) -> bool {
-    item.ty
-        .as_ref()
-        .is_ok_and(|ty| ty.info.kind == TypeKind::Value && accepts(types, ty.info))
+    is_value(item) && item.ty.as_ref().is_ok_and(|ty| accepts(types, ty.info))
 }
