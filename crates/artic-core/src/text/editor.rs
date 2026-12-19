@@ -1,5 +1,6 @@
 use super::{EditAction, Motion, segment};
 use crate::reactive::Signal;
+use std::ops::Range;
 
 /// The two ends of a selection, in UTF-8 bytes at grapheme boundaries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,6 +16,11 @@ impl Selection {
             anchor: at,
             active: at,
         }
+    }
+
+    /// The selected bytes, ordered regardless of which way the selection runs.
+    fn range(self) -> Range<usize> {
+        self.anchor.min(self.active)..self.anchor.max(self.active)
     }
 
     /// The end that stays put when extending a selection.
@@ -61,25 +67,55 @@ impl TextEditor {
 
     /// Applies an action, notifying readers only if the text changes.
     pub fn apply(&mut self, action: EditAction) {
-        let at = self.selection.active;
+        let range = self.selection.range();
         match action {
-            EditAction::Insert(inserted) => {
-                if !inserted.is_empty() {
-                    self.text.update(|text| {
-                        text.insert_str(at, &inserted);
-                        self.selection =
-                            Selection::collapsed(segment::snap_forward(text, at + inserted.len()));
-                    });
+            EditAction::Insert(inserted) => self.replace(range, inserted),
+            EditAction::Move { to, extend } => {
+                let offset = if !extend && !range.is_empty() {
+                    match to {
+                        Motion::GraphemeBackward => range.start,
+                        Motion::GraphemeForward => range.end,
+                    }
+                } else {
+                    self.destination(to)
+                };
+                self.selection.active = offset;
+                if !extend {
+                    self.selection.anchor = offset;
                 }
             }
-            EditAction::Move { to } => {
-                let offset = self.text.with_untracked(|text| match to {
-                    Motion::GraphemeBackward => segment::prev_grapheme(text, at),
-                    Motion::GraphemeForward => segment::next_grapheme(text, at),
-                });
-                self.selection = Selection::collapsed(offset);
+            EditAction::SelectAll => {
+                self.selection = Selection {
+                    anchor: 0,
+                    active: self.text.with_untracked(String::len),
+                };
             }
         }
+    }
+
+    /// Finds a destination starting at the active end.
+    fn destination(&self, to: Motion) -> usize {
+        let at = self.selection.active;
+        self.text.with_untracked(|text| match to {
+            Motion::GraphemeBackward => segment::prev_grapheme(text, at),
+            Motion::GraphemeForward => segment::next_grapheme(text, at),
+        })
+    }
+
+    /// Replaces the selected bytes and puts the caret after the insertion.
+    fn replace(&mut self, range: Range<usize>, inserted: String) {
+        if self
+            .text
+            .with_untracked(|text| text[range.clone()] == inserted)
+        {
+            self.selection = Selection::collapsed(range.end);
+            return;
+        }
+        self.text.update(|text| {
+            let end = range.start + inserted.len();
+            text.replace_range(range, &inserted);
+            self.selection = Selection::collapsed(segment::snap_forward(text, end));
+        });
     }
 }
 

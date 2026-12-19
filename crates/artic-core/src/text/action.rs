@@ -2,13 +2,17 @@
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum EditAction {
-    /// Inserts text at the caret.
+    /// Replaces the selection or inserts text at the caret.
     Insert(String),
     /// Moves the caret in logical order.
     Move {
         /// Where to move.
         to: Motion,
+        /// Keeps the anchor in place when true.
+        extend: bool,
     },
+    /// Selects the entire document from start to end.
+    SelectAll,
 }
 
 /// A destination relative to the active end of a selection.

@@ -12,7 +12,7 @@ fn apply(editor: &mut TextEditor, action: EditAction) -> usize {
 
 /// Moves without extending the selection.
 fn go(editor: &mut TextEditor, to: Motion) -> usize {
-    apply(editor, EditAction::Move { to })
+    apply(editor, EditAction::Move { to, extend: false })
 }
 
 /// Checks a round trip over the grapheme at the given index.
@@ -103,6 +103,7 @@ fn an_edit_reruns_an_effect_that_reads_the_text() {
 fn a_move_does_not_rerun_it() {
     let action = EditAction::Move {
         to: Motion::GraphemeForward,
+        extend: false,
     };
     assert_eq!(effect_runs(|e| drop(e.text()), action), 1);
     assert_eq!(
@@ -142,4 +143,70 @@ fn editor_drops_during_runtime_teardown() {
     })
     .join()
     .unwrap();
+}
+
+/// Extends the selection without moving its anchor.
+fn extend(editor: &mut TextEditor, to: Motion) -> usize {
+    apply(editor, EditAction::Move { to, extend: true })
+}
+
+// Extending keeps the anchor at the original byte offset.
+#[test]
+fn shift_forward_extends_by_one_grapheme() {
+    let mut editor = TextEditor::new("e\u{301}x");
+    assert_eq!(extend(&mut editor, Motion::GraphemeForward), 3);
+    assert_eq!(editor.selection().anchor(), 0);
+}
+
+// Typing also replaces a selection made in reverse.
+#[test]
+fn typing_replaces_the_selection() {
+    let mut editor = TextEditor::new("ab");
+    go(&mut editor, Motion::GraphemeForward);
+    extend(&mut editor, Motion::GraphemeBackward);
+    assert_eq!(apply(&mut editor, EditAction::Insert("é".into())), 2);
+    assert_eq!(editor.text(), "éb");
+    assert_eq!(editor.selection().anchor(), 2);
+}
+
+// Right collapses the selection without moving past its end.
+#[test]
+fn forward_with_a_selection_collapses_to_its_end() {
+    let mut editor = TextEditor::new("abc");
+    extend(&mut editor, Motion::GraphemeForward);
+    assert_eq!(go(&mut editor, Motion::GraphemeForward), 1);
+    assert_eq!(editor.selection().anchor(), 1);
+}
+
+// Left collapses a reversed selection without stepping back again.
+#[test]
+fn backward_with_a_selection_collapses_to_its_start() {
+    let mut editor = TextEditor::new("abc");
+    go(&mut editor, Motion::GraphemeForward);
+    go(&mut editor, Motion::GraphemeForward);
+    extend(&mut editor, Motion::GraphemeBackward);
+    assert_eq!(go(&mut editor, Motion::GraphemeBackward), 1);
+    assert_eq!(editor.selection().anchor(), 1);
+}
+
+// Selecting everything resets both ends even when the caret started in the middle.
+#[test]
+fn select_all_spans_the_text() {
+    let mut editor = TextEditor::new("aé");
+    go(&mut editor, Motion::GraphemeForward);
+    assert_eq!(apply(&mut editor, EditAction::SelectAll), 3);
+    assert_eq!(editor.selection().anchor(), 0);
+}
+
+// Replacing a selection with the same text collapses it without publishing an edit.
+#[test]
+fn identical_replacement_leaves_readers_alone() {
+    let runs = effect_runs(
+        |editor| {
+            editor.with_text(|_| ());
+            apply(editor, EditAction::SelectAll);
+        },
+        EditAction::Insert("a".into()),
+    );
+    assert_eq!(runs, 1);
 }
