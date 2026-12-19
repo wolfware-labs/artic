@@ -133,21 +133,23 @@ impl ElementImpl for Grid {
             .children()
             .map(|node| tracks.child(cx.tree(), node))
             .collect();
-        for child in &children {
+        for (index, child) in children.iter().enumerate() {
             if child.horizontal == Kind::Auto
                 || (child.horizontal == Kind::Fixed && child.vertical != Kind::Star)
             {
                 let desired = tracks.measure(cx, child);
-                tracks.columns.grow(child.cell.columns, desired.width);
-                tracks.rows.grow(child.cell.rows, desired.height);
+                tracks
+                    .columns
+                    .grow(index, child.cell.columns, desired.width);
+                tracks.rows.grow(index, child.cell.rows, desired.height);
             }
         }
         tracks.columns.resolve();
-        for child in &children {
+        for (index, child) in children.iter().enumerate() {
             if child.horizontal == Kind::Star && child.vertical != Kind::Star {
                 let desired = tracks.measure(cx, child);
                 tracks.columns.require(child.cell.columns, desired.width);
-                tracks.rows.grow(child.cell.rows, desired.height);
+                tracks.rows.grow(index, child.cell.rows, desired.height);
             }
         }
         tracks.rows.resolve();

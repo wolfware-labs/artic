@@ -488,6 +488,25 @@ fn single_rows_grow_before_spans() {
     layout.assert_rect(second, Rect::new(0.0, 110.0, 40.0, 10.0));
 }
 
+// A span in a star column comes first in the document even though it measures second.
+#[test]
+fn equal_row_spans_follow_child_order() {
+    let mut layout = Headless::new();
+    let first = layout.add("first", Fixed::new(20.0, 100.0));
+    let second = layout.add("second", Fixed::new(40.0, 100.0));
+    Grid::set_column(layout.tree(), first, 1);
+    Grid::set_row(layout.tree(), second, 1);
+    Grid::set_row_span(layout.tree(), first, span(2));
+    Grid::set_row_span(layout.tree(), second, span(2));
+    let root = layout.parent("grid", grid("Auto,*", "Auto,Auto,Auto"), &[first, second]);
+
+    layout.run(root, Size::new(400.0, 400.0), 1.0);
+
+    layout.assert_desired(root, Size::new(60.0, 150.0));
+    layout.assert_rect(first, Rect::new(40.0, 0.0, 360.0, 125.0));
+    layout.assert_rect(second, Rect::new(0.0, 50.0, 40.0, 100.0));
+}
+
 // Shorter spans grow first, then equal spans in document order, even in star columns.
 #[test]
 fn row_spans_grow_in_order() {

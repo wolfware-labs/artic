@@ -99,7 +99,7 @@ pub(super) struct Axis {
     tracks: Vec<Track>,
     available: f32,
     star_requirement: f32,
-    spans: Vec<Vec<(Span, f32)>>,
+    spans: Vec<Vec<(usize, Span, f32)>>,
 }
 
 impl Axis {
@@ -143,8 +143,9 @@ impl Axis {
             .fold(0.0, finite::add)
     }
 
-    /// Grows single tracks immediately and groups longer spans by length in document order.
-    pub(super) fn grow(&mut self, span: Span, desired: f32) {
+    /// Grows single tracks immediately and groups longer spans by length, keeping each child's
+    /// index in document order to break ties.
+    pub(super) fn grow(&mut self, index: usize, span: Span, desired: f32) {
         let count = span.end - span.start;
         if count == 1 {
             let track = &mut self.tracks[span.start];
@@ -155,13 +156,16 @@ impl Axis {
             if self.spans.len() < count {
                 self.spans.resize_with(count, Vec::new);
             }
-            self.spans[count - 1].push((span, desired));
+            self.spans[count - 1].push((index, span, desired));
         }
     }
 
     /// Splits each span's unmet demand equally over its Auto tracks, shortest spans first.
     fn grow_spans(&mut self) {
-        for (span, desired) in std::mem::take(&mut self.spans).into_iter().flatten() {
+        for group in &mut self.spans {
+            group.sort_by_key(|&(index, _, _)| index);
+        }
+        for (_, span, desired) in std::mem::take(&mut self.spans).into_iter().flatten() {
             let tracks = &mut self.tracks[span.start..span.end];
             let excess = desired - minimum(tracks);
             if excess <= 0.0 {
