@@ -615,6 +615,7 @@ version = "0.1.0"
 dependencies = [
  "artic",
  "artic-core",
+ "artic-diagnostics",
  "artic-platform",
  "artic-registry",
  "artic-test",

@@ -31,6 +31,7 @@ use artic::xaml::testing::{
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use artic::xaml::testing::{make_unseen_subfolder, report_rescan};
 use artic::xaml::{HotReload, Reload, namespaces};
+use artic_diagnostics::escape_for_display;
 use artic_platform::{AppHandler, Clock, Host, HostContext, Waker, WindowDesc, Windows};
 use artic_test::doubles::{Blank, Idle, WakeDriven, WakeLoop};
 use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
@@ -68,9 +69,12 @@ fn with_bad_margin() -> String {
     LOGIN.replace(r#"Margin="16""#, r#"Margin="wide""#)
 }
 
-/// A temporary folder holding `views/`, with each of `files` written under it, `(name, text)`.
+/// Writes the views under a folder with a line separator so every logged path must escape it.
 fn folder(files: &[(&str, String)]) -> (TempDir, PathBuf) {
-    let root = tempfile::tempdir().expect("a temporary folder");
+    let root = tempfile::Builder::new()
+        .prefix("app\u{2028}")
+        .tempdir()
+        .expect("a temporary folder");
     let views = root.path().join("views");
     std::fs::create_dir(&views).expect("the views folder");
     for (name, text) in files {
@@ -826,8 +830,7 @@ fn a_renamed_view_reloads_without_a_warning() {
     assert_eq!(warnings(), []);
 }
 
-// Two files that name one code type are not guessed between: the service warns, naming both, and
-// the code type builds compiled until one of them changes to another code type or goes.
+// A code type with two view files builds compiled and logs both escaped paths.
 #[test]
 fn two_files_naming_one_code_type_build_it_compiled() {
     capture_logs();
@@ -839,12 +842,11 @@ fn two_files_naming_one_code_type_build_it_compiled() {
 
     assert_eq!(status(&tree, both), COMPILED);
     let [one, two] = ["one.xaml", "two.xaml"].map(|name| {
-        std::fs::canonicalize(views.join(name))
-            .expect("a view file")
-            .display()
-            .to_string()
+        let path = std::fs::canonicalize(views.join(name)).expect("a view file");
+        escape_for_display(&path.to_string_lossy()).into_owned()
     });
     let lines = logged();
+    assert!(lines.iter().all(|(_, line)| !line.contains('\u{2028}')));
     let named = format!(
         "`artic_xaml_compiler_fixture_app::views::login::LoginView` is the code type of several view files, {one}, {two}; \
      it builds compiled until one of them changes"
@@ -1178,7 +1180,7 @@ fn through_both_trees(tree: &mut UiTree, panel: NodeId, inner: NodeId) {
 /// Creates two login views with `create`, which returns the outer and the inner, puts the inner one
 /// in the outer one's panel with `nest`, as code may, and reloads their file: checks that the
 /// reload returns and swaps the outer view alone, whose swap frees the inner one with its old
-/// content, and logs the inner one as skipped at debug level.
+/// content, and logs the inner one as skipped with the escaped path at debug level.
 fn assert_a_view_inside_another_is_skipped(
     create: fn(&mut UiTree) -> [Handle<LoginView>; 2],
     nest: fn(&mut UiTree, NodeId, NodeId),
@@ -1200,13 +1202,11 @@ fn assert_a_view_inside_another_is_skipped(
     let skipped = format!(
         "skipped a view of `{}` that the swap of {} frees with another view's content",
         LoginView::TYPE_INFO.rust_path,
-        reported_path(&views, "signin.xaml").display()
+        escape_for_display(&reported_path(&views, "signin.xaml").to_string_lossy())
     );
-    assert!(
-        logged().contains(&(Level::Debug, skipped)),
-        "{:?}",
-        logged()
-    );
+    let lines = logged();
+    assert!(lines.contains(&(Level::Debug, skipped)), "{lines:?}");
+    assert!(lines.iter().all(|(_, line)| !line.contains('\u{2028}')));
 }
 
 // A view that code put inside another view of the same code type, created after it, isn't swapped:
