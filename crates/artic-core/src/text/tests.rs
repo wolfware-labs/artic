@@ -476,6 +476,14 @@ fn hook_offset_inside_a_cluster_snaps_back() {
     assert_eq!(stale_move(&mut editor, Motion::VisualLineDown, 0..3), 1);
 }
 
+// A stale line start inside a grapheme rounds back to the base letter.
+#[test]
+fn visual_line_start_snaps_back_inside_a_cluster() {
+    let mut editor = TextEditor::new("xe\u{301}");
+    assert_eq!(go(&mut editor, Motion::DocumentEnd), 4);
+    assert_eq!(stale_move(&mut editor, Motion::VisualLineStart, 2..4), 1);
+}
+
 // A stale target beyond the last byte moves to the document end.
 #[test]
 fn hook_offset_past_the_end_is_clamped() {
