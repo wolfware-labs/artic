@@ -193,7 +193,7 @@ fn collect(mut command: Command, start: Instant, end: Instant) -> io::Result<(Du
 }
 
 /// Discards a priming run, then compares the cold run and the warm medians to their budgets.
-fn measure(count: usize, settings: Budgets) -> io::Result<()> {
+fn measure(count: usize, budgets: Budgets) -> io::Result<()> {
     let env = driver_env(|key| env::var(key))?;
     for (key, value) in VARIABLES.into_iter().zip(&env) {
         println!("{key}={value:?}");
@@ -211,9 +211,9 @@ fn measure(count: usize, settings: Budgets) -> io::Result<()> {
         command.arg("--child");
         configure(&mut command, &env, index == 1);
         let start = Instant::now();
-        let (startup, mut run) = collect(command, start, deadline(start, settings.phases())?)
+        let (startup, mut run) = collect(command, start, deadline(start, budgets.phases())?)
             .map_err(|e| io::Error::other(format!("run {index}: {e}")))?;
-        let errors = settings.mismatches(&env, &run);
+        let errors = budgets.mismatches(&env, &run);
         if !errors.is_empty() {
             return Err(io::Error::other(format!("run {index}: {errors}")));
         }
@@ -228,7 +228,7 @@ fn measure(count: usize, settings: Budgets) -> io::Result<()> {
             runs.push(run);
         }
     }
-    let (table, passed) = settings.table(&runs[0], &runs[1..]);
+    let (table, passed) = budgets.table(&runs[0], &runs[1..]);
     print!("{table}");
     if passed {
         Ok(())
@@ -242,10 +242,10 @@ fn main() -> Result<(), Report> {
     if !cfg!(target_os = "linux") {
         return Err(io::Error::other("stress needs Linux procfs").into());
     }
-    let settings = load_budgets()?;
+    let budgets = load_budgets()?;
     match mode {
-        Mode::Child => window(settings.phases()),
-        Mode::Runs(count) => Ok(measure(count, settings)?),
+        Mode::Child => window(budgets.phases()),
+        Mode::Runs(count) => Ok(measure(count, budgets)?),
     }
 }
 
@@ -762,9 +762,9 @@ mod tests {
     // The checked-in file has one budget per required measure and a reproducible schedule.
     #[test]
     fn checked_in_budgets() {
-        let settings = load_budgets().unwrap();
-        assert_eq!(settings.phases().map(|span| span.as_secs()), [5, 60, 5]);
-        assert_eq!(settings.limit("cpu_idle_percent"), Some((1.0, 1.0)));
-        assert_eq!(settings.limit("pss_growth_percent"), Some((5.0, 5.0)));
+        let budgets = load_budgets().unwrap();
+        assert_eq!(budgets.phases().map(|span| span.as_secs()), [5, 60, 5]);
+        assert_eq!(budgets.limit("cpu_idle_percent"), Some((1.0, 1.0)));
+        assert_eq!(budgets.limit("pss_growth_percent"), Some((5.0, 5.0)));
     }
 }
