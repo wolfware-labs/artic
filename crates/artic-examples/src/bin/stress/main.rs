@@ -24,6 +24,7 @@ use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
+use std::path::Path;
 use std::process::{self, Command, Stdio};
 use std::rc::Rc;
 use std::sync::mpsc;
@@ -243,13 +244,31 @@ fn collect(mut command: Command, start: Instant, end: Instant) -> io::Result<Mea
     Ok(report)
 }
 
+/// Builds a child command with the harness PID and this run's driver settings.
+fn child_command(binary: &Path, env: &[Option<String>; 4], cold: bool) -> Command {
+    let mut command = Command::new(binary);
+    command.arg("--child").arg(process::id().to_string());
+    configure(&mut command, env, cold);
+    command
+}
+
+/// Starts the clock before launching the child and collects its report by the deadline.
+fn launch(command: Command, phases: [Duration; 3]) -> io::Result<Measurement> {
+    let start = Instant::now();
+    collect(command, start, deadline(start, phases)?)
+}
+
 /// Discards a priming run, then compares the cold run and the warm medians to their budgets.
-fn measure(count: usize, budgets: Budgets) -> io::Result<()> {
-    let env = driver_env(|key| env::var(key))?;
-    for (key, value) in VARIABLES.into_iter().zip(&env) {
-        println!("{key}={value:?}");
+fn measure(
+    budgets: &Budgets,
+    env: &[Option<String>; 4],
+    count: usize,
+    mut run: impl FnMut(bool) -> io::Result<Measurement>,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    for (key, value) in VARIABLES.into_iter().zip(env) {
+        writeln!(out, "{key}={value:?}")?;
     }
-    let binary = env::current_exe()?;
     let mut runs = Vec::with_capacity(count);
     for index in 0..=count {
         let label = match index {
@@ -257,18 +276,13 @@ fn measure(count: usize, budgets: Budgets) -> io::Result<()> {
             1 => "cold (shader caches disabled)",
             _ => "warm",
         };
-        println!("run {index} {label}");
-        let mut command = Command::new(&binary);
-        command.arg("--child").arg(process::id().to_string());
-        configure(&mut command, &env, index == 1);
-        let start = Instant::now();
+        writeln!(out, "run {index} {label}")?;
         let Measurement {
             startup,
             machine,
-            figures: mut run,
-        } = collect(command, start, deadline(start, budgets.phases())?)
-            .map_err(|e| io::Error::other(format!("run {index}: {e}")))?;
-        let errors = budgets.mismatches(&env, &machine, &run);
+            mut figures,
+        } = run(index == 1).map_err(|e| io::Error::other(format!("run {index}: {e}")))?;
+        let errors = budgets.mismatches(env, &machine, &figures);
         if !errors.is_empty() {
             return Err(io::Error::other(format!("run {index}: {errors}")));
         }
@@ -278,13 +292,13 @@ fn measure(count: usize, budgets: Budgets) -> io::Result<()> {
             } else {
                 "startup_warm_ms"
             };
-            run.set(key, Some(startup.as_secs_f64() * 1000.0));
-            println!("run {index} {}", run.line());
-            runs.push(run);
+            figures.set(key, Some(startup.as_secs_f64() * 1000.0));
+            writeln!(out, "run {index} {}", figures.line())?;
+            runs.push(figures);
         }
     }
     let (table, passed) = budgets.table(&runs[0], &runs[1..]);
-    print!("{table}");
+    write!(out, "{table}")?;
     if passed {
         Ok(())
     } else {
@@ -310,7 +324,18 @@ fn main() -> Result<(), Report> {
     let budgets = load_budgets()?;
     match mode {
         Mode::Child(parent) => window(budgets.phases(), parent),
-        Mode::Runs(count) => Ok(measure(count, budgets)?),
+        Mode::Runs(count) => {
+            let env = driver_env(|key| env::var(key))?;
+            let binary = env::current_exe()?;
+            measure(
+                &budgets,
+                &env,
+                count,
+                |cold| launch(child_command(&binary, &env, cold), budgets.phases()),
+                &mut io::stdout(),
+            )?;
+            Ok(())
+        }
     }
 }
 
@@ -740,18 +765,183 @@ mod tests {
         );
     }
 
+    /// The sample budget and its driver settings in child environment order.
+    fn reference() -> (Budgets, [Option<String>; 4]) {
+        let file = budget::sample();
+        let env = VARIABLES.map(|key| file["machine"][key].as_str().map(str::to_owned));
+        (Budgets::parse(&file.to_string()).unwrap(), env)
+    }
+
+    /// A report from the reference display, with startup still to be recorded by the parent.
+    fn measurement(ms: u64) -> Measurement {
+        let mut figures = Figures::default();
+        for row in figures::FIGURES {
+            if row.rule == figures::Rule::Warm && row.key != "startup_warm_ms" {
+                figures.set(row.key, Some(1.0));
+            }
+        }
+        figures.set("width", Some(1280.0));
+        figures.set("height", Some(800.0));
+        figures.set("scale", Some(1.0));
+        Measurement {
+            startup: Duration::from_millis(ms),
+            machine: Machine::parse(DEVICE_LINE.strip_prefix(MACHINE_LINE).unwrap()).unwrap(),
+            figures,
+        }
+    }
+
+    // The prime run has no figures line and only run one gets the cold startup reading.
+    #[test]
+    fn harness_reports_measured_runs() {
+        let (budgets, env) = reference();
+        let mut calls = Vec::new();
+        let mut out = Vec::new();
+        measure(
+            &budgets,
+            &env,
+            3,
+            |cold| {
+                calls.push(cold);
+                Ok(measurement(calls.len() as u64))
+            },
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(calls, [false, true, false, false]);
+
+        let output = String::from_utf8(out).unwrap();
+        let mut lines = output.lines();
+        for (key, value) in VARIABLES.into_iter().zip(&env) {
+            assert_eq!(lines.next().unwrap(), format!("{key}={value:?}"));
+        }
+        assert_eq!(lines.next(), Some("run 0 prime"));
+        for (index, label) in [
+            (1, "cold (shader caches disabled)"),
+            (2, "warm"),
+            (3, "warm"),
+        ] {
+            assert_eq!(lines.next().unwrap(), format!("run {index} {label}"));
+            let line = lines
+                .next()
+                .unwrap()
+                .strip_prefix(&format!("run {index} "))
+                .unwrap();
+            let run = Figures::parse(line).unwrap();
+            assert_eq!(
+                run.get("startup_cold_ms"),
+                if index == 1 { Some(2.0) } else { None }
+            );
+            assert_eq!(
+                run.get("startup_warm_ms"),
+                if index > 1 {
+                    Some(f64::from(index + 1))
+                } else {
+                    None
+                }
+            );
+        }
+        assert_eq!(
+            lines.next(),
+            Some("figure unit cold warm_median budget margin verdict")
+        );
+        for row in figures::FIGURES {
+            let line = lines.next().unwrap();
+            assert_eq!(line.split_whitespace().next(), Some(row.key));
+            if row.rule != figures::Rule::Report {
+                assert!(line.ends_with(" pass"), "{line}");
+            }
+        }
+        assert_eq!(lines.next(), None);
+    }
+
+    // The first failed child stops the run sequence and the error names its index.
+    #[test]
+    fn harness_stops_on_child_error() {
+        let (budgets, env) = reference();
+        let mut calls = 0;
+        let error = measure(
+            &budgets,
+            &env,
+            3,
+            |_| {
+                calls += 1;
+                if calls == 3 {
+                    return Err(io::Error::other("child failed"));
+                }
+                Ok(measurement(1))
+            },
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert_eq!(error.to_string(), "run 2: child failed");
+        assert_eq!(calls, 3);
+    }
+
+    // A mismatch on the prime run fails before any measured run.
+    #[test]
+    fn harness_checks_prime_machine() {
+        let (budgets, env) = reference();
+        let error = measure(
+            &budgets,
+            &env,
+            3,
+            |_| {
+                let mut report = measurement(1);
+                report.machine.gpu = "other".into();
+                Ok(report)
+            },
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert!(
+            error.to_string().starts_with("run 0: gpu expected"),
+            "{error}"
+        );
+    }
+
+    // The final table identifies the warm figure that exceeded its budget.
+    #[test]
+    fn harness_reports_failed_budget() {
+        let (budgets, env) = reference();
+        let mut out = Vec::new();
+        let error = measure(
+            &budgets,
+            &env,
+            3,
+            |cold| {
+                let mut report = measurement(1);
+                if !cold {
+                    report.figures.set("frame_p95_ms", Some(11.0));
+                }
+                Ok(report)
+            },
+            &mut out,
+        )
+        .unwrap_err();
+        assert_eq!(error.to_string(), "stress budgets failed");
+        let output = String::from_utf8(out).unwrap();
+        assert!(
+            output
+                .lines()
+                .any(|line| line.starts_with("frame_p95_ms ") && line.ends_with(" FAIL"))
+        );
+    }
+
     // Driver selection, including an absent variable, is identical on every run.
     #[test]
     fn child_environment() {
-        let env = [
-            Some("vulkan".into()),
-            None,
-            Some("Intel".into()),
-            Some("intel_icd.json".into()),
-        ];
+        let (_, env) = reference();
+        let binary = Path::new("stress");
         for cold in [true, false] {
-            let mut command = Command::new("stress");
-            configure(&mut command, &env, cold);
+            let command = child_command(binary, &env, cold);
+            assert_eq!(command.get_program(), binary);
+            assert_eq!(
+                command.get_args().collect::<Vec<_>>(),
+                [
+                    OsStr::new("--child"),
+                    OsStr::new(&process::id().to_string())
+                ]
+            );
             let vars: std::collections::BTreeMap<_, _> = command.get_envs().collect();
             for (key, value) in VARIABLES.into_iter().zip(&env) {
                 assert_eq!(vars[OsStr::new(key)], value.as_deref().map(OsStr::new));
@@ -923,7 +1113,9 @@ mod tests {
             .args(["%s\\n", PRESENTED, DEVICE_LINE])
             .arg(format!("{FIGURES_LINE}{}", Figures::default().line()));
         let start = Instant::now();
-        let report = collect(command, start, start + Duration::from_secs(10)).unwrap();
+        let report = launch(command, [Duration::ZERO; 3]).unwrap();
+        let error = launch(Command::new("printf"), [Duration::MAX; 3]).unwrap_err();
+        assert_eq!(error.to_string(), "seconds exceed the run deadline range");
         check_report(report, start);
         assert!(
             start.elapsed() < Duration::from_secs(5),

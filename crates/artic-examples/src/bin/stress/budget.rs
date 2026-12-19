@@ -233,6 +233,28 @@ impl Budgets {
     }
 }
 
+/// A budget with one limit for every required measurement.
+#[cfg(test)]
+pub(super) fn sample() -> Value {
+    let mut file = serde_json::json!({
+        "machine": {
+            "cpu": "CPU", "gpu": "GPU", "driver": "driver",
+            "display": "Wayland", "refresh_hz": 60, "scale": 1,
+            "physical": [1280, 800], "WGPU_BACKEND": "vulkan",
+            "WGPU_POWER_PREF": null, "WGPU_ADAPTER_NAME": "Intel",
+            "VK_LOADER_DRIVERS_SELECT": "intel_icd.json"
+        },
+        "set": "2026-12-17",
+        "seconds": {"warmup": 5, "busy": 60, "idle": 5},
+        "budgets": {}, "margins": {}
+    });
+    for row in FIGURES.iter().filter(|row| row.rule != Rule::Report) {
+        file["budgets"][row.key] = Value::from(10);
+        file["margins"][row.key] = Value::from(1.5);
+    }
+    file
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,27 +429,6 @@ mod tests {
         let mut file = sample();
         file["margins"]["extra"] = Value::from(1);
         refused(&file, "extra");
-    }
-
-    /// A budget with one limit for every required measurement.
-    fn sample() -> Value {
-        let mut file = serde_json::json!({
-            "machine": {
-                "cpu": "CPU", "gpu": "GPU", "driver": "driver",
-                "display": "Wayland", "refresh_hz": 60, "scale": 1,
-                "physical": [1280, 800], "WGPU_BACKEND": "vulkan",
-                "WGPU_POWER_PREF": null, "WGPU_ADAPTER_NAME": "Intel",
-                "VK_LOADER_DRIVERS_SELECT": "intel_icd.json"
-            },
-            "set": "2026-12-17",
-            "seconds": {"warmup": 5, "busy": 60, "idle": 5},
-            "budgets": {}, "margins": {}
-        });
-        for row in FIGURES.iter().filter(|row| row.rule != Rule::Report) {
-            file["budgets"][row.key] = Value::from(10);
-            file["margins"][row.key] = Value::from(1.5);
-        }
-        file
     }
 
     // Every reported key can carry a limit, and every limit has a margin on record.
