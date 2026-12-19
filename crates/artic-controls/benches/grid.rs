@@ -61,7 +61,7 @@ impl Case {
     }
 }
 
-/// The first measure and a full relayout of the same grid.
+// The first measure and a full relayout of the same grid.
 fn passes(c: &mut Criterion) {
     for count in [10, 100, 1000] {
         let mut case = Case::new(count);
@@ -77,7 +77,7 @@ fn passes(c: &mut Criterion) {
     }
 }
 
-/// Overlapping spans include a wide child that grows its Auto column.
+// Overlapping spans include a wide child that grows its Auto column.
 fn spans(c: &mut Criterion) {
     let mut case = Case::new(100);
     let span = NonZeroUsize::new(2).expect("two");
@@ -95,7 +95,7 @@ fn spans(c: &mut Criterion) {
     c.bench_function("grid/spans", |b| b.iter(|| case.cold(WINDOW)));
 }
 
-/// Measures star columns at infinity so they take their content minimums.
+// Measures star columns at infinity so they take their content minimums.
 fn infinite(c: &mut Criterion) {
     let mut case = Case::new(100);
     let available = Size::new(f32::INFINITY, WINDOW.height);
@@ -105,7 +105,7 @@ fn infinite(c: &mut Criterion) {
     c.bench_function("grid/infinite", |b| b.iter(|| case.cold(available)));
 }
 
-/// A leaf under three nested Auto tracks costs one measure per node.
+// A leaf under three nested Auto tracks costs one measure per node.
 fn nested(c: &mut Criterion) {
     let mut layout = Headless::new();
     let mut root = layout.add("leaf", Border::default());
@@ -124,7 +124,7 @@ fn nested(c: &mut Criterion) {
     c.bench_function("grid/nested", |b| b.iter(|| case.cold(WINDOW)));
 }
 
-/// Moving a child between identical rows only remeasures the grid.
+// Moving a child between identical rows only remeasures the grid.
 fn row_change(c: &mut Criterion) {
     let mut case = Case::new(100);
     case.cold(WINDOW);

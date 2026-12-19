@@ -68,7 +68,7 @@ fn build(tree: &mut UiTree, count: usize) -> (Property<bool>, Vec<NodeId>) {
     (enabled, nodes)
 }
 
-/// Mark every child and drain the parent layout queue under a single root.
+// Mark every child and drain the parent layout queue under a single root.
 fn parent_layout_queue(c: &mut Criterion) {
     let mut group = c.benchmark_group("tree/parent_layout_queue");
     for count in [100, 1000] {

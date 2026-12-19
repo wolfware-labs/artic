@@ -195,7 +195,7 @@ fn relayout(c: &mut Criterion) {
     group.finish();
 }
 
-/// An attached value invalidates one row without changing the leaf's size.
+// An attached value invalidates one row without changing the leaf's size.
 fn parent_layout(c: &mut Criterion) {
     static POSITION: AttachedKey<bool> = AttachedKey::new(
         "Position",
