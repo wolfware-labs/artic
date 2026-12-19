@@ -34,8 +34,8 @@ help: the trait `Written` is implemented for `String`
   |
  ::: $WORKSPACE/crates/artic-core/src/to_rust/std_impls.rs
   |
-  | crate::text_value!(f32, f64, bool, char, String);
-  | ------------------------------------------------ in this macro invocation
+  | crate::text_value!(f32, f64, char, String);
+  | ------------------------------------------ in this macro invocation
   = note: this error originates in the attribute macro `ui_static` which comes from the expansion of the macro `crate::text_value` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `#[ui_static]` needs a text or object value, not a `NodeId`
