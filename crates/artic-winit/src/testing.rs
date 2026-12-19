@@ -228,6 +228,8 @@ impl Loop for FakeLoop {
 #[derive(Debug)]
 pub(crate) struct Script<R> {
     pub(crate) log: Log,
+    /// The time of the most recent frame.
+    pub(crate) frame_time: Option<Duration>,
     pub(crate) react: R,
 }
 
@@ -296,8 +298,9 @@ impl<R: FnMut(&str, &mut dyn HostContext)> AppHandler for Script<R> {
         cx: &mut dyn HostContext,
         surface: SurfaceId,
         _target: Target<'_>,
-        _time: Duration,
+        time: Duration,
     ) {
+        self.frame_time = Some(time);
         self.record(cx, format!("frame {}", surface.get()));
     }
 }

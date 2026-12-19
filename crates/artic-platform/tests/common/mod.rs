@@ -14,7 +14,7 @@ use artic_layout::text::{
 };
 use artic_layout::{ArrangeCx, Layoutable, MeasureCx};
 use artic_platform::{
-    Accessibility, DisplayId, HostContext, Runner, SurfaceInfo, Waker, WindowDesc, Windows,
+    Accessibility, Clock, DisplayId, HostContext, Runner, SurfaceInfo, Waker, WindowDesc, Windows,
 };
 use artic_render::{
     Color, Layers, PhysicalSize, PixelBuffer, PixelFormat, RenderError, Renderer, Scene,
@@ -269,6 +269,10 @@ impl HostContext for Context {
 
     fn exit(&mut self) {
         self.exited = true;
+    }
+
+    fn clock(&self) -> Clock {
+        artic_core::testing::frozen()
     }
 
     fn windows(&mut self) -> Option<&mut dyn Windows> {

@@ -114,23 +114,64 @@ impl Path {
             current = element.points().last().unwrap_or(figure);
             reached.push(current);
         }
-        let first = reached.first().copied().unwrap_or_default();
-        let (min, max) = reached.iter().fold((first, first), |(min, max), point| {
-            (
-                Point::new(min.x.min(point.x), min.y.min(point.y)),
-                Point::new(max.x.max(point.x), max.y.max(point.y)),
-            )
-        });
-        Rect::new(min.x, min.y, max.x - min.x, max.y - min.y)
+        point_bounds(reached.into_iter())
+    }
+
+    /// Whether a fill covers the point, closing open figures and applying the path's fill rule.
+    ///
+    /// Curves are flattened to a tolerance of 1/64 of a logical pixel, up to 256 segments per
+    /// curve. Points on or near the outline can fall on either side. A path with a nonfinite
+    /// vertex or control point covers nothing.
+    #[must_use]
+    pub fn contains(&self, point: Point) -> bool {
+        let mut finite = true;
+        let bounds = point_bounds(self.points().inspect(|point| finite &= point.is_finite()));
+        if !finite || !bounds.contains(point) {
+            return false;
+        }
+        let mut winding = 0;
+        let (mut figure, mut current) = (Point::ZERO, Point::ZERO);
+        for element in self.elements.iter().copied() {
+            let start = current;
+            let mut line = |end| {
+                winding += crossing(point, current, end);
+                current = end;
+            };
+            match element {
+                PathElement::MoveTo(next) => {
+                    line(figure);
+                    figure = next;
+                    current = next;
+                }
+                PathElement::LineTo(end) => line(end),
+                PathElement::QuadTo(control, end) => {
+                    let estimate = quad_estimate(start, control, end);
+                    flatten(estimate, |t| quad_at(start, control, end, t), line);
+                }
+                PathElement::CubicTo(first, second, end) => {
+                    let estimate = cubic_estimate(start, first, second, end);
+                    flatten(estimate, |t| cubic_at(start, first, second, end, t), line);
+                }
+                PathElement::Close => line(figure),
+            }
+        }
+        winding += crossing(point, current, figure);
+        match self.fill_rule {
+            FillRule::EvenOdd => winding % 2 != 0,
+            FillRule::NonZero => winding != 0,
+        }
     }
 
     /// Whether every point, control points included, is finite: no NaN or infinite coordinate.
     #[must_use]
     pub fn is_finite(&self) -> bool {
-        self.elements
-            .iter()
-            .flat_map(|element| element.points())
-            .all(|point| point.x.is_finite() && point.y.is_finite())
+        self.points().all(Point::is_finite)
+    }
+
+    /// Visits each vertex and control point in element order.
+    #[must_use = "the iterator visits points only when consumed"]
+    fn points(&self) -> impl Iterator<Item = Point> {
+        self.elements.iter().flat_map(|element| element.points())
     }
 }
 
@@ -210,6 +251,78 @@ impl PathBuilder {
     }
 }
 
+/// Returns the box of the given points. Including controls encloses the whole curve.
+#[must_use]
+fn point_bounds(mut points: impl Iterator<Item = Point>) -> Rect {
+    let first = points.next().unwrap_or_default();
+    let (min, max) = points.fold((first, first), |(min, max), point| {
+        (
+            Point::new(min.x.min(point.x), min.y.min(point.y)),
+            Point::new(max.x.max(point.x), max.y.max(point.y)),
+        )
+    });
+    Rect::new(min.x, min.y, max.x - min.x, max.y - min.y)
+}
+
+/// The signed crossing of a ray to the right, counting a shared vertex only at its upper end.
+#[must_use]
+fn crossing(point: Point, start: Point, end: Point) -> i64 {
+    if (start.y > point.y) == (end.y > point.y) {
+        return 0;
+    }
+    let [x, y, x0, y0, x1, y1] = [point.x, point.y, start.x, start.y, end.x, end.y].map(f64::from);
+    let t = (y - y0) / (y1 - y0);
+    if x0 + t * (x1 - x0) <= x {
+        0
+    } else if y1 > y0 {
+        1
+    } else {
+        -1
+    }
+}
+
+/// The length of a second difference in Wang's formula for uniform subdivision.
+#[must_use]
+fn second_difference(a: Point, b: Point, c: Point) -> f32 {
+    (a.x + c.x - 2.0 * b.x).hypot(a.y + c.y - 2.0 * b.y)
+}
+
+/// Returns Wang's segment estimate for a quadratic curve at tolerance 1/64.
+#[must_use]
+fn quad_estimate(start: Point, control: Point, end: Point) -> f32 {
+    (16.0 * second_difference(start, control, end)).sqrt()
+}
+
+/// Wang's segment estimate at tolerance 1/64, using the larger second difference.
+#[must_use]
+fn cubic_estimate(start: Point, first: Point, second: Point, end: Point) -> f32 {
+    let a = second_difference(start, first, second);
+    let b = second_difference(first, second, end);
+    if a.is_nan() || b.is_nan() {
+        return f32::NAN;
+    }
+    (48.0 * a.max(b)).sqrt()
+}
+
+/// Bounds the work even if the estimate overflowed or lost precision.
+#[must_use]
+fn curve_pieces(estimate: f32) -> usize {
+    const CAP: usize = 256;
+    if estimate.is_finite() {
+        (estimate.ceil() as usize).clamp(1, CAP)
+    } else {
+        CAP
+    }
+}
+
+/// Emits each successive endpoint, including the end of the curve.
+fn flatten(estimate: f32, at: impl Fn(f32) -> Point, mut line: impl FnMut(Point)) {
+    let pieces = curve_pieces(estimate);
+    for step in 1..=pieces {
+        line(at(step as f32 / pieces as f32));
+    }
+}
+
 fn quad_turns(start: f32, control: f32, end: f32) -> impl Iterator<Item = f32> {
     let [start, control, end] = [start, control, end].map(f64::from);
     let t = (start - control) / (start - 2.0 * control + end);
@@ -252,6 +365,215 @@ fn cubic_at(start: Point, first: Point, second: Point, end: Point, t: f32) -> Po
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
+
+    /// Draws the outer square and starts the inner one.
+    #[must_use]
+    fn nested_squares() -> PathBuilder {
+        Path::builder(Point::ZERO)
+            .line_to(Point::new(10.0, 0.0))
+            .line_to(Point::new(10.0, 10.0))
+            .line_to(Point::new(0.0, 10.0))
+            .close()
+            .move_to(Point::new(2.0, 2.0))
+    }
+
+    // Two figures wound alike cancel only under the even-odd rule.
+    #[test]
+    fn path_contains_follows_the_fill_rule() {
+        let squares = nested_squares()
+            .line_to(Point::new(8.0, 2.0))
+            .line_to(Point::new(8.0, 8.0))
+            .line_to(Point::new(2.0, 8.0))
+            .close();
+        let even_odd = squares.clone().build();
+        let non_zero = squares.fill_rule(FillRule::NonZero).build();
+
+        assert!(even_odd.contains(Point::new(1.0, 2.0)));
+        assert!(!even_odd.contains(Point::new(5.0, 5.0)));
+        assert!(non_zero.contains(Point::new(5.0, 5.0)));
+        assert!(!non_zero.contains(Point::new(15.0, 5.0)));
+    }
+
+    // Opposite windings cancel in the hole and leave the band filled.
+    #[test]
+    fn path_contains_nonzero_respects_direction() {
+        let ring = nested_squares()
+            .line_to(Point::new(2.0, 8.0))
+            .line_to(Point::new(8.0, 8.0))
+            .line_to(Point::new(8.0, 2.0))
+            .close()
+            .fill_rule(FillRule::NonZero)
+            .build();
+
+        assert!(!ring.contains(Point::new(5.0, 5.0)));
+        assert!(ring.contains(Point::new(1.0, 5.0)));
+    }
+
+    // The implicit closing edge completes the winding and cancels the left crossing.
+    #[test]
+    fn path_contains_nonzero_closes_the_last_figure() {
+        let triangle = Path::builder(Point::new(5.0, 0.0))
+            .line_to(Point::new(0.0, 10.0))
+            .line_to(Point::new(10.0, 10.0))
+            .fill_rule(FillRule::NonZero)
+            .build();
+
+        assert!(triangle.contains(Point::new(5.0, 5.0)));
+        assert!(!triangle.contains(Point::new(1.0, 5.0)));
+    }
+
+    // A nonfinite vertex invalidates the outline under either fill rule.
+    #[test]
+    fn path_contains_rejects_nonfinite_vertices() {
+        for rule in [FillRule::EvenOdd, FillRule::NonZero] {
+            let left = Path::builder(Point::ZERO)
+                .line_to(Point::new(f32::NAN, 10.0))
+                .line_to(Point::new(10.0, 10.0))
+                .line_to(Point::new(10.0, 0.0))
+                .close()
+                .fill_rule(rule)
+                .build();
+            let right = Path::builder(Point::ZERO)
+                .line_to(Point::new(10.0, 0.0))
+                .line_to(Point::new(f32::NAN, 10.0))
+                .line_to(Point::new(0.0, 10.0))
+                .close()
+                .fill_rule(rule)
+                .build();
+
+            assert!(!left.contains(Point::new(5.0, 5.0)), "left edge, {rule:?}");
+            assert!(
+                !right.contains(Point::new(5.0, 5.0)),
+                "right edge, {rule:?}"
+            );
+        }
+    }
+
+    // An invalid start or control invalidates even a separate, finite figure.
+    #[test]
+    fn path_contains_rejects_nonfinite_starts_and_controls() {
+        let bad = Point::new(0.0, f32::INFINITY);
+        for prefix in [
+            Path::builder(bad),
+            Path::builder(Point::ZERO).quad_to(bad, Point::ZERO),
+            Path::builder(Point::ZERO).cubic_to(Point::ZERO, bad, Point::ZERO),
+        ] {
+            let path = prefix
+                .move_to(Point::ZERO)
+                .line_to(Point::new(10.0, 0.0))
+                .line_to(Point::new(10.0, 10.0))
+                .close()
+                .build();
+
+            assert!(!path.contains(Point::new(7.0, 3.0)));
+        }
+    }
+
+    // A new figure and the end of the path each close the previous triangle.
+    #[test]
+    fn path_contains_closes_an_open_figure() {
+        let triangle = Path::builder(Point::ZERO)
+            .line_to(Point::new(0.0, 10.0))
+            .line_to(Point::new(10.0, 10.0));
+
+        for path in [
+            triangle.clone().build(),
+            triangle.move_to(Point::ZERO).build(),
+        ] {
+            assert!(path.contains(Point::new(2.0, 5.0)));
+            assert!(!path.contains(Point::new(8.0, 5.0)));
+        }
+    }
+
+    // A quadratic arch encloses points above its chord and below its peak.
+    #[test]
+    fn path_contains_follows_curves() {
+        let path = Path::builder(Point::new(0.0, 10.0))
+            .quad_to(Point::new(5.0, -10.0), Point::new(10.0, 10.0))
+            .build();
+
+        assert!(path.contains(Point::new(5.0, 2.0)));
+        assert!(!path.contains(Point::new(5.0, -1.0)));
+        assert!(!path.contains(Point::new(1.0, 2.0)));
+    }
+
+    // An arch whose estimate overflows still takes a bounded number of steps.
+    #[test]
+    fn path_contains_bounds_huge_curves() {
+        let path = Path::builder(Point::ZERO)
+            .cubic_to(
+                Point::new(0.0, 3.4e38),
+                Point::new(10.0, 3.4e38),
+                Point::new(10.0, 0.0),
+            )
+            .build();
+
+        assert!(path.contains(Point::new(5.0, 1e38)));
+    }
+
+    // A second difference of length 16 gives this quad exactly 16 pieces.
+    #[test]
+    fn quad_estimate_uses_the_second_difference() {
+        let control = Point::new(8.0, 8.0);
+        let end = Point::new(16.0, 0.0);
+        let estimate = quad_estimate(Point::ZERO, control, end);
+
+        assert_eq!(second_difference(Point::ZERO, control, end), 16.0);
+        assert_eq!(estimate, 16.0);
+        assert_eq!(curve_pieces(estimate), 16);
+    }
+
+    // Both second differences have length five, and the estimate rounds up to 16.
+    #[test]
+    fn cubic_estimate_uses_the_second_differences() {
+        let first = Point::new(0.0, 3.0);
+        let second = Point::new(4.0, 3.0);
+        let end = Point::new(4.0, 0.0);
+        let estimate = cubic_estimate(Point::ZERO, first, second, end);
+
+        assert_eq!(second_difference(Point::ZERO, first, second), 5.0);
+        assert_eq!(second_difference(first, second, end), 5.0);
+        assert_eq!(estimate, 240.0_f32.sqrt());
+        assert_eq!(curve_pieces(estimate), 16);
+    }
+
+    // A curve always contributes a segment, with a fixed ceiling even on overflow.
+    #[test]
+    fn curve_pieces_caps_inf_and_nan() {
+        assert_eq!(curve_pieces(f32::INFINITY), 256);
+        assert_eq!(curve_pieces(f32::NAN), 256);
+        assert_eq!(curve_pieces(0.0), 1);
+        assert_eq!(curve_pieces(1.1), 2);
+        assert_eq!(curve_pieces(257.0), 256);
+    }
+
+    // A finite second difference must not hide overflow in the other one.
+    #[test]
+    fn path_contains_keeps_a_curve_when_one_difference_overflows() {
+        let start = Point::new(3.4e38, 0.0);
+        let first = Point::new(2e38, 0.01);
+        let second = Point::new(1e38, 0.005);
+        let end = Point::ZERO;
+        let path = Path::builder(start).cubic_to(first, second, end).build();
+
+        assert!(path.contains(Point::new(1.55e38, 0.003)));
+    }
+
+    // Overflow on both sides of a subtraction can leave a NaN estimate for a real arch.
+    #[test]
+    fn path_contains_keeps_a_curve_with_a_non_finite_estimate() {
+        let start = Point::new(2e38, -2e38);
+        let first = Point::new(2e38, -3.4e38);
+        let second = Point::new(3.4e38, -3.4e38);
+        let end = Point::new(3.4e38, -2e38);
+        let path = Path::builder(start)
+            .cubic_to(first, second, end)
+            .close()
+            .build();
+
+        assert!(cubic_estimate(start, first, second, end).is_nan());
+        assert!(path.contains(Point::new(2.7e38, -2.5e38)));
+    }
 
     // The builder records each figure in order. A segment after `close` starts again from the
     // closed figure's start, written out as a `MoveTo`, and `move_to` starts another figure.

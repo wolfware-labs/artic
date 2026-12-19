@@ -22,8 +22,13 @@ testing = []
 
 [dev-dependencies]
 artic-render = { workspace = true, features = ["testing"] }
+criterion.workspace = true
 pretty_assertions.workspace = true
 static_assertions.workspace = true
+
+[[bench]]
+name = "compose"
+harness = false
 
 [lints]
 workspace = true

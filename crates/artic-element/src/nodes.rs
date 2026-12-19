@@ -1,12 +1,11 @@
 use crate::{Element, ElementTypes, RenderCx};
 use artic_core::tree::{NodeId, UiTree};
 use artic_layout::LayoutManager;
-use artic_layout::geometry::{Size, Transform};
+use artic_layout::geometry::{Rect, Size, Transform};
 use artic_render::{Layers, Nodes, SceneBuilder, Shape};
 
-/// Composition of laid-out elements: each node's element draws at the size layout arranged it at,
-/// with what its layout kept, and its layers carry its layout offset after its own transform. A
-/// node layout never arranged isn't drawn.
+/// Composition and hit testing of laid-out elements. Both use each node's arranged size and
+/// apply its layout offset after its own transform. Both skip nodes without an arranged rectangle.
 #[derive(Debug, Clone, Copy)]
 pub struct ElementNodes<'a> {
     /// Finds each node's element.
@@ -23,6 +22,17 @@ impl ElementNodes<'_> {
         self.placed(tree, node, |_, _| None)
     }
 
+    /// The layout rectangle and the element when the node's type is registered.
+    pub(crate) fn arranged<'tree>(
+        &self,
+        tree: &'tree UiTree,
+        node: NodeId,
+    ) -> Option<(Rect, Option<&'tree dyn Element>)> {
+        let rect = self.layout.rect(node)?;
+        let element = tree.get(node).and_then(|object| self.types.element(object));
+        Some((rect, element))
+    }
+
     /// The node's layers, with the clip `clip` gives for its element at its arranged size.
     fn placed(
         &self,
@@ -30,26 +40,23 @@ impl ElementNodes<'_> {
         node: NodeId,
         clip: impl FnOnce(&dyn Element, Size) -> Option<Shape>,
     ) -> Layers {
-        let Some(rect) = self.layout.rect(node) else {
+        let Some((rect, element)) = self.arranged(tree, node) else {
             return Layers {
                 visible: false,
                 ..Layers::default()
             };
         };
-        let mut layers = tree
-            .get(node)
-            .and_then(|object| self.types.element(object))
-            .map_or_else(Layers::default, |element| {
-                let own = element.layers(rect.size());
-                debug_assert!(
-                    own.clip.is_none(),
-                    "Element::layers returned a clip; return it from Element::clip"
-                );
-                Layers {
-                    clip: clip(element, rect.size()),
-                    ..own
-                }
-            });
+        let mut layers = element.map_or_else(Layers::default, |element| {
+            let own = element.layers(rect.size());
+            debug_assert!(
+                own.clip.is_none(),
+                "Element::layers returned a clip; return it from Element::clip"
+            );
+            Layers {
+                clip: clip(element, rect.size()),
+                ..own
+            }
+        });
         let offset = (rect.x != 0.0 || rect.y != 0.0).then(|| Transform::translate(rect.x, rect.y));
         layers.transform = match (layers.transform, offset) {
             (Some(own), Some(offset)) => Some(own.then(offset)),
@@ -65,10 +72,7 @@ impl Nodes for ElementNodes<'_> {
     }
 
     fn record(&mut self, tree: &UiTree, node: NodeId, builder: &mut SceneBuilder) {
-        let Some(rect) = self.layout.rect(node) else {
-            return;
-        };
-        if let Some(element) = tree.get(node).and_then(|object| self.types.element(object)) {
+        if let Some((rect, Some(element))) = self.arranged(tree, node) {
             element.render(
                 &mut RenderCx::new(tree, node, rect.size(), self.layout.result(node)),
                 builder,
@@ -265,6 +269,22 @@ mod tests {
             &mut artic_text::Engine::without_fonts(),
         );
         (tree, node, layout)
+    }
+
+    // The shared lookup pairs a placed node with its element and skips an unreached node.
+    #[test]
+    fn arranged_finds_the_placed_element_only() {
+        let (tree, spot, unreached, layout) = laid_out((5.0, 7.0), None);
+        let nodes = ElementNodes {
+            types: &ElementTypes::from_link_time(),
+            layout: &layout,
+        };
+
+        let (rect, element) = nodes.arranged(&tree, spot).unwrap();
+
+        assert_eq!(rect, Rect::new(5.0, 7.0, 10.0, 10.0));
+        assert!(element.is_some());
+        assert!(nodes.arranged(&tree, unreached).is_none());
     }
 
     // A node layout never arranged isn't drawn.

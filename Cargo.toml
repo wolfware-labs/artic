@@ -35,6 +35,7 @@ members = [
     "crates/artic-xaml-lang/fixtures/app",
     "crates/artic-xaml-lang/fixtures/controls",
     "crates/artic-xaml-lang/fixtures/docking",
+    "crates/artic-xaml-lang/fixtures/hot-reload-caller",
     "crates/docs-check",
 ]
 

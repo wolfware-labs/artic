@@ -33,6 +33,7 @@ pub use artic_core::input::{
     PointerButtons, PointerId, PointerKind, PointerPhase, PointerWheel, TextInput, Tilt,
     WheelDelta,
 };
+pub use artic_core::time::Clock;
 pub use artic_element::Chrome;
 pub use error::Error;
 pub use event::HostEvent;

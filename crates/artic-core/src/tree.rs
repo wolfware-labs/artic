@@ -479,6 +479,13 @@ impl UiTree {
         self.structure_generation
     }
 
+    /// A number that changes with every nonempty dirty mark, even on an already dirty node.
+    /// Clearing flags and taking queued work leave it unchanged.
+    #[must_use]
+    pub fn dirty_generation(&self) -> u64 {
+        self.dirty_flags.generation()
+    }
+
     /// Whether a link was made or cut in `tree` under `root`, or at `root` itself, since a call for
     /// a root above it last took it; takes those links, and leaves the ones under other roots for
     /// theirs. A node allocated or freed with no link counts for nothing, and neither does the

@@ -1,11 +1,14 @@
 //! Helpers for tests that must run alone in a process of their own, or take turns with the other
-//! tests in theirs, and for tests of the dispatcher's wake hook and input adapters.
+//! tests in theirs, and for tests of the dispatcher's wake hook, input adapters and clocks.
 
 use crate::dispatcher::{Dispatcher, WakeHook};
 use crate::input::{Code, NamedKey};
+use crate::time::Clock;
+use std::collections::VecDeque;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 /// The named logical keys an input adapter can report.
 pub const NAMED_KEYS: &[NamedKey] = NamedKey::ALL;
@@ -65,9 +68,77 @@ pub fn run_child(command: &mut Command) -> String {
     stdout
 }
 
+/// A clock that always reads zero, for a host in a test that has no time of its own.
+#[must_use]
+pub fn frozen() -> Clock {
+    Clock::new(|| Duration::ZERO)
+}
+
+/// Returns a clock that reads `millis` in order, in milliseconds.
+///
+/// It pins how many times the code reads the clock. Tests that advance time by hand, such as
+/// the dispatcher's timers (#79), use a separate clock advanced by hand.
+///
+/// # Panics
+///
+/// Building it panics when a reading is earlier than the one before it, which [`Clock::new`]
+/// forbids. Reading the clock after the last scripted time panics.
+#[must_use]
+pub fn scripted(millis: &[u64]) -> Clock {
+    assert!(
+        millis.windows(2).all(|pair| pair[0] <= pair[1]),
+        "a scripted clock never goes back"
+    );
+    let readings: Mutex<VecDeque<_>> =
+        Mutex::new(millis.iter().copied().map(Duration::from_millis).collect());
+    Clock::new(move || {
+        readings
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+            .expect("read more than scripted")
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A frozen clock and its clones always read zero.
+    #[test]
+    fn frozen_reads_zero_every_time() {
+        let clock = frozen();
+        assert_eq!(clock.now(), Duration::ZERO);
+        assert_eq!(clock.now(), Duration::ZERO);
+        assert_eq!(clock.clone().now(), Duration::ZERO);
+    }
+
+    // A clock and its clones consume the same readings in order.
+    #[test]
+    fn scripted_shares_the_readings_across_clones() {
+        let clock = scripted(&[2, 7, 7, 13]);
+        let other = clock.clone();
+        assert_eq!(clock.now(), Duration::from_millis(2));
+        assert_eq!(other.now(), Duration::from_millis(7));
+        assert_eq!(clock.now(), Duration::from_millis(7));
+        assert_eq!(other.now(), Duration::from_millis(13));
+    }
+
+    // The script cannot move the clock backward.
+    #[test]
+    #[should_panic(expected = "a scripted clock never goes back")]
+    fn scripted_refuses_a_decreasing_script() {
+        let _ = scripted(&[5, 2]);
+    }
+
+    // An extra read fails the test that supplied the script.
+    #[test]
+    #[should_panic(expected = "read more than scripted")]
+    fn scripted_panics_after_the_last_reading() {
+        let clock = scripted(&[0]);
+        assert_eq!(clock.now(), Duration::ZERO);
+        let _ = clock.now();
+    }
 
     /// Set in the children these tests run.
     const CHILD: &str = "ARTIC_RERUN_CHILD";

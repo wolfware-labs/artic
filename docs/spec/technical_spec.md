@@ -420,6 +420,7 @@ There is no control class hierarchy. A control is a struct that embeds the state
 ```rust,ignore
 pub trait Element: Object + Layoutable {          // Layoutable (§7 Layout protocol) brings measure/arrange
     fn render(&self, cx: &mut RenderCx, scene: &mut SceneBuilder);
+    fn is_hit_test_visible(&self) -> bool { true }
     fn hit_test(&self, cx: &HitTestCx, point: Point) -> HitTestResult { cx.bounds_test(point) }
     fn on_event(&mut self, cx: &mut EventCx, event: &InputEvent) -> Handled { Handled::No }
     fn accessibility(&self, cx: &AccessCx) -> accesskit::Node;
@@ -691,12 +692,13 @@ pub trait AppHandler {                                                // artic's
 pub trait HostContext {                                               // handed to every call
     fn request_frame(&mut self, surface: SurfaceId);
     fn exit(&mut self);
+    fn clock(&self) -> Clock;
     fn windows(&mut self) -> Option<&mut dyn Windows> { None }        // capabilities: None = not available
     // … displays, clipboard, text input, cursor, accessibility, color scheme, insets, dialogs, menus
 }
 ```
 
-- Every host reports `SurfaceInfo { size, scale, display, refresh_rate }` when a surface appears or changes, and reports when the surface is lost. It delivers raw events (§9, plus gamepads) as `HostEvent` variants. #73 covers pointer, wheel, key and text input. Each host drives frames per surface and wakes the loop when another thread posts to the `Dispatcher`.
+- Every host reports `SurfaceInfo { size, scale, display, refresh_rate }` when a surface appears or changes, and reports when the surface is lost. It delivers raw events (§9, plus gamepads) as `HostEvent` variants. #73 covers pointer, wheel, key and text input. Each host drives frames per surface and supplies a monotonic clock (`HostContext::clock`). Every frame's time counts from that clock's origin. The host wakes the loop when another thread posts to the `Dispatcher`.
 - Everything else is a capability whose default is `None`; artic decides the fallback at each use (no `clipboard`: Copy does nothing; no `windows`: each open `Surface` takes one whole host surface, in tree order, and one with no host surface left stays unbound). A new capability is a new default method, so existing adapters keep compiling.
 - Several displays: a windowed host reports one surface per window, moving between displays with its scale and refresh rate; a host without `windows` reports one full-screen surface per display. The app's `Surface`s are assigned to OS windows (on the primary display; choosing another is #267) or to display surfaces in tree order, so a multi-screen app runs unchanged on both.
 - The [host design](../design/host.md) (#39) fixes these traits: artic acts on the host only through the context it's handed, the target is lent only in `frame`, and a `Waker` lets other threads wake the loop, after which artic drains the `Dispatcher`.
@@ -807,7 +809,7 @@ Accessibility, text editing, and input are cross-cutting: every control implemen
 | Trackpad/wheel | `PointerWheel{ delta, position, modifiers }` with `delta` in lines or physical pixels |
 | Keyboard | `Key{ logical, physical, state, repeat, modifiers }`, `TextInput{ text }` |
 
-- Hit testing walks the visual tree back-to-front honoring `IsHitTestVisible`, clips, transforms, and `ZIndex`; result is cached until layout/render dirtying.
+- Hit testing walks the visual tree in reverse paint order, honoring `IsHitTestVisible`, clips, transforms and `ZIndex`. `HitCache` reuses the last answer for the same root and point while `UiTree::structure_generation`, `UiTree::dirty_generation` and `LayoutManager::arrange_generation` match.
 - Pointer capture (`cx.capture_pointer()`) routes subsequent events to the capturing element until release; required for `Slider` and `ScrollViewer` drags.
 - Touch targets: when the input mode artic tracks (the most recently used input) is touch, `TouchInflate` (default 8 px) expands hit rects of `Focusable` elements; the touch theme variant (§8) raises minimum sizes.
 - Scrolling: `ScrollViewer` handles wheel, precise trackpad deltas, touch pan with inertia and overscroll bounce (iOS style, off by default on desktop), and keyboard.

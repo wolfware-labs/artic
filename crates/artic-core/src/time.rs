@@ -1,0 +1,57 @@
+//! The host's monotonic time source.
+//!
+//! The dispatcher's timers (#79) and the frame's stage times (#477) read it.
+
+use std::fmt;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// Monotonic time since an epoch chosen by the host. Clones share the same time source.
+/// Like `artic_platform::Waker`, a clock is `Send + Sync` so a clone can travel with work sent
+/// to another thread. If a source isn't thread-safe, the function can look it up on each read
+/// without capturing it. A browser host reads `performance.now()` from the window each time.
+/// Its readings share an origin with the window's `requestAnimationFrame` timestamps.
+#[derive(Clone)]
+pub struct Clock(Arc<dyn Fn() -> Duration + Send + Sync>);
+
+impl Clock {
+    /// Makes a clock from a function that returns elapsed time since a fixed epoch.
+    /// The function must never return an earlier time than its previous reading.
+    #[must_use]
+    pub fn new(read: impl Fn() -> Duration + Send + Sync + 'static) -> Self {
+        Self(Arc::new(read))
+    }
+
+    /// Reads the time elapsed since this clock's epoch.
+    #[must_use]
+    pub fn now(&self) -> Duration {
+        (self.0)()
+    }
+}
+
+impl fmt::Debug for Clock {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Clock")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    static_assertions::assert_impl_all!(Clock: Clone, Send, Sync);
+
+    // A reading preserves the full duration the host supplies.
+    #[test]
+    fn now_returns_the_hosts_reading() {
+        let clock = Clock::new(|| Duration::from_nanos(123));
+        assert_eq!(clock.now(), Duration::from_nanos(123));
+    }
+
+    // Formatting a clock never calls its time source.
+    #[test]
+    fn debug_leaves_the_clock_alone() {
+        let clock = Clock::new(|| panic!("unexpected time read"));
+        assert_eq!(format!("{clock:?}"), "Clock");
+    }
+}

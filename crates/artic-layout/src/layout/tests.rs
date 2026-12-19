@@ -106,6 +106,50 @@ fn run(manager: &mut LayoutManager, tree: &mut UiTree, root: NodeId, available: 
 
 const WINDOW: Size = Size::new(400.0, 300.0);
 
+// First placement, a resize, explicit invalidation and a new grid each write a rectangle.
+#[test]
+fn arrange_generation_moves_when_a_run_arranges() {
+    let mut tree = UiTree::new();
+    let root = leaf(&mut tree, 20.0, 10.0);
+    let mut layout = LayoutManager::default();
+    let before = layout.arrange_generation();
+
+    run(&mut layout, &mut tree, root, WINDOW);
+    let placed = layout.arrange_generation();
+    assert_ne!(placed, before);
+    let resized = Size::new(200.0, 150.0);
+    run(&mut layout, &mut tree, root, resized);
+    let after_resize = layout.arrange_generation();
+    assert_ne!(after_resize, placed);
+    layout.invalidate_arrange(root);
+    run(&mut layout, &mut tree, root, resized);
+    let invalidated = layout.arrange_generation();
+    assert_ne!(invalidated, after_resize);
+    layout.run(
+        &mut tree,
+        &Nodes,
+        root,
+        resized,
+        PixelGrid { snap: true, ..GRID },
+        &mut Recorder::default(),
+    );
+    assert_ne!(layout.arrange_generation(), invalidated);
+}
+
+// Reusing every rectangle preserves the generation.
+#[test]
+fn arrange_generation_holds_for_an_unchanged_run() {
+    let mut tree = UiTree::new();
+    let root = leaf(&mut tree, 20.0, 10.0);
+    let mut layout = LayoutManager::default();
+    run(&mut layout, &mut tree, root, WINDOW);
+    let placed = layout.arrange_generation();
+
+    run(&mut layout, &mut tree, root, WINDOW);
+
+    assert_eq!(layout.arrange_generation(), placed);
+}
+
 // Measuring a node again in the same available size, with nothing changed, doesn't call it.
 #[test]
 fn measure_cached_for_same_available() {
@@ -551,6 +595,26 @@ mod bounds {
         }
     }
 
+    // An inset sets its own bounds after the parent offers a rectangle.
+    #[test]
+    fn arrange_generation_counts_set_bounds() {
+        let mut tree = UiTree::new();
+        let root = tree.alloc(Box::<Inset>::default());
+        let mut layout = LayoutManager::default();
+        let before = layout.arrange_generation();
+
+        layout.run(
+            &mut tree,
+            &Insets,
+            root,
+            super::WINDOW,
+            GRID,
+            &mut Recorder::default(),
+        );
+
+        assert_eq!(layout.arrange_generation(), before + 2);
+    }
+
     // An element's bounds are what it set, its children are placed relative to them, and the same
     // slot doesn't arrange it again although its bounds differ from the slot.
     #[test]
@@ -644,6 +708,46 @@ mod skipped {
             tree.get_as::<Toggle>(node)
                 .map(|toggle| toggle as &dyn Layoutable)
         }
+    }
+
+    // Measure alone can drop rectangles, so no new arrange hides a missed change.
+    #[test]
+    fn arrange_generation_moves_when_a_rect_is_dropped() {
+        let mut tree = UiTree::new();
+        let [root, skipped, cut, freed] = [(); 4].map(|()| tree.alloc(Box::<Toggle>::default()));
+        for child in [skipped, cut, freed] {
+            tree.add_child(TreeKind::Visual, root, child);
+        }
+        let mut layout = LayoutManager::default();
+        let mut text = Recorder::default();
+        layout.run(&mut tree, &Toggles, root, super::WINDOW, GRID, &mut text);
+        let placed = layout.arrange_generation();
+
+        tree.detach(TreeKind::Visual, cut);
+        layout.measure(&mut tree, &Toggles, root, super::WINDOW, &mut text);
+        assert_eq!(layout.rect(cut), None);
+        let swept = layout.arrange_generation();
+        assert_ne!(swept, placed, "detached child");
+
+        tree.free(freed);
+        let reused = tree.alloc(Box::<Toggle>::default());
+        tree.add_child(TreeKind::Visual, root, reused);
+        layout.measure(&mut tree, &Toggles, root, super::WINDOW, &mut text);
+        assert_eq!(layout.rect(freed), None);
+        let replaced = layout.arrange_generation();
+        assert_ne!(replaced, swept, "reused slot");
+
+        tree.get_as::<Toggle>(root).unwrap().skip.set(true);
+        LayoutManager::invalidate_measure(&mut tree, root);
+        layout.measure(&mut tree, &Toggles, root, super::WINDOW, &mut text);
+        assert_eq!(layout.rect(skipped), None);
+        let forgotten = layout.arrange_generation();
+        assert_ne!(forgotten, replaced, "skipped child");
+
+        tree.free(root);
+        layout.run(&mut tree, &Toggles, root, super::WINDOW, GRID, &mut text);
+        assert_eq!(layout.rect(root), None);
+        assert_ne!(layout.arrange_generation(), forgotten, "stale root");
     }
 
     // Once a parent stops measuring a child, the child and its subtree are forgotten, and a child

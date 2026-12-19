@@ -7,8 +7,8 @@ use crate::translate::{Translated, translate};
 use crate::window::{Step, steps};
 use accesskit::TreeUpdate;
 use artic_platform::{
-    Accessibility, AppHandler, HostContext, HostEvent, SurfaceInfo, SurfaceLoss, Waker, WindowDesc,
-    Windows,
+    Accessibility, AppHandler, Clock, HostContext, HostEvent, SurfaceInfo, SurfaceLoss, Waker,
+    WindowDesc, Windows,
 };
 use artic_render::{PhysicalSize, RawHandles, SurfaceId, Target};
 use std::rc::Rc;
@@ -74,7 +74,8 @@ pub(crate) struct Driver<A, W: Window> {
     waker: Option<Waker>,
     /// A clone of it, which each window's accessibility handlers wake the loop with.
     accessibility_waker: Waker,
-    start: Instant,
+    /// The time source of every frame's `time` and of `HostContext::clock`.
+    clock: Clock,
     suspended: bool,
     exiting: bool,
     reporting: bool,
@@ -82,6 +83,11 @@ pub(crate) struct Driver<A, W: Window> {
 
 impl<A: AppHandler, W: Window> Driver<A, W> {
     pub(crate) fn new(app: A, waker: Waker) -> Self {
+        Self::starting_at(app, waker, Instant::now())
+    }
+
+    /// A driver whose clock counts from `start`.
+    fn starting_at(app: A, waker: Waker, start: Instant) -> Self {
         Driver {
             app,
             surfaces: Surfaces::default(),
@@ -89,7 +95,7 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
             opened: Vec::new(),
             accessibility_waker: waker.clone(),
             waker: Some(waker),
-            start: Instant::now(),
+            clock: Clock::new(move || start.elapsed()),
             suspended: false,
             exiting: false,
             reporting: false,
@@ -107,12 +113,14 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
             app,
             surfaces,
             opened,
+            clock,
             suspended,
             exiting,
             accessibility_waker,
             ..
         } = self;
         let mut cx = Context {
+            clock,
             event_loop,
             surfaces,
             opened,
@@ -270,7 +278,7 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
                 if self.surfaces.window(surface).is_none() {
                     return;
                 }
-                let time = self.start.elapsed();
+                let time = self.clock.now();
                 self.call(event_loop, |app, cx| {
                     app.frame(cx, surface, Target::Handles(window.handles()), time)
                 });
@@ -329,6 +337,7 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
 
 /// What a handler call can ask of the host.
 struct Context<'a, L: Loop> {
+    clock: &'a Clock,
     event_loop: &'a L,
     surfaces: &'a mut Surfaces<<L::Window as Window>::Id, Rc<L::Window>>,
     opened: &'a mut Vec<SurfaceId>,
@@ -350,6 +359,10 @@ impl<L: Loop> HostContext for Context<'_, L> {
     fn exit(&mut self) {
         *self.exiting = true;
         self.event_loop.exit();
+    }
+
+    fn clock(&self) -> Clock {
+        self.clock.clone()
     }
 
     fn windows(&mut self) -> Option<&mut dyn Windows> {
@@ -421,17 +434,28 @@ mod tests {
     use pretty_assertions::assert_eq;
     use std::cell::RefCell;
     use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::time::Duration;
     use winit::dpi::PhysicalPosition;
+
+    /// An app that runs `react`, and its log.
+    fn script<R>(react: R) -> (Script<R>, Log)
+    where
+        R: FnMut(&str, &mut dyn HostContext),
+    {
+        let log = Log::default();
+        let app = Script {
+            log: Rc::clone(&log),
+            frame_time: None,
+            react,
+        };
+        (app, log)
+    }
 
     /// A driver whose app runs `react`, and its log.
     fn driver<R: FnMut(&str, &mut dyn HostContext)>(
         react: R,
     ) -> (Driver<Script<R>, FakeWindow>, Log) {
-        let log = Log::default();
-        let app = Script {
-            log: Rc::clone(&log),
-            react,
-        };
+        let (app, log) = script(react);
         (Driver::new(app, Waker::new(|| {})), log)
     }
 
@@ -492,6 +516,59 @@ mod tests {
 
     fn changed(surface: u64, size: &str, display: u64) -> String {
         format!("changed {surface} {size} @1 on DisplayId({display}) Some(60.0)")
+    }
+
+    // The driver's clock reads the time since the start it was built with, and never goes back.
+    #[test]
+    fn the_driver_clock_counts_from_its_start() {
+        let start = Instant::now()
+            .checked_sub(Duration::from_secs(60))
+            .expect("an instant one minute ago is representable");
+        let (app, _) = script(|_, _| {});
+        let driver = Driver::<_, FakeWindow>::starting_at(app, Waker::new(|| {}), start);
+        let first = driver.clock.now();
+        let second = driver.clock.now();
+        assert!(first >= Duration::from_secs(60));
+        assert!(first < Duration::from_secs(120));
+        assert!(second >= first);
+    }
+
+    // The host's clock never reads earlier than a reading before it.
+    #[test]
+    fn clock_never_goes_back() {
+        let (mut driver, _) = driver(|_, _| {});
+        let mut readings = Vec::new();
+        driver.call(&FakeLoop::default(), |_, cx| {
+            let clock = cx.clock();
+            readings.push(clock.now());
+            readings.push(clock.now());
+        });
+        assert!(readings[0] <= readings[1]);
+    }
+
+    // A frame's time and each clock the context hands out read the driver's one clock.
+    #[test]
+    fn a_frame_time_and_every_clock_read_the_driver_clock() {
+        let readings = Rc::new(RefCell::new(Vec::new()));
+        let observed = Rc::clone(&readings);
+        let mut fixture = running(1, move |line, cx| {
+            if line == "frame 1" {
+                let mut readings = observed.borrow_mut();
+                readings.push(cx.clock().now());
+                readings.push(cx.clock().now());
+            }
+        });
+        fixture.driver.clock = Clock::new(|| Duration::from_secs(60));
+        fixture
+            .driver
+            .handle(&fixture.event_loop, 1, &WindowEvent::RedrawRequested);
+        let time = fixture
+            .driver
+            .app
+            .frame_time
+            .expect("the window drew a frame");
+        assert_eq!(time, Duration::from_secs(60));
+        assert_eq!(*readings.borrow(), [Duration::from_secs(60); 2]);
     }
 
     // The first resume starts the app, and its first window reports its facts after `started`
