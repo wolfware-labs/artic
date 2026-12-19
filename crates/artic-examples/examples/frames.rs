@@ -106,6 +106,10 @@ impl<R: Renderer> AppHandler for Idle<R> {
         }
     }
 
+    fn idle(&mut self, cx: &mut dyn HostContext) -> Option<Duration> {
+        self.runner.idle(cx)
+    }
+
     fn surface_changed(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, info: SurfaceInfo) {
         self.runner.surface_changed(cx, surface, info);
     }
