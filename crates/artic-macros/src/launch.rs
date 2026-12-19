@@ -115,11 +115,11 @@ mod tests {
     #[test]
     fn target_entries() {
         let item = parse_quote! {
-            #[allow(dead_code)]
+            #[allow(dead_code, reason = "check that the entry keeps this attribute")]
             pub fn build() -> App { todo!() }
         };
         insta::assert_snapshot!(unparse(entry(item, quote!(::desktop))), @r#"
-        #[allow(dead_code)]
+        #[allow(dead_code, reason = "check that the entry keeps this attribute")]
         pub fn build() -> App {
             todo!()
         }
