@@ -20,13 +20,15 @@
 #[path = "../tests/common/mod.rs"]
 mod common;
 
+use artic_core::dispatcher::{Dispatcher, Priority};
+use artic_core::testing::ManualClock;
 use artic_platform::{
     AppHandler, HostEvent, Modifiers, PhysicalPoint, Pointer, PointerButtons, PointerId,
     PointerKind, PointerPhase, Runner, SurfaceLoss, Waker,
 };
 use artic_render::SurfaceId;
 use common::{Context, Counter, count_after_drain, info, one_window, pixels, target};
-use criterion::{Criterion, criterion_group, criterion_main};
+use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use std::cell::Cell;
 use std::hint::black_box;
 use std::rc::Rc;
@@ -140,11 +142,79 @@ fn frame_suspended(c: &mut Criterion) {
     group.finish();
 }
 
+const DELAY: Duration = Duration::from_millis(10);
+
+/// Idle reports the deadline without running the pending timer.
+fn idle(c: &mut Criterion) {
+    let (mut runner, mut cx, ..) = drawn();
+    let _timer = Dispatcher::spawn(Dispatcher::timer(DELAY));
+    assert_eq!(runner.idle(&mut cx), Some(DELAY));
+    c.bench_function("settle/idle", |b| b.iter(|| runner.idle(&mut cx)));
+}
+
+/// Two jobs leave the second for the next turn.
+fn two_jobs() {
+    Dispatcher::post_local_with(Priority::Background, || {});
+    Dispatcher::post_local_with(Priority::Background, || {});
+}
+
+/// Criterion drops the output of each iteration after stopping its timer.
+struct DrainLast;
+
+impl Drop for DrainLast {
+    fn drop(&mut self) {
+        assert!(!Dispatcher::run_idle());
+    }
+}
+
+/// Idle runs one job and asks for another turn before sleeping.
+fn idle_background(c: &mut Criterion) {
+    let (mut runner, mut cx, ..) = drawn();
+    two_jobs();
+    assert_eq!(runner.idle(&mut cx), Some(Duration::ZERO));
+    assert_eq!(runner.idle(&mut cx), None);
+    c.bench_function("settle/idle_background", |b| {
+        b.iter_batched(
+            two_jobs,
+            |()| (runner.idle(&mut cx), DrainLast),
+            BatchSize::PerIteration,
+        )
+    });
+}
+
+/// Start and drop each runner within a single iteration to release the wake hook.
+fn started(c: &mut Criterion) {
+    let clock = ManualClock::default();
+    clock.advance(DELAY);
+    let setup = || {
+        let cx = Context {
+            clock: Some(clock.clock()),
+            ..Context::default()
+        };
+        (one_window(Counter::default()), cx, Waker::new(|| {}))
+    };
+    let start = |(mut runner, mut cx, waker): (Runner<Counter>, Context, Waker)| {
+        runner.started(&mut cx, waker);
+        assert!(!cx.exited);
+    };
+    start(setup());
+    let timer = Dispatcher::spawn(Dispatcher::timer(DELAY));
+    Dispatcher::run_pending();
+    assert_eq!(Dispatcher::next_deadline(), Some(DELAY * 2));
+    drop(timer);
+    c.bench_function("settle/started", |b| {
+        b.iter_batched(setup, start, BatchSize::PerIteration)
+    });
+}
+
 criterion_group!(
     settle,
     after_drain,
     event_pointer,
     frame_redraw,
-    frame_suspended
+    frame_suspended,
+    idle,
+    idle_background,
+    started
 );
 criterion_main!(settle);
