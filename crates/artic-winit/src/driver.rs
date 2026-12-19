@@ -108,11 +108,12 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
 
     /// Calls the handler with a context, then reports the surfaces the call opened or lost. A call
     /// made while reporting leaves its surfaces to that report, so reporting never nests.
+    /// Returns whether this call took any surfaces to report.
     fn call<L: Loop<Window = W>>(
         &mut self,
         event_loop: &L,
         call: impl FnOnce(&mut A, &mut dyn HostContext),
-    ) {
+    ) -> bool {
         let Driver {
             app,
             surfaces,
@@ -133,21 +134,26 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
             accessibility_waker,
         };
         call(app, &mut cx);
-        if !self.reporting {
-            self.reporting = true;
-            self.report(event_loop);
-            self.reporting = false;
+        if self.reporting {
+            return false;
         }
+        self.reporting = true;
+        let reported = self.report(event_loop);
+        self.reporting = false;
+        reported
     }
 
     /// Reports newly opened surfaces and lost ones until a call opens or loses no more.
-    fn report<L: Loop<Window = W>>(&mut self, event_loop: &L) {
+    /// Returns whether it took any opened or lost surfaces.
+    fn report<L: Loop<Window = W>>(&mut self, event_loop: &L) -> bool {
+        let mut reported = false;
         loop {
             let opened = std::mem::take(&mut self.opened);
             let lost = self.surfaces.take_lost();
             if opened.is_empty() && lost.is_empty() {
-                return;
+                return reported;
             }
+            reported = true;
             for surface in opened {
                 self.refresh(event_loop, surface, None);
             }
@@ -269,9 +275,11 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
                 self.refresh(event_loop, surface, Some((size, scale)))
             }
             Translated::Moved => self.refresh(event_loop, surface, None),
-            Translated::Close => self.call(event_loop, |app, cx| {
-                app.event(cx, HostEvent::CloseRequested { surface })
-            }),
+            Translated::Close => {
+                self.call(event_loop, |app, cx| {
+                    app.event(cx, HostEvent::CloseRequested { surface })
+                });
+            }
             Translated::Destroyed => {
                 self.surfaces.close(surface);
                 self.report(event_loop);
@@ -303,13 +311,18 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
     }
 
     /// Gives the handler a turn before sleep, only while the app is running.
+    /// If reporting opened or lost surfaces calls the handler again, its deadline may be stale,
+    /// so the driver asks for another turn at once.
     fn idle<L: Loop<Window = W>>(&mut self, event_loop: &L) -> Option<Duration> {
         if self.waker.is_some() || self.exiting {
             return None;
         }
         let mut deadline = None;
-        self.call(event_loop, |app, cx| deadline = app.idle(cx));
-        deadline
+        if self.call(event_loop, |app, cx| deadline = app.idle(cx)) {
+            Some(Duration::ZERO)
+        } else {
+            deadline
+        }
     }
 
     /// Chooses the next wait on the same time scale as the host clock.
@@ -1242,16 +1255,35 @@ mod tests {
         );
     }
 
-    // Idle returns the handler's deadline and reports windows opened by the idle callback.
+    // A window closed at idle is reported, and only the next turn can use the handler's deadline.
     #[test]
-    fn idle_asks_the_handler_before_waiting() {
+    fn idle_after_a_reported_loss_comes_back_at_once() {
+        let mut fixture = running(1, |line, cx| {
+            if line == "idle" {
+                cx.windows()
+                    .expect("the driver has windows")
+                    .close(SurfaceId::new(1));
+            }
+        });
+        let deadline = fixture.driver.idle(&fixture.event_loop);
+        assert_eq!(take(&fixture.log), ["idle", "lost 1 Gone", "dropped 1"]);
+        assert_eq!(deadline, Some(Duration::ZERO));
+        assert_eq!(
+            fixture.driver.idle(&fixture.event_loop),
+            Some(Duration::from_secs(2))
+        );
+    }
+
+    // A window opened by the idle call is reported, and the loop comes back at once.
+    #[test]
+    fn idle_after_a_reported_window_comes_back_at_once() {
         let mut fixture = running(0, |line, cx| {
             if line == "idle" {
                 open(cx);
             }
         });
         let deadline = fixture.driver.idle(&fixture.event_loop);
-        assert_eq!(deadline, Some(Duration::from_secs(2)));
+        assert_eq!(deadline, Some(Duration::ZERO));
         let log = take(&fixture.log);
         assert_eq!(log[0], "idle");
         assert!(log.iter().any(|line| line.starts_with("changed 1 ")));
