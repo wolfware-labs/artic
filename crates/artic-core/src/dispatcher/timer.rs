@@ -144,18 +144,15 @@ impl Dispatcher {
 #[cfg(test)]
 mod tests {
     use crate::dispatcher::Dispatcher;
+    use crate::dispatcher::tests::poll;
     use crate::testing::{ManualClock, frozen, scripted};
     use std::pin::Pin;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::task::{Context, Poll, Wake, Waker};
+    use std::task::{Context, Wake, Waker};
     use std::time::Duration;
 
     const DELAY: Duration = Duration::from_millis(50);
-
-    fn poll<F: Future + Unpin>(future: &mut F) -> Poll<F::Output> {
-        Pin::new(future).poll(&mut Context::from_waker(Waker::noop()))
-    }
 
     // The deadline starts at construction, even if the first poll comes later.
     #[test]

@@ -417,6 +417,11 @@ mod tests {
     assert_not_impl_any!(Task<()>: Send, Sync);
     assert_not_impl_any!(Timer: Send, Sync);
 
+    /// Polls `future` once with a waker that does nothing.
+    pub(super) fn poll<F: Future + Unpin>(future: &mut F) -> Poll<F::Output> {
+        Pin::new(future).poll(&mut Context::from_waker(Waker::noop()))
+    }
+
     // Posting a task makes the queue busy.
     #[test]
     fn posting_makes_the_queue_busy() {
@@ -668,8 +673,7 @@ mod tests {
 
         assert!(catch_unwind(Dispatcher::run_pending).is_err());
         assert_eq!(Rc::strong_count(&token), 1);
-        let mut cx = Context::from_waker(Waker::noop());
-        assert!(Pin::new(&mut task).poll(&mut cx).is_pending());
+        assert!(poll(&mut task).is_pending());
     }
 
     // Repeated wakes while a poll runs schedule just one more poll.
