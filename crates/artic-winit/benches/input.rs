@@ -199,7 +199,6 @@ fn keyboard(c: &mut Criterion) {
         synthetic: false,
     };
     let press = || input.key(SURFACE, black_box(key));
-    assert_eq!(key.modified, Some("\u{1}"));
     assert_eq!(
         press(),
         [

@@ -558,7 +558,7 @@ mod tests {
         }
     }
 
-    mod modified_text {
+    mod text_rule {
         use super::*;
         use pretty_assertions::assert_eq;
 
