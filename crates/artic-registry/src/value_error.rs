@@ -11,7 +11,8 @@ use crate::__private::{TAKES_AN_ELEMENT, TEXT};
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ValueError {
-    /// The text didn't parse. `message` is the value type's `FromStr` error, displayed.
+    /// The text didn't parse. [`Written::from_text`](crate::Written::from_text) supplies `message`,
+    /// which by default is the value type's `FromStr` error displayed as text.
     #[error("expected {expected}: {message}")]
     Parse {
         /// The type the text should have parsed as.

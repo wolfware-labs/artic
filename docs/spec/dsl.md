@@ -98,7 +98,7 @@ assert_eq!(width.group, Some("layout"));
 
 A value reaches a property in one of four forms:
 
-- **Text**, parsed with the value type's `FromStr`. A failure is `ValueError::Parse`, carrying the type's own message.
+- **Text**, parsed through `Written::from_text`, which uses the value type's `FromStr` by default. A `bool` accepts only `true` and `false` in any ASCII letter case, without trimming. A failure is `ValueError::Parse`, carrying the type's own message.
 - **An object** of a type that is itself a `UiType`, such as a brush: built as a node, then converted into the property's type ([value objects](../design/value-objects.md)). The property's type says it is written as an object with `Written`, which `#[derive(UiType)]` implements; a node type implementing `UiType` by hand adds it with `artic_core::node_type_value!`, and a hand-written value type writes it with `TakesObject`.
 - **A child node**, for a property whose type is `NodeId`, or `Option<NodeId>`, filled in by the node written inside it.
 - **Null** sets an `Option<T>` property to `None`. The checker reports `ValueError::NotNullable` at the value when the property's `nullable` flag is false. This rule also applies to attached properties.
@@ -186,9 +186,9 @@ These aren't in the registry. A language offers them in its own syntax, with the
 | Typed literals | A primitive value written with its type | `x:String`, `x:Int32`, `x:Double`, `x:Boolean` |
 | Field visibility | The visibility of the field generated for a named node | `x:FieldModifier` (`x:Uid` is accepted and has no meaning yet) |
 
-In XAML, a primitive fills a property element, as in `<Border.ZIndex><x:Int32>3</x:Int32></Border.ZIndex>`. The same rule applies to attached properties. The reader ignores indentation around the primitive and checks its text after [whitespace processing](technical_spec.md#whitespace). An `x:String` can be empty. For `x:Int32`, `x:Double` and `x:Boolean`, the text must parse as `i32`, `f64` and `bool`, respectively.
+In XAML, a primitive fills a property element, as in `<Border.ZIndex><x:Int32>3</x:Int32></Border.ZIndex>`. The same rule applies to attached properties. The reader ignores indentation around the primitive and checks its text after [whitespace processing](technical_spec.md#whitespace). An `x:String` can be empty. The text of `x:Int32` and `x:Double` must parse as `i32` and `f64`, respectively. An `x:Boolean` takes `true` or `false` in any ASCII letter case.
 
-The property then parses that text just as it would an attribute. For example, `<x:Boolean>true</x:Boolean>` on `ToolTip` sets the string `"true"`. Writing `True` fails the Boolean check before the property sees it.
+The property then parses that text just as it would an attribute. For example, `<x:Boolean>True</x:Boolean>` passes the Boolean check and sets `IsEnabled` to `true`. A string property keeps the spelling, so `<x:Boolean>FALSE</x:Boolean>` on `ToolTip` sets the string `"FALSE"`.
 
 ## 10. Errors
 
@@ -220,7 +220,7 @@ Each construct [spec §4](technical_spec.md#supported) supports, and the section
 | Content property, `<Button>Click</Button>` | [6](#6-content-and-children) |
 | Collection content, `<StackPanel><A/><B/></StackPanel>` | [6](#6-content-and-children), `ContentInfo::Collection` |
 | Attached property, `Grid.Row="1"` | [5](#5-attached-properties) |
-| Type-converted text, `Margin="4,8"` | [4](#4-properties), text through `FromStr` |
+| Type-converted text, `Margin="4,8"` | [4](#4-properties), text through `Written::from_text` |
 | Markup extension, `{Binding Path=Name}` | [8](#8-value-providers) |
 | Event, `Click="on_click"` | [7](#7-events) |
 | `x:Name`, `x:Key`, `x:Class`, `x:DataType`, primitives | [9](#9-language-features) |

@@ -1,0 +1,2 @@
+<!-- Both back ends report the same error for a word other than true or false. -->
+<Border xmlns="https://artic.rs/ui" IsEnabled="yes"/>

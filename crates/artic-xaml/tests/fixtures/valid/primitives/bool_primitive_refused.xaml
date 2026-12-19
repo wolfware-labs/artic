@@ -1,0 +1,6 @@
+<!-- Both back ends refuse the same invalid word in x:Boolean. -->
+<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup">
+  <Border.IsEnabled>
+    <x:Boolean>yes</x:Boolean>
+  </Border.IsEnabled>
+</Border>

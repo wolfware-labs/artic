@@ -1,0 +1,6 @@
+<!-- Both back ends read mixed-case x:Boolean values. -->
+<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup">
+  <Border.IsEnabled>
+    <x:Boolean>FaLsE</x:Boolean>
+  </Border.IsEnabled>
+</Border>

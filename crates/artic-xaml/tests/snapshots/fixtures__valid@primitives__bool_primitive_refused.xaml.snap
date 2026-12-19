@@ -1,0 +1,17 @@
+---
+source: crates/artic-xaml/tests/fixtures.rs
+expression: "print(sources.get(file), &document)"
+input_file: crates/artic-xaml/tests/fixtures/valid/primitives/bool_primitive_refused.xaml
+---
+Object Border [https://artic.rs/ui] 2:2..2:8
+  xmlns "https://artic.rs/ui" 2:9..2:36
+  xmlns:x "https://artic.rs/markup" 2:37..2:70
+  attached Border.IsEnabled [https://artic.rs/ui] 3:4..3:20
+    Value "" raw "\n    " 3:21..4:5
+    Object x:Boolean [markup] 4:6..4:15
+      content 4:16..4:19
+        Value "yes" 4:16..4:19
+    Value "" raw "\n  " 4:31..5:3
+  content 2:71..6:1
+    Value "" raw "\n  " 2:71..3:3
+    Value "" raw "\n" 5:22..6:1

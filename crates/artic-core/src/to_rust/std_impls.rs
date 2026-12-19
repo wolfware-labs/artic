@@ -1,4 +1,5 @@
-use crate::{RustExpr, ToRust};
+use crate::property::ParseEnumError;
+use crate::{AsText, RefusesObject, RustExpr, ToRust, Written};
 use std::num::{
     NonZeroI8, NonZeroI16, NonZeroI32, NonZeroI64, NonZeroI128, NonZeroIsize, NonZeroU8,
     NonZeroU16, NonZeroU32, NonZeroU64, NonZeroU128, NonZeroUsize,
@@ -53,6 +54,27 @@ impl ToRust for bool {
     }
 }
 
+/// Matches `true` and `false` in any ASCII letter case.
+impl Written for bool {
+    type As = AsText;
+    type FromObject = RefusesObject;
+
+    fn from_text(text: &str) -> Result<Self, String> {
+        if text.eq_ignore_ascii_case("true") {
+            Ok(true)
+        } else if text.eq_ignore_ascii_case("false") {
+            Ok(false)
+        } else {
+            Err(ParseEnumError {
+                value: text.to_owned(),
+                type_name: "bool",
+                expected: &["true", "false"],
+            }
+            .to_string())
+        }
+    }
+}
+
 impl ToRust for char {
     fn to_rust(&self, out: &mut RustExpr) {
         out.raw(&format!("{self:?}"));
@@ -67,7 +89,7 @@ impl ToRust for String {
     }
 }
 
-crate::text_value!(f32, f64, bool, char, String);
+crate::text_value!(f32, f64, char, String);
 
 impl<T: ToRust> ToRust for [T] {
     /// Writes an array literal of the items.
@@ -139,6 +161,36 @@ mod tests {
             written(&NonZeroI64::new(-2).expect("non-zero")),
             "::core::num::NonZeroI64::new(-2_i64).unwrap()"
         );
+    }
+
+    // Bools accept only the two words in any ASCII case. Other types keep their usual parser.
+    #[test]
+    fn bool_reads_any_letter_case() {
+        for text in ["True", "TRUE", "tRuE"] {
+            assert_eq!(bool::from_text(text), Ok(true));
+        }
+        for text in ["False", "false"] {
+            assert_eq!(bool::from_text(text), Ok(false));
+        }
+        for text in [
+            "yes",
+            "1",
+            "0",
+            "on",
+            "",
+            " true",
+            "true ",
+            "tru\u{435}",
+            "fal\u{17f}e",
+        ] {
+            assert_eq!(
+                bool::from_text(text),
+                Err(format!(
+                    "'{text}' is not a valid bool; expected one of: true, false"
+                ))
+            );
+        }
+        assert_eq!(f32::from_text("1.5"), Ok(1.5));
     }
 
     // Booleans, characters and slices write their literals.
