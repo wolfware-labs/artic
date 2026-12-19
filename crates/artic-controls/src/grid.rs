@@ -68,7 +68,7 @@ struct Tracks {
 }
 
 /// A measured child with its two sizing rules and its cell.
-struct Child {
+struct Placement {
     node: NodeId,
     cell: Cell,
     horizontal: Kind,
@@ -77,9 +77,9 @@ struct Child {
 
 impl Tracks {
     /// Reads a child's attached values once before sizing the tracks.
-    fn child(&self, tree: &UiTree, node: NodeId) -> Child {
+    fn child(&self, tree: &UiTree, node: NodeId) -> Placement {
         let cell = Grid::cell(tree, node, self.columns.len(), self.rows.len());
-        Child {
+        Placement {
             node,
             cell,
             horizontal: self.columns.kind(cell.columns),
@@ -87,8 +87,9 @@ impl Tracks {
         }
     }
 
-    /// Uses an unresolved star row's unbounded constraint for the cycle child's first measure.
-    fn measure(&self, cx: &mut MeasureCx<'_>, child: &Child) -> Size {
+    /// Measures the child with no bound on an Auto axis and the sum of its track sizes otherwise.
+    /// An unresolved star row still gives the cycle child an unbounded first measure.
+    fn measure(&self, cx: &mut MeasureCx<'_>, child: &Placement) -> Size {
         let constraint = Size::new(
             self.columns
                 .constraint(child.cell.columns, child.horizontal),
