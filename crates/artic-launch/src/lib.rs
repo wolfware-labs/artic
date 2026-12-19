@@ -48,8 +48,7 @@ pub mod __private {
 
 #[cfg(test)]
 mod tests {
-    use super::__private::{launch, launch_with};
-    use super::run;
+    use super::*;
     use artic::element::Application;
     use artic::{App, Report, UiTree};
     use std::io;
@@ -87,8 +86,8 @@ mod tests {
             Ok(())
         };
 
-        launch_with(app(), &mut record).unwrap();
-        launch_with(Ok::<_, io::Error>(app()), record).unwrap();
+        __private::launch_with(app(), &mut record).unwrap();
+        __private::launch_with(Ok::<_, io::Error>(app()), record).unwrap();
         assert_eq!(calls, 2);
     }
 
@@ -100,10 +99,11 @@ mod tests {
     #[test]
     fn an_error_skips_the_runner() {
         let failed = || Err::<App, _>(Failure(io::Error::other("inner")));
-        let report = launch_with(failed(), |_| panic!("the runner must stay idle")).unwrap_err();
+        let report =
+            __private::launch_with(failed(), |_| panic!("the runner must stay idle")).unwrap_err();
         assert_eq!(format!("{report:?}"), "outer: inner");
         assert_eq!(
-            format!("{:?}", launch(failed()).unwrap_err()),
+            format!("{:?}", __private::launch(failed()).unwrap_err()),
             "outer: inner"
         );
     }
@@ -112,7 +112,8 @@ mod tests {
     #[test]
     fn a_runner_error_reaches_main() {
         let app = App::new(|tree| Application::new().build(tree));
-        let report = launch_with(app, |_| Err(io::Error::other("runner").into())).unwrap_err();
+        let report =
+            __private::launch_with(app, |_| Err(io::Error::other("runner").into())).unwrap_err();
         assert_eq!(format!("{report:?}"), "runner");
     }
 }

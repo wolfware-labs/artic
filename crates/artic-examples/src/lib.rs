@@ -49,7 +49,7 @@ impl std::error::Error for BadSeconds {}
 
 #[cfg(test)]
 mod tests {
-    use super::{exit_after, seconds};
+    use super::*;
     use artic_core::testing::rerun;
     use std::time::Duration;
 
