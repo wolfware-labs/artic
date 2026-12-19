@@ -5,7 +5,7 @@ use artic_core::tree::NodeId;
 use artic_layout::geometry::{Rect, Size};
 use artic_layout::{LayoutManager, LayoutStats};
 use artic_render::{Color, Command};
-use artic_test::layout::Headless;
+use artic_test::layout::{Fixed, Headless};
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use std::num::NonZeroUsize;
 
@@ -114,6 +114,52 @@ fn spans(c: &mut Criterion) {
     c.bench_function("grid/spans", |b| b.iter(|| case.cold(WINDOW)));
 }
 
+// Every leaf spans the full list of Auto columns allowed in a definition string.
+fn wide_auto_spans(c: &mut Criterion) {
+    let count = 32_768;
+    let span = NonZeroUsize::new(Grid::MAX_TRACKS).expect("tracks");
+    let available = Size::new(Grid::MAX_TRACKS as f32, 10.0);
+    let mut layout = Headless::new();
+    layout.set_snap(false);
+    let grid = Grid::default();
+    grid.column_definitions.set(
+        vec!["Auto"; Grid::MAX_TRACKS]
+            .join(",")
+            .parse()
+            .expect("columns"),
+    );
+    let mut children = Vec::with_capacity(count + Grid::MAX_TRACKS);
+    for _ in 0..count {
+        let leaf = layout.add("leaf", Fixed::new(available.width, available.height));
+        Grid::set_column_span(layout.tree(), leaf, span);
+        children.push(leaf);
+    }
+    for column in 0..Grid::MAX_TRACKS {
+        let marker = layout.add("column", Fixed::new(0.0, 0.0));
+        Grid::set_column(layout.tree(), marker, column);
+        children.push(marker);
+    }
+    let root = layout.parent("grid", grid, &children);
+    let mut case = Case {
+        layout,
+        root,
+        children,
+    };
+    case.cold(available);
+    for (column, marker) in case.children.drain(count..).enumerate() {
+        case.layout
+            .assert_rect(marker, Rect::new(column as f32, 0.0, 1.0, available.height));
+        case.layout.tree().free(marker);
+    }
+    let measures = u32::try_from(2 * count + 1).expect("two per leaf and one for the grid");
+    assert_eq!(case.cold(available).measured, measures);
+    case.layout.assert_desired(root, available);
+    let mut group = c.benchmark_group("grid");
+    group.sample_size(10);
+    group.bench_function("wide_auto_spans", |b| b.iter(|| case.cold(available)));
+    group.finish();
+}
+
 // Measures star columns at infinity so they take their content minimums.
 fn infinite(c: &mut Criterion) {
     let mut case = Case::new(100);
@@ -160,5 +206,14 @@ fn row_change(c: &mut Criterion) {
     c.bench_function("grid/row_change", |b| b.iter(|| change(&mut case)));
 }
 
-criterion_group!(benches, passes, record, spans, infinite, nested, row_change);
+criterion_group!(
+    benches,
+    passes,
+    record,
+    spans,
+    wide_auto_spans,
+    infinite,
+    nested,
+    row_change
+);
 criterion_main!(benches);
