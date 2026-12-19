@@ -112,7 +112,8 @@ order.
    inserts the collection around the items in their written order. This lets
    `<Grid.RowDefinitions>` hold individual `RowDefinition` elements.
 4. Otherwise the first unacceptable element gets an error. A second direct object where the
-   property takes only one value also points back to the first.
+   property takes only one value also points back to the first. When a list mixes items and
+   direct values, the checker reports the first direct value as an item of the collection.
 
 A value's own collection follows the same item rule. Write `GradientStop` elements inside
 `LinearGradientBrush`. Writing a separate `LinearGradientBrush.Stops` property element gives

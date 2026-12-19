@@ -64,9 +64,16 @@ impl Check<'_> {
             }) = wrapper.content
         {
             let takes = takes();
-            if let Some(wrong) = elements.iter().find(|item| !takes_value(takes, item)) {
-                if !elements.iter().all(|item| takes_value(Some(objects), item)) {
+            if let Some(direct) = elements.iter().find(|item| !takes_value(takes, item)) {
+                if let Some(wrong) = elements
+                    .iter()
+                    .find(|item| !takes_value(takes, item) && !takes_value(Some(objects), item))
+                {
                     self.wrong_value(name, Some(objects), wrong);
+                    return None;
+                }
+                if !elements.iter().all(|item| takes_value(Some(objects), item)) {
+                    self.wrong_value(wrapper.name, takes, direct);
                     return None;
                 }
             } else {

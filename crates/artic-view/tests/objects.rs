@@ -147,6 +147,25 @@ fn implicit_collection_refuses_the_first_wrong_item() {
     assert_eq!(view.elements.len(), 1);
 }
 
+// A direct collection mixed with its items is not itself an item.
+#[test]
+fn implicit_collection_refuses_a_direct_value_among_items() {
+    let direct = element(file(), &POINTS, 30, vec![]);
+    let (_, diagnostics) = graph("Series", vec![dot(20), direct]);
+    assert_eq!(
+        reported(&diagnostics),
+        [at("`Points` takes `Dot`, not `Points`", 30)]
+    );
+}
+
+// A direct collection does not hide an unresolved item that follows it.
+#[test]
+fn implicit_collection_reports_an_unknown_type_after_a_direct_value() {
+    let direct = element(file(), &POINTS, 20, vec![]);
+    let (_, diagnostics) = graph("Series", vec![direct, unknown(file(), 30, vec![])]);
+    assert_eq!(reported(&diagnostics), [at("no type `Gauge`", 31)]);
+}
+
 // An explicit collection can refuse another kind of value.
 #[test]
 fn explicit_collection_checks_each_item() {
