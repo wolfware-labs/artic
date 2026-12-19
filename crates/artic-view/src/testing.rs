@@ -492,6 +492,16 @@ mod tests {
         let _ = add_child(&mut tree, parent, child);
     }
 
+    // The batch stub rejects a tree build just as the single-child stub does.
+    #[test]
+    #[should_panic(expected = "these tests never add children")]
+    fn add_children_panics() {
+        let mut tree = UiTree::new();
+        let parent = tree.alloc(Box::new(Bare));
+        let children = [tree.alloc(Box::new(Bare)), tree.alloc(Box::new(Bare))];
+        let _ = add_children(&mut tree, parent, &children);
+    }
+
     static BARE: TypeInfo = info("Bare", "test_ui::bare::Bare");
 
     // `info` called at run time gives the descriptor a static built with it holds: a creatable node
@@ -550,16 +560,11 @@ mod tests {
 
         assert_eq!(name, "Width");
         assert_eq!(span, Span::new(file, 10, 11));
-        let PropertyValue::Value(value) = value.expect("a value") else {
-            panic!("expected a scalar");
-        };
-        assert_eq!(
-            value,
-            Value::Text(Text {
-                text: "4".to_owned(),
-                span: Span::new(file, 11, 12),
-            })
-        );
+        let expected = Value::Text(Text {
+            text: "4".to_owned(),
+            span: Span::new(file, 11, 12),
+        });
+        assert!(matches!(value, Ok(PropertyValue::Value(text)) if text == expected));
     }
 
     // An attached property named at 10 spans byte 10 with its owner, and its value byte 11.
