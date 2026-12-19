@@ -1,3 +1,5 @@
+mod property;
+
 use crate::reactive::{Scope, assert_no_reactive_leaks, effect, flush_effects, live_counts};
 use crate::testing::FixedWidth;
 use crate::text::{Affinity, Caret, EditAction, Motion, TextEditor, Vertical, VisualLines};

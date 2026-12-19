@@ -1,7 +1,9 @@
-use artic_core::testing::FixedWidth;
-use artic_core::text::{EditAction, Motion, TextEditor};
+use super::go;
+use crate::testing::FixedWidth;
+use crate::text::{EditAction, Motion, TextEditor};
 use pretty_assertions::assert_eq;
 use proptest::prelude::*;
+use proptest::test_runner::FileFailurePersistence::WithSource;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// Text fragments can combine with one another or with the editor's existing text.
@@ -27,35 +29,71 @@ fn fragment() -> impl Strategy<Value = String> {
         .prop_map(|chars| chars.into_iter().collect())
 }
 
+/// Orders the motions so adding one requires updating the generator.
+fn after(motion: Motion) -> Option<Motion> {
+    match motion {
+        Motion::GraphemeBackward => Some(Motion::GraphemeForward),
+        Motion::GraphemeForward => Some(Motion::WordBackward),
+        Motion::WordBackward => Some(Motion::WordForward),
+        Motion::WordForward => Some(Motion::LineStart),
+        Motion::LineStart => Some(Motion::LineEnd),
+        Motion::LineEnd => Some(Motion::VisualLineUp),
+        Motion::VisualLineUp => Some(Motion::VisualLineDown),
+        Motion::VisualLineDown => Some(Motion::VisualLineStart),
+        Motion::VisualLineStart => Some(Motion::VisualLineEnd),
+        Motion::VisualLineEnd => Some(Motion::DocumentStart),
+        Motion::DocumentStart => Some(Motion::DocumentEnd),
+        Motion::DocumentEnd => None,
+    }
+}
+
 /// Includes every logical and visual destination.
 fn motion() -> impl Strategy<Value = Motion> {
-    prop::sample::select(vec![
-        Motion::GraphemeBackward,
-        Motion::GraphemeForward,
-        Motion::WordBackward,
-        Motion::WordForward,
-        Motion::LineStart,
-        Motion::LineEnd,
-        Motion::VisualLineUp,
-        Motion::VisualLineDown,
-        Motion::VisualLineStart,
-        Motion::VisualLineEnd,
-        Motion::DocumentStart,
-        Motion::DocumentEnd,
-    ])
+    let motions: Vec<_> =
+        std::iter::successors(Some(Motion::GraphemeBackward), |&m| after(m)).collect();
+    prop::sample::select(motions)
+}
+
+/// Lists one template for each kind of action before generating its arguments.
+fn next_template(action: &EditAction) -> Option<EditAction> {
+    match action {
+        EditAction::Insert(_) => Some(EditAction::Move {
+            to: Motion::GraphemeBackward,
+            extend: false,
+        }),
+        EditAction::Move { .. } => Some(EditAction::Delete(Motion::GraphemeBackward)),
+        EditAction::Delete(_) => Some(EditAction::SelectAll),
+        EditAction::SelectAll => Some(EditAction::Undo),
+        EditAction::Undo => Some(EditAction::Redo),
+        EditAction::Redo => None,
+    }
+}
+
+/// Gives inserts an extra chance to join neighboring clusters with a single joiner.
+fn strategies(template: EditAction) -> Vec<(u32, BoxedStrategy<EditAction>)> {
+    match template {
+        EditAction::Insert(_) => vec![
+            (4, fragment().prop_map(EditAction::Insert).boxed()),
+            (1, Just(EditAction::Insert("\u{200d}".into())).boxed()),
+        ],
+        EditAction::Move { .. } => vec![(
+            4,
+            (motion(), any::<bool>())
+                .prop_map(|(to, extend)| EditAction::Move { to, extend })
+                .boxed(),
+        )],
+        EditAction::Delete(_) => vec![(2, motion().prop_map(EditAction::Delete).boxed())],
+        EditAction::SelectAll | EditAction::Undo | EditAction::Redo => {
+            vec![(1, Just(template).boxed())]
+        }
+    }
 }
 
 /// Favors edits and moves while mixing in history and selection changes.
 fn action() -> impl Strategy<Value = EditAction> {
-    prop_oneof![
-        4 => fragment().prop_map(EditAction::Insert),
-        1 => Just(EditAction::Insert("\u{200d}".into())),
-        4 => (motion(), any::<bool>()).prop_map(|(to, extend)| EditAction::Move { to, extend }),
-        2 => motion().prop_map(EditAction::Delete),
-        1 => Just(EditAction::SelectAll),
-        1 => Just(EditAction::Undo),
-        1 => Just(EditAction::Redo),
-    ]
+    let first = EditAction::Insert(String::new());
+    let templates = std::iter::successors(Some(first), next_template);
+    prop::strategy::Union::new_weighted(templates.flat_map(strategies).collect())
 }
 
 /// Finds a word in the segmentation of the entire document, including across newlines.
@@ -107,18 +145,18 @@ fn boundaries(text: &str) -> impl Iterator<Item = usize> {
 #[test]
 fn word_forward_skips_an_emoji_after_a_joiner() {
     let text = "aa\u{200d}\u{1f468}\u{1f468}東\u{1f468}a";
-    let lines = FixedWidth { columns: 5 }.layout(text);
     let mut editor = TextEditor::new(text);
-    let mut go = |to| {
-        editor.apply(EditAction::Move { to, extend: false }, &lines);
-        editor.selection().active().offset
-    };
-    assert_eq!(go(Motion::GraphemeForward), 1);
-    assert_eq!(go(Motion::GraphemeForward), 5);
-    assert_eq!(go(Motion::WordForward), 16);
+    assert_eq!(go(&mut editor, Motion::GraphemeForward), 1);
+    assert_eq!(go(&mut editor, Motion::GraphemeForward), 5);
+    assert_eq!(go(&mut editor, Motion::WordForward), 16);
 }
 
 proptest! {
+    #![proptest_config(ProptestConfig {
+        failure_persistence: Some(Box::new(WithSource("proptest-regressions"))),
+        ..ProptestConfig::default()
+    })]
+
     // A random sequence preserves both ends, follows whole-text word boundaries and undoes cleanly.
     #[test]
     fn random_edits_keep_grapheme_boundaries(
