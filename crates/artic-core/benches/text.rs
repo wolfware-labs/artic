@@ -1,7 +1,8 @@
 use artic_core::reactive::{assert_no_reactive_leaks, live_counts};
 use artic_core::testing::FixedWidth;
-use artic_core::text::{EditAction, Motion, TextEditor, VisualLines};
+use artic_core::text::{Affinity, EditAction, Motion, TextEditor, VisualLines};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
+use pretty_assertions::assert_eq;
 use std::hint::black_box;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -104,15 +105,16 @@ fn moves(c: &mut Criterion, text: &str, lines: &dyn VisualLines) {
         |e| e.apply(go(Motion::GraphemeBackward), lines),
         |e| check_caret(e, 0),
     );
+    let middle = || {
+        let mut editor = setup();
+        repeat(&mut editor, lines, go(Motion::VisualLineDown), 105);
+        check_caret(&editor, LENGTH / 2);
+        editor
+    };
     measure(
         c,
         "text/move/ends",
-        || {
-            let mut editor = setup();
-            repeat(&mut editor, lines, go(Motion::VisualLineDown), 105);
-            check_caret(&editor, LENGTH / 2);
-            editor
-        },
+        middle,
         |e| {
             e.apply(EditAction::SelectAll, lines);
             for to in [
@@ -125,6 +127,18 @@ fn moves(c: &mut Criterion, text: &str, lines: &dyn VisualLines) {
             }
         },
         |e| check_caret(e, LENGTH),
+    );
+    measure_pair(
+        c,
+        "text/move/visual_line_ends",
+        middle,
+        |e| e.apply(go(Motion::VisualLineEnd), lines),
+        |e| {
+            check_caret(e, 7269);
+            assert_eq!(e.selection().active().affinity, Affinity::Upstream);
+        },
+        |e| e.apply(go(Motion::VisualLineStart), lines),
+        |e| check_caret(e, LENGTH / 2),
     );
 }
 
