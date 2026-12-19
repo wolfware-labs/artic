@@ -559,7 +559,10 @@ impl<R: Renderer> Runner<R> {
 impl<R: Renderer> AppHandler for Runner<R> {
     fn started(&mut self, cx: &mut dyn HostContext, waker: Waker) {
         match self.claim_wake().map(|claim| claim.connect(waker)) {
-            Ok(()) => self.settle(cx),
+            Ok(()) => {
+                Dispatcher::set_clock(cx.clock());
+                self.settle(cx);
+            }
             Err(taken) => {
                 self.fail(cx, Error::WakeTaken(taken));
             }
@@ -568,6 +571,16 @@ impl<R: Renderer> AppHandler for Runner<R> {
 
     fn woken(&mut self, cx: &mut dyn HostContext) {
         self.settle(cx);
+    }
+
+    fn idle(&mut self, cx: &mut dyn HostContext) -> Option<Duration> {
+        let _ = Dispatcher::run_idle();
+        self.settle(cx);
+        if Dispatcher::has_background_work() {
+            Some(Duration::ZERO)
+        } else {
+            Dispatcher::next_deadline()
+        }
     }
 
     fn surface_changed(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, info: SurfaceInfo) {

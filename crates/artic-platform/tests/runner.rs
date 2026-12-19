@@ -2,10 +2,10 @@
 
 mod common;
 
-use artic_core::dispatcher::Dispatcher;
+use artic_core::dispatcher::{Dispatcher, Priority};
 use artic_core::property::Property;
 use artic_core::reactive::{Signal, effect};
-use artic_core::testing::wake_turn;
+use artic_core::testing::{ManualClock, wake_turn};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_element::{Desktop, SizeToContent};
 use artic_layout::geometry::Size;
@@ -2148,4 +2148,140 @@ fn other_events_ask_for_no_frame() {
     }
 
     assert!(fixture.cx.frames.is_empty());
+}
+
+const DELAY: Duration = Duration::from_millis(50);
+
+/// Starts the standard window on a clock the test can advance.
+fn timed_window() -> (Runner<Counter>, Context, ManualClock) {
+    let clock = ManualClock::default();
+    let mut cx = Context {
+        clock: Some(clock.clock()),
+        ..Context::default()
+    };
+    let mut runner = one_window(Counter::default());
+    runner.started(&mut cx, Waker::new(|| {}));
+    (runner, cx, clock)
+}
+
+/// Reports completion of a timer started inside a future.
+fn after_delay() -> Rc<Cell<bool>> {
+    let done = Rc::new(Cell::new(false));
+    let completed = Rc::clone(&done);
+    Dispatcher::spawn(async move {
+        Dispatcher::timer(DELAY).await;
+        completed.set(true);
+    })
+    .detach();
+    done
+}
+
+// A timer started after startup runs on this host's clock.
+#[test]
+fn started_sets_the_dispatcher_clock() {
+    let _turn = wake_turn();
+    let (mut runner, mut cx, clock) = timed_window();
+    let done = after_delay();
+    runner.woken(&mut cx);
+    assert!(!done.get());
+    clock.advance(DELAY);
+    runner.woken(&mut cx);
+    assert!(done.get());
+}
+
+// The first drain can poll a future that was spawned while the application was built.
+#[test]
+fn a_future_spawned_before_the_start_awaits_a_timer() {
+    let _turn = wake_turn();
+    let done = after_delay();
+    let (mut runner, mut cx, clock) = timed_window();
+    assert!(!done.get());
+    clock.advance(DELAY);
+    runner.woken(&mut cx);
+    assert!(done.get());
+}
+
+// The handler passed to the host by run forwards the absolute deadline from idle.
+#[test]
+fn idle_returns_the_next_timer_deadline() {
+    let _turn = wake_turn();
+    let kept = Rc::new(RefCell::new(None));
+    let host = ReturnsAtOnce {
+        app: Rc::clone(&kept),
+    };
+    run(host, one_window(Counter::default())).unwrap();
+    let mut app = kept.borrow_mut().take().unwrap();
+    let clock = ManualClock::default();
+    let mut cx = Context {
+        clock: Some(clock.clock()),
+        ..Context::default()
+    };
+    app.started(&mut cx, Waker::new(|| {}));
+    clock.advance(DELAY);
+    let _task = Dispatcher::spawn(Dispatcher::timer(DELAY));
+
+    assert_eq!(app.idle(&mut cx), Some(DELAY * 2));
+}
+
+// The host can sleep indefinitely with empty queues and no timer.
+#[test]
+fn idle_returns_none_with_no_timer() {
+    let _turn = wake_turn();
+    let (mut runner, mut cx, _) = timed_window();
+    assert_eq!(runner.idle(&mut cx), None);
+}
+
+// A requested frame draws before any background work runs.
+#[test]
+fn idle_runs_background_work_after_the_frame() {
+    let _turn = wake_turn();
+    let done = Rc::new(Cell::new(false));
+    let completed = Rc::clone(&done);
+    Dispatcher::post_local_with(Priority::Background, move || completed.set(true));
+    let mut fixture = Fixture::new(|_| {});
+    assert_eq!(fixture.renderer.rendered.get(), 1);
+    assert!(!done.get());
+
+    assert_eq!(fixture.runner.idle(&mut fixture.cx), None);
+    assert!(done.get());
+}
+
+// Background work takes precedence over a future deadline until its last job runs.
+#[test]
+fn idle_returns_zero_while_background_work_is_left() {
+    let _turn = wake_turn();
+    let (mut runner, mut cx, _) = timed_window();
+    let _task = Dispatcher::spawn(Dispatcher::timer(DELAY));
+    Dispatcher::post_local_with(Priority::Background, || {});
+    Dispatcher::post_local_with(Priority::Background, || {});
+
+    assert_eq!(runner.idle(&mut cx), Some(Duration::ZERO));
+    assert_eq!(runner.idle(&mut cx), Some(DELAY));
+}
+
+// A background job can leave work for a normal job in the following settle.
+#[test]
+fn idle_checks_for_background_work_after_settle() {
+    let _turn = wake_turn();
+    let (mut runner, mut cx, _) = timed_window();
+    Dispatcher::post_local_with(Priority::Background, || {
+        Dispatcher::post_local(|| Dispatcher::post_local_with(Priority::Background, || {}));
+    });
+
+    assert_eq!(runner.idle(&mut cx), Some(Duration::ZERO));
+    assert_eq!(runner.idle(&mut cx), None);
+}
+
+// The idle settle consumes pending writes and requests a frame.
+#[test]
+fn a_background_write_requests_a_frame() {
+    let _turn = wake_turn();
+    let mut fixture = Fixture::new(|_| {});
+    let color = fixture.top.color;
+    Dispatcher::post_local_with(Priority::Background, move || {
+        common::set_color(color, 0x00ff00)
+    });
+
+    assert_eq!(fixture.runner.idle(&mut fixture.cx), None);
+    assert_eq!(fixture.cx.frames, [FIRST]);
 }

@@ -244,6 +244,7 @@ impl Renderer for Counter {
 /// reader reads the surfaces in `reading`, and the accessibility updates it is handed are kept.
 #[derive(Debug, Default)]
 pub struct Context {
+    pub clock: Option<Clock>,
     pub frames: Vec<SurfaceId>,
     pub exited: bool,
     pub opened: Vec<WindowDesc>,
@@ -272,7 +273,9 @@ impl HostContext for Context {
     }
 
     fn clock(&self) -> Clock {
-        artic_core::testing::frozen()
+        self.clock
+            .clone()
+            .unwrap_or_else(artic_core::testing::frozen)
     }
 
     fn windows(&mut self) -> Option<&mut dyn Windows> {

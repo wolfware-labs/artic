@@ -40,8 +40,18 @@ pub trait AppHandler {
     /// The loop started. `waker` wakes it from other threads.
     fn started(&mut self, cx: &mut dyn HostContext, waker: Waker);
 
-    /// A [`Waker`] fired: run the work posted from other threads.
+    /// A [`Waker`] fired or the requested wake time arrived. Drain pending work.
     fn woken(&mut self, cx: &mut dyn HostContext);
+
+    /// Called after drawing requested frames, just before the host would sleep. Call only
+    /// after [`started`](Self::started) and before the loop begins exiting.
+    ///
+    /// Returns the next wake time on [`HostContext::clock`], or `None` to wait for an event.
+    /// An elapsed deadline requests another turn immediately. When the deadline arrives the
+    /// host calls [`woken`](Self::woken).
+    fn idle(&mut self, _cx: &mut dyn HostContext) -> Option<Duration> {
+        None
+    }
 
     /// A surface appeared, or one of its facts changed.
     fn surface_changed(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, info: SurfaceInfo);

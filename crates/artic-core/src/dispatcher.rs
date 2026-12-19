@@ -330,8 +330,15 @@ impl Dispatcher {
                 task();
                 flush_effects();
             }
-            !queue.background.borrow().is_empty()
+            Self::has_background_work()
         })
+    }
+
+    /// Returns whether this thread has background jobs waiting for [`run_idle`](Self::run_idle).
+    /// Check again before sleeping if more work ran after the last idle call.
+    #[must_use]
+    pub fn has_background_work() -> bool {
+        QUEUE.with(|queue| !queue.background.borrow().is_empty())
     }
 
     /// Returns whether the local input, render and normal queues are empty.
