@@ -564,20 +564,28 @@ impl Run {
         self.out.set("pss_growth_percent", Some(growth(pss, end)?));
         self.samples.record(&mut self.out)?;
         let out = std::mem::take(&mut self.out);
-        thread::spawn(
-            move || match idle(out, idle_time, &mut io::stdout().lock()) {
-                Ok(()) => process::exit(0),
-                Err(error) => fail(error),
-            },
-        );
+        thread::spawn(move || process::exit(idle_status(out, idle_time, &mut io::stdout().lock())));
         Ok(false)
     }
 }
 
+/// Returns the child's exit status after writing the idle report.
+fn idle_status(out: Figures, duration: Duration, report: &mut impl Write) -> i32 {
+    match idle(out, duration, report) {
+        Ok(()) => 0,
+        Err(error) => failure(error),
+    }
+}
+
+/// Prints the measurement error and returns a failing exit status.
+fn failure(error: impl std::fmt::Display) -> i32 {
+    eprintln!("stress: {error}");
+    1
+}
+
 /// Ends a child whose frame or process measurements failed.
 fn fail(error: impl std::fmt::Display) -> ! {
-    eprintln!("stress: {error}");
-    process::exit(1)
+    process::exit(failure(error))
 }
 
 /// Returns true if the harness that launched the window is gone.
@@ -729,24 +737,43 @@ mod tests {
         }
     }
 
+    /// Simulates a report pipe whose reader has gone away.
+    #[cfg(target_os = "linux")]
+    struct Closed;
+
+    #[cfg(target_os = "linux")]
+    impl io::Write for Closed {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
     // A broken idle report must reach the thread that ends the child.
     #[cfg(target_os = "linux")]
     #[test]
     fn idle_reports_a_closed_pipe() {
-        struct Closed;
-
-        impl io::Write for Closed {
-            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
-                Err(io::ErrorKind::BrokenPipe.into())
-            }
-
-            fn flush(&mut self) -> io::Result<()> {
-                Ok(())
-            }
-        }
-
         let error = idle(Figures::default(), Duration::ZERO, &mut Closed).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+    }
+
+    // The idle thread exits successfully only when it writes the figures.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn idle_status_fails_on_a_closed_pipe() {
+        assert_eq!(
+            idle_status(Figures::default(), Duration::ZERO, &mut Closed),
+            1
+        );
+        let mut report = Vec::new();
+        assert_eq!(
+            idle_status(Figures::default(), Duration::ZERO, &mut report),
+            0
+        );
+        assert!(report.starts_with(FIGURES_LINE.as_bytes()));
     }
 
     // A run includes every phase and one minute for startup and shutdown.
