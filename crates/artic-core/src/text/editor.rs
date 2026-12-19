@@ -1,3 +1,4 @@
+use super::history::History;
 use super::{Caret, EditAction, Motion, VisualLines, segment};
 use crate::reactive::Signal;
 use std::ops::Range;
@@ -40,6 +41,7 @@ pub struct TextEditor {
     text: Signal<String>,
     selection: Selection,
     goal_x: Option<f32>,
+    history: History,
 }
 
 impl TextEditor {
@@ -49,6 +51,7 @@ impl TextEditor {
             text: Signal::new_unowned(text.into()),
             selection: Selection::collapsed(0),
             goal_x: None,
+            history: History::default(),
         }
     }
 
@@ -71,6 +74,9 @@ impl TextEditor {
     /// Supply a layout of the current text for visual motions.
     pub fn apply(&mut self, action: EditAction, lines: &dyn VisualLines) {
         let range = self.selection.range();
+        if !matches!(action, EditAction::Insert(_)) {
+            self.history.close_group();
+        }
         let mut goal = self.goal_x.take();
         let active = self.selection.active;
         let destination = |to, goal: &mut Option<f32>| {
@@ -107,6 +113,18 @@ impl TextEditor {
                 }
                 self.replace(selection.range(), String::new());
             }
+            EditAction::Undo | EditAction::Redo => {
+                let replay = if action == EditAction::Undo {
+                    self.history.undo()
+                } else {
+                    self.history.redo()
+                };
+                if let Some(replay) = replay {
+                    self.text
+                        .update(|text| text.replace_range(replay.range, replay.text));
+                    self.selection = replay.selection;
+                }
+            }
             EditAction::SelectAll => {
                 self.selection = Selection {
                     anchor: 0,
@@ -122,18 +140,24 @@ impl TextEditor {
             .text
             .with_untracked(|text| text[range.clone()] == inserted)
         {
+            self.history.close_group();
             self.selection = Selection::collapsed(range.end);
             return;
         }
         self.text.update(|text| {
-            let end = range.start + inserted.len();
+            let at = range.start;
+            let removed = text[range.clone()].to_owned();
+            let end = at + inserted.len();
             text.replace_range(range, &inserted);
             let offset = if inserted.is_empty() {
                 segment::snap_back(text, end)
             } else {
                 segment::snap_forward(text, end)
             };
-            self.selection = Selection::collapsed(offset);
+            let after = Selection::collapsed(offset);
+            self.history
+                .record(at, removed, inserted, self.selection, after);
+            self.selection = after;
         });
     }
 }

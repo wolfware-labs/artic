@@ -15,6 +15,10 @@ pub enum EditAction {
     Delete(Motion),
     /// Selects the entire document from start to end.
     SelectAll,
+    /// Reverses the last edit or group of typing.
+    Undo,
+    /// Restores the most recently undone edit or group.
+    Redo,
 }
 
 /// A destination relative to the active end of a selection.

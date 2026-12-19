@@ -2,6 +2,7 @@
 
 mod action;
 mod editor;
+mod history;
 mod lines;
 mod segment;
 #[cfg(test)]

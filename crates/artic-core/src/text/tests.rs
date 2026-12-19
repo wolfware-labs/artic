@@ -460,3 +460,130 @@ fn hook_line_missing_the_caret_is_ignored() {
     );
     assert_eq!(editor.text(), WRAPPED);
 }
+
+/// Types one ASCII character per edit.
+fn type_ascii(editor: &mut TextEditor, text: &str) {
+    assert!(text.is_ascii());
+    for ch in text.chars() {
+        apply(editor, EditAction::Insert(ch.into()));
+    }
+}
+
+// Undo and redo restore the selection as well as the exact bytes.
+#[test]
+fn undo_redo_roundtrip() {
+    let mut editor = TextEditor::new("e\u{301} abc");
+    let start = editor.selection();
+    apply(&mut editor, EditAction::Insert("xy".into()));
+    apply(&mut editor, EditAction::Delete(Motion::WordForward));
+    apply(&mut editor, EditAction::SelectAll);
+    apply(&mut editor, EditAction::Insert("é".into()));
+    let end = editor.selection();
+    for text in ["xy abc", "xye\u{301} abc", "e\u{301} abc"] {
+        apply(&mut editor, EditAction::Undo);
+        assert_eq!(editor.text(), text);
+    }
+    assert_eq!(editor.selection(), start);
+    for text in ["xye\u{301} abc", "xy abc", "é"] {
+        apply(&mut editor, EditAction::Redo);
+        assert_eq!(editor.text(), text);
+    }
+    assert_eq!(editor.selection(), end);
+}
+
+// One undo removes a whole run of typing.
+#[test]
+fn typing_grouped_into_one_undo_step() {
+    let mut editor = TextEditor::new("");
+    type_ascii(&mut editor, "hello");
+    apply(&mut editor, EditAction::Undo);
+    assert_eq!(editor.text(), "");
+    apply(&mut editor, EditAction::Redo);
+    assert_eq!(editor.text(), "hello");
+    assert_eq!(editor.selection().anchor(), 5);
+}
+
+// The spaces stay with the preceding word.
+#[test]
+fn a_new_word_starts_a_new_step() {
+    let mut editor = TextEditor::new("");
+    type_ascii(&mut editor, "hello world");
+    apply(&mut editor, EditAction::Undo);
+    assert_eq!(editor.text(), "hello ");
+    apply(&mut editor, EditAction::Undo);
+    assert_eq!(editor.text(), "");
+}
+
+// A paste cannot join either neighbor.
+#[test]
+fn a_multi_grapheme_insert_is_its_own_step() {
+    let mut editor = TextEditor::new("");
+    type_ascii(&mut editor, "ab");
+    apply(&mut editor, EditAction::Insert("cd".into()));
+    type_ascii(&mut editor, "e");
+    apply(&mut editor, EditAction::Undo);
+    assert_eq!(editor.text(), "abcd");
+    apply(&mut editor, EditAction::Undo);
+    assert_eq!(editor.text(), "ab");
+}
+
+// Returning to the same position does not reopen the original group.
+#[test]
+fn a_move_closes_the_typing_group() {
+    let mut editor = TextEditor::new("");
+    type_ascii(&mut editor, "ab");
+    go(&mut editor, Motion::DocumentStart);
+    go(&mut editor, Motion::DocumentEnd);
+    type_ascii(&mut editor, "c");
+    apply(&mut editor, EditAction::Undo);
+    assert_eq!(editor.text(), "ab");
+}
+
+// Redo cannot restore an abandoned edit over a new one.
+#[test]
+fn a_new_edit_clears_redo() {
+    let mut editor = TextEditor::new("");
+    type_ascii(&mut editor, "a");
+    apply(&mut editor, EditAction::Undo);
+    type_ascii(&mut editor, "b");
+    apply(&mut editor, EditAction::Redo);
+    assert_eq!(editor.text(), "b");
+}
+
+// A snapped caret may be beyond the bytes the group would undo.
+#[test]
+fn typing_after_a_new_flag_leaves_the_existing_indicator_intact() {
+    let mut editor = TextEditor::new("🇵");
+    apply(&mut editor, EditAction::Insert("🇯".into()));
+    type_ascii(&mut editor, "x");
+    apply(&mut editor, EditAction::Undo);
+    assert_eq!(editor.text(), "🇯🇵");
+    apply(&mut editor, EditAction::Undo);
+    assert_eq!(editor.text(), "🇵");
+}
+
+// Undo restores the selected range and the active side of a soft wrap.
+#[test]
+fn undo_restores_the_selection_and_its_affinity() {
+    let mut editor = TextEditor::new(WRAPPED);
+    extend(&mut editor, Motion::VisualLineEnd);
+    let before = editor.selection();
+    type_ascii(&mut editor, "xy");
+    apply(&mut editor, EditAction::Undo);
+    assert_eq!(editor.text(), "xefghij\nxy");
+    apply(&mut editor, EditAction::Undo);
+    assert_eq!(editor.selection(), before);
+    assert_eq!(editor.text(), WRAPPED);
+}
+
+// One grapheme can contain several scalars and still join a typing group.
+#[test]
+fn a_combining_sequence_joins_typing() {
+    let mut editor = TextEditor::new("");
+    type_ascii(&mut editor, "a");
+    apply(&mut editor, EditAction::Insert("e\u{301}".into()));
+    apply(&mut editor, EditAction::Undo);
+    assert_eq!(editor.text(), "");
+    apply(&mut editor, EditAction::Undo);
+    assert_eq!(editor.text(), "");
+}

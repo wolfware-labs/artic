@@ -77,3 +77,8 @@ pub(super) fn line_end(text: &str, at: usize) -> usize {
         .find('\n')
         .map_or(text.len(), |i| snap_back(text, at + i))
 }
+
+/// Whether an insertion can take part in a typing group.
+pub(super) fn one_grapheme(text: &str) -> bool {
+    !text.is_empty() && next_grapheme(text, 0) == text.len()
+}
