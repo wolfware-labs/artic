@@ -241,7 +241,7 @@ impl Input {
 }
 
 /// Borrows the key and its text from the public fields of a keyboard event.
-fn key_parts<'a>(
+pub fn key_parts<'a>(
     logical: &'a WinitKey,
     physical: PhysicalKey,
     state: ElementState,

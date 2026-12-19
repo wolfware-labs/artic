@@ -6,7 +6,7 @@ use artic_platform::{
     PointerPhase, PointerWheel, TextInput, WheelDelta,
 };
 use artic_render::SurfaceId;
-use artic_winit::testing::{Input, KeyParts, OneWindow};
+use artic_winit::testing::{Input, OneWindow, key_parts};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 use winit::dpi::PhysicalPosition;
@@ -122,6 +122,29 @@ fn scroll(c: &mut Criterion) {
     group.finish();
 }
 
+/// Prepares the native strings once, then assembles and translates the key on each press.
+fn key_press(
+    input: &Input,
+    logical: WinitKey,
+    code: KeyCode,
+    text: Option<&str>,
+    modified: Option<&str>,
+) -> impl Fn() -> [Option<HostEvent>; 2] {
+    let text = text.map(Into::into);
+    move || {
+        let key = key_parts(
+            &logical,
+            PhysicalKey::Code(code),
+            ElementState::Pressed,
+            false,
+            black_box(&text),
+            modified,
+            false,
+        );
+        input.key(SURFACE, black_box(key))
+    }
+}
+
 /// Modifier changes and key presses, only one producing text.
 fn keyboard(c: &mut Criterion) {
     let mut group = c.benchmark_group("input");
@@ -155,16 +178,7 @@ fn keyboard(c: &mut Criterion) {
             None,
         ),
     ] {
-        let key = KeyParts {
-            logical: &logical,
-            physical: PhysicalKey::Code(code),
-            state: ElementState::Pressed,
-            repeat: false,
-            text,
-            modified: text,
-            synthetic: false,
-        };
-        let press = || input.key(SURFACE, black_box(key));
+        let press = key_press(&input, logical, code, text, text);
         assert_eq!(
             press(),
             [
@@ -184,21 +198,18 @@ fn keyboard(c: &mut Criterion) {
                 typed
             ]
         );
-        group.bench_function(name, |b| b.iter(press));
+        group.bench_function(name, |b| b.iter(&press));
     }
 
     let control = WindowEvent::ModifiersChanged(ModifiersState::CONTROL.into());
     input.translate(SURFACE, &control);
-    let key = KeyParts {
-        logical: &WinitKey::Character("a".into()),
-        physical: PhysicalKey::Code(KeyCode::KeyA),
-        state: ElementState::Pressed,
-        repeat: false,
-        text: Some("a"),
-        modified: Some("\u{1}"),
-        synthetic: false,
-    };
-    let press = || input.key(SURFACE, black_box(key));
+    let press = key_press(
+        &input,
+        WinitKey::Character("a".into()),
+        KeyCode::KeyA,
+        Some("a"),
+        Some("\u{1}"),
+    );
     assert_eq!(
         press(),
         [
@@ -218,7 +229,7 @@ fn keyboard(c: &mut Criterion) {
             None,
         ]
     );
-    group.bench_function("key_control", |b| b.iter(press));
+    group.bench_function("key_control", |b| b.iter(&press));
     group.finish();
 }
 

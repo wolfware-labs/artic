@@ -2,7 +2,7 @@
 
 use crate::accessibility::{Access, Activation, Updates};
 use crate::driver::{Driver, Loop, Monitor, Window};
-pub use crate::input::{Input, KeyParts};
+pub use crate::input::{Input, KeyParts, key_parts};
 use crate::window::Step;
 use accesskit::TreeUpdate;
 #[cfg(test)]
