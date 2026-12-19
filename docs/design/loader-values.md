@@ -60,6 +60,8 @@ pub struct PropertyInfo {
     pub name: &'static str,
     pub field: &'static str,
     pub value_type: &'static str,
+    /// Whether the property takes null: its type is an `Option`.
+    pub nullable: bool,
     pub affects: Affects,
     pub inherits: bool,
     // new; `Some` with the registry's `access` feature
@@ -86,6 +88,8 @@ pub struct PropertyAccess {
 
 pub struct AttachedPropertyInfo {
     // existing fields …
+    // new, whether the attached property takes null
+    pub nullable: bool,
     // new; `Some` with the registry's `access` feature; writes the node's attached value of the
     // owner's key
     pub access: Option<&'static PropertyAccess>,
