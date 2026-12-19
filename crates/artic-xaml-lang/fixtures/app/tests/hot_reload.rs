@@ -1184,7 +1184,7 @@ fn through_both_trees(tree: &mut UiTree, panel: NodeId, inner: NodeId) {
 /// Creates two login views with `create`, which returns the outer and the inner, puts the inner one
 /// in the outer one's panel with `nest`, as code may, and reloads their file: checks that the
 /// reload returns and swaps the outer view alone, whose swap frees the inner one with its old
-/// content, and logs the inner one as skipped with the escaped path at debug level.
+/// content, and logs the inner one as skipped exactly once at debug level with the escaped path.
 fn assert_a_view_inside_another_is_skipped(
     create: fn(&mut UiTree) -> [Handle<LoginView>; 2],
     nest: fn(&mut UiTree, NodeId, NodeId),
@@ -1209,7 +1209,13 @@ fn assert_a_view_inside_another_is_skipped(
         escape_for_display(&reported_path(&views, "signin.xaml").to_string_lossy())
     );
     let lines = logged();
-    assert!(lines.contains(&(Level::Debug, skipped)), "{lines:?}");
+    assert!(
+        lines
+            .iter()
+            .filter(|(_, text)| text.starts_with("skipped a view of"))
+            .eq([&(Level::Debug, skipped)]),
+        "{lines:?}"
+    );
     assert!(lines.iter().all(|(_, line)| !line.contains('\u{2028}')));
 }
 

@@ -406,15 +406,14 @@ impl Service {
                     .into_iter()
                     .map(|view| view.root)
                     .collect();
-                for view in &views {
-                    if !roots.contains(view) {
-                        log::debug!(
-                            "skipped a view of `{}` that the swap of {} frees with \
-                             another view's content",
-                            info.rust_path,
-                            shown(file)
-                        );
-                    }
+                let skipped = views.len() - roots.len();
+                for _ in 0..skipped {
+                    log::debug!(
+                        "skipped a view of `{}` that the swap of {} frees with \
+                         another view's content",
+                        info.rust_path,
+                        shown(file)
+                    );
                 }
                 return Ok(roots);
             }
