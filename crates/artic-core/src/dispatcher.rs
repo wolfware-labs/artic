@@ -35,6 +35,10 @@
 //! the [`WakeHook`] it returned drops. The process has one hook at a time: `set_wake` refuses with
 //! [`WakeTaken`] until the live hook drops.
 
+mod task;
+
+pub use task::Task;
+
 use crate::defer::defer;
 use crate::reactive::flush_effects;
 use std::cell::{Cell, RefCell};
@@ -386,10 +390,14 @@ mod tests {
     use crate::reactive::{Signal, effect};
     use pretty_assertions::assert_eq;
     use static_assertions::assert_not_impl_any;
+    use std::future::poll_fn;
     use std::panic::catch_unwind;
+    use std::pin::Pin;
     use std::rc::Rc;
+    use std::task::{Context, Poll, Waker};
 
     assert_not_impl_any!(Dispatcher: Send, Sync);
+    assert_not_impl_any!(Task<()>: Send, Sync);
 
     // Posting a task makes the queue busy.
     #[test]
@@ -561,5 +569,129 @@ mod tests {
         Dispatcher::run_pending();
         assert_eq!(*log.borrow(), ["after"]);
         assert_eq!(seen.get(), 1);
+    }
+
+    // Spawn only queues the first poll, even for an immediately ready future.
+    #[test]
+    fn spawned_future_runs_on_the_next_run_pending() {
+        let result = Rc::new(Cell::new(0));
+        let out = Rc::clone(&result);
+        let task = Dispatcher::spawn(async move { out.set(1) });
+        assert!(format!("{task:?}").starts_with("Task"));
+
+        assert_eq!(result.get(), 0);
+        Dispatcher::run_pending();
+        assert_eq!(result.get(), 1);
+    }
+
+    // A waiting task resumes when the task it spawned produces its output.
+    #[test]
+    fn task_awaited_inside_another_spawned_future() {
+        let result = Rc::new(Cell::new(0));
+        let out = Rc::clone(&result);
+        Dispatcher::spawn(async move {
+            let child = Dispatcher::spawn(async { 42 });
+            out.set(child.await);
+        })
+        .detach();
+
+        Dispatcher::run_pending();
+        assert_eq!(result.get(), 42);
+    }
+
+    // Cancellation releases captures outside the slot borrow, including another pending task.
+    #[test]
+    fn dropping_a_task_cancels_its_future() {
+        let token = Rc::new(());
+        let held = Rc::clone(&token);
+        let child = Dispatcher::spawn(async move {
+            std::future::pending::<()>().await;
+            drop(held);
+        });
+        let task = Dispatcher::spawn(child);
+        Dispatcher::run_pending();
+        assert_eq!(Rc::strong_count(&token), 2);
+
+        drop(task);
+        assert_eq!(Rc::strong_count(&token), 1);
+    }
+
+    // A queued poll of a cancelled task cannot reach a new task in its old slot.
+    #[test]
+    fn detached_task_keeps_running() {
+        let log = Log::default();
+        drop(Dispatcher::spawn(async { panic!("cancelled") }));
+        Dispatcher::post_local(append(&log, "before"));
+        let done = append(&log, "after");
+        Dispatcher::spawn(async move { done() }).detach();
+
+        Dispatcher::run_pending();
+        assert_eq!(*log.borrow(), ["before", "after"]);
+    }
+
+    // The panic reaches the caller, releases the future and leaves the handle pending.
+    #[test]
+    fn a_panicking_poll_drops_the_task() {
+        let token = Rc::new(());
+        let held = Rc::clone(&token);
+        let mut task = Dispatcher::spawn(async move {
+            let _held = held;
+            panic!("poll failed");
+        });
+
+        assert!(catch_unwind(Dispatcher::run_pending).is_err());
+        assert_eq!(Rc::strong_count(&token), 1);
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(Pin::new(&mut task).poll(&mut cx).is_pending());
+    }
+
+    // Repeated wakes while a poll runs schedule just one more poll.
+    #[test]
+    fn duplicate_wakes_poll_once() {
+        let polls = Rc::new(Cell::new(0));
+        let count = Rc::clone(&polls);
+        let _task = Dispatcher::spawn(poll_fn(move |cx| {
+            count.set(count.get() + 1);
+            if count.get() == 1 {
+                cx.waker().wake_by_ref();
+                cx.waker().wake_by_ref();
+            }
+            Poll::<()>::Pending
+        }));
+
+        Dispatcher::run_pending();
+        assert_eq!(polls.get(), 2);
+    }
+
+    // Cancellation inside a poll discards the pending future once the poll returns.
+    #[test]
+    fn a_task_can_cancel_itself() {
+        let handle = Rc::new(Cell::new(None));
+        let cancel = Rc::clone(&handle);
+        let child = Dispatcher::spawn(std::future::pending::<()>());
+        let task = Dispatcher::spawn(poll_fn(move |cx| {
+            let _held = &child;
+            drop(cancel.take().expect("only polled once"));
+            cx.waker().wake_by_ref();
+            Poll::<()>::Pending
+        }));
+        handle.set(Some(task));
+
+        Dispatcher::run_pending();
+        assert_eq!(Rc::strong_count(&handle), 1);
+    }
+
+    // The arena can drop a future that owns another task during thread cleanup.
+    #[test]
+    fn a_thread_exits_holding_a_pending_task_and_timer() {
+        thread::spawn(|| {
+            Dispatcher::spawn(async {
+                Dispatcher::spawn(std::future::pending::<()>()).await;
+            })
+            .detach();
+            Dispatcher::run_pending();
+        })
+        .join()
+        .unwrap();
     }
 }
