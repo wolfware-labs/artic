@@ -4,7 +4,7 @@
 //
 // artic-controls' `load` group times the neutral loader on views built by hand; this one adds
 // reading XAML at run time, the parse and the lookups, over the compiler's own fixtures: a card (a
-// border with four values around a text block) and a stack panel of three texts and a border. The
+// border with four values around a text block), a stack panel and a view with a local null. The
 // loader and its registry are built once, outside the timed loop, as an app keeps them, and each
 // run loads into a tree of its own. `xaml_load/new_loader` times building that loader: the
 // registry of every linked type and the XAML language over artic's namespaces.
@@ -14,9 +14,10 @@
 //   cargo bench -p artic --bench xaml_load -- --save-baseline main
 //   cargo bench -p artic --bench xaml_load -- --baseline main
 //
-// Each bench checks once, before it's timed, that the view loads with the values it says.
+// Each bench checks the loaded values or the expected error before timing the view.
 
 use artic::controls::{Border, StackPanel};
+use artic::core::property::Precedence;
 use artic::core::tree::{TreeKind, UiTree};
 use artic::layout::geometry::Thickness;
 use artic::view::SourceMap;
@@ -26,8 +27,14 @@ use std::hint::black_box;
 
 const BORDER: &str = include_str!("../../artic-xaml-lang/tests/fixtures/border.xaml");
 const STACK_PANEL: &str = include_str!("../../artic-xaml-lang/tests/fixtures/stack_panel.xaml");
+const LOADER_VALUES: &str = include_str!("../../artic-xaml-lang/tests/fixtures/loader_values.xaml");
 
-/// The card and the stack panel loaded into fresh trees.
+const PROVIDER_AS_ELEMENT: &str = r#"
+<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup">
+  <Border.ToolTip><x:Null/></Border.ToolTip>
+</Border>"#;
+
+/// The compiler fixtures and a misplaced provider loaded into fresh trees.
 fn xaml_load(c: &mut Criterion) {
     let loader = Loader::new(namespaces()).expect("no duplicate types");
     let mut sources = SourceMap::new();
@@ -54,8 +61,37 @@ fn xaml_load(c: &mut Criterion) {
     assert_eq!(tree.children(TreeKind::Logical, root).count(), 3);
     assert_eq!(tree.len(), 5);
 
+    let loader_values = sources.add("loader_values.xaml", LOADER_VALUES);
+    let mut tree = UiTree::new();
+    let root = loader
+        .load(&mut tree, &sources, loader_values)
+        .expect("the loader values view loads")
+        .root;
+    let child = tree
+        .children(TreeKind::Logical, root)
+        .next()
+        .expect("a child");
+    let tool_tip = &tree
+        .get_as::<Border>(child)
+        .expect("a border")
+        .interaction
+        .tool_tip;
+    assert_eq!(tool_tip.effective_source(), Precedence::Local);
+    assert_eq!(tool_tip.get(), None);
+
+    let provider = sources.add("provider_as_element.xaml", PROVIDER_AS_ELEMENT);
+    let errors = loader
+        .load(&mut UiTree::new(), &sources, provider)
+        .expect_err("a provider written as an element");
+    let messages: Vec<_> = errors.iter().map(|error| error.message.as_str()).collect();
+    assert_eq!(messages, ["`x:Null` is a value provider, not an element"]);
+
     let mut group = c.benchmark_group("xaml_load");
-    for (name, file) in [("border", border), ("stack_panel", stack_panel)] {
+    for (name, file) in [
+        ("border", border),
+        ("stack_panel", stack_panel),
+        ("loader_values", loader_values),
+    ] {
         group.bench_function(name, |b| {
             b.iter_batched(
                 UiTree::new,
@@ -68,6 +104,16 @@ fn xaml_load(c: &mut Criterion) {
             );
         });
     }
+    group.bench_function("provider_as_element", |b| {
+        b.iter_batched(
+            UiTree::new,
+            |mut tree| {
+                black_box(loader.load(&mut tree, &sources, black_box(provider)))
+                    .expect_err("a provider written as an element")
+            },
+            BatchSize::SmallInput,
+        );
+    });
     group.bench_function("new_loader", |b| {
         b.iter(|| black_box(Loader::new(black_box(namespaces()))).expect("no duplicate types"));
     });

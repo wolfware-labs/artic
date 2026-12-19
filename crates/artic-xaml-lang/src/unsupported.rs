@@ -1,5 +1,6 @@
 //! The XAML constructs a later issue adds, each reported with that issue.
 
+use crate::primitive::{self, Primitive};
 use artic_diagnostics::{Diagnostic, Span};
 use artic_xaml::infoset::{MarkupType, TypeRef};
 
@@ -11,22 +12,23 @@ pub(crate) fn markup_element(ty: &TypeRef) -> Diagnostic {
     {
         provider_as_element(ty)
     } else {
-        primitive(ty.span)
+        primitive::misplaced(ty)
     }
-}
-
-/// An `x:` primitive, written at `span`.
-fn primitive(span: Span) -> Diagnostic {
-    Diagnostic::error(span, "XAML primitives come with #62")
 }
 
 /// A value provider written as an element.
 pub(crate) fn provider_as_element(ty: &TypeRef) -> Diagnostic {
+    let arguments = match ty.markup_type() {
+        Some(MarkupType::Null) => "",
+        _ => " …",
+    };
     Diagnostic::error(
         ty.span,
         format!("`{ty}` is a value provider, not an element"),
     )
-    .with_help(format!("write it as an attribute value: `{{{ty} …}}`"))
+    .with_help(format!(
+        "write it as an attribute value: `{{{ty}{arguments}}}`"
+    ))
 }
 
 /// `x:Key`, which only a resource dictionary gives meaning to.
@@ -35,13 +37,21 @@ pub(crate) fn resource_key(span: Span) -> Diagnostic {
 }
 
 /// A markup extension as a value: the issue that adds it, or an unknown value provider. An `x:`
-/// primitive written as one comes with #62, as it does written as an element.
+/// primitive written as one names the element form it takes.
 pub(crate) fn markup_extension(ty: &TypeRef, span: Span) -> Diagnostic {
     let comes_with =
         |issue: &str| Diagnostic::error(span, format!("`{{{ty}}}` comes with {issue}"));
     match ty.markup_type() {
-        Some(markup) if markup.is_markup_extension() => comes_with("#62"),
-        Some(_) => primitive(span),
+        Some(kind) => match Primitive::of(kind) {
+            None => comes_with("#62"),
+            Some(primitive) => {
+                let example = primitive.example();
+                Diagnostic::error(
+                    span,
+                    format!("a primitive is written as an element, `<{ty}>{example}</{ty}>`"),
+                )
+            }
+        },
         None => match ty.name.as_str() {
             "StaticResource" => comes_with("#112"),
             "Binding" => comes_with("#94"),

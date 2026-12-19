@@ -24,6 +24,7 @@
 //! assert!(rust.contains("::artic::controls::Border::new()"));
 //! ```
 
+mod primitive;
 mod read;
 mod resolve;
 mod unsupported;

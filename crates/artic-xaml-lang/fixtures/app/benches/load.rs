@@ -25,23 +25,34 @@
 // with `--no-default-features` it passes straight to `build`. The `hot_reload` bench times `create`
 // with the service running.
 //
+// The values view exercises typed literals and local nulls through both the loader and the
+// compiled builder. Each path checks the root's local null before timing.
+//
 // The bench checks once, before it's timed, that the view loads with its code type at the root,
 // that the edited view reports both problems, that the view naming `TextBlock` reports it alone,
 // that each failed load leaves the tree empty, and that `create` builds the code type with as many
 // nodes as the load.
 
 use artic::UiType as _;
-use artic::controls::TextBlock;
+use artic::controls::{Border, TextBlock};
+use artic::core::property::Precedence;
 use artic::core::tree::UiTree;
 use artic::view::SourceMap;
 use artic::xaml::{Loader, namespaces};
-use artic_xaml_compiler_fixture_app::views::login::LoginView;
-use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
+use artic_xaml_compiler_fixture_app::views::{login::LoginView, values};
+use criterion::{BatchSize, Bencher, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 
 const LOGIN: &str = include_str!("../src/views/login.xaml");
+const VALUES: &str = include_str!("../src/views/values.xaml");
 
-/// The login view loaded into fresh trees.
+/// Checks that the view explicitly set its width, even though the default is also absent.
+fn check_values(border: &Border) {
+    assert_eq!(border.layout.width.effective_source(), Precedence::Local);
+    assert_eq!(border.layout.width.get(), None);
+}
+
+/// The login and values views loaded into fresh trees.
 fn load(c: &mut Criterion) {
     let loader = Loader::new(namespaces()).expect("no duplicate types");
     let mut sources = SourceMap::new();
@@ -55,18 +66,27 @@ fn load(c: &mut Criterion) {
     assert_eq!(loaded.names.iter().count(), 3);
     assert_eq!(tree.len(), 5);
 
+    let values = sources.add("values.xaml", VALUES);
+    let mut tree = UiTree::new();
+    let loaded = loader
+        .load(&mut tree, &sources, values)
+        .expect("the values view loads");
+    check_values(tree.get_as::<Border>(loaded.root).expect("a border"));
+
     let mut group = c.benchmark_group("load");
-    group.bench_function("code_type", |b| {
-        b.iter_batched(
-            UiTree::new,
-            |mut tree| {
-                black_box(loader.load(&mut tree, &sources, black_box(login)))
-                    .expect("the login view loads");
-                tree
-            },
-            BatchSize::SmallInput,
-        );
-    });
+    for (name, file) in [("code_type", login), ("values", values)] {
+        group.bench_function(name, |b| {
+            b.iter_batched(
+                UiTree::new,
+                |mut tree| {
+                    black_box(loader.load(&mut tree, &sources, black_box(file)))
+                        .expect("the view loads");
+                    tree
+                },
+                BatchSize::SmallInput,
+            );
+        });
+    }
     let refused = sources.add(
         "refused.xaml",
         LOGIN
@@ -124,24 +144,32 @@ fn load(c: &mut Criterion) {
     group.finish();
 }
 
-/// The login view built through its compiled `create` into fresh trees.
+/// Times a compiled builder with a fresh tree for each view.
+fn bench_build<T>(b: &mut Bencher<'_>, build: impl Fn(&mut UiTree) -> T) {
+    b.iter_batched(
+        UiTree::new,
+        |mut tree| {
+            black_box(build(&mut tree));
+            tree
+        },
+        BatchSize::SmallInput,
+    );
+}
+
+/// The login and values views built from compiled code.
 fn create(c: &mut Criterion) {
     let mut tree = UiTree::new();
     let login = LoginView::create(&mut tree);
     assert!(tree.get_as::<LoginView>(login.id()).is_some());
     assert_eq!(tree.len(), 5);
 
+    let mut tree = UiTree::new();
+    let view = values::build(&mut tree);
+    check_values(view.root.get(&tree));
+
     let mut group = c.benchmark_group("create");
-    group.bench_function("compiled", |b| {
-        b.iter_batched(
-            UiTree::new,
-            |mut tree| {
-                black_box(LoginView::create(&mut tree));
-                tree
-            },
-            BatchSize::SmallInput,
-        );
-    });
+    group.bench_function("compiled", |b| bench_build(b, LoginView::create));
+    group.bench_function("values", |b| bench_build(b, values::build));
     group.finish();
 }
 

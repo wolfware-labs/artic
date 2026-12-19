@@ -33,6 +33,7 @@ pub fn build(tree: &mut UiTree) -> View {
         .margin(::artic::layout::Thickness::new(8.0_f32, 4.0_f32, 8.0_f32, 4.0_f32))
         .child(__e0)
         .build(tree);
+    __e1.get(tree).interaction.tool_tip.set(::core::option::Option::None);
     // loader_values.xaml:9:5
     let __e2 = ::artic::controls::Run::new()
         .text(::std::string::String::from("Hello "))
@@ -55,7 +56,7 @@ pub fn build(tree: &mut UiTree) -> View {
     let __e7 = ::artic::controls::TextBlock::new()
         .inlines([__e2.id(), __e3.id(), __e4.id(), __e6.id()])
         .build(tree);
-    // loader_values.xaml:3:2
+    // loader_values.xaml:2:2
     let __e8 = ::artic::controls::StackPanel::new()
         .spacing(8.0_f32)
         .children([__e1.id(), __e7.id()])

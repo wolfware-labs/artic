@@ -3,9 +3,7 @@ use crate::members::emit::{
     Access, access_tokens, affects_tokens, checks, default_impl, inheritance_tokens, key_path,
     key_static, properties_static, property_checks, visits,
 };
-use crate::members::{
-    Content, GroupField, Members, PropertyField, generic_argument, is_optional, value_type,
-};
+use crate::members::{Content, GroupField, Members, PropertyField, generic_argument, value_type};
 use crate::ui_type::analysis::TypeAnalysis;
 use crate::ui_type::attributes::{Attached, Target, Whitespace};
 use crate::ui_type::builders::builders;
@@ -440,13 +438,15 @@ fn attached_info(attached: &Attached) -> TokenStream {
         Target::Any => quote!(__artic::AttachedTarget::Any),
         Target::Children => quote!(__artic::AttachedTarget::ChildrenOfOwner),
     };
-    let literal = match generic_argument(ty, "Option") {
+    let inner = generic_argument(ty, "Option");
+    let optional = inner.is_some();
+    let literal = match inner {
         Some(inner) => quote!(__artic::optional_literal!(#inner)),
         None => quote!(__artic::literal!(#ty)),
     };
     let access = access_tokens(&Access {
-        value: value_type(ty),
-        optional: is_optional(ty),
+        value: inner.unwrap_or(ty),
+        optional,
         name: quote!(#name),
         level: quote!(level),
         write: &|value| quote!(__artic::set_attached(tree, node, &#key, level, #value)),
@@ -456,6 +456,7 @@ fn attached_info(attached: &Attached) -> TokenStream {
         __artic::AttachedPropertyInfo {
             name: #name,
             value_type: ::core::stringify!(#ty),
+            nullable: #optional,
             target: #target,
             literal: #literal,
             access: __artic::access!(#access),

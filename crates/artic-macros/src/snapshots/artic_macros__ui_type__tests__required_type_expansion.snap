@@ -20,6 +20,7 @@ const _: () = {
             name: (&__KEY_WIDTH).name(),
             field: "width",
             value_type: ::core::stringify!(f32),
+            nullable: false,
             affects: (&__KEY_WIDTH).affects(),
             inherits: (&__KEY_WIDTH).inherits(),
             literal: __artic::literal!(f32),
