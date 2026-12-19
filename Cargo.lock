@@ -314,6 +314,7 @@ dependencies = [
  "artic",
  "artic-core",
  "artic-element",
+ "artic-launch",
  "artic-layout",
  "artic-platform",
  "artic-render",
@@ -354,6 +355,7 @@ name = "artic-launch-fixture-app"
 version = "0.1.0"
 dependencies = [
  "artic",
+ "artic-examples",
  "artic-launch",
  "trybuild",
 ]

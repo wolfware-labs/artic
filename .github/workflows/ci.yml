@@ -168,6 +168,12 @@ jobs:
         env:
           ARTIC_HELLO_SECONDS: "3"
           WAYLAND_DISPLAY: ""
+      - name: Launch on X11
+        run: cargo run --locked -p artic-launch-fixture-app --example launch
+        timeout-minutes: 5
+        env:
+          ARTIC_LAUNCH_SECONDS: "3"
+          WAYLAND_DISPLAY: ""
       - id: wayland
         uses: ./.github/actions/setup-wayland
       - name: Smoke on Wayland
@@ -194,6 +200,13 @@ jobs:
         timeout-minutes: 5
         env:
           ARTIC_HELLO_SECONDS: "3"
+          DISPLAY: ""
+          WAYLAND_DISPLAY: ${{ steps.wayland.outputs.socket }}
+      - name: Launch on Wayland
+        run: cargo run --locked -p artic-launch-fixture-app --example launch
+        timeout-minutes: 5
+        env:
+          ARTIC_LAUNCH_SECONDS: "3"
           DISPLAY: ""
           WAYLAND_DISPLAY: ${{ steps.wayland.outputs.socket }}
 
@@ -341,6 +354,11 @@ jobs:
         timeout-minutes: 5
         env:
           ARTIC_HELLO_SECONDS: "3"
+      - name: Launch
+        run: cargo run --locked -p artic-launch-fixture-app --example launch
+        timeout-minutes: 5
+        env:
+          ARTIC_LAUNCH_SECONDS: "3"
 
   test-macos:
     name: Test (macos-latest)
@@ -376,6 +394,11 @@ jobs:
         timeout-minutes: 5
         env:
           ARTIC_HELLO_SECONDS: "3"
+      - name: Launch
+        run: cargo run --locked -p artic-launch-fixture-app --example launch
+        timeout-minutes: 5
+        env:
+          ARTIC_LAUNCH_SECONDS: "3"
 
   lint:
     name: Lint

@@ -14,6 +14,7 @@ artic.workspace = true
 artic-launch.workspace = true
 
 [dev-dependencies]
+artic-examples = { path = "../../../artic-examples" }
 trybuild.workspace = true
 
 [lints]
