@@ -158,6 +158,17 @@ pub(super) fn median(samples: &mut [f64]) -> Option<f64> {
 mod tests {
     use super::*;
 
+    // Rebuilding each entry preserves the key, unit and budget rule.
+    #[test]
+    fn figure_fields() {
+        for row in FIGURES {
+            let figure = Figure::new(row.key, row.unit, row.rule);
+            assert_eq!(figure.key, row.key);
+            assert_eq!(figure.unit, row.unit);
+            assert_eq!(figure.rule, row.rule);
+        }
+    }
+
     // A broken or mismatched report must fail before the harness compares runs.
     #[test]
     fn invalid_figures_name_the_key() {

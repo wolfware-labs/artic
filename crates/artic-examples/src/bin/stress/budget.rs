@@ -334,6 +334,21 @@ mod tests {
         }
     }
 
+    // A budget needs a nonblank date in text form.
+    #[test]
+    fn invalid_set_date() {
+        for date in [
+            Value::from(""),
+            Value::from("  "),
+            Value::from(1),
+            Value::Null,
+        ] {
+            let mut file = sample();
+            file["set"] = date;
+            refused(&file, "invalid set date");
+        }
+    }
+
     // Reject a malformed machine or phase schedule before starting any children.
     #[test]
     fn validate_machine_and_schedule() {

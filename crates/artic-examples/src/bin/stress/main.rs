@@ -709,6 +709,21 @@ mod tests {
         assert!(error.to_string().contains("WGPU_POWER_PREF"));
     }
 
+    // Driver values keep their positions even when other variables are absent.
+    #[test]
+    fn selected_driver_variables() {
+        let values = driver_env(|key| match key {
+            "WGPU_BACKEND" => Ok("vulkan".into()),
+            "WGPU_ADAPTER_NAME" => Ok("Intel".into()),
+            _ => Err(env::VarError::NotPresent),
+        })
+        .unwrap();
+        assert_eq!(
+            values,
+            [Some("vulkan".into()), None, Some("Intel".into()), None]
+        );
+    }
+
     // Driver selection, including an absent variable, is identical on every run.
     #[test]
     fn child_environment() {
@@ -804,6 +819,10 @@ mod tests {
         );
 
         let mut report = Output::default();
+        report.push("starting the renderer", start).unwrap();
+        assert!(report.presented.is_none());
+        assert!(report.machine.is_none());
+        assert!(report.figures.is_none());
         assert!(report.push(&line, start).is_err());
         assert_eq!(
             report.push(DEVICE_LINE, start).unwrap_err().to_string(),
@@ -998,6 +1017,34 @@ mod tests {
             ("gpu_p50_ms", 4.0),
         ] {
             assert_eq!(figures.get(key), Some(expected), "{key}");
+        }
+    }
+
+    // A run without GPU intervals still records every CPU percentile.
+    #[test]
+    fn samples_without_gpu() {
+        let mut samples = Samples {
+            frame: vec![10.0; 100],
+            layout: vec![1.0; 100],
+            record: vec![2.0; 100],
+            render: vec![3.0; 100],
+            ..Samples::default()
+        };
+        let mut figures = Figures::default();
+        samples.record(&mut figures).unwrap();
+        assert_eq!(figures.get("frames"), Some(100.0));
+        assert_eq!(figures.get("gpu_samples"), Some(0.0));
+        for p in [50, 95, 99] {
+            for (stage, expected) in [
+                ("frame", 10.0),
+                ("layout", 1.0),
+                ("record", 2.0),
+                ("render", 3.0),
+            ] {
+                let key = format!("{stage}_p{p}_ms");
+                assert_eq!(figures.get(&key), Some(expected), "{key}");
+            }
+            assert_eq!(figures.get(&format!("gpu_p{p}_ms")), None);
         }
     }
 
