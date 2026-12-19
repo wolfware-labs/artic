@@ -146,7 +146,9 @@ mod tests {
     use crate::dispatcher::Dispatcher;
     use crate::dispatcher::tests::poll;
     use crate::testing::{ManualClock, frozen, scripted};
+    use std::cell::Cell;
     use std::pin::Pin;
+    use std::rc::Rc;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::task::{Context, Wake, Waker};
@@ -169,6 +171,25 @@ mod tests {
         Dispatcher::run_pending();
         assert!(poll(&mut timer).is_ready());
         assert_eq!(Dispatcher::next_deadline(), None);
+    }
+
+    // A timer due after the drain starts wakes its task before the drain returns.
+    #[test]
+    fn timer_fires_during_a_drain() {
+        let clock = ManualClock::default();
+        Dispatcher::set_clock(clock.clock());
+        let fired = Rc::new(Cell::new(false));
+        let done = Rc::clone(&fired);
+        Dispatcher::spawn(async move {
+            let timer = Dispatcher::timer(DELAY);
+            clock.advance(DELAY);
+            timer.await;
+            done.set(true);
+        })
+        .detach();
+
+        Dispatcher::run_pending();
+        assert!(fired.get());
     }
 
     // Earlier deadlines sort first, and a single drain wakes every timer due together.
