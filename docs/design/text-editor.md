@@ -1,6 +1,6 @@
 # Design: The text editor
 
-Issue #88. [Text shaping](text.md) supplies layout for the text box in #89.
+Issue: #88. Builds on: signals (#8), [text shaping and fonts](text.md) (#37). Unblocks: #89, #90, #91.
 
 `artic_core::text::TextEditor` owns the text, selection and edit history for one control. A control sends an `EditAction` to `apply` and supplies the current layout for visual motions. The editor starts with the caret at byte zero.
 
@@ -18,7 +18,9 @@ The anchor is where a selection starts. Its active end is a caret. Both position
 
 Extending a selection moves only the active end. A plain grapheme move collapses a selection to its earlier or later end, according to direction. Other plain moves go from the active end and bring the anchor along. `SelectAll` puts the anchor at the start and the caret at the end.
 
-Word motion segments from the caret and counts only letters or numbers on the side being traveled. Forward goes to the end of the next word and backward to its start, skipping punctuation and spaces between words. Inside a word, the step finishes that word. The same rule applies on every platform.
+Word motion segments the text from the caret in the direction of travel. A segment counts as a word if it contains an alphabetic or numeric character. Forward goes to the end of the next word and backward to its start. If that position falls inside a grapheme, the caret rounds to the boundary in the direction of travel. The same rule applies on every platform.
+
+Starting at the caret can change the word boundaries. In `"я:\u{0E31}a"`, `WordForward` from byte 2 stops at byte 6. The segment `":\u{0E31}"` counts as a word because the combining mark U+0E31 has the Unicode `Alphabetic` property. Segmenting the whole string would give one word ending at byte 7.
 
 A logical line ends at `\n`. A CRLF pair is a single grapheme and line end stops before the pair. A lone carriage return stays inside the line. Document start and end go to zero and the buffer length.
 

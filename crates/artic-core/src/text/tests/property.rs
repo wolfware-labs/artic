@@ -96,7 +96,7 @@ fn action() -> impl Strategy<Value = EditAction> {
     prop::strategy::Union::new_weighted(templates.flat_map(strategies).collect())
 }
 
-/// Finds a word in the segmentation of the entire document, including across newlines.
+/// Compares whole-text segmentation with caret-relative motion only for the generated alphabet.
 fn word_target(text: &str, at: usize, action: &EditAction) -> Option<usize> {
     let EditAction::Move { to, .. } = action else {
         return None;
@@ -157,7 +157,7 @@ proptest! {
         ..ProptestConfig::default()
     })]
 
-    // A random sequence preserves both ends, follows whole-text word boundaries and undoes cleanly.
+    // Check both selection boundaries and word moves after each edit, then undo the sequence.
     #[test]
     fn random_edits_keep_grapheme_boundaries(
         initial in fragment(),
