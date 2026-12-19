@@ -294,8 +294,9 @@ loader uses the property's text setter. Each reports any conversion error. An ac
 
 A `CheckedValue::Object` points to an earlier entry in `CheckedView.elements`. The entry
 holds its own properties and any collection items. The loader stages the value when setting
-its owner. The compiler emits a [struct literal](value-objects.md#compiled-output) there and
-assigns local variables only to nodes, translating child indices, names and the root to match.
+its owner. The compiler [builds the value from its default](value-objects.md#compiled-output)
+inside the builder call. It numbers only nodes, translating child indices, names and the
+root to match.
 `CheckedView` holds no Rust expression and `artic-view` needs no `syn`.
 
 ## Writing Rust

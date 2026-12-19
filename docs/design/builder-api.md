@@ -306,7 +306,7 @@ pub fn build(tree: &mut UiTree) -> Handle<LoginView> {
 - `Accent` isn't used in the example. A use such as `Background="{StaticResource Accent}"` would emit `.background(resource_accent())`.
 - How a code-behind method becomes a click handler belongs to the code-behind design (§9); the comment marks that spot.
 - The example anticipates `TextBox`, `Button` and resource support. For an inline brush the
-  compiler already passes a [struct literal](value-objects.md#compiled-output) directly to
+  compiler already passes a [concrete brush](value-objects.md#compiled-output) directly to
   `.background(…)`. The setter's `impl Into<Brush>` handles the conversion.
 
 ## Changes to other issues and to the spec

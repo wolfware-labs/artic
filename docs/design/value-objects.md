@@ -155,32 +155,36 @@ value because the first write consumed the previous one.
 
 ## Compiled output
 
-The compiler writes a struct literal where the builder expects the value. Unwritten fields
-come from `Default`. The builder accepts `impl Into<Brush>`, so the argument stays a
-`SolidColorBrush`. An outer `.into()` would leave its target ambiguous (E0283).
+The compiler starts with the type's default value and assigns only the fields written in
+markup. That lets a value keep private fields or use `#[non_exhaustive]`. The builder accepts
+`impl Into<Brush>`, so the block returns a `SolidColorBrush`. An outer `.into()` would leave
+its target ambiguous (E0283).
 
 ```rust,ignore
 ::artic::controls::Border::new()
-    .background(::artic::render::SolidColorBrush {
-        color: ::artic::render::Color::rgb(0x3B, 0x82, 0xF6),
-        ..::core::default::Default::default()
+    .background({
+        let mut __value: ::artic::render::SolidColorBrush = ::core::default::Default::default();
+        __value.color = ::artic::render::Color::rgb(0x3B, 0x82, 0xF6);
+        __value
     })
     .build(tree)
 ```
+
+When markup supplies no fields or items, the compiler writes
+`<T as ::core::default::Default>::default()` for the concrete type `T`. When it assigns
+fields, the compiler allows `clippy::field_reassign_with_default` on the outer block of
+the builder argument. Rewriting the block as an initializer could require access to
+private fields.
 
 A plain field has a concrete type. The compiler wraps a supplied optional field in `Some`
 and writes `None` for an explicit null. It converts a nested family member with `.into()`
 when `PropertyInfo::convert_object` is true. A hand-written descriptor can request that
 conversion with `with_object_conversion()`.
 
-For a collection the compiler writes `items: [first, second].into()` to construct the
-`Vec<T>` or `Arc<[T]>`. The descriptor's `convert_items` comes from
-`UiCollection::CONVERT_ITEMS`. If true, each member converts before the array does. An
-ordinary gradient uses its `GradientStop` literals directly.
-
-A descriptor can omit fields that still need defaults. The compiler keeps the struct update
-and allows `clippy::needless_update` only on the generated object expression passed to the
-builder. This also covers the case where markup supplies every field.
+After the fields, the compiler assigns `__value.items = [first, second].into();` to build
+a `Vec<T>` or `Arc<[T]>` in document order. The descriptor's `convert_items` comes from
+`UiCollection::CONVERT_ITEMS`. If true, each member converts before the array does. A
+gradient uses its `GradientStop` values directly.
 
 ## Resources
 

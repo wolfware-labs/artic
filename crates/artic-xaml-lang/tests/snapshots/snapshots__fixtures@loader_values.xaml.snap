@@ -33,33 +33,36 @@ pub fn build(tree: &mut UiTree) -> View {
         .margin(::artic::layout::Thickness::new(8.0_f32, 4.0_f32, 8.0_f32, 4.0_f32))
         .background(
             #[allow(
-                clippy::needless_update,
-                reason = "a value can have unregistered fields"
+                clippy::field_reassign_with_default,
+                reason = "markup sets only the fields it writes"
             )]
-            ::artic::render::LinearGradientBrush {
-                stops: [
-                    ::artic::render::GradientStop {
-                        color: ::artic::render::Color::rgba(
+            {
+                let mut __value: ::artic::render::LinearGradientBrush = ::core::default::Default::default();
+                __value.stops = [
+                    {
+                        let mut __value: ::artic::render::GradientStop = ::core::default::Default::default();
+                        __value.color = ::artic::render::Color::rgba(
                             59_u8,
                             130_u8,
                             246_u8,
                             255_u8,
-                        ),
-                        ..::core::default::Default::default()
+                        );
+                        __value
                     },
-                    ::artic::render::GradientStop {
-                        offset: 1.0_f32,
-                        color: ::artic::render::Color::rgba(
+                    {
+                        let mut __value: ::artic::render::GradientStop = ::core::default::Default::default();
+                        __value.offset = 1.0_f32;
+                        __value.color = ::artic::render::Color::rgba(
                             255_u8,
                             255_u8,
                             255_u8,
                             255_u8,
-                        ),
-                        ..::core::default::Default::default()
+                        );
+                        __value
                     },
                 ]
-                    .into(),
-                ..::core::default::Default::default()
+                    .into();
+                __value
             },
         )
         .child(__e0)

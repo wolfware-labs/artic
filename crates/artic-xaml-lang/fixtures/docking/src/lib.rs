@@ -8,6 +8,7 @@ use artic_render::Brush;
 /// The panel's optional accents and its ordered collection of brushes.
 #[derive(Debug, Clone, Default, PartialEq, UiType)]
 #[ui(value)]
+#[non_exhaustive]
 pub struct Palette {
     /// A number written as text.
     #[ui]
@@ -21,6 +22,14 @@ pub struct Palette {
     /// One item for each brush element in the collection.
     #[ui(content)]
     pub items: Vec<Brush>,
+    revision: u32,
+}
+
+impl Palette {
+    /// The private revision that markup leaves at its default.
+    pub fn revision(&self) -> u32 {
+        self.revision
+    }
 }
 
 /// Holds children, each placed in the slot its attached `Dock.Slot` gives.

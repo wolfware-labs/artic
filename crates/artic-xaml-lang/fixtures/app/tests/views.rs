@@ -468,6 +468,7 @@ fn palette_fields_and_brush_items_are_concrete() {
     let mut tree = UiTree::new();
     let view = docking::build(&mut tree);
     let palette = view.root.get(&tree).palette.get();
+    assert_eq!(palette.revision(), 0);
     assert_eq!(palette.weight, Some(0.75));
     assert_eq!(palette.tint, None);
     assert_eq!(palette.accent, Some(Brush::from(Color::rgb(255, 0, 0))));

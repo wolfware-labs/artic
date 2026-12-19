@@ -32,12 +32,18 @@ pub fn build(tree: &mut UiTree) -> View {
     let __e0 = ::artic::controls::Border::new()
         .background(
             #[allow(
-                clippy::needless_update,
-                reason = "a value can have unregistered fields"
+                clippy::field_reassign_with_default,
+                reason = "markup sets only the fields it writes"
             )]
-            ::artic::render::SolidColorBrush {
-                color: ::artic::render::Color::rgba(59_u8, 130_u8, 246_u8, 255_u8),
-                ..::core::default::Default::default()
+            {
+                let mut __value: ::artic::render::SolidColorBrush = ::core::default::Default::default();
+                __value.color = ::artic::render::Color::rgba(
+                    59_u8,
+                    130_u8,
+                    246_u8,
+                    255_u8,
+                );
+                __value
             },
         )
         .build(tree);
@@ -45,24 +51,37 @@ pub fn build(tree: &mut UiTree) -> View {
     let __e1 = ::artic::controls::Border::new()
         .background(
             #[allow(
-                clippy::needless_update,
-                reason = "a value can have unregistered fields"
+                clippy::field_reassign_with_default,
+                reason = "markup sets only the fields it writes"
             )]
-            ::artic::render::LinearGradientBrush {
-                stops: [
-                    ::artic::render::GradientStop {
-                        offset: 0.25_f32,
-                        color: ::artic::render::Color::rgba(255_u8, 0_u8, 0_u8, 255_u8),
-                        ..::core::default::Default::default()
+            {
+                let mut __value: ::artic::render::LinearGradientBrush = ::core::default::Default::default();
+                __value.stops = [
+                    {
+                        let mut __value: ::artic::render::GradientStop = ::core::default::Default::default();
+                        __value.offset = 0.25_f32;
+                        __value.color = ::artic::render::Color::rgba(
+                            255_u8,
+                            0_u8,
+                            0_u8,
+                            255_u8,
+                        );
+                        __value
                     },
-                    ::artic::render::GradientStop {
-                        offset: 0.75_f32,
-                        color: ::artic::render::Color::rgba(0_u8, 0_u8, 255_u8, 255_u8),
-                        ..::core::default::Default::default()
+                    {
+                        let mut __value: ::artic::render::GradientStop = ::core::default::Default::default();
+                        __value.offset = 0.75_f32;
+                        __value.color = ::artic::render::Color::rgba(
+                            0_u8,
+                            0_u8,
+                            255_u8,
+                            255_u8,
+                        );
+                        __value
                     },
                 ]
-                    .into(),
-                ..::core::default::Default::default()
+                    .into();
+                __value
             },
         )
         .build(tree);
@@ -70,12 +89,13 @@ pub fn build(tree: &mut UiTree) -> View {
     let __e2 = ::artic::controls::Border::new()
         .background(
             #[allow(
-                clippy::needless_update,
-                reason = "a value can have unregistered fields"
+                clippy::field_reassign_with_default,
+                reason = "markup sets only the fields it writes"
             )]
-            ::artic::render::RadialGradientBrush {
-                opacity: 0.5_f32,
-                ..::core::default::Default::default()
+            {
+                let mut __value: ::artic::render::RadialGradientBrush = ::core::default::Default::default();
+                __value.opacity = 0.5_f32;
+                __value
             },
         )
         .build(tree);

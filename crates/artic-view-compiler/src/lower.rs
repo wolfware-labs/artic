@@ -342,11 +342,11 @@ impl Lower<'_> {
                     value: argument,
                 });
             } else {
-                if let (CheckedValue::Object(_), Expr::Struct(literal)) = (value, &mut argument) {
-                    literal.attrs.push(parse_quote! {
+                if let (CheckedValue::Object(_), Expr::Block(block)) = (value, &mut argument) {
+                    block.attrs.push(parse_quote! {
                         #[allow(
-                            clippy::needless_update,
-                            reason = "a value can have unregistered fields"
+                            clippy::field_reassign_with_default,
+                            reason = "markup sets only the fields it writes"
                         )]
                     });
                 }
@@ -381,8 +381,8 @@ impl Lower<'_> {
         parse_path(&text, ty.span, &mut self.diagnostics)
     }
 
-    /// A builder takes the bare expression. A plain field can require a conversion and an
-    /// optional wrapper.
+    /// The expression a builder accepts directly. A concrete field can also need a conversion
+    /// or an optional wrapper before assignment.
     fn value(
         &mut self,
         view: &CheckedView,
@@ -398,12 +398,12 @@ impl Lower<'_> {
         }
     }
 
-    /// Writes a struct literal in place of an element. Its collection takes an array in
-    /// document order. Only a concrete field or item type can be the target of `Into`.
+    /// Starts from the default so unwritten fields can stay private. Assigns the written fields
+    /// in order and then the collection, converting only where the target type is known.
     fn object(&mut self, view: &CheckedView, index: usize) -> Option<Expr> {
         let element = &view.elements[index];
         let ty = self.type_path(&element.ty);
-        let mut fields: Vec<syn::FieldValue> = Vec::new();
+        let mut assignments: Vec<syn::Stmt> = Vec::new();
         for (property, value) in &element.properties {
             let info = property.info;
             let Some(mut expr) = self.value(view, info, value) else {
@@ -416,7 +416,7 @@ impl Lower<'_> {
                 expr = parse_quote!(::core::option::Option::Some(#expr));
             }
             let field = field_ident(info.field);
-            fields.push(parse_quote!(#field: #expr));
+            assignments.push(parse_quote!(__value.#field = #expr;));
         }
         if let CheckedContent::Children(children) = &element.content
             && let Some(ContentInfo::Collection {
@@ -434,10 +434,17 @@ impl Lower<'_> {
                     item
                 })
             });
-            fields.push(parse_quote!(#field: [#(#items),*].into()));
+            assignments.push(parse_quote!(__value.#field = [#(#items),*].into();));
         }
         let ty = ty?;
-        Some(parse_quote!(#ty { #(#fields,)* ..::core::default::Default::default() }))
+        if assignments.is_empty() {
+            return Some(parse_quote!(<#ty as ::core::default::Default>::default()));
+        }
+        Some(parse_quote!({
+            let mut __value: #ty = ::core::default::Default::default();
+            #(#assignments)*
+            __value
+        }))
     }
 
     /// Records the methods trait of `info`'s group `field`, which its properties' setters call.
@@ -581,7 +588,7 @@ mod tests {
         (view, diagnostics.finish())
     }
 
-    /// Lowers one property of a node and returns its only setter's argument.
+    /// Returns the setter argument without the lint attribute on its outer block.
     fn argument(name: &str, values: Vec<Input>) -> Expr {
         let property = property_elements(file(), name, 10, values);
         let (view, errors) = checked(element(file(), &OWNER, 0, vec![property]));
@@ -599,7 +606,21 @@ mod tests {
         let [setter] = &node.setters[..] else {
             panic!("one setter")
         };
-        setter.value.clone()
+        let mut value = setter.value.clone();
+        if let Expr::Block(block) = &mut value {
+            let [attr] = &block.attrs[..] else {
+                panic!("one lint attribute")
+            };
+            let expected = quote::quote! {
+                #[allow(
+                    clippy::field_reassign_with_default,
+                    reason = "markup sets only the fields it writes"
+                )]
+            };
+            assert_eq!(attr.to_token_stream().to_string(), expected.to_string());
+            block.attrs.clear();
+        }
+        value
     }
 
     /// A solid brush with one written field.
@@ -612,38 +633,39 @@ mod tests {
         )
     }
 
-    // The generic builder accepts a bare struct. An outer conversion would have no target.
+    // The generic builder accepts the concrete value. An outer conversion would have no target.
     #[test]
     fn builder_takes_the_bare_value() {
         let value = argument("Paint", vec![solid()]);
-        let Expr::Struct(value) = value else {
-            panic!("a bare struct literal")
+        let expected = quote::quote! {{
+            let mut __value: ::paint::SolidColorBrush = ::core::default::Default::default();
+            __value.opacity = 0.5_f32;
+            __value
+        }};
+        assert_eq!(value.to_token_stream().to_string(), expected.to_string());
+    }
+
+    // An empty value needs only a default with its concrete type.
+    #[test]
+    fn empty_value_uses_the_typed_default() {
+        let value = argument("Paint", vec![element(file(), &SOLID, 20, vec![])]);
+        let expected = quote::quote! {
+            <::paint::SolidColorBrush as ::core::default::Default>::default()
         };
-        assert_eq!(value.path.segments.last().unwrap().ident, "SolidColorBrush");
-        assert!(value.rest.is_some());
-        assert_eq!(
-            value.fields[0].member.to_token_stream().to_string(),
-            "opacity"
-        );
+        assert_eq!(value.to_token_stream().to_string(), expected.to_string());
     }
 
     // A concrete collection field does have a target for the array conversion.
     #[test]
     fn collection_field_converts_the_array() {
         let value = argument("Set", vec![solid()]);
-        let Expr::Struct(value) = value else {
-            panic!("a bare collection literal")
-        };
-        let field = &value.fields[0];
-        assert_eq!(field.member.to_token_stream().to_string(), "items");
-        let Expr::MethodCall(call) = &field.expr else {
-            panic!("an array conversion")
-        };
-        assert_eq!(call.method, "into");
-        let Expr::Array(array) = &*call.receiver else {
-            panic!("the collection's items")
-        };
-        assert!(matches!(array.elems[0], Expr::Struct(_)));
+        let item = argument("Paint", vec![solid()]);
+        let expected = quote::quote! {{
+            let mut __value: ::paint::Set = ::core::default::Default::default();
+            __value.items = [#item].into();
+            __value
+        }};
+        assert_eq!(value.to_token_stream().to_string(), expected.to_string());
     }
 
     // Both a nested optional field and each item require conversion, even for one accepted type.
@@ -662,17 +684,15 @@ mod tests {
         );
         let value = argument("Palette", vec![palette]);
         let item = quote::quote! {
-            ::paint::SolidColorBrush { ..::core::default::Default::default() }.into()
+            <::paint::SolidColorBrush as ::core::default::Default>::default().into()
         };
-        let expected = quote::quote! {
-            #[allow(clippy::needless_update, reason = "a value can have unregistered fields")]
-            ::paint::Palette {
-                paint: ::core::option::Option::Some(#item),
-                weight: ::core::option::Option::None,
-                items: [#item].into(),
-                ..::core::default::Default::default()
-            }
-        };
+        let expected = quote::quote! {{
+            let mut __value: ::paint::Palette = ::core::default::Default::default();
+            __value.paint = ::core::option::Option::Some(#item);
+            __value.weight = ::core::option::Option::None;
+            __value.items = [#item].into();
+            __value
+        }};
         assert_eq!(value.to_token_stream().to_string(), expected.to_string());
     }
 
@@ -723,16 +743,12 @@ mod tests {
             20,
             vec![property(file(), "Weight", 30, "2")],
         );
-        let Expr::Struct(value) = argument("Palette", vec![palette]) else {
-            panic!("a bare palette")
-        };
-        let Expr::Call(call) = &value.fields[0].expr else {
-            panic!("an optional literal")
-        };
-        assert_eq!(
-            call.func.to_token_stream().to_string(),
-            ":: core :: option :: Option :: Some"
-        );
-        assert_eq!(call.args.len(), 1);
+        let value = argument("Palette", vec![palette]);
+        let expected = quote::quote! {{
+            let mut __value: ::paint::Palette = ::core::default::Default::default();
+            __value.weight = ::core::option::Option::Some(2.0_f32);
+            __value
+        }};
+        assert_eq!(value.to_token_stream().to_string(), expected.to_string());
     }
 }

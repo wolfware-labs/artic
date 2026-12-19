@@ -80,7 +80,7 @@ UI namespace includes all three brushes and `GradientStop`.
 `Brush::objects` lists the three accepted types. The loader converts each staged brush
 through the same `From` implementations as Rust code. For a gradient it stages the stops in
 written order and calls `add_children` once to build a shared slice. A compiled view passes
-the [brush literal](value-objects.md#compiled-output) to the builder and converts the array
+the [concrete brush](value-objects.md#compiled-output) to the builder and converts the array
 of stops to `Arc<[GradientStop]>`.
 
 ## 3. Relative units
