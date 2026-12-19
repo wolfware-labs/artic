@@ -904,6 +904,29 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(10));
     }
 
+    // The deadline ends the whole child group, including the sleep that holds stdout open.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_timeout_ends_the_child_group() {
+        let path = env::temp_dir().join(format!("stress-group-{}", process::id()));
+        let mut child = Command::new("sh");
+        child
+            .args(["-c", r#"sleep 30 & echo $! > "$1"; wait"#, "sh"])
+            .arg(&path);
+        let start = Instant::now();
+        let error = collect(child, start, start + Duration::from_secs(1)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+
+        let pid: u32 = fs::read_to_string(&path).unwrap().trim().parse().unwrap();
+        fs::remove_file(path).unwrap();
+        let process = std::path::PathBuf::from(format!("/proc/{pid}"));
+        let end = Instant::now() + Duration::from_secs(2);
+        while process.exists() && Instant::now() < end {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!process.exists(), "grandchild {pid} survived the deadline");
+    }
+
     // The deadline covers an early EOF and a grandchild that keeps stdout open.
     #[cfg(unix)]
     #[test]
