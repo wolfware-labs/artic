@@ -55,6 +55,9 @@ exclude_re = [
     # winit's `KeyEvent` has a crate-private field, so no test can send a `KeyboardInput`.
     # The arm calls `Input::key`, which the tests exercise directly.
     'artic-winit/src/input\.rs:\d+:\d+: delete match arm WindowEvent::KeyboardInput\{event, is_synthetic, \.\.\} in Input::translate$',
+    # Input and window share one entry. Only a handler call can close it between events,
+    # so checking the window at index zero adds a lookup that always succeeds.
+    'artic-winit/src/driver\.rs:\d+:30: replace > with >= in Driver(<A, W>)?::handle$',
     # This default already does what the mutant writes: nothing.
     'artic-render/src/renderer\.rs:\d+:\d+: replace Renderer::surface_lost with \(\)$',
     # This test language already returns what the mutant writes: no document and no diagnostics.
