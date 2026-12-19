@@ -44,7 +44,9 @@ fn card(padding: u32) -> String {
     format!(r#"<Border xmlns="https://artic.rs/ui" Padding="{padding}"/>"#)
 }
 
-/// Writes the files under an app folder with a line separator so every logged path must escape it.
+/// A temporary folder holding `views/`, with the file `name` in each of them written as `text`, in
+/// the subfolders `name` names. The app folder's name holds a line separator, so every path the
+/// service logs from it has a character to escape.
 fn folder(files: &[(&str, &str)]) -> (TempDir, PathBuf) {
     let root = tempfile::tempdir().expect("a temporary folder");
     let app = root.path().join("app\u{2028}");
@@ -159,7 +161,10 @@ enum Posted {
     Rewatch,
 }
 
-// The watcher posts each due view once, escapes the folder in warnings and exits on disconnect.
+// The watcher thread hands on a changed view once it's due, however many changes to it it reads at
+// once, and posts no task that watches the folder again, warns of an error the watcher reports,
+// since changes may have been missed, and returns, within the deadline, once the watcher's side of
+// the channel is gone. The warning escapes the folder name.
 #[test]
 fn the_watcher_thread_posts_due_views_warns_of_errors_and_ends_with_its_watcher() {
     capture_logs();
@@ -452,7 +457,9 @@ fn is_duration(text: &str) -> bool {
         .is_some_and(|number| number.parse::<f64>().is_ok())
 }
 
-// Debug lines escape the watched folder and both file paths, with counts and elapsed times.
+// Each load is logged at debug level: a view that loads with its file and the time it took, and a
+// view that fails with its file, its problem count and the time it took. The log escapes the
+// watched folder and both file paths.
 #[test]
 fn loads_are_logged_with_their_file_count_and_time() {
     capture_logs();
@@ -537,7 +544,9 @@ fn a_file_removed_before_it_is_due_is_not_loaded() {
     assert_eq!(heard.get(), 0);
 }
 
-// A failed rescan warns with the escaped name of the removed folder.
+// A rescan on a folder that can't be watched again, here one removed since the start, wakes the UI
+// thread, whose after-drain hook warns that changes may be missed, naming the folder, escaped, and
+// the step that failed. Only Linux and Android watch the folder again on a rescan.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[test]
 fn a_rescan_on_a_folder_that_cannot_be_watched_again_warns() {

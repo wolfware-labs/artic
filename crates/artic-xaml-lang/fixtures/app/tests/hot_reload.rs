@@ -69,7 +69,9 @@ fn with_bad_margin() -> String {
     LOGIN.replace(r#"Margin="16""#, r#"Margin="wide""#)
 }
 
-/// Writes the views under a folder with a line separator so every logged path must escape it.
+/// A temporary folder holding `views/`, with each of `files` written under it, `(name, text)`.
+/// The temporary root's name holds a line separator, so every path the service logs from it has
+/// a character to escape.
 fn folder(files: &[(&str, String)]) -> (TempDir, PathBuf) {
     let root = tempfile::Builder::new()
         .prefix("app\u{2028}")
@@ -830,7 +832,9 @@ fn a_renamed_view_reloads_without_a_warning() {
     assert_eq!(warnings(), []);
 }
 
-// A code type with two view files builds compiled and logs both escaped paths.
+// Two files that name one code type are not guessed between: the service warns, naming both with
+// their paths escaped, and the code type builds compiled until one of them changes to another code
+// type or goes.
 #[test]
 fn two_files_naming_one_code_type_build_it_compiled() {
     capture_logs();
