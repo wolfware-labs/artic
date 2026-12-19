@@ -311,8 +311,8 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
     }
 
     /// Gives the handler a turn before sleep, only while the app is running.
-    /// If reporting opened or lost surfaces calls the handler again, its deadline may be stale,
-    /// so the driver asks for another turn at once.
+    /// If the call took surfaces to report, their callbacks may have scheduled work, so the driver
+    /// asks for another turn at once.
     fn idle<L: Loop<Window = W>>(&mut self, event_loop: &L) -> Option<Duration> {
         if self.waker.is_some() || self.exiting {
             return None;
