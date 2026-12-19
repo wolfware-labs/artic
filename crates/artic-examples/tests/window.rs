@@ -8,7 +8,8 @@
 // only if `GITHUB_ACTIONS=true` or a nonempty `ARTIC_PRIVATE_DISPLAY` matches `DISPLAY`, skipping
 // this step otherwise.
 
-use artic_core::error::Chain;
+mod common;
+
 use artic_core::testing::scripted;
 use artic_layout::geometry::Rect;
 use artic_platform::{
@@ -18,7 +19,6 @@ use artic_platform::{
 use artic_render::{
     Color, PhysicalSize, RawHandles, Renderer as _, Scene, SurfaceId, SurfaceView, Target,
 };
-use artic_test::require;
 use raw_window_handle::RawWindowHandle;
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
@@ -42,12 +42,7 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 // host reports lost is dropped, so its id can name another window's surface. On a private display,
 // the second window also receives a repeated A and Control+A.
 fn main() {
-    if cfg!(any(target_os = "macos", windows)) {
-        require::no_display("the window test reads pixels from an X server");
-        return;
-    }
-    if let Err(error) = RustConnection::connect(None) {
-        require::no_display(format!("no X server answers: {error}"));
+    if !common::x11() {
         return;
     }
     // SAFETY: no other thread has started, so nothing reads the environment meanwhile.
@@ -57,15 +52,8 @@ fn main() {
         eprintln!("the window test timed out waiting for drawing, resizing or keyboard delivery");
         std::process::exit(1);
     });
-    let renderer = match artic_vello::Renderer::new() {
-        Ok(renderer) => renderer,
-        Err(
-            error @ (artic_vello::Error::Adapter(_) | artic_vello::Error::UnsupportedAdapter(_)),
-        ) => {
-            require::no_gpu(Chain(&error));
-            return;
-        }
-        Err(error) => panic!("the renderer failed to start: {}", Chain(&error)),
+    let Some(renderer) = common::renderer() else {
+        return;
     };
     let done = Rc::new(Cell::new(false));
     let script = Script {

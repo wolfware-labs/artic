@@ -60,10 +60,10 @@ logical units, or 2560 by 1600 pixels at scale 2. Keep it visible and leave it a
 Software renderers such as llvmpipe and lavapipe run on the CPU and can't set GPU budgets.
 
 ```sh
-cargo build --locked --release -p artic-examples --example stress
+cargo build --locked --release -p artic-examples --bin stress
 env -u WGPU_POWER_PREF -u VK_DRIVER_FILES -u VK_ICD_FILENAMES -u VK_LOADER_DRIVERS_DISABLE \
     WGPU_BACKEND=vulkan WGPU_ADAPTER_NAME=Intel VK_LOADER_DRIVERS_SELECT=intel_icd.json \
-    "${CARGO_TARGET_DIR:-target}/release/examples/stress" --runs 5
+    "${CARGO_TARGET_DIR:-target}/release/stress" --runs 5
 ```
 
 Allow about seven minutes after the build. Each window warms up for 5 seconds, changes 200

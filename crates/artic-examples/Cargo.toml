@@ -9,21 +9,24 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 
-[dev-dependencies]
-accesskit.workspace = true
-artic-core = { workspace = true, features = ["testing"] }
+[dependencies]
 artic.workspace = true
+artic-core.workspace = true
 artic-element.workspace = true
-artic-launch.workspace = true
-artic-layout.workspace = true
 artic-platform.workspace = true
 artic-render.workspace = true
-artic-test.workspace = true
 artic-text.workspace = true
 artic-vello.workspace = true
 artic-winit.workspace = true
-raw-window-handle.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+accesskit.workspace = true
+artic-core = { workspace = true, features = ["testing"] }
+artic-launch.workspace = true
+artic-layout.workspace = true
+artic-test.workspace = true
+raw-window-handle.workspace = true
 x11rb.workspace = true
 
 [build-dependencies]
@@ -46,10 +49,9 @@ test = true
 name = "smoke"
 test = true
 
-[[example]]
+[[bin]]
 name = "stress"
-path = "examples/stress/main.rs"
-test = true
+path = "src/bin/stress/main.rs"
 
 [[test]]
 name = "window"
@@ -57,6 +59,10 @@ harness = false
 
 [[test]]
 name = "dispatcher"
+harness = false
+
+[[test]]
+name = "stress_child"
 harness = false
 
 [lints]
