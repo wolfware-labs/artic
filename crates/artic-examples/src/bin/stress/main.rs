@@ -292,11 +292,21 @@ fn measure(count: usize, budgets: Budgets) -> io::Result<()> {
     }
 }
 
+/// Allows the harness to read process statistics on Linux.
+#[cfg(target_os = "linux")]
+fn require_linux() -> io::Result<()> {
+    Ok(())
+}
+
+/// Rejects platforms without Linux procfs before loading budgets.
+#[cfg(not(target_os = "linux"))]
+fn require_linux() -> io::Result<()> {
+    Err(io::Error::other("stress needs Linux procfs"))
+}
+
 fn main() -> Result<(), Report> {
     let mode = mode(&env::args_os().skip(1).collect::<Vec<_>>())?;
-    if !cfg!(target_os = "linux") {
-        return Err(io::Error::other("stress needs Linux procfs").into());
-    }
+    require_linux()?;
     let budgets = load_budgets()?;
     match mode {
         Mode::Child(parent) => window(budgets.phases(), parent),
