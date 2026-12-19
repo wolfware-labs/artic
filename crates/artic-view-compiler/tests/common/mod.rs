@@ -1,4 +1,5 @@
-//! A hand-built UI language over hand-built types, as a front end would give the compiler.
+//! A hand-built UI language over hand-built types, as a front end would give the compiler,
+//! and a separate scratch folder for each test.
 
 #![allow(dead_code, reason = "each test binary uses part of it")]
 
@@ -7,6 +8,7 @@ use artic_registry::{Registry, TypeInfo};
 use artic_view::Language;
 use artic_view::document::{Document, Element, TypeUse};
 use artic_view::testing::{CRATES, HOST, LABEL, PANEL, info};
+use artic_view_compiler::Extension;
 use std::fs;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
@@ -19,7 +21,6 @@ pub fn scratch(name: impl AsRef<Path>) -> (TempDir, PathBuf) {
     fs::create_dir_all(&root).expect("a writable test folder");
     (dir, root)
 }
-use artic_view_compiler::Extension;
 
 /// Takes no content; a code type can take its place.
 pub static BADGE: TypeInfo = info("Badge", "test_ui::badge::Badge").with_code_type_root(true);
