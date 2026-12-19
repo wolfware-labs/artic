@@ -33,3 +33,21 @@ error: the app's function takes no parameters
   |
 2 | const async unsafe extern "C" fn app<T>(value: T) {}
   |                                        ^^^^^^^^^^
+
+error: the app's function can't be `unsafe`
+ --> tests/ui/launch_signature.rs:5:1
+  |
+5 | unsafe extern "C" fn variadic(_: ...) {}
+  | ^^^^^^
+
+error: the app's function can't be `extern`
+ --> tests/ui/launch_signature.rs:5:8
+  |
+5 | unsafe extern "C" fn variadic(_: ...) {}
+  |        ^^^^^^^^^^
+
+error: the app's function takes no parameters
+ --> tests/ui/launch_signature.rs:5:30
+  |
+5 | unsafe extern "C" fn variadic(_: ...) {}
+  |                              ^^^^^^^^
