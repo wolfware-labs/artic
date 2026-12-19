@@ -611,15 +611,19 @@ mod tests {
         assert_eq!(result.get(), 42);
     }
 
+    /// Keeps a capture in the future until the dispatcher drops it.
+    fn holding<T, F: Future + Unpin>(held: T, mut future: F) -> impl Future<Output = F::Output> {
+        poll_fn(move |cx| {
+            let _held = &held;
+            Pin::new(&mut future).poll(cx)
+        })
+    }
+
     // Cancellation releases captures outside the slot borrow, including another pending task.
     #[test]
     fn dropping_a_task_cancels_its_future() {
         let token = Rc::new(());
-        let held = Rc::clone(&token);
-        let child = Dispatcher::spawn(async move {
-            std::future::pending::<()>().await;
-            drop(held);
-        });
+        let child = Dispatcher::spawn(holding(Rc::clone(&token), std::future::pending::<()>()));
         let task = Dispatcher::spawn(child);
         Dispatcher::run_pending();
         assert_eq!(Rc::strong_count(&token), 2);
@@ -698,12 +702,11 @@ mod tests {
     fn a_thread_exits_holding_a_pending_task_and_timer() {
         thread::spawn(|| {
             Dispatcher::set_clock(crate::testing::frozen());
-            Dispatcher::spawn(async {
-                let _child = Dispatcher::spawn(std::future::pending::<()>());
-                Dispatcher::timer(std::time::Duration::from_secs(1)).await;
-            })
-            .detach();
+            let delay = std::time::Duration::from_secs(1);
+            let child = Dispatcher::spawn(std::future::pending::<()>());
+            Dispatcher::spawn(holding(child, Dispatcher::timer(delay))).detach();
             Dispatcher::run_pending();
+            assert_eq!(Dispatcher::next_deadline(), Some(delay));
         })
         .join()
         .unwrap();
