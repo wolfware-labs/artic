@@ -813,6 +813,12 @@ The UI is single-threaded by construction: the tree, signals, and view-models ar
 
 - [x] Render thread in v1, or render on the UI thread after layout (simpler; costs about 1 to 3 ms per frame of UI-thread time)? Decided: UI-thread rendering for v1 with the channel boundary already in the design so a render thread can be enabled later without API change (D6).
 
+For the [stress workload](../../CONTRIBUTING.md#load-measurements), the reference laptop's
+warm medians were 3.393 ms for layout, 1.358 ms for recording and 4.831 ms for rendering.
+The three medians sum to 9.582 ms. The median of the combined work per frame can differ.
+Divide each stage's [p50 budget](../../crates/artic-examples/stress-budgets.json), set on
+2026-12-18, by 1.5 to recover its warm median.
+
 ## 12. Accessibility, text, and input
 
 Accessibility, text editing, and input are cross-cutting: every control implements them through shared services rather than its own code, so a new control gets screen-reader support and IME for free by filling in a few traits.
