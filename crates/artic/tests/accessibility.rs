@@ -5,7 +5,7 @@
 use accesskit::{Node, Role, TreeUpdate};
 use accesskit_consumer::{NodeRef, TreeChangeHandler};
 use artic::controls::{Border, Grid, RowDefinitions, StackPanel, TextBlock};
-use artic::core::testing::{frozen, wake_turn};
+use artic::core::testing::wake_turn;
 use artic::element::{Application, Surface, Visibility};
 use artic::prelude::*;
 use artic::render::{Color, PhysicalSize, PixelBuffer, PixelFormat, SurfaceId, Target};
@@ -37,7 +37,7 @@ impl HostContext for Reader {
     fn exit(&mut self) {}
 
     fn clock(&self) -> Clock {
-        frozen()
+        Clock::frozen()
     }
 
     fn windows(&mut self) -> Option<&mut dyn Windows> {

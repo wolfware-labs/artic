@@ -116,7 +116,7 @@ impl Fixture {
 fn host_clock_reaches_the_pipeline_and_renderer() {
     let _turn = wake_turn();
     let cx = Context {
-        clock: Some(scripted(&[0, 2, 10, 15, 20, 27, 31])),
+        clock: scripted(&[0, 2, 10, 15, 20, 27, 31]),
         ..Context::default()
     };
     let mut fixture = Fixture::start(cx, |_| {});
@@ -130,11 +130,9 @@ fn host_clock_reaches_the_pipeline_and_renderer() {
         }
     );
     assert_eq!(fixture.frame().times, StageTimes::default());
-    let clock = fixture.renderer.clock.borrow();
-    assert_eq!(
-        clock.as_ref().expect("renderer clock").now(),
-        Duration::from_millis(31)
-    );
+    let clocks = fixture.renderer.clocks.borrow();
+    assert_eq!(clocks.len(), 1);
+    assert_eq!(clocks[0].now(), Duration::from_millis(31));
 }
 
 // After a frame with nothing changed, an unrequested frame measures and records nothing, presents
@@ -2164,7 +2162,7 @@ const DELAY: Duration = Duration::from_millis(50);
 fn timed_window() -> (Runner<Counter>, Context, ManualClock) {
     let clock = ManualClock::default();
     let mut cx = Context {
-        clock: Some(clock.clock()),
+        clock: clock.clock(),
         ..Context::default()
     };
     let mut runner = one_window(Counter::default());
@@ -2221,7 +2219,7 @@ fn idle_returns_the_next_timer_deadline() {
     let mut app = kept.borrow_mut().take().unwrap();
     let clock = ManualClock::default();
     let mut cx = Context {
-        clock: Some(clock.clock()),
+        clock: clock.clock(),
         ..Context::default()
     };
     app.started(&mut cx, Waker::new(|| {}));

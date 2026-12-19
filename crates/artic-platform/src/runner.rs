@@ -39,18 +39,16 @@ pub struct Runner<R> {
     wake: Option<WakeClaim>,
 }
 
-/// The element table, text engine and optional clock shared by the surface pipelines.
+/// The element table, text engine and host clock shared by the surface pipelines.
 struct Services {
-    clock: Option<Clock>,
+    clock: Clock,
     types: ElementTypes,
     text: Box<dyn TextEngine>,
 }
 
 impl Services {
     fn borrow(&mut self) -> FrameServices<'_> {
-        let mut services = FrameServices::new(&self.types, &mut *self.text);
-        services.clock = self.clock.as_ref();
-        services
+        FrameServices::new(&self.types, &mut *self.text, &self.clock)
     }
 }
 
@@ -197,7 +195,7 @@ impl<R: Renderer> Runner<R> {
             tree,
             renderer,
             services: Services {
-                clock: None,
+                clock: Clock::frozen(),
                 types: ElementTypes::from_link_time(),
                 text,
             },
@@ -566,7 +564,7 @@ impl<R: Renderer> AppHandler for Runner<R> {
         match self.claim_wake().map(|claim| claim.connect(waker)) {
             Ok(()) => {
                 Dispatcher::set_clock(cx.clock());
-                self.services.clock = Some(cx.clock());
+                self.services.clock = cx.clock();
                 self.renderer.set_clock(self.services.clock.clone());
                 self.settle(cx);
             }

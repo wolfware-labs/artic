@@ -29,8 +29,8 @@ pub trait Renderer {
     fn render(&mut self, scene: &Scene, surface: SurfaceView<'_>) -> Result<(), RenderError>;
 
     /// Sets the host clock at startup so the renderer can measure time waiting for a target.
-    /// The default ignores the clock.
-    fn set_clock(&mut self, clock: Option<Clock>) {
+    /// The runner supplies it once. Until then a renderer reads zero. The default ignores it.
+    fn set_clock(&mut self, clock: Clock) {
         let _ = clock;
     }
 

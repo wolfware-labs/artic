@@ -22,9 +22,8 @@
 //! The `testing` feature adds `reactive::assert_no_reactive_leaks` for leak checks in other crates'
 //! tests, and `testing`: `rerun` and `run_child`, which run a test again alone in a child process,
 //! `wake_turn`, which makes the tests of a process that install the dispatcher's wake hook take
-//! turns, `counting_wake_hook`, a hook that counts its calls, `frozen`, a clock that always reads
-//! zero, `scripted`, which reads a sequence of times, and `ManualClock`, which tests advance
-//! by hand.
+//! turns, `counting_wake_hook`, a hook that counts its calls, `scripted`, which reads a sequence
+//! of times, and `ManualClock`, which tests advance by hand.
 //! `testing::NAMED_KEYS` and `testing::CODES` list key names and physical codes for tests.
 //! Tests can lay out text with `testing::FixedWidth` at one unit per grapheme.
 

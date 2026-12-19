@@ -29,7 +29,7 @@ pub use image::Image;
 
 use artic_core::tree::{NodeId, UiTree};
 use artic_element::ElementTypes;
-use artic_platform::{Axes, DisplayId, FrameServices, Pipeline, SurfaceInfo};
+use artic_platform::{Axes, Clock, DisplayId, FrameServices, Pipeline, SurfaceInfo};
 use artic_render::{
     PhysicalSize, PixelBuffer, PixelFormat, RenderError, Renderer, Scene, SurfaceId, SurfaceView,
     Target,
@@ -99,7 +99,8 @@ pub fn render_tree(
     };
     let mut pipeline = Pipeline::new();
     let mut text = crate::text::engine();
-    let mut services = FrameServices::new(types, &mut text);
+    let clock = Clock::frozen();
+    let mut services = FrameServices::new(types, &mut text, &clock);
     let frame = pipeline.prepare(tree, root, SURFACE, &info, &mut services, Axes::NONE);
     pixels(size, |target| {
         pipeline.present(renderer, frame, target).map(|_| ())

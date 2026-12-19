@@ -53,7 +53,7 @@ pub struct Renderer {
     /// Timestamp queries for draws on a device opened with GPU timing.
     timer: Option<GpuTimer>,
     /// The host's clock for measuring time spent acquiring the next surface texture.
-    clock: Option<Clock>,
+    clock: Clock,
     /// How long the most recent render spent acquiring a surface texture.
     waited: Duration,
     /// The longest side, in pixels, of a texture the device can make.
@@ -129,7 +129,7 @@ impl Renderer {
             instance,
             adapter,
             timer: GpuTimer::new(&device, &queue),
-            clock: None,
+            clock: Clock::frozen(),
             waited: Duration::ZERO,
             device,
             queue,
@@ -266,11 +266,9 @@ impl Renderer {
             self.swapchains.insert(id, swapchain);
         }
         self.resize(id, size);
-        let start = self.clock.as_ref().map(Clock::now);
+        let start = self.clock.now();
         let acquired = self.acquire(id, size, handles);
-        if let (Some(clock), Some(start)) = (&self.clock, start) {
-            self.waited = clock.now().saturating_sub(start);
-        }
+        self.waited = self.clock.now().saturating_sub(start);
         let Some(frame) = acquired? else {
             return Ok(());
         };
@@ -475,7 +473,7 @@ impl Renderer {
 }
 
 impl artic_render::Renderer for Renderer {
-    fn set_clock(&mut self, clock: Option<Clock>) {
+    fn set_clock(&mut self, clock: Clock) {
         self.clock = clock;
     }
 

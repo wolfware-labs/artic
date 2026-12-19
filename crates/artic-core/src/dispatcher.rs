@@ -405,6 +405,7 @@ pub struct WakeTaken {
 mod tests {
     use super::*;
     use crate::reactive::{Signal, effect};
+    use crate::time::Clock;
     use pretty_assertions::assert_eq;
     use static_assertions::assert_not_impl_any;
     use std::future::poll_fn;
@@ -722,7 +723,7 @@ mod tests {
     #[test]
     fn a_thread_exits_holding_a_pending_task_and_timer() {
         thread::spawn(|| {
-            Dispatcher::set_clock(crate::testing::frozen());
+            Dispatcher::set_clock(Clock::frozen());
             let delay = std::time::Duration::from_secs(1);
             let child = Dispatcher::spawn(std::future::pending::<()>());
             Dispatcher::spawn(holding(child, Dispatcher::timer(delay))).detach();

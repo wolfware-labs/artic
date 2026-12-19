@@ -35,7 +35,7 @@ impl HostContext for Idle {
     fn exit(&mut self) {}
 
     fn clock(&self) -> Clock {
-        artic_core::testing::frozen()
+        Clock::frozen()
     }
 }
 

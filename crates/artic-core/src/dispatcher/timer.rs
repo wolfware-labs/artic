@@ -145,7 +145,8 @@ impl Dispatcher {
 mod tests {
     use crate::dispatcher::Dispatcher;
     use crate::dispatcher::tests::poll;
-    use crate::testing::{ManualClock, frozen, scripted};
+    use crate::testing::{ManualClock, scripted};
+    use crate::time::Clock;
     use std::cell::Cell;
     use std::pin::Pin;
     use std::rc::Rc;
@@ -214,7 +215,7 @@ mod tests {
     // Dropping the only registered timer removes the wake request.
     #[test]
     fn dropped_timer_leaves_no_deadline() {
-        Dispatcher::set_clock(frozen());
+        Dispatcher::set_clock(Clock::frozen());
         let mut timer = Dispatcher::timer(DELAY);
         assert_eq!(Dispatcher::next_deadline(), None);
         assert!(poll(&mut timer).is_pending());
@@ -226,7 +227,7 @@ mod tests {
     // A zero delay needs no dispatcher turn.
     #[test]
     fn zero_timer_is_ready_at_once() {
-        Dispatcher::set_clock(frozen());
+        Dispatcher::set_clock(Clock::frozen());
         assert!(poll(&mut Dispatcher::timer(Duration::ZERO)).is_ready());
         assert_eq!(Dispatcher::next_deadline(), None);
     }

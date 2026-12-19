@@ -322,7 +322,7 @@ impl Renderer for Gpu {
         self.renderer.borrow_mut().surface_lost(id);
     }
 
-    fn set_clock(&mut self, clock: Option<Clock>) {
+    fn set_clock(&mut self, clock: Clock) {
         self.renderer.borrow_mut().set_clock(clock);
     }
 

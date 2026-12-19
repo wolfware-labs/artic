@@ -22,6 +22,12 @@ impl Clock {
         Self(Arc::new(read))
     }
 
+    /// A clock that always reads zero, for tests and for use before the host starts.
+    #[must_use]
+    pub fn frozen() -> Clock {
+        Clock::new(|| Duration::ZERO)
+    }
+
     /// Reads the time elapsed since this clock's epoch.
     #[must_use]
     pub fn now(&self) -> Duration {
@@ -40,6 +46,15 @@ mod tests {
     use super::*;
 
     static_assertions::assert_impl_all!(Clock: Clone, Send, Sync);
+
+    // A frozen clock and its clones always read zero.
+    #[test]
+    fn frozen_reads_zero_every_time() {
+        let clock = Clock::frozen();
+        assert_eq!(clock.now(), Duration::ZERO);
+        assert_eq!(clock.now(), Duration::ZERO);
+        assert_eq!(clock.clone().now(), Duration::ZERO);
+    }
 
     // A reading preserves the full duration the host supplies.
     #[test]

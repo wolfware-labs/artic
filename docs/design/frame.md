@@ -20,7 +20,7 @@ All in `artic-platform`, which depends on `artic-element` to drive the tree as `
 | Type | Role |
 | --- | --- |
 | `Pipeline` | One surface, no host: `prepare` runs layout, the accessibility pass ([accessibility design](accessibility.md), #54) and composition for the surface's root and returns a `Frame`; `present` hands it to the renderer. Owns the surface's `LayoutManager`, `Compositor` and `AccessTree`, and the last `Scene` it presented |
-| `Frame` | The surface's `SurfaceId`, size and scale, the owned `Scene`, and the stats so far. `Send` |
+| `Frame` | The surface's `SurfaceId`, size and scale, the owned `Scene`, the host's `Clock` and the stats so far. `Send` |
 | `FrameStats` | `{ measured: u32, arranged: u32, recorded: u32, rendered: bool, times: StageTimes }`, `Copy + Eq + Default` |
 | `Hooks` | Lists of boxed closures: per frame stage `before_layout`, `after_present`, `wants_frame`, and `on_error` for a frame that failed; and `after_drain`, which every host call runs when it settles |
 | `Runner<R: Renderer>` | `impl AppHandler`. Owns the `UiTree`, the renderer, the text engine, the `Hooks` and the `ElementTypes` cast table, built once and lent with the engine to every pipeline as `FrameServices`, and per surface its root, latest `SurfaceInfo`, a `needs_frame` mark, and its `Pipeline` |
@@ -126,7 +126,7 @@ A node that isn't an element gets default layers and records nothing. A node lay
 
 Each stage counts what it did: `LayoutManager::run` returns `LayoutStats { measured, arranged, resized, results }`, where `resized` lists the nodes whose arranged size changed and `results` the nodes whose layout result was set or dropped since the last run ([text design](text.md)), the compositor counts the fragments it recorded, and `present` sets `rendered`. A frame that stops at step 4 has `FrameStats { rendered: true, ..Default::default() }`, and nothing else ran. Tests and the debug overlay read the stats for that frame through `after_present`.
 
-The runner takes the host's `Clock` at startup and shares it with the renderer. `StageTimes` reports the durations of layout, scene composition (`record`) and rendering. The accessibility pass falls between the first two measurements. The pipeline subtracts the renderer's wait for its target from `render`, down to a minimum of zero. A redraw reports zero for all three stages. So does a pipeline run directly with no clock in `FrameServices`.
+At startup the runner takes the clock from `HostContext::clock`. The dispatcher uses it for timers, the pipeline for stage times and the renderer for the swapchain wait. `StageTimes` reports the durations of layout, scene composition (`record`) and rendering. The accessibility pass falls between the first two measurements. The pipeline subtracts the renderer's wait for its target from `render`, down to a minimum of zero. A redraw reports zero for all three stages. A pipeline run with `Clock::frozen()` also reports zero.
 
 ## 8. Testing
 

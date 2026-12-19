@@ -16,7 +16,7 @@ use std::collections::HashSet;
 use std::fmt::{self, Debug, Formatter};
 use std::time::Duration;
 
-/// Time spent in each stage. Redraws and frames without a clock report zero for every stage.
+/// Time spent in each stage. Redraws and frames with a frozen clock report zero.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct StageTimes {
     /// Time measuring and arranging the tree.
@@ -27,11 +27,8 @@ pub struct StageTimes {
     pub render: Duration,
 }
 
-/// Measures one stage with the host's clock when available.
-fn timed<T>(clock: Option<&Clock>, run: impl FnOnce() -> T) -> (T, Duration) {
-    let Some(clock) = clock else {
-        return (run(), Duration::ZERO);
-    };
+/// Measures one stage with the host's clock.
+fn timed<T>(clock: &Clock, run: impl FnOnce() -> T) -> (T, Duration) {
     let start = clock.now();
     let result = run();
     (result, clock.now().saturating_sub(start))
@@ -63,7 +60,7 @@ pub struct Frame {
     scale: f32,
     scene: Scene,
     stats: FrameStats,
-    clock: Option<Clock>,
+    clock: Clock,
 }
 
 impl Frame {
@@ -80,13 +77,13 @@ impl Frame {
     }
 }
 
-/// Each surface borrows the runner's element table and text engine, plus the host's clock and
-/// accessibility connection when available. Elements resolve the same way and a font keeps one
+/// Each surface borrows the runner's element table and text engine, the host's clock and
+/// any accessibility connection. Elements resolve the same way and a font keeps one
 /// identity in every window.
 #[non_exhaustive]
 pub struct FrameServices<'a> {
     /// The host's source of monotonic time for this frame.
-    pub clock: Option<&'a Clock>,
+    pub clock: &'a Clock,
     /// The element table.
     pub types: &'a ElementTypes,
     /// The text engine.
@@ -97,13 +94,13 @@ pub struct FrameServices<'a> {
 }
 
 impl<'a> FrameServices<'a> {
-    /// The services of a frame with no clock or accessibility connection.
+    /// The services of a frame without an accessibility connection.
     #[must_use]
-    pub fn new(types: &'a ElementTypes, text: &'a mut dyn TextEngine) -> Self {
+    pub fn new(types: &'a ElementTypes, text: &'a mut dyn TextEngine, clock: &'a Clock) -> Self {
         Self {
             types,
             text,
-            clock: None,
+            clock,
             accessibility: None,
         }
     }
@@ -218,7 +215,7 @@ impl Pipeline {
             size: info.size,
             scale: info.scale,
             scene,
-            clock: services.clock.cloned(),
+            clock: services.clock.clone(),
             stats: FrameStats {
                 times: StageTimes {
                     layout: elapsed,
@@ -273,7 +270,7 @@ impl Pipeline {
             mut stats,
             clock,
         } = frame;
-        let (result, elapsed) = timed(clock.as_ref(), || {
+        let (result, elapsed) = timed(&clock, || {
             renderer.render(
                 &scene,
                 SurfaceView {

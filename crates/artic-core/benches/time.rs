@@ -17,11 +17,13 @@ fn host_clock(c: &mut Criterion) {
     let clock = Clock::new(move || start.elapsed());
     assert!(clock.now() >= Duration::from_secs(60));
 
+    assert_eq!(Clock::frozen().now(), Duration::ZERO);
     let mut group = c.benchmark_group("clock");
     group.bench_function("now", |b| b.iter(|| black_box(&clock).now()));
     group.bench_function("new", |b| {
         b.iter_with_large_drop(|| Clock::new(move || start.elapsed()))
     });
+    group.bench_function("frozen", |b| b.iter_with_large_drop(Clock::frozen));
     group.finish();
 }
 

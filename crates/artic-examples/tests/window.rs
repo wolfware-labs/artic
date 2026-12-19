@@ -12,8 +12,8 @@ use artic_core::error::Chain;
 use artic_core::testing::scripted;
 use artic_layout::geometry::Rect;
 use artic_platform::{
-    AppHandler, Axes, Chrome, Code, Host as _, HostContext, HostEvent, Key, KeyState, KeyValue,
-    LogicalSize, Modifiers, SurfaceInfo, SurfaceLoss, TextInput, Waker, WindowDesc,
+    AppHandler, Axes, Chrome, Clock, Code, Host as _, HostContext, HostEvent, Key, KeyState,
+    KeyValue, LogicalSize, Modifiers, SurfaceInfo, SurfaceLoss, TextInput, Waker, WindowDesc,
 };
 use artic_render::{
     Color, PhysicalSize, RawHandles, Renderer as _, Scene, SurfaceId, SurfaceView, Target,
@@ -242,10 +242,10 @@ impl AppHandler for Script {
                         .render(&Scene::default(), view)
                         .expect("a size without pixels draws nothing");
                 }
-                self.renderer.set_clock(Some(scripted(&[0, 5])));
+                self.renderer.set_clock(scripted(&[0, 5]));
                 self.fill(surface, size, handles, RED);
                 assert_eq!(self.renderer.waited(), Duration::from_millis(5));
-                self.renderer.set_clock(None);
+                self.renderer.set_clock(Clock::frozen());
                 assert_shows(
                     handles,
                     size.width / 2,

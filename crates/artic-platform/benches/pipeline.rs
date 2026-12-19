@@ -25,8 +25,7 @@ fn drawn(c: &mut Criterion) {
     let surface = info(64, 64, 1.0);
     let mut draw = |clock: &Clock| {
         child.color.set(child.color.get() ^ 0xff0000);
-        let mut services = FrameServices::new(&types, &mut text);
-        services.clock = Some(clock);
+        let mut services = FrameServices::new(&types, &mut text, clock);
         let frame = pipeline.prepare(
             &mut tree,
             child.id,
