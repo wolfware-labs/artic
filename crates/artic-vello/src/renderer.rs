@@ -266,9 +266,9 @@ impl Renderer {
             self.swapchains.insert(id, swapchain);
         }
         self.resize(id, size);
-        let start = self.clock.now();
-        let acquired = self.acquire(id, size, handles);
-        self.waited = self.clock.now().saturating_sub(start);
+        let clock = self.clock.clone();
+        let (acquired, waited) = clock.measure(|| self.acquire(id, size, handles));
+        self.waited = waited;
         let Some(frame) = acquired? else {
             return Ok(());
         };

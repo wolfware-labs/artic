@@ -27,13 +27,6 @@ pub struct StageTimes {
     pub render: Duration,
 }
 
-/// Measures one stage with the host's clock.
-fn timed<T>(clock: &Clock, run: impl FnOnce() -> T) -> (T, Duration) {
-    let start = clock.now();
-    let result = run();
-    (result, clock.now().saturating_sub(start))
-}
-
 /// What one frame did, for tests and the debug overlay.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FrameStats {
@@ -177,7 +170,7 @@ impl Pipeline {
             scale: info.scale,
             snap: true,
         };
-        let (layout, elapsed) = timed(services.clock, || {
+        let (layout, elapsed) = services.clock.measure(|| {
             self.layout.run(
                 tree,
                 services.types,
@@ -207,9 +200,9 @@ impl Pipeline {
             elements,
             stale: &mut self.stale,
         };
-        let (scene, record) = timed(services.clock, || {
-            self.compositor.compose(tree, root, &mut nodes)
-        });
+        let (scene, record) = services
+            .clock
+            .measure(|| self.compositor.compose(tree, root, &mut nodes));
         Frame {
             surface,
             size: info.size,
@@ -270,7 +263,7 @@ impl Pipeline {
             mut stats,
             clock,
         } = frame;
-        let (result, elapsed) = timed(&clock, || {
+        let (result, elapsed) = clock.measure(|| {
             renderer.render(
                 &scene,
                 SurfaceView {
