@@ -105,7 +105,6 @@ fn receive_posted() {
     });
 }
 
-#[derive(Default)]
 struct Queue {
     input: Jobs,
     render: Jobs,
@@ -127,7 +126,15 @@ impl Queue {
 }
 
 thread_local! {
-    static QUEUE: Queue = Queue::default();
+    static QUEUE: Queue = const {
+        Queue {
+            input: RefCell::new(VecDeque::new()),
+            render: RefCell::new(VecDeque::new()),
+            normal: RefCell::new(VecDeque::new()),
+            background: RefCell::new(VecDeque::new()),
+            is_running: Cell::new(false),
+        }
+    };
 }
 
 /// The queue of work waiting to run on the UI thread.
