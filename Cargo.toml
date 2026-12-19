@@ -88,7 +88,7 @@ fontique = { version = "=0.13.0", features = ["fontconfig-dlopen"] }
 insta = "1.49.0"
 linkme = "0.3.37"
 log = "0.4.34"
-notify = "8.2"
+notify = "9.0"
 parley = "=0.13.0"
 png = "0.18.1"
 pollster = "1.0.1"
