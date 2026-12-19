@@ -117,6 +117,21 @@ fn a_folder_that_cannot_be_watched_warns() {
     ));
 }
 
+// An unwatchable folder's name cannot put a raw escape character in a log line.
+#[test]
+fn a_missing_folder_is_escaped_in_the_warning() {
+    capture_logs();
+    let (root, _views) = folder(&[]);
+    let missing = root.path().join("missing\x1b");
+    HotReload::start(namespaces(), Some(&missing), |_, _| panic!("nothing loads"));
+
+    assert_warned(&format!(
+        "view hot reload is off for {}: the folder can't be watched: ",
+        root.path().join(r"missing\u{1b}").display()
+    ));
+    assert!(logged().iter().all(|(_, line)| !line.contains('\x1b')));
+}
+
 /// What the watcher thread handed on: a view due, or a request to watch the folder again.
 #[derive(Debug, PartialEq)]
 enum Posted {

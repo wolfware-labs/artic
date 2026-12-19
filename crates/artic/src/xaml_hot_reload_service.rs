@@ -33,7 +33,7 @@ use crate::xaml::{Loader, NamespaceMap};
 use artic_core::dispatcher::Dispatcher;
 use artic_core::error::Chain;
 use artic_core::tree::{Handle, NodeId, UiTree};
-use artic_diagnostics::{Diagnostic, Span};
+use artic_diagnostics::{Diagnostic, Span, escape_for_display};
 use artic_element::ElementKind;
 use artic_platform::Runner;
 use artic_registry::UiType;
@@ -42,6 +42,7 @@ use artic_view_loader::UnknownCodeType;
 use artic_xaml_lang::Xaml;
 use notify::event::{ModifyKind, RenameMode};
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -74,6 +75,14 @@ thread_local! {
     static STARTED: Cell<bool> = const { Cell::new(false) };
 }
 
+/// Escapes nonprinting characters in a path for a log line.
+fn shown(path: &Path) -> Cow<'_, str> {
+    match path.to_string_lossy() {
+        Cow::Borrowed(text) => escape_for_display(text),
+        Cow::Owned(text) => Cow::Owned(escape_for_display(&text).into_owned()),
+    }
+}
+
 /// Puts the service watching `dir` on the current thread, in place of the last one, or none when
 /// there's no `dir` or the service can't be made, logging why.
 pub(super) fn start_service(namespaces: NamespaceMap, dir: Option<&Path>, on_reload: OnReload) {
@@ -83,7 +92,7 @@ pub(super) fn start_service(namespaces: NamespaceMap, dir: Option<&Path>, on_rel
             Err(error) => {
                 log::warn!(
                     "view hot reload is off for {}: {}",
-                    dir.display(),
+                    shown(dir),
                     Chain(&error)
                 );
                 None
@@ -312,7 +321,7 @@ impl Service {
                 code_types.map(&file, loader.check(&sources, source).code_type());
             }
         }
-        log::debug!("watching views in {}", dir.display());
+        log::debug!("watching views in {}", shown(&dir));
         Ok(Service {
             id: NEXT_SERVICE.fetch_add(1, Ordering::Relaxed),
             dir,
@@ -403,7 +412,7 @@ impl Service {
                             "skipped a view of `{}` that the swap of {} frees with \
                              another view's content",
                             info.rust_path,
-                            file.display()
+                            shown(file)
                         );
                     }
                 }
@@ -447,10 +456,10 @@ enum Loaded {
 /// many problems it has.
 fn log_load<T>(file: &Path, result: Result<T, &Diagnostics>, started: Instant) {
     match result {
-        Ok(_) => log::debug!("loaded {} in {:?}", file.display(), started.elapsed()),
+        Ok(_) => log::debug!("loaded {} in {:?}", shown(file), started.elapsed()),
         Err(diagnostics) => log::debug!(
             "{} has {} problems, found in {:?}",
-            file.display(),
+            shown(file),
             diagnostics.len(),
             started.elapsed()
         ),
@@ -486,7 +495,7 @@ fn rewatch(watcher: &mut RecommendedWatcher, dir: &Path) {
     if let Err(error) = watcher.watch(dir, RecursiveMode::Recursive) {
         log::warn!(
             "view hot reload may miss changes in {}: the folder can't be watched again: {}",
-            dir.display(),
+            shown(dir),
             Chain(&error)
         );
     }
@@ -555,7 +564,7 @@ impl CodeTypes {
             let named: Vec<_> = files
                 .iter()
                 .filter_map(ViewFile::present)
-                .map(|path| path.display().to_string())
+                .map(|path| shown(path))
                 .collect();
             log::warn!(
                 "`{}` is the code type of several view files, {}; it builds compiled until one of them changes",
@@ -817,7 +826,7 @@ pub fn watch(
             }
             Ok(Err(error)) => log::warn!(
                 "view hot reload may have missed changes in {}: the watcher failed: {}",
-                dir.display(),
+                shown(dir),
                 Chain(&error)
             ),
             Err(RecvTimeoutError::Timeout) => {}
