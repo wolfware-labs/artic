@@ -48,6 +48,7 @@ fn only_the_mapped_child_matches() {
     assert!(matches_client(37, Some(37), title, true));
 }
 
+/// Starts a child that stays alive while the test simulates a window.
 fn sleeper() -> std::process::Child {
     Command::new("sleep").arg("60").spawn().unwrap()
 }

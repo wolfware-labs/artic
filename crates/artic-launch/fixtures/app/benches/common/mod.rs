@@ -10,10 +10,14 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::rust_connection::RustConnection;
 
+/// An X11 window and the RGB value of its center pixel.
 type Pixel = (Window, [u8; 3]);
+/// How long to wait for the first green frame or for the child to close.
 const TIMEOUT: Duration = Duration::from_secs(60);
 
+/// The number of warm launches Criterion measures.
 pub const SAMPLES: usize = 10;
+/// The driver settings each child inherits from the benchmark.
 const VARIABLES: [&str; 4] = [
     "WGPU_BACKEND",
     "WGPU_POWER_PREF",
@@ -21,6 +25,7 @@ const VARIABLES: [&str; 4] = [
     "VK_LOADER_DRIVERS_SELECT",
 ];
 
+/// Primes the driver and returns the cold launch time, or skips both launches in test mode.
 pub fn prepare(test: bool, launch: &mut impl FnMut(bool) -> Duration) -> Option<Duration> {
     if test {
         return None;
@@ -29,12 +34,14 @@ pub fn prepare(test: bool, launch: &mut impl FnMut(bool) -> Duration) -> Option<
     Some(launch(true))
 }
 
+/// Times a single warm launch and rejects batches that would combine several samples.
 pub fn warm(iterations: u64, launch: &mut impl FnMut(bool) -> Duration) -> Duration {
     assert_eq!(iterations, 1, "one launch per sample");
     launch(false)
 }
 
-// Keep driver and shader cache settings in sync with stress/main.rs and budget.rs.
+/// Sets the child's driver variables and disables shader caches for a cold launch.
+/// Keep driver and shader cache settings in sync with stress/main.rs and budget.rs.
 pub fn configure(command: &mut Command, driver: &[Option<OsString>; 4], cold: bool) {
     command.env_remove("WAYLAND_DISPLAY");
     for (key, value) in VARIABLES.into_iter().zip(driver) {
@@ -64,6 +71,7 @@ x11rb::atom_manager! {
     }
 }
 
+/// The X11 connection and driver settings shared by the launches.
 pub struct Display {
     connection: RustConnection,
     root: Window,
@@ -72,6 +80,7 @@ pub struct Display {
 }
 
 impl Display {
+    /// Opens the X display or skips the run if no display is available and none is required.
     pub fn connect() -> Option<Self> {
         let (connection, screen) = RustConnection::connect(None)
             .map_err(|error| {
@@ -88,6 +97,7 @@ impl Display {
         })
     }
 
+    /// Returns the time from spawning the child to seeing its first green frame.
     pub fn launch_once(&self, binary: &str, cold: bool) -> io::Result<Duration> {
         let mut command = Command::new(binary);
         configure(&mut command, &self.driver, cold);
@@ -101,6 +111,7 @@ impl Display {
         )
     }
 
+    /// Asks the window to close and waits for the child to exit successfully.
     fn close(&self, window: Window, child: &mut Child) -> io::Result<()> {
         let event = ClientMessageEvent::new(
             32,
@@ -130,6 +141,7 @@ impl Display {
         ))
     }
 
+    /// Finds the child's visible window and reads its center pixel, if present.
     fn pixel(&self, pid: u32) -> io::Result<Option<Pixel>> {
         let mut pending = vec![self.root];
         while let Some(window) = pending.pop() {
@@ -143,6 +155,7 @@ impl Display {
         Ok(None)
     }
 
+    /// Reads the matching window's center pixel or queues its children for inspection.
     fn inspect(
         &self,
         window: Window,
@@ -191,10 +204,12 @@ impl Display {
     }
 }
 
+/// Checks that a visible window has the child's process id and startup title.
 pub fn matches_client(pid: u32, owner: Option<u32>, title: &[u8], mapped: bool) -> bool {
     mapped && owner == Some(pid) && title == format!("Artic startup {pid}").as_bytes()
 }
 
+/// Stops and reaps the child on drop, including when a probe fails.
 struct Reap<'a>(&'a mut Child);
 
 impl Drop for Reap<'_> {
@@ -204,6 +219,7 @@ impl Drop for Reap<'_> {
     }
 }
 
+/// Waits for a green pixel, closes the window and returns the elapsed time before closing.
 pub fn wait_for_fill(
     child: &mut Child,
     mut elapsed: impl FnMut() -> Duration,
