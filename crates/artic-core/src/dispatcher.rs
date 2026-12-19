@@ -36,8 +36,10 @@
 //! [`WakeTaken`] until the live hook drops.
 
 mod task;
+mod timer;
 
 pub use task::Task;
+pub use timer::Timer;
 
 use crate::defer::defer;
 use crate::reactive::flush_effects;
@@ -261,7 +263,8 @@ impl Dispatcher {
     /// priority keeps this call from returning.
     ///
     /// On the thread that installed the wake hook, tasks posted with [`post`](Self::post) join
-    /// the normal queue at the start and whenever the foreground queues empty.
+    /// the normal queue at the start and whenever the foreground queues empty. At each such
+    /// empty point the dispatcher also wakes due timers before checking for more work.
     ///
     /// Calling `run_pending` from inside a task does nothing: the call already running drains the
     /// queue.
@@ -313,6 +316,7 @@ impl Dispatcher {
             receive_posted();
             while let Some(task) = queue.next().or_else(|| {
                 receive_posted();
+                timer::fire_due();
                 queue.next()
             }) {
                 task();
@@ -398,6 +402,7 @@ mod tests {
 
     assert_not_impl_any!(Dispatcher: Send, Sync);
     assert_not_impl_any!(Task<()>: Send, Sync);
+    assert_not_impl_any!(Timer: Send, Sync);
 
     // Posting a task makes the queue busy.
     #[test]
@@ -681,12 +686,14 @@ mod tests {
         assert_eq!(Rc::strong_count(&handle), 1);
     }
 
-    // The arena can drop a future that owns another task during thread cleanup.
+    // The arena can drop futures holding a task and a registered timer during thread cleanup.
     #[test]
     fn a_thread_exits_holding_a_pending_task_and_timer() {
         thread::spawn(|| {
+            Dispatcher::set_clock(crate::testing::frozen());
             Dispatcher::spawn(async {
-                Dispatcher::spawn(std::future::pending::<()>()).await;
+                let _child = Dispatcher::spawn(std::future::pending::<()>());
+                Dispatcher::timer(std::time::Duration::from_secs(1)).await;
             })
             .detach();
             Dispatcher::run_pending();

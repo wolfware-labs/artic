@@ -157,10 +157,29 @@ pub fn frozen() -> Clock {
     Clock::new(|| Duration::ZERO)
 }
 
+/// A clock that starts at zero and advances only when a test asks it to.
+#[derive(Debug, Default)]
+pub struct ManualClock(Arc<Mutex<Duration>>);
+
+impl ManualClock {
+    /// Returns a clock that shares this test's time.
+    #[must_use]
+    pub fn clock(&self) -> Clock {
+        let time = Arc::clone(&self.0);
+        Clock::new(move || *time.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Moves time forward by `elapsed`, stopping at [`Duration::MAX`].
+    pub fn advance(&self, elapsed: Duration) {
+        let mut time = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        *time = time.saturating_add(elapsed);
+    }
+}
+
 /// Returns a clock that reads `millis` in order, in milliseconds.
 ///
 /// It pins how many times the code reads the clock. Tests that advance time by hand, such as
-/// the dispatcher's timers (#79), use a separate clock advanced by hand.
+/// the dispatcher's timers, use [`ManualClock`].
 ///
 /// # Panics
 ///
