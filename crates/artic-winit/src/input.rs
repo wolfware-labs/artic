@@ -373,14 +373,14 @@ mod tests {
     #[test]
     fn odd_positions_pass_through() {
         let mut input = positioned();
-        let [Some(HostEvent::Pointer { pointer, .. }), None] =
-            input.translate(SURFACE, &moved(f64::NAN, 1e300))
-        else {
-            panic!("expected a single pointer event");
-        };
-        assert_eq!(pointer.phase, PointerPhase::Move);
-        assert!(pointer.position.x.is_nan());
-        assert_eq!(pointer.position.y, f32::INFINITY);
+        let events = input.translate(SURFACE, &moved(f64::NAN, 1e300));
+        assert!(matches!(
+            events,
+            [Some(HostEvent::Pointer { pointer, .. }), None]
+                if pointer.phase == PointerPhase::Move
+                    && pointer.position.x.is_nan()
+                    && pointer.position.y == f32::INFINITY
+        ));
     }
 
     // The first move also enters the window. Both events keep the physical position.
@@ -583,7 +583,24 @@ mod tests {
         #[cfg(modifier_supplement)]
         #[test]
         fn modified_text_is_the_supplement_text() {
-            assert_eq!(modified_text(&FakeKey), Some("\u{1}"));
+            let logical = FakeKey.key_without_modifiers();
+            let key = KeyParts {
+                logical: &logical,
+                physical: PhysicalKey::Code(KeyCode::KeyA),
+                state: ElementState::Pressed,
+                repeat: false,
+                text: logical.to_text(),
+                modified: modified_text(&FakeKey),
+                synthetic: false,
+            };
+            assert_eq!(key.modified, Some("\u{1}"));
+            assert_eq!(
+                Input::default().key(SURFACE, key),
+                [
+                    expected_key(KeyState::Down, false, Modifiers::default()),
+                    None
+                ]
+            );
         }
 
         /// Checks the key and any text that follows it after the modifier change.
@@ -886,25 +903,25 @@ mod tests {
             SURFACE,
             &WindowEvent::ModifiersChanged(ModifiersState::ALT.into()),
         );
-        let [Some(HostEvent::Pointer { pointer, .. }), None] =
-            input.translate(SURFACE, &moved(7.0, 5.0))
-        else {
-            panic!("expected one move");
+        let modifiers = Modifiers {
+            alt: true,
+            ..Modifiers::default()
         };
-        let [Some(HostEvent::PointerWheel { wheel, .. }), None] =
-            input.translate(SURFACE, &wheel(MouseScrollDelta::LineDelta(1.0, 0.0)))
-        else {
-            panic!("expected one wheel event");
-        };
-        assert_eq!(
-            pointer.modifiers,
-            Modifiers {
-                alt: true,
-                ..Modifiers::default()
-            }
-        );
-        assert_eq!(wheel.modifiers, pointer.modifiers);
-        assert_eq!(wheel.position, PhysicalPoint { x: 7.0, y: 5.0 });
+        let position = PhysicalPoint { x: 7.0, y: 5.0 };
+        let motion = input.translate(SURFACE, &moved(7.0, 5.0));
+        assert!(matches!(
+            motion,
+            [Some(HostEvent::Pointer { pointer, .. }), None]
+                if pointer.phase == PointerPhase::Move
+                    && pointer.modifiers == modifiers
+                    && pointer.position == position
+        ));
+        let scroll = input.translate(SURFACE, &wheel(MouseScrollDelta::LineDelta(1.0, 0.0)));
+        assert!(matches!(
+            scroll,
+            [Some(HostEvent::PointerWheel { wheel, .. }), None]
+                if wheel.modifiers == modifiers && wheel.position == position
+        ));
     }
 
     // The desktop host ignores touch contacts.
