@@ -266,10 +266,7 @@ impl Renderer {
             self.swapchains.insert(id, swapchain);
         }
         self.resize(id, size);
-        let clock = self.clock.clone();
-        let (acquired, waited) = clock.measure(|| self.acquire(id, size, handles));
-        self.waited = waited;
-        let Some(frame) = acquired? else {
+        let Some(frame) = self.acquire(id, size, handles)? else {
             return Ok(());
         };
         let swapchain = &self.swapchains[&id];
@@ -301,7 +298,11 @@ impl Renderer {
     ) -> Result<Option<wgpu::SurfaceTexture>, RenderError> {
         for retry in [false, true] {
             let swapchain = &self.swapchains[&id];
-            match acquired(swapchain.surface.get_current_texture(), retry) {
+            let (texture, spent) = self
+                .clock
+                .measure(|| swapchain.surface.get_current_texture());
+            self.waited += spent;
+            match acquired(texture, retry) {
                 Acquired::Frame(frame) => return Ok(Some(frame)),
                 Acquired::Skip => return Ok(None),
                 Acquired::Reconfigure => {
