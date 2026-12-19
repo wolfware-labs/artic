@@ -131,6 +131,18 @@ fn apply_inside_an_effect_subscribes_it_to_nothing() {
     assert_eq!(effect_runs(run, EditAction::Insert("b".into())), 1);
 }
 
+// Selecting and editing inside an effect must not subscribe it to future edits.
+#[test]
+fn selecting_and_editing_do_not_subscribe_the_effect() {
+    let layout = FixedWidth { columns: 4 }.layout("a");
+    let run = move |e: &mut TextEditor| {
+        e.apply(EditAction::SelectAll, &layout);
+        e.apply(EditAction::Insert("a".into()), &layout);
+        e.apply(EditAction::Delete(Motion::GraphemeForward), &layout);
+    };
+    assert_eq!(effect_runs(run, EditAction::Insert("b".into())), 1);
+}
+
 // The editor keeps its signal past the creating scope and frees it on drop.
 #[test]
 fn dropping_the_editor_frees_its_text() {
