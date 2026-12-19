@@ -38,6 +38,23 @@ impl Default for Layers {
     }
 }
 
+/// The visual children of `parent` in drawing order, lower z-indices first and ties in tree
+/// order. Each child's layers are read once and returned with it. Hit testing visits this
+/// sequence in reverse.
+#[must_use]
+pub fn paint_order(
+    tree: &UiTree,
+    parent: NodeId,
+    mut layers: impl FnMut(NodeId) -> Layers,
+) -> Vec<(NodeId, Layers)> {
+    let mut children: Vec<_> = tree
+        .children(TreeKind::Visual, parent)
+        .map(|child| (child, layers(child)))
+        .collect();
+    children.sort_by_key(|(_, layers)| layers.z_index);
+    children
+}
+
 /// What composition asks about each node. The element layer answers it for laid-out elements;
 /// tests answer it directly.
 pub trait Nodes {
@@ -136,17 +153,13 @@ impl<N: Nodes> Walk<'_, N> {
             .insert(node, Arc::clone(&fragment));
         self.items.push(SceneItem::Fragment(fragment));
 
-        let mut children: Vec<(NodeId, Layers)> = tree
-            .children(TreeKind::Visual, node)
-            .map(|child| (child, self.nodes.layers(tree, child)))
-            .collect();
+        let children = paint_order(tree, node, |child| self.nodes.layers(tree, child));
         if let Some(clip) = layers.clip
             && children.iter().any(|(_, child)| child.visible)
         {
             self.items.push(SceneItem::Push(Layer::Clip(clip)));
             pushed += 1;
         }
-        children.sort_by_key(|(_, layers)| layers.z_index);
         for (child, layers) in children {
             self.visit(tree, child, layers);
         }
@@ -371,6 +384,33 @@ mod tests {
         assert_eq!(pushed(-0.5), Some(-0.5));
         assert_eq!(pushed(0.25), Some(0.25));
         assert_eq!([2.0, 1.0, f32::NAN].map(pushed), [None, None, None]);
+    }
+
+    // Equal z-indices retain visual tree order after siblings with lower indices.
+    #[test]
+    fn paint_order_keeps_tree_order_for_ties() {
+        let mut tree = UiTree::new();
+        let root = tree.alloc(Box::new(Node));
+        let mut nodes = Table::default();
+        let [first, second, third, fourth] = [1, -1, 1, 0].map(|z_index| {
+            let child = tree.alloc(Box::new(Node));
+            tree.add_child(TreeKind::Visual, root, child);
+            nodes.layers.insert(
+                child,
+                Layers {
+                    z_index,
+                    ..Layers::default()
+                },
+            );
+            child
+        });
+
+        let ordered = paint_order(&tree, root, |child| nodes.layers(&tree, child));
+
+        assert_eq!(
+            ordered.into_iter().map(|(id, _)| id).collect::<Vec<_>>(),
+            [second, fourth, first, third]
+        );
     }
 
     // Siblings draw by ZIndex, lowest first; equal values keep tree order.

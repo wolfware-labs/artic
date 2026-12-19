@@ -2,8 +2,8 @@ use super::TOLERANCE;
 use super::compare::{rects_match, sizes_match};
 use artic_core::Object;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
-use artic_element::{ElementNodes, ElementTypes};
-use artic_layout::geometry::{Rect, Size};
+use artic_element::{ElementNodes, ElementTypes, HitTarget};
+use artic_layout::geometry::{Point, Rect, Size};
 use artic_layout::{LayoutManager, LayoutStats, PixelGrid};
 use artic_render::{Command, Compositor, Layers, Nodes, SceneBuilder, SceneItem};
 use std::collections::HashMap;
@@ -53,6 +53,16 @@ impl Headless {
                 _ => None,
             })
             .unwrap_or_default()
+    }
+
+    /// Hit-tests `root`'s visual subtree at `point` in its parent's logical pixels.
+    #[must_use]
+    pub fn hit_test(&self, root: NodeId, point: Point) -> Option<HitTarget> {
+        ElementNodes {
+            types: &self.types,
+            layout: &self.manager,
+        }
+        .hit_test(&self.tree, root, point)
     }
 
     /// Adds `object` as a node with no parent, labeled `label`.

@@ -23,6 +23,7 @@ mod classes;
 mod context;
 mod create;
 mod element;
+mod hit;
 mod nodes;
 mod properties;
 mod surface;
@@ -34,6 +35,7 @@ pub use children::{Child, Children};
 pub use classes::Classes;
 pub use context::{AccessCx, EventCx, Handled, HitTestCx, HitTestResult, RenderCx};
 pub use element::{Element, ElementImpl, ElementKind, HasState};
+pub use hit::{HitCache, HitTarget};
 pub use nodes::ElementNodes;
 pub use properties::{
     Appearance, AppearanceMethods, Identity, IdentityMethods, Interaction, InteractionMethods,

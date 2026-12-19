@@ -31,6 +31,7 @@ fn card_builds_its_tree() {
     assert_eq!(view.title.get(&tree).text.get(), "Welcome");
     assert_eq!(view.title.get(&tree).format.font_size.get(), 18.0);
     assert_eq!(view.body.get(&tree).text.get(), "Signed in");
+    assert!(!view.body.get(&tree).interaction.is_hit_test_visible.get());
 }
 
 // A compiled card prints its named nodes identically across fresh and reused arenas.

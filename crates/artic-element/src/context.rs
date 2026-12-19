@@ -1,11 +1,8 @@
 //! What an element receives while it's drawn, hit-tested, sent input or described to assistive
 //! technology.
-//!
-//! These are placeholders until rendering, input routing and accessibility fill them in (M3); each
-//! names its node and carries the little the trait defaults need.
 
 use artic_core::tree::{NodeId, UiTree};
-use artic_layout::geometry::{Point, Size};
+use artic_layout::geometry::{Point, Rect, Size};
 use std::any::Any;
 use std::marker::PhantomData;
 
@@ -113,9 +110,7 @@ impl<'a> HitTestCx<'a> {
     /// and top edges are inside, the right and bottom edges outside.
     #[must_use]
     pub fn bounds_test(&self, point: Point) -> HitTestResult {
-        let inside =
-            (0.0..self.size.width).contains(&point.x) && (0.0..self.size.height).contains(&point.y);
-        if inside {
+        if Rect::from_size(self.size).contains(point) {
             HitTestResult::Hit
         } else {
             HitTestResult::Miss

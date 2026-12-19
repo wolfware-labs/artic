@@ -214,6 +214,7 @@ pub fn derive_ui_enum(input: TokenStream) -> TokenStream {
 ///   otherwise the margin, size limits and alignment wrap `measure_override` and
 ///   `arrange_override`.
 /// - `render`: calls `ElementImpl::render`.
+/// - `is_hit_test_visible` reads `IsHitTestVisible` for the entire visual subtree.
 /// - `hit_test`: a miss unless the element is `Visible` and `IsHitTestVisible`, otherwise its
 ///   bounds. There is no hook.
 /// - `on_event`: `Handled::No` without calling `ElementImpl::on_event` while `IsEnabled` is false,
