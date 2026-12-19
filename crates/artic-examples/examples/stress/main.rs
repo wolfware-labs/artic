@@ -15,7 +15,7 @@ use artic_render::{
     Clock, Color, RenderError, Renderer, Scene, SurfaceId, SurfaceView, TargetKind,
 };
 use artic_vello::Settings;
-use budget::{Budgets, VARIABLES};
+use budget::{Budgets, Machine, VARIABLES};
 use figures::{Figures, percentiles};
 use std::cell::{Cell, RefCell};
 use std::env;
@@ -31,6 +31,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const PRESENTED: &str = "stress: presented";
+const MACHINE_LINE: &str = "stress: machine ";
 const FIGURES_LINE: &str = "stress: figures ";
 
 #[derive(Debug, PartialEq)]
@@ -82,6 +83,7 @@ fn driver_env(
     Ok(values)
 }
 
+// Keep driver and shader cache settings in sync with the launcher fixture's configure.
 /// Gives every run the same driver selection. Only run one disables shader caches.
 fn configure(command: &mut Command, env: &[Option<String>; 4], cold: bool) {
     for (key, value) in VARIABLES.into_iter().zip(env) {
@@ -110,22 +112,37 @@ fn deadline(start: Instant, phases: [Duration; 3]) -> io::Result<Instant> {
         .ok_or_else(|| io::Error::other("seconds exceed the run deadline range"))
 }
 
+/// A completed child run with the startup interval measured by its parent.
+#[derive(Debug)]
+struct Measurement {
+    startup: Duration,
+    machine: Machine,
+    figures: Figures,
+}
+
+/// Protocol messages received so far from one child.
 #[derive(Default)]
 struct Output {
     presented: Option<Duration>,
+    machine: Option<Machine>,
     figures: Option<Figures>,
 }
 
 impl Output {
-    /// Accepts the two protocol messages in order and forwards other output.
+    /// Accepts the three protocol messages in order and forwards other output.
     fn push(&mut self, line: &str, start: Instant) -> io::Result<()> {
         if line == PRESENTED {
             if self.presented.is_some() {
                 return Err(io::Error::other("duplicate presentation"));
             }
             self.presented = Some(start.elapsed());
+        } else if let Some(json) = line.strip_prefix(MACHINE_LINE) {
+            if self.presented.is_none() || self.machine.is_some() {
+                return Err(io::Error::other("unexpected machine line"));
+            }
+            self.machine = Some(Machine::parse(json)?);
         } else if let Some(json) = line.strip_prefix(FIGURES_LINE) {
-            if self.presented.is_none() || self.figures.is_some() {
+            if self.machine.is_none() || self.figures.is_some() {
                 return Err(io::Error::other("unexpected figures line"));
             }
             self.figures = Some(Figures::parse(json)?);
@@ -135,20 +152,27 @@ impl Output {
         Ok(())
     }
 
-    /// A successful child must have presented a frame and finished sampling.
-    fn finish(self) -> io::Result<(Duration, Figures)> {
-        self.presented.zip(self.figures).ok_or_else(|| {
-            io::Error::new(
+    /// A successful child must report its first presentation, machine and figures.
+    fn finish(self) -> io::Result<Measurement> {
+        let (Some(startup), Some(machine), Some(figures)) =
+            (self.presented, self.machine, self.figures)
+        else {
+            return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
-                "missing presentation or figures",
-            )
+                "missing presentation, machine or figures",
+            ));
+        };
+        Ok(Measurement {
+            startup,
+            machine,
+            figures,
         })
     }
 }
 
 /// Bounds both output and exit by one deadline. On failure before reaping the child, stop
 /// its process group and leave the reader detached in case another process holds stdout.
-fn collect(mut command: Command, start: Instant, end: Instant) -> io::Result<(Duration, Figures)> {
+fn collect(mut command: Command, start: Instant, end: Instant) -> io::Result<Measurement> {
     #[cfg(unix)]
     command.process_group(0);
     let mut child = command.stdout(Stdio::piped()).spawn()?;
@@ -226,9 +250,13 @@ fn measure(count: usize, budgets: Budgets) -> io::Result<()> {
         command.arg("--child");
         configure(&mut command, &env, index == 1);
         let start = Instant::now();
-        let (startup, mut run) = collect(command, start, deadline(start, budgets.phases())?)
+        let Measurement {
+            startup,
+            machine,
+            figures: mut run,
+        } = collect(command, start, deadline(start, budgets.phases())?)
             .map_err(|e| io::Error::other(format!("run {index}: {e}")))?;
-        let errors = budgets.mismatches(&env, &run);
+        let errors = budgets.mismatches(&env, &machine, &run);
         if !errors.is_empty() {
             return Err(io::Error::other(format!("run {index}: {errors}")));
         }
@@ -462,12 +490,20 @@ fn idle(mut out: Figures, duration: Duration) -> io::Result<()> {
 #[derive(Default)]
 struct Run {
     first: Option<Instant>,
+    refresh_hz: Option<f64>,
     busy: Option<(Instant, u64, u64)>,
     samples: Samples,
     out: Figures,
 }
 
 impl Run {
+    /// A window can present before its display is known. Keep the first rate during warm-up.
+    fn observe_refresh(&mut self, rate: Option<f32>) {
+        if self.busy.is_none() {
+            self.refresh_hz = self.refresh_hz.or_else(|| rate.map(f64::from));
+        }
+    }
+
     /// Starts each phase on a presentation and hands the busy results to the idle sampler.
     fn presented(
         &mut self,
@@ -477,6 +513,7 @@ impl Run {
         [warmup, busy, idle_time]: [Duration; 3],
     ) -> io::Result<bool> {
         let now = Instant::now();
+        self.observe_refresh(info.refresh_rate);
         let Some(first) = self.first else {
             println!("{PRESENTED}");
             self.first = Some(now);
@@ -498,6 +535,13 @@ impl Run {
             return Ok(true);
         }
         let Some((start, ticks, pss)) = self.busy else {
+            let adapter = gpu.renderer.borrow().adapter_info();
+            let machine = Machine {
+                gpu: adapter.name,
+                driver: adapter.driver_info,
+                refresh_hz: self.refresh_hz,
+            };
+            println!("{MACHINE_LINE}{}", machine.line());
             let warm = memory(&mut self.out, gpu, "warm")?;
             self.busy = Some((Instant::now(), process_ticks()?, warm));
             return Ok(true);
@@ -663,23 +707,91 @@ mod tests {
         assert!(deadline(start, [Duration::MAX; 3]).is_err());
     }
 
-    // The first presentation precedes exactly one figures line, and both are required.
+    const DEVICE_LINE: &str = r#"stress: machine {"gpu":"GPU","driver":"driver","refresh_hz":60}"#;
+
+    // The machine line belongs exactly once between presentation and figures.
     #[test]
     fn protocol_order() {
         let line = format!("stress: figures {}", Figures::default().line());
         let start = Instant::now();
+        let mut missing = Output::default();
+        missing.push("stress: presented", start).unwrap();
+        assert!(missing.push(&line, start).is_err());
+        assert_eq!(
+            missing.finish().unwrap_err().to_string(),
+            "missing presentation, machine or figures"
+        );
+
         let mut report = Output::default();
         assert!(report.push(&line, start).is_err());
-        assert!(report.finish().is_err());
-        let mut report = Output::default();
+        assert_eq!(
+            report.push(DEVICE_LINE, start).unwrap_err().to_string(),
+            "unexpected machine line"
+        );
         report.push("stress: presented", start).unwrap();
         assert!(report.push("stress: presented", start).is_err());
+        assert!(report.push("stress: machine {}", start).is_err());
+        report.push(DEVICE_LINE, start).unwrap();
+        assert!(report.push(DEVICE_LINE, start).is_err());
         assert!(report.push("stress: figures {}", start).is_err());
         report.push(&line, start).unwrap();
+        assert!(report.push(DEVICE_LINE, start).is_err());
         assert!(report.push(&line, start).is_err());
-        let (elapsed, run) = report.finish().unwrap();
-        assert!(elapsed <= start.elapsed());
-        assert_eq!(run, Figures::default());
+        check_report(report.finish().unwrap(), start);
+    }
+
+    /// The reader preserves the machine identity and the first presentation time.
+    fn check_report(report: Measurement, start: Instant) {
+        assert!(report.startup <= start.elapsed());
+        assert_eq!(report.figures, Figures::default());
+        assert_eq!(report.machine.gpu, "GPU");
+        assert_eq!(report.machine.driver, "driver");
+        assert_eq!(report.machine.refresh_hz, Some(60.0));
+    }
+
+    // Wayland may attach a display only after the first presentation.
+    #[test]
+    fn warmup_keeps_the_first_reported_refresh_rate() {
+        let mut run = Run::default();
+        for rate in [None, None, Some(60.002), Some(75.0), None] {
+            run.observe_refresh(rate);
+        }
+        assert_eq!(run.refresh_hz, Some(f64::from(60.002_f32)));
+    }
+
+    // A display that never reports its refresh rate has no substitute.
+    #[test]
+    fn warmup_leaves_an_unknown_rate_missing() {
+        let mut run = Run::default();
+        for _ in 0..3 {
+            run.observe_refresh(None);
+        }
+        assert_eq!(run.refresh_hz, None);
+        run.busy = Some((Instant::now(), 0, 0));
+        run.observe_refresh(Some(60.0));
+        assert_eq!(run.refresh_hz, None);
+    }
+
+    // A missing refresh rate survives the child protocol and malformed fields fail.
+    #[test]
+    fn machine_line() {
+        for rate in [None, Some(60.002)] {
+            let machine = Machine {
+                gpu: "GPU".into(),
+                driver: "driver".into(),
+                refresh_hz: rate,
+            };
+            assert_eq!(Machine::parse(&machine.line()).unwrap(), machine);
+        }
+        for invalid in [
+            r#"{"gpu":"GPU","driver":"driver"}"#,
+            r#"{"gpu":false,"driver":"driver","refresh_hz":60}"#,
+            r#"{"gpu":"GPU","driver":null,"refresh_hz":60}"#,
+            r#"{"gpu":"GPU","driver":"driver","refresh_hz":"60"}"#,
+            r#"{"gpu":"GPU","driver":"driver","refresh_hz":60,"extra":1}"#,
+        ] {
+            assert!(Machine::parse(invalid).is_err(), "{invalid}");
+        }
     }
 
     // A complete report is returned after the child exits and the reader finishes.
@@ -688,12 +800,15 @@ mod tests {
     fn child_report() {
         let mut command = Command::new("printf");
         command
-            .args(["%s\\n", PRESENTED])
+            .args(["%s\\n", PRESENTED, DEVICE_LINE])
             .arg(format!("{FIGURES_LINE}{}", Figures::default().line()));
         let start = Instant::now();
-        let (elapsed, run) = collect(command, start, start + Duration::from_secs(10)).unwrap();
-        assert!(elapsed <= start.elapsed());
-        assert_eq!(run, Figures::default());
+        let report = collect(command, start, start + Duration::from_secs(10)).unwrap();
+        check_report(report, start);
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "late return for a complete report"
+        );
     }
 
     // Even with no output from the child, the parent returns by its deadline.

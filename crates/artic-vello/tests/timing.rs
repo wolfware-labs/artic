@@ -18,6 +18,17 @@ fn settings_toggle_gpu_timing() {
     assert!(!settings.with_gpu_timing(false).gpu_timing);
 }
 
+// The opened adapter identifies the GPU used for the run.
+#[test]
+fn adapter_has_a_name() {
+    common::with_renderer(|renderer| {
+        assert!(
+            !renderer.adapter_info().name.is_empty(),
+            "the adapter must identify itself"
+        );
+    });
+}
+
 // Opening the default renderer leaves GPU timing off.
 #[test]
 fn timing_is_opt_in() {

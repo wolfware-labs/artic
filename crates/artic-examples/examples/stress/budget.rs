@@ -45,6 +45,37 @@ fn check_machine(machine: &Value) -> io::Result<()> {
     Ok(())
 }
 
+/// The device and display reported at the end of warm-up.
+#[derive(Debug, PartialEq)]
+pub(super) struct Machine {
+    pub(super) gpu: String,
+    pub(super) driver: String,
+    pub(super) refresh_hz: Option<f64>,
+}
+
+impl Machine {
+    /// Formats the JSON part of the child's machine line.
+    pub(super) fn line(&self) -> String {
+        serde_json::json!({
+            "gpu": self.gpu,
+            "driver": self.driver,
+            "refresh_hz": self.refresh_hz,
+        })
+        .to_string()
+    }
+
+    /// Reads exactly the reported fields, allowing a null refresh rate.
+    pub(super) fn parse(line: &str) -> io::Result<Self> {
+        let mut json: Value = serde_json::from_str(line)?;
+        check_keys(&json, ["gpu", "driver", "refresh_hz"])?;
+        Ok(Self {
+            gpu: serde_json::from_value(json["gpu"].take())?,
+            driver: serde_json::from_value(json["driver"].take())?,
+            refresh_hz: serde_json::from_value(json["refresh_hz"].take())?,
+        })
+    }
+}
+
 /// The three phases in order of execution.
 const PHASES: [&str; 3] = ["warmup", "busy", "idle"];
 
@@ -101,7 +132,12 @@ impl Budgets {
     }
 
     /// Names every driver or display mismatch, with the reference and actual values.
-    pub(super) fn mismatches(&self, env: &[Option<String>; 4], run: &Figures) -> String {
+    pub(super) fn mismatches(
+        &self,
+        env: &[Option<String>; 4],
+        device: &Machine,
+        run: &Figures,
+    ) -> String {
         let machine = &self.0["machine"];
         let mut errors = String::new();
         for (key, actual) in VARIABLES.into_iter().zip(env) {
@@ -109,6 +145,26 @@ impl Budgets {
             if expected != actual.as_deref() {
                 writeln!(errors, "{key} expected {expected:?}, got {actual:?}").unwrap();
             }
+        }
+        for (key, actual) in [("gpu", &device.gpu), ("driver", &device.driver)] {
+            let expected = machine[key].as_str().expect("validated device name");
+            if expected != actual {
+                writeln!(errors, "{key} expected {expected}, got {actual}").unwrap();
+            }
+        }
+        let expected = machine["refresh_hz"]
+            .as_f64()
+            .expect("validated refresh rate");
+        if device
+            .refresh_hz
+            .is_none_or(|hz| (expected - hz).abs() > 0.5)
+        {
+            writeln!(
+                errors,
+                "refresh_hz expected {expected}, got {:?}",
+                device.refresh_hz
+            )
+            .unwrap();
         }
         for (key, expected) in [
             ("width", &machine["physical"][0]),
@@ -195,11 +251,49 @@ mod tests {
             Some("Intel".into()),
             Some("intel_icd.json".into()),
         ];
-        assert!(budgets.mismatches(&env, &run).is_empty());
+        let machine = |gpu: &str, driver: &str, refresh_hz| Machine {
+            gpu: gpu.into(),
+            driver: driver.into(),
+            refresh_hz,
+        };
+        let display = |rate| machine("GPU", "driver", rate);
+        for rate in [59.5, 60.0, 60.5] {
+            assert!(
+                budgets
+                    .mismatches(&env, &display(Some(rate)), &run)
+                    .is_empty(),
+                "rate {rate}"
+            );
+        }
+        for (actual, expected) in [
+            (
+                machine("gpu", "driver", Some(60.0)),
+                "gpu expected GPU, got gpu",
+            ),
+            (
+                machine("GPU", "Driver", Some(60.0)),
+                "driver expected driver, got Driver",
+            ),
+            (
+                display(Some(59.49)),
+                "refresh_hz expected 60, got Some(59.49)",
+            ),
+            (
+                display(Some(60.51)),
+                "refresh_hz expected 60, got Some(60.51)",
+            ),
+            (display(None), "refresh_hz expected 60, got None"),
+        ] {
+            assert_eq!(budgets.mismatches(&env, &actual, &run).trim(), expected);
+        }
         run.set("width", Some(1920.0));
         run.set("height", Some(1080.0));
         run.set("scale", Some(1.5));
-        let mismatches = budgets.mismatches(&VARIABLES.map(|_| Some("other".into())), &run);
+        let mismatches = budgets.mismatches(
+            &VARIABLES.map(|_| Some("other".into())),
+            &display(Some(60.0)),
+            &run,
+        );
         for key in VARIABLES
             .into_iter()
             .chain(["width", "height", "scale", "1280", "1920", "1.5"])

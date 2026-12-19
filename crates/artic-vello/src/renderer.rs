@@ -141,6 +141,12 @@ impl Renderer {
         })
     }
 
+    /// Identifies the adapter and driver used to open this device.
+    #[must_use]
+    pub fn adapter_info(&self) -> wgpu::AdapterInfo {
+        self.adapter.get_info()
+    }
+
     /// Whether this device is recording GPU timestamps for draws.
     #[must_use]
     pub fn gpu_timing(&self) -> bool {
@@ -497,7 +503,7 @@ impl artic_render::Renderer for Renderer {
 
 impl std::fmt::Debug for Renderer {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let info = self.adapter.get_info();
+        let info = self.adapter_info();
         formatter
             .debug_struct("Renderer")
             .field("adapter", &info.name)

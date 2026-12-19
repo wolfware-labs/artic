@@ -79,9 +79,11 @@ CPU use is a percentage of one logical CPU. The memory rows show bytes at first 
 after warm-up and after the busy phase. PSS divides shared pages among their users. GPU
 memory is the space the allocator reserves when the backend reports it.
 
-The command exits with an error if a run fails, a driver setting, scale or size differs from
-the file, or a required figure is missing or exceeds its budget. CI runs the example's unit
-tests. Run the window workload locally.
+The harness checks the GPU adapter name, driver version, driver settings, scale and size
+against the file. The first refresh rate reported by the end of warm-up must be within
+0.5 Hz of the reference. A missing rate fails the check.
+The command exits with an error on a mismatch, a failed run or a required figure that is
+missing or over budget. CI runs the example's unit tests. Run the window workload locally.
 
 To reset the limits, check the adapter, driver and display against `machine`, then run the
 command above on a quiet machine. Record the machine and date in `machine` and `set`. Use the

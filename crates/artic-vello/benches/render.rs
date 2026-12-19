@@ -2,6 +2,7 @@
 // frame's width, drawn by vello and read back. A 5K frame takes more than one vello pass, so this
 // is the bench that shows what the band split costs. The gpu_timed cases also read the draw's
 // timestamps. gpu_memory measures reading the allocator report after drawing.
+// adapter_info reads the selected device and driver identity.
 // renderer/open measures opening and dropping a renderer with and without timestamp queries.
 //
 // It needs a GPU: without a usable adapter it skips, as the goldens do, and registers nothing. CI's
@@ -130,6 +131,11 @@ fn render_to_pixels(c: &mut Criterion) {
         }
     }
     group.finish();
+    assert!(
+        !plain.adapter_info().name.is_empty(),
+        "the adapter must identify itself"
+    );
+    c.bench_function("adapter_info", |b| b.iter(|| plain.adapter_info()));
     if memory::expects_report() {
         assert!(
             plain.gpu_memory().is_some(),
