@@ -1,7 +1,7 @@
 //! Writing a [`View`] as a formatted module body.
 
 use crate::lower::{AttachedCall, ContentCall, Element, Name, PropertySet, Setter, View};
-use artic_diagnostics::SourceFile;
+use artic_diagnostics::{SourceFile, is_display_control};
 use artic_view::CheckedContent;
 use proc_macro2::{Literal, TokenStream};
 use quote::{format_ident, quote};
@@ -318,8 +318,7 @@ fn local(index: usize) -> proc_macro2::Ident {
 fn escaped(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     for character in text.chars() {
-        let bidi = matches!(character, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
-        if character.is_control() || bidi {
+        if character == '\t' || is_display_control(character) {
             escaped.extend(character.escape_debug());
         } else {
             escaped.push(character);
@@ -342,6 +341,12 @@ fn display(path: &Path) -> String {
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
+
+    // Comments escape tabs, controls and bidirectional overrides, preserving quotes and accents.
+    #[test]
+    fn comment_escapes_keep_the_original_spelling() {
+        assert_eq!(escaped("'é'\t\x1b\u{202e}"), "'é'\\t\\u{1b}\\u{202e}");
+    }
 
     // Each marker at the body's indent becomes its comment, in the order emitted. A line that reads
     // like a marker inside a multi-line string literal stays as it is: one at another indent, or

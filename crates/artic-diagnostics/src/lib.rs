@@ -5,10 +5,12 @@
 //! found.
 
 mod capped;
+mod control;
 mod diagnostic;
 mod render;
 mod source;
 
 pub use capped::CappedDiagnostics;
+pub use control::is_display_control;
 pub use diagnostic::{Diagnostic, Diagnostics, Label, Severity};
 pub use source::{LineCol, SourceFile, SourceId, SourceMap, Span};

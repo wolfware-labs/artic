@@ -1,4 +1,5 @@
-use crate::{Diagnostic, Diagnostics, SourceMap, Span};
+use crate::control::escaped;
+use crate::{Diagnostic, Diagnostics, SourceMap, Span, is_display_control};
 use std::borrow::Cow;
 use std::fmt::Write;
 use std::ops::Range;
@@ -11,6 +12,8 @@ impl Diagnostic {
     /// place underlined by `-` after a `:::` line naming its position, and the help text. A span
     /// that covers no bytes gets one `^`, and a span over several lines is underlined to the end of
     /// its first line. Lines over 240 characters show a window around each label.
+    /// Control characters and bidirectional controls except tabs appear as escapes in messages,
+    /// labels, help and paths and as U+FFFD in source lines.
     ///
     /// # Examples
     ///
@@ -50,7 +53,7 @@ impl Diagnostic {
             "{}: {}: {}",
             position(sources, self.span),
             self.severity,
-            self.message
+            escaped(&self.message)
         );
         snippet(
             &mut output,
@@ -77,7 +80,7 @@ impl Diagnostic {
             );
         }
         if let Some(help) = &self.help {
-            let _ = write!(output, "\nhelp: {help}");
+            let _ = write!(output, "\nhelp: {}", escaped(help));
         }
         output
     }
@@ -98,7 +101,12 @@ impl Diagnostics {
 fn position(sources: &SourceMap, span: Span) -> String {
     let file = sources.get(span.source);
     let start = file.line_col(span.start);
-    format!("{}:{}:{}", file.path().display(), start.line, start.column)
+    format!(
+        "{}:{}:{}",
+        escaped(&file.path().to_string_lossy()),
+        start.line,
+        start.column
+    )
 }
 
 /// Appends the source line `span` starts on and a line underlining the span with `mark`.
@@ -129,7 +137,16 @@ fn snippet(
     let _ = write!(output, "\n{:>width$} | {shown}", start.line);
     let _ = write!(output, "\n{:>width$} | {indent}{marks}", "");
     if let Some(label) = label {
-        let _ = write!(output, " {label}");
+        let _ = write!(output, " {}", escaped(label));
+    }
+}
+
+/// Keeps one source column per character, even when it cannot be shown directly.
+fn source_character(character: char) -> char {
+    if is_display_control(character) {
+        char::REPLACEMENT_CHARACTER
+    } else {
+        character
     }
 }
 
@@ -140,7 +157,12 @@ fn window(text: &str, start: usize, end: usize) -> (Cow<'_, str>, Range<usize>) 
     let start = start.min(len);
     let end = end.clamp(start, len);
     if len <= WIDTH {
-        return (Cow::Borrowed(text), start..end);
+        let shown = if text.contains(is_display_control) {
+            Cow::Owned(text.chars().map(source_character).collect())
+        } else {
+            Cow::Borrowed(text)
+        };
+        return (shown, start..end);
     }
 
     let marked_len = (end - start).clamp(1, WIDTH - 2);
@@ -154,7 +176,7 @@ fn window(text: &str, start: usize, end: usize) -> (Cow<'_, str>, Range<usize>) 
     if first > 0 {
         shown.push('…');
     }
-    shown.extend(text.chars().skip(first).take(count));
+    shown.extend(text.chars().skip(first).take(count).map(source_character));
     if trailing {
         shown.push('…');
     }
@@ -275,6 +297,78 @@ mod tests {
         let rendered = Diagnostic::error(Span::new(file, start, start + 1), "x").render(&sources);
 
         assert_eq!(rendered.lines().nth(2), Some("  | \t         ^"));
+    }
+
+    // Tabs stay in diagnostics, and both bidirectional ranges stop at their boundaries.
+    #[test]
+    fn display_control_boundaries() {
+        for character in ['\x1b', '\x7f', '\u{85}'] {
+            assert!(is_display_control(character));
+        }
+        assert!(!is_display_control('\t'));
+        for (before, after) in [('\u{2029}', '\u{202f}'), ('\u{2065}', '\u{206a}')] {
+            assert!(!is_display_control(before));
+            assert!(!is_display_control(after));
+            assert!((before..after).skip(1).all(is_display_control));
+        }
+    }
+
+    // A control takes one source column, and a quoted value shows the escape in the message.
+    #[test]
+    fn controls_keep_the_mark_under_the_value() {
+        let (sources, file) = login("\x1b\x07ab");
+        let rendered = Diagnostic::error(Span::new(file, 2, 4), "bad '\x1b'").render(&sources);
+
+        assert_eq!(
+            rendered,
+            "views/login.ui:1:3: error: bad '\\u{1b}'\n1 | \u{fffd}\u{fffd}ab\n  |   ^^"
+        );
+        assert!(!rendered.contains(['\x1b', '\x07']));
+    }
+
+    // The path, both labels and help show controls as escapes.
+    #[test]
+    fn controls_in_paths_labels_and_help() {
+        let mut sources = SourceMap::new();
+        let file = sources.add("bad\r.ui", "ab");
+        let rendered = Diagnostic::error(Span::new(file, 0, 1), "bad")
+            .with_label("here\u{202e}")
+            .with_secondary(Span::new(file, 1, 2), "there\x07")
+            .with_help("try\u{202e}")
+            .render(&sources);
+
+        assert_eq!(
+            rendered,
+            concat!(
+                "bad\\r.ui:1:1: error: bad\n1 | ab\n  | ^ here\\u{202e}\n",
+                "  ::: bad\\r.ui:1:2\n1 | ab\n  |  - there\\u{7}\nhelp: try\\u{202e}"
+            )
+        );
+    }
+
+    // A tab stays in the borrowed line and the underline even beside a replaced character.
+    #[test]
+    fn tabs_keep_their_columns() {
+        assert!(matches!(window("\ta", 1, 2).0, Cow::Borrowed(_)));
+        let (sources, file) = login("\t\x07a");
+        let rendered = Diagnostic::error(Span::new(file, 2, 3), "a\tb").render(&sources);
+
+        assert_eq!(
+            rendered,
+            "views/login.ui:1:3: error: a\tb\n1 | \t\u{fffd}a\n  | \t ^"
+        );
+    }
+
+    // A replacement in a clipped line leaves the marked range and both ellipses in place.
+    #[test]
+    fn controls_in_long_lines() {
+        let text = format!("{}\x1b{}", "a".repeat(150), "b".repeat(150));
+        let (shown, marked) = window(&text, 150, 151);
+
+        assert_eq!(shown.chars().count(), 240);
+        assert_eq!(marked, 119..120);
+        assert_eq!(shown.chars().nth(marked.start), Some('\u{fffd}'));
+        assert!(shown.starts_with('…') && shown.ends_with('…'));
     }
 
     // A diagnostic with a primary label, a secondary label on another line and help text.

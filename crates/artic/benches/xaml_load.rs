@@ -22,6 +22,7 @@ use artic::core::tree::{TreeKind, UiTree};
 use artic::layout::geometry::Thickness;
 use artic::view::SourceMap;
 use artic::xaml::{Limits, Loader, namespaces};
+use artic_diagnostics::{Diagnostic, Diagnostics};
 use criterion::measurement::WallTime;
 use criterion::{BatchSize, BenchmarkGroup, Criterion, criterion_group, criterion_main};
 use std::fmt::Write as _;
@@ -299,7 +300,7 @@ fn refusal_cases(group: &mut BenchmarkGroup<'_, WallTime>) {
     }
 }
 
-/// Checks and times loads at the limits and a diagnostic on a long line.
+/// Checks and times loads at the limits and diagnostics with long lines or control characters.
 fn boundary_cases(group: &mut BenchmarkGroup<'_, WallTime>, loader: &Loader) {
     let depth = Limits::default().max_depth();
     let mut sources = SourceMap::new();
@@ -348,14 +349,19 @@ fn boundary_cases(group: &mut BenchmarkGroup<'_, WallTime>, loader: &Loader) {
         "line.xaml",
         format!(r#"<Border xmlns="https://artic.rs/ui"{space}Other="2"{space}/>"#),
     );
-    let errors = loader
-        .load(&mut UiTree::new(), &sources, long)
-        .expect_err("unknown property");
-    assert_eq!(errors.len(), 1);
-    assert_eq!(
-        errors.iter().next().unwrap().message,
-        "`Border` has no property `Other`"
+    let controls = sources.add(
+        "controls.xaml",
+        "<Border xmlns=\"https://artic.rs/ui\" Other=\"\x1b\"/>",
     );
+    let refusal = |file, expected: &str| {
+        let errors = loader
+            .load(&mut UiTree::new(), &sources, file)
+            .expect_err("the invalid view must fail to load");
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors.iter().next().unwrap().message, expected);
+        errors
+    };
+    let errors = refusal(long, "`Border` has no property `Other`");
     let rendered = errors.render(&sources);
     let shown = rendered
         .lines()
@@ -367,6 +373,27 @@ fn boundary_cases(group: &mut BenchmarkGroup<'_, WallTime>, loader: &Loader) {
     assert_eq!(shown.chars().count(), 240);
     group.bench_function("render_long_line", |b| {
         b.iter(|| black_box(&errors).render(black_box(&sources)));
+    });
+
+    let errors = refusal(
+        controls,
+        concat!(
+            "malformed XML: invalid attribute at 1:36 cause a non-XML character ",
+            "'\\u{1b}' found at 1:44"
+        ),
+    );
+    let rendered = errors.render(&sources);
+    assert!(rendered.contains("Other=\"\u{fffd}\""));
+    assert!(!rendered.contains('\x1b'));
+    group.bench_function("render_control_characters", |b| {
+        b.iter(|| black_box(&errors).render(black_box(&sources)));
+    });
+
+    let span = errors.iter().next().unwrap().span;
+    let messages = Diagnostics::from(Diagnostic::error(span, "bad value '\x1b'"));
+    assert_eq!(messages.to_string(), "error: bad value '\\u{1b}'");
+    group.bench_function("display_control_characters", |b| {
+        b.iter(|| black_box(&messages).to_string());
     });
 }
 
