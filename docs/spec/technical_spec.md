@@ -488,7 +488,7 @@ Before collecting layout work, the manager drains `Affects::PARENT_LAYOUT` and m
 | --- | --- |
 | `StackPanel` | `Orientation`, `Spacing` |
 | `DockPanel` | `Dock` attached; `LastChildFill` |
-| [`Grid`](../design/panels.md#grid) | `RowDefinitions` and `ColumnDefinitions` accept fixed lengths, `Auto` and weighted stars, as in `ColumnDefinitions="Auto,*,2*"`. Stars measure as Auto at infinity. Spans grow only Auto tracks. `Grid.Row` and `Grid.Column` start at zero. `Grid.RowSpan` and `Grid.ColumnSpan` start at one. All clamp to the final track. |
+| [`Grid`](../design/panels.md#6-grid) | `RowDefinitions` and `ColumnDefinitions` accept fixed lengths, `Auto` and weighted stars, as in `ColumnDefinitions="Auto,*,2*"`. Stars measure as Auto at infinity. Spans grow only Auto tracks. `Grid.Row` and `Grid.Column` start at zero. `Grid.RowSpan` and `Grid.ColumnSpan` start at one. All clamp to the final track. |
 | `WrapPanel` | `Orientation`, `ItemWidth/ItemHeight` |
 | `Canvas` | `Canvas.Left/Top/Right/Bottom` |
 | `UniformGrid` | `Rows`, `Columns` |

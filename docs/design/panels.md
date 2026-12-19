@@ -247,7 +247,7 @@ Every panel's `Background` is the same property with one key, so a style that se
 
 Measure and arrange are each written once, over a private `Axis` helper that splits a size into its stacking and cross parts and joins them back.
 
-## Grid
+## 6. Grid
 
 `Grid` lays its children out in cells. For example, at a width of 400, if the first child needs 100,
 the three columns below get 100, 100 and 200 logical pixels.
@@ -314,11 +314,11 @@ child can move even if its desired size stays the same.
 - A span over Auto and star tracks measures as Auto, where WPF measures it as star. This lets
   the Auto tracks absorb unmet demand without increasing a star minimum on a finite axis.
 
-## 6. Accessibility
+## 7. Accessibility
 
 Elements return their own node; the tree of nodes is built by #54's walk, which takes children from the visual tree in order and skips nodes that layout didn't place. Child order is that walk's job for every element, so `StackPanel` only checks its role here, and #54's `stack_panel_children_in_visual_order` checks its children's order, with collapsed children left out.
 
-## 7. Documents that change
+## 8. Documents that change
 
 | Document | Change |
 | --- | --- |
@@ -331,16 +331,16 @@ Elements return their own node; the tree of nodes is built by #54's walk, which 
 | Spec §7 element composition | the group types are `Layout`, `Appearance`, `Interaction` and `Identity`; a control changes a group's default through `override_defaults`, not `ElementImpl::defaults`; `Collapsed` takes no part in layout and has no rectangle |
 | Spec §7 Panels | `Panel` is a property group with `Background`; each panel has its own `Children` |
 
-## 8. What waits
+## 9. What waits
 
 | Feature | How it fits | Tracked in |
 | --- | --- | --- |
 | `DockPanel`, `WrapPanel`, `UniformGrid`, `Canvas` | each flattens `Panel`, declares `Children` and writes measure and arrange | #68 to #70 |
-| Child order in the accesskit tree | the walk in section 6 | #54 |
+| Child order in the accesskit tree | the walk in section 7 | #54 |
 | Filling `Children` from a UI language | the loader calls `UiCollection::add_child` | the XAML runtime and compiler |
 | Virtualization | a different panel over the same `Children` | #131 |
 
-## 9. Testing
+## 10. Testing
 
 | Crate | Tests |
 | --- | --- |
@@ -351,15 +351,15 @@ Elements return their own node; the tree of nodes is built by #54's walk, which 
 | `artic-controls` | `stack_vertical_measure`, `stack_horizontal_measure`, `stack_spacing_skips_collapsed`, `stack_arrange_positions_children` (both orientations), `stack_spacing_ignores_invalid_values`, `empty_stack_is_zero`, `stack_children_are_its_content`, `stack_panel_accesskit_node` (the role; child order is checked by #54's `stack_panel_children_in_visual_order`), and the property test `stack_invariants_hold` over random children in both orientations |
 | `artic-vello` | the golden `stack_panel_background`: a panel with a background and three fixed-size children |
 
-The `artic-controls` tests use `artic_test::layout::Headless`, which lays out every registered element, so the panel is a real element and its children are `Fixed` leaves; `artic-controls` takes `artic-test` as a dev-dependency. The golden follows #38's rule that goldens belong to each renderer: it lives in `artic-vello/tests/goldens.rs` and builds its tree there, and `artic-vello` takes `artic-controls` as a dev-dependency, which the adapter rule in `architecture.md` is updated to allow for tests (section 7).
+The `artic-controls` tests use `artic_test::layout::Headless`, which lays out every registered element, so the panel is a real element and its children are `Fixed` leaves; `artic-controls` takes `artic-test` as a dev-dependency. The golden follows #38's rule that goldens belong to each renderer: it lives in `artic-vello/tests/goldens.rs` and builds its tree there, and `artic-vello` takes `artic-controls` as a dev-dependency, which the adapter rule in `architecture.md` is updated to allow for tests (section 8).
 
-## 10. Pull requests
+## 11. Pull requests
 
 | PR | Contents | Done when |
 | --- | --- | --- |
 | A | this document | approved |
 | B | section 1: `#[element]` adding `derive(UiType)`, `override_defaults`, `#[ui(content)]` on fields, the group renames, with no change in behavior | the macro tests pass and every existing test passes after the renames |
 | C | sections 2 and 3: `UiEnum` from `artic-core`, `Orientation`, the derived alignment parsers, `collapsed()`, the manager's filter, composition and hit testing skipping nodes not laid out, the saturating geometry, and the `architecture.md` and `element.md` changes | the layout and render tests pass |
-| D | sections 4 and 5: `Children`, `UiCollection` on the tree, `Panel`, `StackPanel`, the controls tests and the golden; closes #44 | the tests in section 9 pass |
+| D | sections 4 and 5: `Children`, `UiCollection` on the tree, `Panel`, `StackPanel`, the controls tests and the golden; closes #44 | the tests in section 10 pass |
 
 B and C are independent; D needs both.
