@@ -10,6 +10,7 @@ repository.workspace = true
 
 [dependencies]
 thiserror.workspace = true
+unicode-segmentation.workspace = true
 
 [features]
 # Adds the `testing` module and `reactive::assert_no_reactive_leaks`, for tests.

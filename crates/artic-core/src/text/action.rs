@@ -1,0 +1,22 @@
+/// One operation on a [text editor](super::TextEditor).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum EditAction {
+    /// Inserts text at the caret.
+    Insert(String),
+    /// Moves the caret in logical order.
+    Move {
+        /// Where to move.
+        to: Motion,
+    },
+}
+
+/// A destination relative to the active end of a selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Motion {
+    /// One extended grapheme cluster toward the start.
+    GraphemeBackward,
+    /// One extended grapheme cluster toward the end.
+    GraphemeForward,
+}

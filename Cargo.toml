@@ -105,6 +105,7 @@ tempfile = "3.27.0"
 thiserror = "2.0.21"
 trybuild = "1.0.122"
 unicode-ident = "1.0.26"
+unicode-segmentation = "1.13.3"
 # vello 0.12 unwraps FontRef::from_index when drawing glyphs. Pin its version of skrifa so
 # artic-vello checks each face with the same reader before handing it to vello.
 skrifa = { version = "=0.49.0", default-features = false, features = ["std"] }

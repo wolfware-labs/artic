@@ -227,6 +227,11 @@ impl<TValue> Signal<TValue> {
         Runtime::dispose_signal(self.0);
     }
 
+    /// Frees the signal unless the thread has already started dropping its runtime.
+    pub(crate) fn dispose_if_reachable(self) {
+        Runtime::dispose_signal_if_reachable(self.0);
+    }
+
     pub(crate) fn is_alive(&self) -> bool {
         Runtime::contains_signal(self.0)
     }

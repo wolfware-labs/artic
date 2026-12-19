@@ -8,6 +8,7 @@
 //! - [`Object`]: the trait every node type implements.
 //! - [`event`]: [`Event`](event::Event), the field type that declares a node's events.
 //! - [`input`]: [`InputEvent`](input::InputEvent), the input an element receives.
+//! - [`text`]: [`TextEditor`](text::TextEditor), the editing state for text controls.
 //! - [`dispatcher`]: [`Dispatcher`](dispatcher::Dispatcher), the UI thread's task queue, which
 //!   flushes effects after each task.
 //! - [`error`]: [`Chain`](error::Chain), which shows an error to a person with each of its causes.
@@ -33,6 +34,7 @@ pub mod reactive;
 #[cfg(feature = "testing")]
 #[doc(hidden)]
 pub mod testing;
+pub mod text;
 mod to_rust;
 pub mod tree;
 
