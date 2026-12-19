@@ -149,7 +149,7 @@ Linux reports AltGr with Alt clear, and Windows clears Control and Alt while the
 
 - The `WindowId` → `SurfaceId` map gives distinct ids and maps each back; displays get stable ids, distinct monitors distinct ones, and a window on no monitor one of its own.
 - The driver, with a fake loop and windows and a handler that records its calls: each row of the table in §5, the reports a call makes after it returns, and the windows opened while the loop exits.
-- Chord tests cover Control+1, Control+=, Control+A, Command+A, Super+A, Alt+A, AltGr+Q, Control+Alt+Q, Control+Alt+A and Option+E.
+- Chord tests cover Shift+A on every column, Control+1, Control+=, Control+A, Command+A, Super+A, Alt+A, AltGr+Q, Control+Alt+Q, Control+Alt+A and Option+E.
 - Seven `normalize_*` tests cover mouse buttons, motion, both wheel units, modifiers, repeat and text. Layout checks scaling in `normalize_cursor_move_scaled`. The key tests cover the Super and Space renames and round-trip every supported name and code. The driver's `input_reaches_the_app` checks event order across two windows and closes one on enter. Run `cargo run -p artic-examples --example input` to print events from a real window.
 - `artic-platform`: `Waker` is `Clone + Send + Sync` and `wake()` runs the host's hook; a minimal fake host drives a recording `AppHandler`, showing a host can be written against the seam alone, as `TestHost` (#101) will be.
 - `cargo deny` bans `winit` everywhere but `artic-winit`, and no `winit` type appears in `artic-winit`'s public items outside the hidden `testing` module its benches use.

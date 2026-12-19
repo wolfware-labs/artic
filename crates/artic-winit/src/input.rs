@@ -53,6 +53,7 @@ impl Platform {
     };
 
     /// Whether the held modifiers allow text under the table in `docs/design/host.md`.
+    /// Shift never changes the row.
     fn types_text(self, modifiers: Modifiers) -> bool {
         if modifiers.meta {
             return false;
@@ -635,6 +636,14 @@ mod tests {
         const A: (KeyCode, Code) = (KeyCode::KeyA, Code::KeyA);
         /// The Q key on the test layout.
         const Q: (KeyCode, Code) = (KeyCode::KeyQ, Code::KeyQ);
+
+        // Shift alone never blocks text, on any platform.
+        #[test]
+        fn shift_a_types_on_every_platform() {
+            for platform in [Platform::Windows, Platform::Mac, Platform::Unix] {
+                chord(platform, ModifiersState::SHIFT, A, "A", "A", Some("A"));
+            }
+        }
 
         // Control+1 is a shortcut even when the digit remains printable.
         #[test]
