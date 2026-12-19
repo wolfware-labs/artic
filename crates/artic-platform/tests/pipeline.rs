@@ -7,13 +7,13 @@ use artic_core::testing::scripted;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_element::{ElementTypes, SizeToContent};
 use artic_layout::geometry::{Size, Transform};
-use artic_platform::{Axes, Clock, Frame, FrameServices, Pipeline, StageTimes};
+use artic_platform::{Axes, Clock, Frame, FrameServices, FrameStats, Pipeline, StageTimes};
 use artic_render::{
     Layer, RenderError, Renderer, Scene, SceneItem, SurfaceId, SurfaceView, TargetKind,
 };
 use common::{
-    Context, Counter, Label, Recorder, column, counts, engine, id, ids, info, label, leaf, pixels,
-    sent, target,
+    Context, Counter, Label, Recorder, column, engine, id, ids, info, label, leaf, pixels, sent,
+    target,
 };
 use pretty_assertions::assert_eq;
 use static_assertions::assert_impl_all;
@@ -128,8 +128,16 @@ fn first_frame_does_all_the_work() {
         .present(&mut Counter::default(), frame, target(&mut buffer))
         .unwrap();
 
-    assert_eq!(counts(stats), (2, 2, 2, true));
-    assert_eq!(stats.times, StageTimes::default());
+    assert_eq!(
+        stats,
+        FrameStats {
+            measured: 2,
+            arranged: 2,
+            recorded: 2,
+            rendered: true,
+            times: StageTimes::default(),
+        }
+    );
 }
 
 /// Reports a fixed target wait once the renderer has drawn.
@@ -244,8 +252,13 @@ fn redraw_presents_the_last_scene() {
         .unwrap()
         .unwrap();
 
-    assert_eq!(counts(stats), (0, 0, 0, true));
-    assert_eq!(stats.times, StageTimes::default());
+    assert_eq!(
+        stats,
+        FrameStats {
+            rendered: true,
+            ..FrameStats::default()
+        }
+    );
     assert_eq!(renderer.rendered.get(), 2);
 }
 

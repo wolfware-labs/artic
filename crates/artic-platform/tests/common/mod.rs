@@ -14,8 +14,7 @@ use artic_layout::text::{
 };
 use artic_layout::{ArrangeCx, Layoutable, MeasureCx};
 use artic_platform::{
-    Accessibility, Clock, DisplayId, FrameStats, HostContext, Runner, SurfaceInfo, Waker,
-    WindowDesc, Windows,
+    Accessibility, Clock, DisplayId, HostContext, Runner, SurfaceInfo, Waker, WindowDesc, Windows,
 };
 use artic_render::{
     Color, Layers, PhysicalSize, PixelBuffer, PixelFormat, RenderError, Renderer, Scene,
@@ -25,16 +24,6 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-
-/// The work counts and presentation flag, independent of the clock.
-pub fn counts(stats: FrameStats) -> (u32, u32, u32, bool) {
-    (
-        stats.measured,
-        stats.arranged,
-        stats.recorded,
-        stats.rendered,
-    )
-}
 
 static VISIBLE: PropertyKey<bool> = PropertyKey::new("Visible", Affects::RENDER, Inheritance::None);
 static HEIGHT: PropertyKey<f32> = PropertyKey::new("Height", Affects::LAYOUT, Inheritance::None);

@@ -17,7 +17,7 @@ use artic_platform::{
 use artic_render::SurfaceId;
 use common::{
     Context, Counter, Leaf, LeafHandles, Recorder, Wrap, application, column, count_after_drain,
-    counts, engine, info, label, leaf, one_window, pixels, surface, target,
+    engine, info, label, leaf, one_window, pixels, surface, target,
 };
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
@@ -145,7 +145,13 @@ fn clean_frame_is_skipped() {
     let first = fixture.frame();
     let second = fixture.frame();
 
-    assert_eq!([first, second].map(counts), [(0, 0, 0, true); 2]);
+    assert_eq!(
+        [first, second],
+        [FrameStats {
+            rendered: true,
+            ..FrameStats::default()
+        }; 2]
+    );
     assert!(fixture.cx.frames.is_empty());
 }
 
@@ -172,7 +178,14 @@ fn render_only_change_skips_layout() {
     let stats = fixture.frame();
 
     assert_eq!(fixture.cx.frames, [FIRST]);
-    assert_eq!(counts(stats), (0, 0, 1, true));
+    assert_eq!(
+        stats,
+        FrameStats {
+            recorded: 1,
+            rendered: true,
+            ..FrameStats::default()
+        }
+    );
 }
 
 // A layout change measures the changed node and its ancestors up to the surface, arranges them
@@ -186,7 +199,16 @@ fn layout_change_remeasures_subtree() {
     fixture.settle();
     let stats = fixture.frame();
 
-    assert_eq!(counts(stats), (3, 4, 1, true));
+    assert_eq!(
+        stats,
+        FrameStats {
+            measured: 3,
+            arranged: 4,
+            recorded: 1,
+            rendered: true,
+            times: StageTimes::default(),
+        }
+    );
 }
 
 // A resize lays out the whole window again.
