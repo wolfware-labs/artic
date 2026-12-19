@@ -259,6 +259,11 @@ impl<R: FnMut(&str, &mut dyn HostContext)> AppHandler for Script<R> {
         self.record(cx, "woken".into());
     }
 
+    fn idle(&mut self, cx: &mut dyn HostContext) -> Option<Duration> {
+        self.record(cx, "idle".into());
+        Some(Duration::from_secs(2))
+    }
+
     fn surface_changed(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, info: SurfaceInfo) {
         let SurfaceInfo {
             size,
