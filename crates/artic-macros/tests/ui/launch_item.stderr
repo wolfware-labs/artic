@@ -1,0 +1,5 @@
+error: `#[artic_launch::main]` goes on the function that returns the app's `artic::App`
+ --> tests/ui/launch_item.rs:2:1
+  |
+2 | struct App;
+  | ^^^^^^^^^^^

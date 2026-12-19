@@ -343,9 +343,27 @@ name = "artic-launch"
 version = "0.1.0"
 dependencies = [
  "artic",
+ "artic-macros",
  "artic-vello",
  "artic-winit",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "artic-launch-fixture-app"
+version = "0.1.0"
+dependencies = [
+ "artic",
+ "artic-launch",
+ "trybuild",
+]
+
+[[package]]
+name = "artic-launch-fixture-renamed"
+version = "0.1.0"
+dependencies = [
+ "artic",
+ "artic-launch",
 ]
 
 [[package]]

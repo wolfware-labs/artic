@@ -1,0 +1,5 @@
+error: `#[artic_launch::main]` takes no arguments
+ --> tests/ui/launch_options.rs:1:22
+  |
+1 | #[artic_macros::main(desktop)]
+  |                      ^^^^^^^

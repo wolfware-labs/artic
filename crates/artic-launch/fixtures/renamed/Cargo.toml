@@ -1,0 +1,17 @@
+[package]
+name = "artic-launch-fixture-renamed"
+description = "An app that renames its desktop launcher dependency."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+artic.workspace = true
+desktop = { package = "artic-launch", path = "../.." }
+
+[lints]
+workspace = true

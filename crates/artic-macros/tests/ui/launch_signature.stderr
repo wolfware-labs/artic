@@ -1,0 +1,35 @@
+error: the app's function can't be `const`
+ --> tests/ui/launch_signature.rs:2:1
+  |
+2 | const async unsafe extern "C" fn app<T>(value: T) {}
+  | ^^^^^
+
+error: the app's function can't be `async`
+ --> tests/ui/launch_signature.rs:2:7
+  |
+2 | const async unsafe extern "C" fn app<T>(value: T) {}
+  |       ^^^^^
+
+error: the app's function can't be `unsafe`
+ --> tests/ui/launch_signature.rs:2:13
+  |
+2 | const async unsafe extern "C" fn app<T>(value: T) {}
+  |             ^^^^^^
+
+error: the app's function can't be `extern`
+ --> tests/ui/launch_signature.rs:2:20
+  |
+2 | const async unsafe extern "C" fn app<T>(value: T) {}
+  |                    ^^^^^^^^^^
+
+error: the app's function can't have generic parameters
+ --> tests/ui/launch_signature.rs:2:37
+  |
+2 | const async unsafe extern "C" fn app<T>(value: T) {}
+  |                                     ^^^
+
+error: the app's function takes no parameters
+ --> tests/ui/launch_signature.rs:2:40
+  |
+2 | const async unsafe extern "C" fn app<T>(value: T) {}
+  |                                        ^^^^^^^^^^

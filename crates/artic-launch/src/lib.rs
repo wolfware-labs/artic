@@ -1,7 +1,8 @@
-//! Start an artic app on the desktop with [`run`].
+//! Start an artic app on the desktop with [`run`] or [`macro@main`].
 
 mod desktop;
 
+pub use artic_macros::main;
 pub use desktop::run;
 
 /// Entry points for the generated main function.

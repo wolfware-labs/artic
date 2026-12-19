@@ -12,6 +12,8 @@ members = [
     "crates/artic-i18n",
     "crates/artic-ident",
     "crates/artic-launch",
+    "crates/artic-launch/fixtures/app",
+    "crates/artic-launch/fixtures/renamed",
     "crates/artic-layout",
     "crates/artic-lsp",
     "crates/artic-macros",

@@ -10,6 +10,7 @@ repository.workspace = true
 
 [dependencies]
 artic.workspace = true
+artic-macros.workspace = true
 artic-vello.workspace = true
 artic-winit.workspace = true
 

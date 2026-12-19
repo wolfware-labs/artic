@@ -29,7 +29,7 @@ A crate's layer is its depth: one more than the deepest artic crate it depends o
 | 6 | `artic-theme`, `artic-test`, `artic-winit` | The default theme, test utilities, and the default host adapter |
 | 7 | `artic` | The facade that apps depend on |
 | 8 | `artic-launch` | The desktop launcher |
-| outside | `artic-examples`, `artic-registry-fixture-a`, `artic-registry-fixture-b`, `artic-registry-linking`, `artic-xaml-compiler-fixture-app`, `artic-xaml-compiler-fixture-controls`, `artic-xaml-compiler-fixture-docking`, `artic-xaml-conformance`, `artic-xaml-hot-reload-caller`, `docs-check` | Test-only packages, `publish = false`: the examples, the fixtures and docs-check |
+| outside | `artic-examples`, `artic-launch-fixture-app`, `artic-launch-fixture-renamed`, `artic-registry-fixture-a`, `artic-registry-fixture-b`, `artic-registry-linking`, `artic-xaml-compiler-fixture-app`, `artic-xaml-compiler-fixture-controls`, `artic-xaml-compiler-fixture-docking`, `artic-xaml-conformance`, `artic-xaml-hot-reload-caller`, `docs-check` | Test-only packages, `publish = false`: the examples, the fixtures and docs-check |
 
 ## Launchers
 
@@ -130,7 +130,7 @@ The graph omits edges that a lower edge already implies (for example `artic-cont
 | `artic-test` | `artic-core`, `artic-layout`, `artic-render`, `artic-text`, `artic-test-fonts`, `artic-element`, `artic-platform`, `artic-registry`, `artic-style` (planned) | `artic-render` |
 | `artic-winit` | `artic-render`, `artic-platform` | `artic-core` |
 | `artic-vello` | `artic-layout`, `artic-render` | `artic-controls`, `artic-core`, `artic-element`, `artic-test`, `artic-test-fonts`, `artic-text` |
-| `artic-launch` | `artic`, `artic-winit`, `artic-vello` | none |
+| `artic-launch` | `artic`, `artic-macros`, `artic-winit`, `artic-vello` | none |
 | `artic` | `artic-core`, `artic-element`, `artic-layout`, `artic-render`, `artic-controls`, `artic-macros`, `artic-registry`, `artic-platform`, `artic-text`, `artic-style` (planned #106), `artic-theme` (planned #106), `artic-xaml` (feature `xaml`), `artic-view-compiler` (feature `view-compiler`), `artic-diagnostics` (feature `view-compiler`, feature `view-loader`), `artic-xaml-lang` (feature `xaml-compiler`, feature `xaml-runtime`), `artic-view-loader` (feature `view-loader`) | `artic-test` |
 
 ## Rules
@@ -144,9 +144,9 @@ The graph omits edges that a lower edge already implies (for example `artic-cont
 - Code that needs concrete controls but serves the runtime or tooling (hot-reload overlay and state restore, debug overlay) lives in the facade.
 - Test data that a crate below `artic-test` needs too, such as the test font, lives in a data-only crate with no dependencies (`artic-test-fonts`), not in `artic-test`, so the crate's tests can use it without a cycle.
 - The crates under `crates/artic-registry/fixtures/` are test-only (`publish = false`) and sit outside the layers. Two register two UI types each (`Alpha` or `Beta`, and `Twin`); `artic-registry-linking` holds the tests that check which of them reach the registry.
-- `crates/artic-examples` is test-only (`publish = false`) and sits outside the layers: its examples (`frames`, `smoke`, `primitives`, `hello`) run artic through the `winit` host and the `vello` renderer, which no crate in the layers may depend on.
+- `crates/artic-examples` is test-only (`publish = false`) and sits outside the layers: its examples (`frames`, `smoke`, `primitives`, `hello`) run artic through the `winit` host and the `vello` renderer, which only launchers in the layers may depend on.
 - The crates under `crates/artic-xaml-lang/fixtures/` are test-only (`publish = false`) and sit outside the layers: `app` compiles its views through the facade, its map names `controls` and `docking`, and `conformance` compares each fixture through the compiler and the runtime loader. `hot-reload-caller` calls `hot_reload!` with only the facade's `xaml` feature and no dev-dependencies. Building it alone checks the feature set an app gets by following the docs.
-- `artic-macros` is a proc-macro crate that depends only on `artic-ident`. The code it generates names `artic::__private`, `artic_registry::__private` or, for `UiEnum`, `artic_core::__private`, whichever the calling crate depends on.
+- `artic-macros` is a proc-macro crate that depends only on `artic-ident`. The code it generates names `artic::__private`, `artic_registry::__private` or, for `UiEnum`, `artic_core::__private`, whichever the calling crate depends on. The desktop entry attribute uses the caller's name for `artic-launch` to reach its `__private` module.
 - Dev-dependencies follow the layers too, except the edges in the table below.
 - Rust identifier rules (snake, screaming snake and Pascal case, keywords, what an identifier is, and how a name is written as one) live in `artic-ident`, below every crate that writes Rust from a name, so each converts and checks a name the same way.
 - Spans and diagnostics live in `artic-diagnostics`, below every UI language, so `artic-style` can report selector errors with spans without naming one.

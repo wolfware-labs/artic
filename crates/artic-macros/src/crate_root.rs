@@ -17,6 +17,9 @@ pub const ENUM: &[(&str, &str)] = &[
 /// The crates `#[element]` reaches artic through: (package, library).
 pub const ELEMENT: &[(&str, &str)] = &[("artic", "artic"), ("artic-element", "artic_element")];
 
+/// The launcher that supplies the generated entry point.
+pub const LAUNCH: &[(&str, &str)] = &[("artic-launch", "artic_launch")];
+
 /// The path generated code uses to reach artic: `override_path` if given, or the first of
 /// `candidates` the calling crate depends on. Generated code then names
 /// `<root>::__private::...`. The error points at `target`.
