@@ -29,6 +29,34 @@ fn measure(
     });
 }
 
+/// Checks both steps before timing a pair of actions that can cancel each other out.
+fn measure_pair(
+    c: &mut Criterion,
+    name: &str,
+    setup: impl Fn() -> TextEditor,
+    first: impl Fn(&mut TextEditor),
+    check_first: impl FnOnce(&TextEditor),
+    second: impl Fn(&mut TextEditor),
+    check_second: impl FnOnce(&TextEditor),
+) {
+    let mut editor = setup();
+    first(&mut editor);
+    check_first(&editor);
+    second(&mut editor);
+    check_second(&editor);
+    c.bench_function(name, |b| {
+        b.iter_batched_ref(
+            &setup,
+            |e| {
+                first(e);
+                black_box(e.selection());
+                second(e);
+            },
+            BatchSize::LargeInput,
+        )
+    });
+}
+
 /// Repeats one command a fixed number of times.
 fn repeat(editor: &mut TextEditor, lines: &dyn VisualLines, action: EditAction, count: usize) {
     for _ in 0..count {
@@ -58,7 +86,7 @@ fn moves(c: &mut Criterion, text: &str, lines: &dyn VisualLines) {
             |e| check_caret(e, LENGTH),
         );
     }
-    measure(
+    measure_pair(
         c,
         "text/move/extend_and_collapse",
         setup,
@@ -68,9 +96,12 @@ fn moves(c: &mut Criterion, text: &str, lines: &dyn VisualLines) {
                 extend: true,
             };
             repeat(e, lines, extend, 10);
-            black_box(e.selection());
-            e.apply(go(Motion::GraphemeBackward), lines);
         },
+        |e| {
+            assert_eq!(e.selection().anchor(), 0);
+            assert_eq!(e.selection().active().offset, "naïve café".len());
+        },
+        |e| e.apply(go(Motion::GraphemeBackward), lines),
         |e| check_caret(e, 0),
     );
     measure(
@@ -147,7 +178,7 @@ fn edits(c: &mut Criterion, text: &str, lines: &dyn VisualLines) {
         |e| repeat(e, lines, EditAction::Delete(Motion::WordBackward), 2400),
         |e| assert_eq!(e.text(), ""),
     );
-    measure(
+    measure_pair(
         c,
         "text/undo_redo",
         || {
@@ -155,15 +186,15 @@ fn edits(c: &mut Criterion, text: &str, lines: &dyn VisualLines) {
             repeat(&mut e, lines, EditAction::Insert("ab".into()), 100);
             e
         },
+        |e| repeat(e, lines, EditAction::Undo, 100),
         |e| {
-            repeat(e, lines, EditAction::Undo, 100);
-            black_box(e.selection());
-            repeat(e, lines, EditAction::Redo, 100);
+            check_caret(e, LENGTH);
+            assert_eq!(e.text(), text);
         },
+        |e| repeat(e, lines, EditAction::Redo, 100),
         |e| {
             check_caret(e, LENGTH + 200);
-            repeat(e, lines, EditAction::Undo, 100);
-            assert_eq!(e.text(), text);
+            assert_eq!(e.text(), format!("{text}{}", "ab".repeat(100)));
         },
     );
 }
