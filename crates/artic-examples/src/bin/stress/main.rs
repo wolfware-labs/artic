@@ -396,6 +396,13 @@ struct Gpu {
     interval: Rc<Cell<Option<Duration>>>,
 }
 
+impl Gpu {
+    /// Samples the process and this renderer's memory.
+    fn memory(&self) -> io::Result<Memory> {
+        Memory::read(|| self.renderer.borrow().gpu_memory())
+    }
+}
+
 impl Renderer for Gpu {
     fn accepts(&self, kind: TargetKind) -> bool {
         self.renderer.borrow().accepts(kind)
@@ -498,21 +505,42 @@ fn growth(warm: u64, end: u64) -> io::Result<f64> {
     Ok((end as f64 - warm as f64) * 100.0 / warm as f64)
 }
 
-/// Samples process and device memory and returns the PSS for the growth check.
-fn memory(out: &mut Figures, gpu: &Gpu, at: &str) -> io::Result<u64> {
-    let [rss, anon, file] = proc::resident(&fs::read_to_string("/proc/self/status")?)?;
-    let pss = proc::proportional(&fs::read_to_string("/proc/self/smaps_rollup")?)?;
-    let reserved = gpu.renderer.borrow().gpu_memory();
-    for (key, bytes) in [
-        ("rss", Some(rss)),
-        ("anon", Some(anon)),
-        ("file", Some(file)),
-        ("pss", Some(pss)),
-        ("gpu", reserved),
-    ] {
-        out.set(&format!("{key}_{at}_bytes"), bytes.map(|n| n as f64));
+/// Process and device memory in bytes at one point in a run.
+struct Memory {
+    rss: u64,
+    anon: u64,
+    file: u64,
+    pss: u64,
+    device: Option<u64>,
+}
+
+impl Memory {
+    /// Reads resident and proportional memory before querying the device.
+    fn read(device: impl FnOnce() -> Option<u64>) -> io::Result<Self> {
+        let [rss, anon, file] = proc::resident(&fs::read_to_string("/proc/self/status")?)?;
+        let pss = proc::proportional(&fs::read_to_string("/proc/self/smaps_rollup")?)?;
+        Ok(Self {
+            rss,
+            anon,
+            file,
+            pss,
+            device: device(),
+        })
     }
-    Ok(pss)
+
+    /// Records the readings for this phase and returns PSS for the growth check.
+    fn record(&self, out: &mut Figures, at: &str) -> u64 {
+        for (key, bytes) in [
+            ("rss", Some(self.rss)),
+            ("anon", Some(self.anon)),
+            ("file", Some(self.file)),
+            ("pss", Some(self.pss)),
+            ("gpu", self.device),
+        ] {
+            out.set(&format!("{key}_{at}_bytes"), bytes.map(|n| n as f64));
+        }
+        self.pss
+    }
 }
 
 /// Counts CPU ticks for all threads in this process.
@@ -567,7 +595,7 @@ impl Run {
             self.out.set("width", Some(f64::from(info.size.width)));
             self.out.set("height", Some(f64::from(info.size.height)));
             self.out.set("scale", Some(f64::from(info.scale)));
-            memory(&mut self.out, gpu, "start")?;
+            gpu.memory()?.record(&mut self.out, "start");
             return Ok(true);
         };
         if self.out.get("width") != Some(f64::from(info.size.width))
@@ -589,7 +617,7 @@ impl Run {
                 refresh_hz: self.refresh_hz,
             };
             println!("{MACHINE_LINE}{}", machine.line());
-            let warm = memory(&mut self.out, gpu, "warm")?;
+            let warm = gpu.memory()?.record(&mut self.out, "warm");
             self.busy = Some((Instant::now(), process_ticks()?, warm));
             return Ok(true);
         };
@@ -601,7 +629,7 @@ impl Run {
             "cpu_busy_percent",
             Some(cpu(ticks, process_ticks()?, now - start)?),
         );
-        let end = memory(&mut self.out, gpu, "end")?;
+        let end = gpu.memory()?.record(&mut self.out, "end");
         self.out.set("pss_growth_percent", Some(growth(pss, end)?));
         self.samples.record(&mut self.out)?;
         let out = std::mem::take(&mut self.out);
@@ -1257,6 +1285,37 @@ mod tests {
                 assert_eq!(figures.get(&key), Some(expected), "{key}");
             }
             assert_eq!(figures.get(&format!("gpu_p{p}_ms")), None);
+        }
+    }
+
+    // A live snapshot includes this process's resident and proportional memory.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn memory_reads_process_and_device() {
+        let memory = Memory::read(|| Some(42)).unwrap();
+        assert!(memory.rss > 0);
+        assert!(memory.pss > 0);
+        assert_eq!(memory.device, Some(42));
+    }
+
+    // The recorder returns PSS and clears a prior device reading if it is unavailable.
+    #[test]
+    fn memory_records_each_reading() {
+        let mut out = Figures::default();
+        for device in [Some(40), None] {
+            let memory = Memory {
+                rss: 100,
+                anon: 60,
+                file: 30,
+                pss: 80,
+                device,
+            };
+            assert_eq!(memory.record(&mut out, "warm"), 80);
+            assert_eq!(out.get("rss_warm_bytes"), Some(100.0));
+            assert_eq!(out.get("anon_warm_bytes"), Some(60.0));
+            assert_eq!(out.get("file_warm_bytes"), Some(30.0));
+            assert_eq!(out.get("pss_warm_bytes"), Some(80.0));
+            assert_eq!(out.get("gpu_warm_bytes"), device.map(|value| value as f64));
         }
     }
 
