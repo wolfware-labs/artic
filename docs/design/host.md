@@ -139,17 +139,17 @@ For other events, `Input::translate` uses the window's own modifiers, held butto
 |---|---|---|---|---|
 | R1 | Meta, with anything else | no text | no text | no text |
 | R2 | Control without Alt | no text | no text | no text |
-| R3 | Control and Alt | text (Windows reports AltGr as Control+Alt) | no text | no text |
+| R3 | Control and Alt | text (left Control+Alt types AltGr characters) | no text | no text |
 | R4 | Alt without Control | no text | text (Option types) | no text |
 | R5 | none | text | text | text |
 
-Linux reports AltGr with Alt clear, so AltGr+Q uses R5. On Windows, Control+Alt produces no text when the layout supplies no modified character.
+Linux reports AltGr with Alt clear, and Windows clears Control and Alt while the AltGr key is held, so AltGr+Q uses R5 on both. On Windows, a left Control+Alt chord produces no text when the layout supplies no modified character.
 
 ## 6. Testing
 
 - The `WindowId` → `SurfaceId` map gives distinct ids and maps each back; displays get stable ids, distinct monitors distinct ones, and a window on no monitor one of its own.
 - The driver, with a fake loop and windows and a handler that records its calls: each row of the table in §5, the reports a call makes after it returns, and the windows opened while the loop exits.
-- Chord tests cover Control+1, Control+=, Control+A, Command+A, Super+A, Alt+A, AltGr+Q, Control+Alt+A and Option+E.
+- Chord tests cover Control+1, Control+=, Control+A, Command+A, Super+A, Alt+A, AltGr+Q, Control+Alt+Q, Control+Alt+A and Option+E.
 - Seven `normalize_*` tests cover mouse buttons, motion, both wheel units, modifiers, repeat and text. Layout checks scaling in `normalize_cursor_move_scaled`. The key tests cover the Super and Space renames and round-trip every supported name and code. The driver's `input_reaches_the_app` checks event order across two windows and closes one on enter. Run `cargo run -p artic-examples --example input` to print events from a real window.
 - `artic-platform`: `Waker` is `Clone + Send + Sync` and `wake()` runs the host's hook; a minimal fake host drives a recording `AppHandler`, showing a host can be written against the seam alone, as `TestHost` (#101) will be.
 - `cargo deny` bans `winit` everywhere but `artic-winit`, and no `winit` type appears in `artic-winit`'s public items outside the hidden `testing` module its benches use.

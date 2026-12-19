@@ -33,7 +33,8 @@ pub struct KeyParts<'a> {
 /// The columns of the text rule table in `docs/design/host.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Platform {
-    /// The Windows column, where Control and Alt together can mean AltGr.
+    /// The Windows column, where a left Control+Alt chord types AltGr characters. The AltGr key
+    /// itself clears both flags.
     Windows,
     /// The macOS column, where Option can type text.
     Mac,
@@ -689,16 +690,29 @@ mod tests {
             }
         }
 
-        // Windows reports AltGr as Control and Alt together.
+        // Windows clears Control and Alt while the AltGr key is held, so its characters use R5.
         #[test]
-        fn altgr_q_types_on_windows() {
+        fn altgr_key_types_on_windows() {
+            chord(
+                Platform::Windows,
+                ModifiersState::empty(),
+                Q,
+                "@",
+                "@",
+                Some("@"),
+            );
+        }
+
+        // A left Control+Alt chord types the AltGr character on Windows.
+        #[test]
+        fn control_alt_q_types_on_windows() {
             let held = ModifiersState::CONTROL | ModifiersState::ALT;
             chord(Platform::Windows, held, Q, "@", "@", Some("@"));
         }
 
-        // Windows AltGr selects the modified character when it differs from the ordinary key.
+        // A left Control+Alt chord takes the modified character when it differs from the key's own.
         #[test]
-        fn altgr_q_uses_modified_text_on_windows() {
+        fn control_alt_q_uses_modified_text_on_windows() {
             let held = ModifiersState::CONTROL | ModifiersState::ALT;
             chord(Platform::Windows, held, Q, "q", "@", Some("@"));
         }
