@@ -145,7 +145,7 @@ impl Path {
                 }
                 PathElement::LineTo(end) => line(end),
                 PathElement::QuadTo(control, end) => {
-                    let estimate = (16.0 * second_difference(start, control, end)).sqrt();
+                    let estimate = quad_estimate(start, control, end);
                     flatten(estimate, |t| quad_at(start, control, end, t), line);
                 }
                 PathElement::CubicTo(first, second, end) => {
@@ -283,6 +283,12 @@ fn crossing(point: Point, start: Point, end: Point) -> i64 {
 /// The length of a second difference in Wang's formula for uniform subdivision.
 fn second_difference(a: Point, b: Point, c: Point) -> f32 {
     (a.x + c.x - 2.0 * b.x).hypot(a.y + c.y - 2.0 * b.y)
+}
+
+/// Returns Wang's segment estimate for a quadratic curve at tolerance 1/64.
+#[must_use]
+fn quad_estimate(start: Point, control: Point, end: Point) -> f32 {
+    (16.0 * second_difference(start, control, end)).sqrt()
 }
 
 /// Wang's segment estimate at tolerance 1/64, using the larger second difference.
@@ -499,6 +505,32 @@ mod tests {
             .build();
 
         assert!(path.contains(Point::new(5.0, 1e38)));
+    }
+
+    // A second difference of length 16 gives this quad exactly 16 pieces.
+    #[test]
+    fn quad_estimate_uses_the_second_difference() {
+        let control = Point::new(8.0, 8.0);
+        let end = Point::new(16.0, 0.0);
+        let estimate = quad_estimate(Point::ZERO, control, end);
+
+        assert_eq!(second_difference(Point::ZERO, control, end), 16.0);
+        assert_eq!(estimate, 16.0);
+        assert_eq!(curve_pieces(estimate), 16);
+    }
+
+    // Both second differences have length five, and the estimate rounds up to 16.
+    #[test]
+    fn cubic_estimate_uses_the_second_differences() {
+        let first = Point::new(0.0, 3.0);
+        let second = Point::new(4.0, 3.0);
+        let end = Point::new(4.0, 0.0);
+        let estimate = cubic_estimate(Point::ZERO, first, second, end);
+
+        assert_eq!(second_difference(Point::ZERO, first, second), 5.0);
+        assert_eq!(second_difference(first, second, end), 5.0);
+        assert_eq!(estimate, 240.0_f32.sqrt());
+        assert_eq!(curve_pieces(estimate), 16);
     }
 
     // A curve always contributes a segment, with a fixed ceiling even on overflow.

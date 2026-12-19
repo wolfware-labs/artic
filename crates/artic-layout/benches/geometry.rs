@@ -20,7 +20,7 @@ fn radial_path(segment: impl Fn(PathBuilder, Point, Point) -> PathBuilder) -> Pa
         .build()
 }
 
-/// A rectangle, a point in a corner square, and two paths that require a full walk.
+/// A rectangle, a point in a corner square, and three paths that require a full walk.
 fn contains(c: &mut Criterion) {
     let rect = Rect::new(0.0, 0.0, 100.0, 100.0);
     let rounded = RoundedRect::new(rect, CornerRadius::uniform(10.0));
@@ -35,11 +35,14 @@ fn contains(c: &mut Criterion) {
         b.iter(|| black_box(rounded).contains(black_box(point)));
     });
     let lines = radial_path(|path, _, end| path.line_to(end));
-    let cubics = radial_path(|path, start, end| {
-        let control = |p: Point| Point::new(p.x * 1.01, p.y * 1.01);
-        path.cubic_to(control(start), control(end), end)
-    });
-    for (name, path) in [("path_lines/256", lines), ("path_cubics/256", cubics)] {
+    let control = |p: Point| Point::new(p.x * 1.01, p.y * 1.01);
+    let quads = radial_path(|path, start, end| path.quad_to(control(start), end));
+    let cubics = radial_path(|path, start, end| path.cubic_to(control(start), control(end), end));
+    for (name, path) in [
+        ("path_lines/256", lines),
+        ("path_quads/256", quads),
+        ("path_cubics/256", cubics),
+    ] {
         assert!(path.contains(point), "point must lie inside {name}");
         group.bench_function(name, |b| {
             b.iter(|| black_box(&path).contains(black_box(point)));
