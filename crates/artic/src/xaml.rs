@@ -10,7 +10,11 @@ pub use artic_xaml::namespaces::NamespaceMap;
 use {
     crate::view::{Diagnostics, LoadedView, RegistryError, SourceId, SourceMap},
     artic_core::tree::UiTree,
+    artic_diagnostics::{Diagnostic, Span},
     artic_registry::{Registry, TypeInfo, UiType},
+    std::fs::File,
+    std::io::{self, Read},
+    std::path::Path,
 };
 
 /// XAML as a UI language, which [`compile_dir`] compiles with.
@@ -143,6 +147,70 @@ impl Loader {
         self
     }
 
+    /// Reads a UTF-8 view into `sources` for [`Loader::load`] or [`Loader::load_as`].
+    /// The caller chooses the path. Relative paths start in the current directory and the
+    /// source map keeps the path as given. The loader reads at most one byte beyond
+    /// [`Limits::max_size`] to detect a file over the limit.
+    ///
+    /// ```
+    /// use artic::view::SourceMap;
+    /// use artic::xaml::{Loader, namespaces};
+    ///
+    /// let loader = Loader::new(namespaces())?;
+    /// let mut sources = SourceMap::new();
+    /// let dir = tempfile::tempdir()?;
+    /// let path = dir.path().join("card.xaml");
+    /// std::fs::write(&path, r#"<Border xmlns="https://artic.rs/ui"/>"#)?;
+    /// let file = loader.read_file(&mut sources, &path)
+    ///     .map_err(|errors| errors.render(&sources))?;
+    /// let mut tree = artic::UiTree::new();
+    /// let view = loader.load(&mut tree, &sources, file)
+    ///     .map_err(|errors| errors.render(&sources))?;
+    /// # assert!(tree.contains(view.root));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// If the file can't be read, exceeds the size limit or contains invalid UTF-8, returns
+    /// one diagnostic at the start of an empty source named by `path` in `sources`.
+    ///
+    /// # Panics
+    ///
+    /// As [`SourceMap::add`] if the map runs out of source ids.
+    pub fn read_file(
+        &self,
+        sources: &mut SourceMap,
+        path: impl AsRef<Path>,
+    ) -> Result<SourceId, Diagnostics> {
+        let path = path.as_ref();
+        let limits = self.xaml.limits();
+        let max = limits.max_size();
+        let bound = u64::try_from(max).unwrap_or(u64::MAX).saturating_add(1);
+        let mut read_error = |error: io::Error| {
+            problem(
+                sources.add(path, ""),
+                format!("the view can't be read: {error}"),
+            )
+        };
+        let file = File::open(path).map_err(&mut read_error)?;
+        let mut bytes = Vec::new();
+        file.take(bound)
+            .read_to_end(&mut bytes)
+            .map_err(&mut read_error)?;
+        if bytes.len() > max {
+            let span = Span::new(sources.add(path, ""), 0, 0);
+            return Err(artic_xaml::size_error(limits, span).into());
+        }
+        let text = String::from_utf8(bytes).map_err(|_| {
+            read_error(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "stream did not contain valid UTF-8",
+            ))
+        })?;
+        Ok(sources.add(path, text))
+    }
+
     /// Loads a XAML view without a code type. Returns its root and its named nodes.
     /// To build a view that declares `x:Class`, call [`Loader::load_as`] with the expected type.
     ///
@@ -206,6 +274,12 @@ impl Loader {
             self.xaml.limits().max_errors(),
         )
     }
+}
+
+/// One error at the start of `source`.
+#[cfg(feature = "xaml-runtime")]
+pub(crate) fn problem(source: SourceId, message: impl Into<String>) -> Diagnostics {
+    Diagnostic::error(Span::new(source, 0, 0), message).into()
 }
 
 #[cfg(feature = "xaml-hot-reload")]

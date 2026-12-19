@@ -33,7 +33,7 @@ use crate::xaml::{Loader, NamespaceMap};
 use artic_core::dispatcher::Dispatcher;
 use artic_core::error::Chain;
 use artic_core::tree::{Handle, NodeId, UiTree};
-use artic_diagnostics::{Diagnostic, Span, escape_for_display};
+use artic_diagnostics::escape_for_display;
 use artic_element::ElementKind;
 use artic_platform::Runner;
 use artic_registry::UiType;
@@ -625,7 +625,7 @@ fn read(sources: &mut SourceMap, file: &Path) -> io::Result<SourceId> {
 fn read_view(sources: &mut SourceMap, file: &Path) -> Result<SourceId, Diagnostics> {
     read(sources, file).map_err(|error| {
         let source = sources.add(file, "");
-        problem(source, format!("the view can't be read: {error}"))
+        crate::xaml::problem(source, format!("the view can't be read: {error}"))
     })
 }
 
@@ -661,11 +661,6 @@ fn find_views(dir: &Path) -> Vec<PathBuf> {
         }
     }
     views
-}
-
-/// One error at the start of `source`.
-fn problem(source: SourceId, message: impl Into<String>) -> Diagnostics {
-    Diagnostic::error(Span::new(source, 0, 0), message).into()
 }
 
 /// Builds the view of the code type `T` in `tree`: from the file that names `T` when the current

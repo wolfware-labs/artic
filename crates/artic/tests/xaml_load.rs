@@ -8,8 +8,10 @@ use artic::core::Object;
 use artic::core::tree::{NodeId, TreeKind, UiTree};
 use artic::layout::geometry::{CornerRadius, Thickness};
 use artic::view::{Diagnostics, LoadedView, SourceMap};
-use artic::xaml::{Loader, NamespaceMap, namespaces};
+use artic::xaml::{Limits, Loader, NamespaceMap, namespaces};
+use artic_diagnostics::escape_for_display;
 use pretty_assertions::assert_eq;
+use std::fs;
 use std::path::Path;
 
 /// The compiler's view fixtures, which the loader builds too.
@@ -39,7 +41,7 @@ fn load_text(
 
 /// Loads the view fixture `name` into `tree`.
 fn load_view(tree: &mut UiTree, name: &str) -> (Result<LoadedView, Diagnostics>, SourceMap) {
-    let text = std::fs::read_to_string(Path::new(VIEWS).join(name))
+    let text = fs::read_to_string(Path::new(VIEWS).join(name))
         .unwrap_or_else(|error| panic!("{name}: {error}"));
     load_text(tree, name, &text)
 }
@@ -108,15 +110,154 @@ fn border_loads_with_its_values() {
 
     let root = loaded(&mut tree, "border.xaml").root;
 
-    let border = node::<Border>(&tree, root);
+    assert_card(&tree, root);
+}
+
+/// The card's border has the padding and corner radius of the fixture and holds its title.
+fn assert_card(tree: &UiTree, root: NodeId) {
+    let border = node::<Border>(tree, root);
     assert_eq!(border.padding.get(), Thickness::new(12.0, 8.0, 12.0, 8.0));
     assert_eq!(border.corner_radius.get(), CornerRadius::uniform(6.0));
-    let [title] = children(&tree, root)[..] else {
+    let [title] = children(tree, root)[..] else {
         panic!("one child")
     };
-    let title = node::<TextBlock>(&tree, title);
+    let title = node::<TextBlock>(tree, title);
     assert_eq!(title.text.get(), "Welcome");
     assert_eq!(title.format.font_size.get(), 18.0);
+}
+
+// A file read into the caller's map builds the same card as its text.
+#[test]
+fn read_file_loads_the_card() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let path = dir.path().join("card.xaml");
+    fs::copy(Path::new(VIEWS).join("border.xaml"), &path).expect("copy the card");
+    let loader = loader();
+    let mut sources = SourceMap::new();
+    let mut tree = UiTree::new();
+
+    let file = loader
+        .read_file(&mut sources, &path)
+        .expect("read the card");
+    assert_eq!(sources.get(file).path(), path);
+    let view = loader
+        .load(&mut tree, &sources, file)
+        .expect("load the card");
+    assert_card(&tree, view.root);
+}
+
+// Reading a file keeps its text for the diagnostic when the load finds an unknown type.
+#[test]
+fn read_file_leaves_type_checks_to_the_load() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let path = dir.path().join("unknown.xaml");
+    let text = r#"<Gizmo xmlns="https://artic.rs/ui"/>"#;
+    fs::write(&path, text).expect("write the view");
+    let loader = loader();
+    let mut sources = SourceMap::new();
+    let mut tree = UiTree::new();
+
+    let file = loader
+        .read_file(&mut sources, &path)
+        .expect("read the view");
+    let errors = loader
+        .load(&mut tree, &sources, file)
+        .expect_err("unknown type");
+
+    assert_eq!(errors.len(), 1);
+    let error = errors.iter().next().expect("one error");
+    assert_eq!(error.message, "no type `Gizmo` in `https://artic.rs/ui`");
+    assert_eq!(error.span.source, file);
+    assert_eq!(sources.get(file).text(), text);
+    assert!(tree.is_empty());
+}
+
+/// A failed read renders at the start of an empty source and leaves the earlier view intact.
+fn assert_read_error(loader: &Loader, path: &Path, message: &str) {
+    let mut sources = SourceMap::new();
+    let earlier = sources.add("earlier.xaml", "kept");
+    let mut tree = UiTree::new();
+    let root = tree.alloc(Box::new(Border::default()));
+
+    let errors = loader
+        .read_file(&mut sources, path)
+        .and_then(|file| loader.load(&mut tree, &sources, file))
+        .expect_err("the file can't be read");
+
+    assert_eq!(errors.len(), 1);
+    let error = errors.iter().next().expect("one error");
+    assert_eq!(error.message, message);
+    assert_eq!((error.span.start, error.span.end), (0, 0));
+    let source = sources.get(error.span.source);
+    assert_eq!(source.path(), path);
+    assert!(source.text().is_empty());
+    let name = escape_for_display(&path.to_string_lossy()).into_owned();
+    let expected = format!("{name}:1:1: error: {}", escape_for_display(message));
+    assert_eq!(
+        errors.render(&sources).lines().next(),
+        Some(expected.as_str())
+    );
+    assert_eq!(sources.get(earlier).path(), Path::new("earlier.xaml"));
+    assert_eq!(sources.get(earlier).text(), "kept");
+    assert!(tree.contains(root));
+    assert_eq!(tree.len(), 1);
+}
+
+// A missing file, a folder and invalid UTF-8 each report the underlying read error.
+#[test]
+fn read_file_reports_io_and_encoding_errors() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let loader = loader();
+    let path = dir.path().join("view.xaml");
+    for file in [path.as_path(), dir.path()] {
+        let error = fs::read(file).expect_err("no readable file");
+        assert_read_error(&loader, file, &format!("the view can't be read: {error}"));
+    }
+
+    fs::write(&path, [b'<', 0xff, b'>']).expect("write invalid UTF-8");
+    let error = fs::read_to_string(&path).expect_err("invalid UTF-8");
+    assert_read_error(&loader, &path, &format!("the view can't be read: {error}"));
+}
+
+// A file at the limit reads in full. An extra byte takes precedence over a decoding error.
+#[test]
+fn read_file_checks_size_before_utf8() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let path = dir.path().join("view.xaml");
+    let loader = loader().with_limits(Limits::default().with_max_size(16));
+    let mut sources = SourceMap::new();
+    let text = "0123456789abcdef";
+    fs::write(&path, text).expect("write 16 bytes");
+    let file = loader.read_file(&mut sources, &path).expect("at the limit");
+    assert_eq!(sources.get(file).text(), text);
+
+    for over in ["0123456789abcdefg", "0123456789abcdeé", "0123456789abcdefé"] {
+        fs::write(&path, over).expect("write more than 16 bytes");
+        assert_read_error(
+            &loader,
+            &path,
+            "the file is more than the limit of 16 bytes",
+        );
+    }
+}
+
+// A zero limit admits only an empty file. Removing the bound doesn't overflow the read count.
+#[test]
+fn read_file_handles_zero_and_unlimited_size() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let path = dir.path().join("view.xaml");
+    let limits = Limits::default();
+    let mut sources = SourceMap::new();
+    let empty = loader().with_limits(limits.with_max_size(0));
+    fs::write(&path, "").expect("write an empty file");
+    let file = empty.read_file(&mut sources, &path).expect("empty file");
+    assert!(sources.get(file).text().is_empty());
+    fs::write(&path, "x").expect("write one byte");
+    assert_read_error(&empty, &path, "the file is more than the limit of 0 bytes");
+
+    let unlimited = loader().with_limits(limits.with_max_size(usize::MAX));
+    let file = unlimited.read_file(&mut sources, &path).expect("no limit");
+    assert_eq!(sources.get(file).text(), "x");
 }
 
 // Bool attributes set their values regardless of letter case.
@@ -361,8 +502,8 @@ fn three_errors_come_back_in_one_call() {
 #[test]
 fn parser_corpus_loads_or_fails_cleanly() {
     insta::glob!(CORPUS, "**/*.xaml", |path| {
-        let text = std::fs::read_to_string(path)
-            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let text =
+            fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
         let mut tree = UiTree::new();
         let before = tree.alloc(Box::new(Border::default()));
 
