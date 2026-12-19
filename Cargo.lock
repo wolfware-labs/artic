@@ -357,7 +357,10 @@ dependencies = [
  "artic",
  "artic-examples",
  "artic-launch",
+ "artic-test",
+ "criterion",
  "trybuild",
+ "x11rb 0.14.0",
 ]
 
 [[package]]

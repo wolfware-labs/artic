@@ -84,6 +84,7 @@ jobs:
               - '.github/workflows/ci.yml'
               - '.github/actions/setup-rust/**'
               - '.github/actions/setup-lavapipe/**'
+              - '.github/actions/setup-display/**'
             dependencies:
               - '**/Cargo.toml'
               - 'Cargo.lock'
@@ -267,7 +268,7 @@ jobs:
   # once, in criterion's test mode. It times nothing: the job fails on a bench's own check or a
   # panic, and speed is compared locally, base against branch.
   # Lavapipe gives artic-vello's render bench an adapter; without one it skips and registers
-  # nothing, so the job requires one.
+  # nothing, so the job requires one. The launch bench also requires an X server.
   benches:
     name: Benches
     needs: changes
@@ -281,11 +282,13 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
       - uses: ./.github/actions/setup-lavapipe
+      - uses: ./.github/actions/setup-display
       - name: Build the benches
         run: cargo bench --locked --workspace --bench '*' --no-run
       - name: Run the benches
         env:
           ARTIC_REQUIRE_GPU: "1"
+          ARTIC_REQUIRE_DISPLAY: "1"
         run: cargo bench --locked --workspace --bench '*' -- --test
         timeout-minutes: 10
 
