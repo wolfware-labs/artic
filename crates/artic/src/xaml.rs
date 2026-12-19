@@ -89,9 +89,9 @@ pub fn compile_dir(
 /// (including any `using:` prefix). A failed load shows up to 100 diagnostics before a summary.
 /// Set different bounds with [`Loader::with_limits`].
 ///
-/// [`SourceMap`] already holds the text when the loader checks its size. When reading an
-/// untrusted file, read at most `max_size + 1` bytes, for example with [`std::io::Read::take`],
-/// and reject it if the extra byte exists before adding the text to the source map.
+/// Use [`Loader::read_file`] to bound the read before adding a file to the [`SourceMap`].
+/// If you read untrusted text another way, read at most `max_size + 1` bytes, for example
+/// with [`std::io::Read::take`], and reject the file if the extra byte exists.
 ///
 /// ```
 /// use artic::UiTree;

@@ -29,8 +29,9 @@
 //! - `xaml-compiler`: `xaml::compile_dir`, the short form for XAML views. Turns `xaml` and
 //!   `view-compiler` on.
 //! - `xaml-runtime`: `xaml::Loader`, which loads XAML views at run time. Turns `xaml` and
-//!   `view-loader` on. The loader bounds untrusted input. Use `Loader::load_as::<T>` to
-//!   allow a specific code type for one load.
+//!   `view-loader` on. The loader bounds untrusted input. A view can name only types
+//!   registered for markup and linked into the app. Use `#[derive(UiType)]` to register a type.
+//!   Use `Loader::load_as::<T>` to allow a specific code type for one load.
 //! - `xaml-hot-reload`: turns `xaml-runtime` on, adds `xaml::HotReload` and makes `hot_reload!`
 //!   start it, which watches the app's views folder and loads each view saved there again, in debug
 //!   builds only: release builds compile it out. An app turns it on for development, as through a
