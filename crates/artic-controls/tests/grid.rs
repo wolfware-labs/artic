@@ -35,7 +35,7 @@ fn definitions_round_trip() {
         "Auto,*,2*",
         ColumnDefinitions,
         ::artic_controls::ColumnDefinitions {
-            items: [
+            items: ::std::sync::Arc::from([
                 ::artic_controls::ColumnDefinition {
                     width: ::artic_layout::GridLength::Auto
                 },
@@ -45,18 +45,16 @@ fn definitions_round_trip() {
                 ::artic_controls::ColumnDefinition {
                     width: ::artic_layout::GridLength::Star(2.0_f32)
                 },
-            ]
-            .into()
+            ])
         }
     );
     check!(
         "40",
         RowDefinitions,
         ::artic_controls::RowDefinitions {
-            items: [::artic_controls::RowDefinition {
+            items: ::std::sync::Arc::from([::artic_controls::RowDefinition {
                 height: ::artic_layout::GridLength::Fixed(40.0_f32)
-            }]
-            .into()
+            }])
         }
     );
     assert_eq!(ColumnDefinition::default().width, GridLength::Star(1.0));

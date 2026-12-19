@@ -4,16 +4,6 @@ use artic_macros::UiType;
 use std::str::FromStr;
 use std::sync::Arc;
 
-/// The array converted to the shared slice that holds the definitions.
-struct Items<'a, T>(&'a [T]);
-
-impl<T: ToRust> ToRust for Items<'_, T> {
-    fn to_rust(&self, out: &mut RustExpr) {
-        self.0.to_rust(out);
-        out.raw(".into()");
-    }
-}
-
 /// Declares one track and the collection that accepts either text or staged tracks.
 macro_rules! definitions {
     ($track:ident, $list:ident, $size:ident, $axis:literal) => {
@@ -64,7 +54,7 @@ macro_rules! definitions {
                 out.struct_literal(
                     env!("CARGO_CRATE_NAME"),
                     stringify!($list),
-                    &[("items", &Items(&self.items))],
+                    &[("items", &self.items)],
                 );
             }
         }

@@ -47,7 +47,7 @@ pub fn build(tree: &mut UiTree) -> View {
     // grid.xaml:2:2
     let __e3 = ::artic::controls::Grid::new()
         .column_definitions(::artic::controls::ColumnDefinitions {
-            items: [
+            items: ::std::sync::Arc::from([
                 ::artic::controls::ColumnDefinition {
                     width: ::artic::layout::GridLength::Auto,
                 },
@@ -57,19 +57,17 @@ pub fn build(tree: &mut UiTree) -> View {
                 ::artic::controls::ColumnDefinition {
                     width: ::artic::layout::GridLength::Star(2.0_f32),
                 },
-            ]
-                .into(),
+            ]),
         })
         .row_definitions(::artic::controls::RowDefinitions {
-            items: [
+            items: ::std::sync::Arc::from([
                 ::artic::controls::RowDefinition {
                     height: ::artic::layout::GridLength::Fixed(40.0_f32),
                 },
                 ::artic::controls::RowDefinition {
                     height: ::artic::layout::GridLength::Auto,
                 },
-            ]
-                .into(),
+            ]),
         })
         .children([__e0.id(), __e1.id(), __e2.id()])
         .build(tree);

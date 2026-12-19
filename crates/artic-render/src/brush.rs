@@ -237,17 +237,6 @@ impl GradientStop {
     }
 }
 
-/// A gradient's stops, written as the `Arc` the field holds.
-struct Stops<'a>(&'a [GradientStop]);
-
-impl ToRust for Stops<'_> {
-    fn to_rust(&self, out: &mut RustExpr) {
-        out.raw("::std::sync::Arc::from(");
-        self.0.to_rust(out);
-        out.raw(")");
-    }
-}
-
 impl ToRust for Brush {
     fn to_rust(&self, out: &mut RustExpr) {
         let (variant, brush): (&str, &dyn ToRust) = match self {
@@ -290,7 +279,7 @@ impl ToRust for LinearGradientBrush {
             &[
                 ("start", start),
                 ("end", end),
-                ("stops", &Stops(stops)),
+                ("stops", stops),
                 ("opacity", opacity),
             ],
         );
@@ -313,7 +302,7 @@ impl ToRust for RadialGradientBrush {
                 ("center", center),
                 ("radius_x", radius_x),
                 ("radius_y", radius_y),
-                ("stops", &Stops(stops)),
+                ("stops", stops),
                 ("opacity", opacity),
             ],
         );
