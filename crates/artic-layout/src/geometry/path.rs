@@ -265,6 +265,7 @@ fn point_bounds(mut points: impl Iterator<Item = Point>) -> Rect {
 }
 
 /// The signed crossing of a ray to the right, counting a shared vertex only at its upper end.
+#[must_use]
 fn crossing(point: Point, start: Point, end: Point) -> i64 {
     if (start.y > point.y) == (end.y > point.y) {
         return 0;
@@ -281,6 +282,7 @@ fn crossing(point: Point, start: Point, end: Point) -> i64 {
 }
 
 /// The length of a second difference in Wang's formula for uniform subdivision.
+#[must_use]
 fn second_difference(a: Point, b: Point, c: Point) -> f32 {
     (a.x + c.x - 2.0 * b.x).hypot(a.y + c.y - 2.0 * b.y)
 }
@@ -292,6 +294,7 @@ fn quad_estimate(start: Point, control: Point, end: Point) -> f32 {
 }
 
 /// Wang's segment estimate at tolerance 1/64, using the larger second difference.
+#[must_use]
 fn cubic_estimate(start: Point, first: Point, second: Point, end: Point) -> f32 {
     let a = second_difference(start, first, second);
     let b = second_difference(first, second, end);
@@ -302,6 +305,7 @@ fn cubic_estimate(start: Point, first: Point, second: Point, end: Point) -> f32 
 }
 
 /// Bounds the work even if the estimate overflowed or lost precision.
+#[must_use]
 fn curve_pieces(estimate: f32) -> usize {
     const CAP: usize = 256;
     if estimate.is_finite() {

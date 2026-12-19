@@ -46,6 +46,7 @@ impl ElementImpl for Clipped {
 /// A leaf that counts each test, including misses.
 #[derive(Debug, Default)]
 pub struct Counted {
+    /// How many times hit_test ran.
     pub calls: Cell<u32>,
     /// Whether every call hits, even for a point outside the leaf.
     everywhere: bool,
