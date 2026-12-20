@@ -13,9 +13,10 @@ use artic_platform::{
 use artic_render::{PhysicalSize, RawHandles, SurfaceId, Target};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use winit::dpi::PhysicalSize as WinitSize;
-use winit::event::WindowEvent;
+use winit::event::{StartCause, WindowEvent};
+use winit::event_loop::ControlFlow;
 
 /// The event loop, as the driver uses it.
 pub(crate) trait Loop {
@@ -74,6 +75,8 @@ pub(crate) struct Driver<A, W: Window> {
     waker: Option<Waker>,
     /// A clone of it, which each window's accessibility handlers wake the loop with.
     accessibility_waker: Waker,
+    /// The origin for converting absolute clock readings back to winit deadlines.
+    start: Instant,
     /// The time source of every frame's `time` and of `HostContext::clock`.
     clock: Clock,
     suspended: bool,
@@ -87,7 +90,7 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
     }
 
     /// A driver whose clock counts from `start`.
-    fn starting_at(app: A, waker: Waker, start: Instant) -> Self {
+    pub(crate) fn starting_at(app: A, waker: Waker, start: Instant) -> Self {
         Driver {
             app,
             surfaces: Surfaces::default(),
@@ -95,6 +98,7 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
             opened: Vec::new(),
             accessibility_waker: waker.clone(),
             waker: Some(waker),
+            start,
             clock: Clock::new(move || start.elapsed()),
             suspended: false,
             exiting: false,
@@ -104,11 +108,12 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
 
     /// Calls the handler with a context, then reports the surfaces the call opened or lost. A call
     /// made while reporting leaves its surfaces to that report, so reporting never nests.
+    /// Returns whether this call took any surfaces to report.
     fn call<L: Loop<Window = W>>(
         &mut self,
         event_loop: &L,
         call: impl FnOnce(&mut A, &mut dyn HostContext),
-    ) {
+    ) -> bool {
         let Driver {
             app,
             surfaces,
@@ -129,21 +134,26 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
             accessibility_waker,
         };
         call(app, &mut cx);
-        if !self.reporting {
-            self.reporting = true;
-            self.report(event_loop);
-            self.reporting = false;
+        if self.reporting {
+            return false;
         }
+        self.reporting = true;
+        let reported = self.report(event_loop);
+        self.reporting = false;
+        reported
     }
 
     /// Reports newly opened surfaces and lost ones until a call opens or loses no more.
-    fn report<L: Loop<Window = W>>(&mut self, event_loop: &L) {
+    /// Returns whether it took any opened or lost surfaces.
+    fn report<L: Loop<Window = W>>(&mut self, event_loop: &L) -> bool {
+        let mut reported = false;
         loop {
             let opened = std::mem::take(&mut self.opened);
             let lost = self.surfaces.take_lost();
             if opened.is_empty() && lost.is_empty() {
-                return;
+                return reported;
             }
+            reported = true;
             for surface in opened {
                 self.refresh(event_loop, surface, None);
             }
@@ -265,9 +275,11 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
                 self.refresh(event_loop, surface, Some((size, scale)))
             }
             Translated::Moved => self.refresh(event_loop, surface, None),
-            Translated::Close => self.call(event_loop, |app, cx| {
-                app.event(cx, HostEvent::CloseRequested { surface })
-            }),
+            Translated::Close => {
+                self.call(event_loop, |app, cx| {
+                    app.event(cx, HostEvent::CloseRequested { surface })
+                });
+            }
             Translated::Destroyed => {
                 self.surfaces.close(surface);
                 self.report(event_loop);
@@ -298,7 +310,34 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
         }
     }
 
-    /// A `Waker` fired: reports each window a screen reader started reading, then counts it active,
+    /// Gives the handler a turn before sleep, only while the app is running.
+    /// If the call took surfaces to report, their callbacks may have scheduled work, so the driver
+    /// asks for another turn at once.
+    fn idle<L: Loop<Window = W>>(&mut self, event_loop: &L) -> Option<Duration> {
+        if self.waker.is_some() || self.exiting {
+            return None;
+        }
+        let mut deadline = None;
+        if self.call(event_loop, |app, cx| deadline = app.idle(cx)) {
+            Some(Duration::ZERO)
+        } else {
+            deadline
+        }
+    }
+
+    /// Chooses the next wait on the same time scale as the host clock.
+    pub(crate) fn wait<L: Loop<Window = W>>(&mut self, event_loop: &L) -> ControlFlow {
+        control_flow(self.start, self.idle(event_loop))
+    }
+
+    /// Wakes the app when the loop resumes because a timer expired.
+    pub(crate) fn begin_turn<L: Loop<Window = W>>(&mut self, event_loop: &L, cause: StartCause) {
+        if matches!(cause, StartCause::ResumeTimeReached { .. }) {
+            self.wake(event_loop);
+        }
+    }
+
+    /// Reports each window a screen reader started reading, then counts it active,
     /// so artic's first update after the report is the whole tree; then settles the handler.
     pub(crate) fn wake<L: Loop<Window = W>>(&mut self, event_loop: &L) {
         let requested: Vec<SurfaceId> = self
@@ -333,6 +372,13 @@ impl<A: AppHandler, W: Window> Driver<A, W> {
             self.report_gone(event_loop, surface);
         }
     }
+}
+
+/// A deadline outside the range of `Instant` leaves the loop waiting for events.
+fn control_flow(start: Instant, deadline: Option<Duration>) -> ControlFlow {
+    deadline
+        .and_then(|time| start.checked_add(time))
+        .map_or(ControlFlow::Wait, ControlFlow::WaitUntil)
 }
 
 /// What a handler call can ask of the host.
@@ -434,7 +480,6 @@ mod tests {
     use pretty_assertions::assert_eq;
     use std::cell::RefCell;
     use std::panic::{AssertUnwindSafe, catch_unwind};
-    use std::time::Duration;
     use winit::dpi::PhysicalPosition;
 
     /// An app that runs `react`, and its log.
@@ -1168,5 +1213,96 @@ mod tests {
             event_loop.window(0).access.adapter.borrow().applied,
             [whole()]
         );
+    }
+
+    // A deadline is absolute on the clock whose origin was passed to the driver.
+    #[test]
+    fn a_deadline_waits_until_it() {
+        let start = Instant::now() - Duration::from_secs(10);
+        let delay = Duration::from_secs(20);
+        assert_eq!(
+            control_flow(start, Some(delay)),
+            ControlFlow::WaitUntil(start + delay)
+        );
+    }
+
+    // A past deadline stays in the past even when the loop has been running for a minute.
+    #[test]
+    fn wait_uses_the_driver_start() {
+        let start = Instant::now() - Duration::from_secs(60);
+        let (app, _) = script(|_, _| {});
+        let mut driver = Driver::<_, FakeWindow>::starting_at(app, Waker::new(|| {}), start);
+        let event_loop = FakeLoop::default();
+        driver.resume(&event_loop);
+        assert_eq!(
+            driver.wait(&event_loop),
+            ControlFlow::WaitUntil(start + Duration::from_secs(2))
+        );
+    }
+
+    // With no work due the loop waits for an event.
+    #[test]
+    fn no_deadline_waits() {
+        assert_eq!(control_flow(Instant::now(), None), ControlFlow::Wait);
+    }
+
+    // A deadline beyond the range of Instant cannot be scheduled.
+    #[test]
+    fn an_overflowing_deadline_waits() {
+        assert_eq!(
+            control_flow(Instant::now(), Some(Duration::MAX)),
+            ControlFlow::Wait
+        );
+    }
+
+    // A window closed at idle is reported, and only the next turn can use the handler's deadline.
+    #[test]
+    fn idle_after_a_reported_loss_comes_back_at_once() {
+        let mut fixture = running(1, |line, cx| {
+            if line == "idle" {
+                cx.windows()
+                    .expect("the driver has windows")
+                    .close(SurfaceId::new(1));
+            }
+        });
+        let deadline = fixture.driver.idle(&fixture.event_loop);
+        assert_eq!(take(&fixture.log), ["idle", "lost 1 Gone", "dropped 1"]);
+        assert_eq!(deadline, Some(Duration::ZERO));
+        assert_eq!(
+            fixture.driver.idle(&fixture.event_loop),
+            Some(Duration::from_secs(2))
+        );
+    }
+
+    // A window opened by the idle call is reported, and the loop comes back at once.
+    #[test]
+    fn idle_after_a_reported_window_comes_back_at_once() {
+        let mut fixture = running(0, |line, cx| {
+            if line == "idle" {
+                open(cx);
+            }
+        });
+        let deadline = fixture.driver.idle(&fixture.event_loop);
+        assert_eq!(deadline, Some(Duration::ZERO));
+        let log = take(&fixture.log);
+        assert_eq!(log[0], "idle");
+        assert!(log.iter().any(|line| line.starts_with("changed 1 ")));
+    }
+
+    // No job may run before the host calls started.
+    #[test]
+    fn idle_before_the_start_asks_nothing() {
+        let (mut driver, log) = driver(|_, _| {});
+        assert_eq!(driver.idle(&FakeLoop::default()), None);
+        assert!(take(&log).is_empty());
+    }
+
+    // Draining windows ends the interval in which the handler may run background work.
+    #[test]
+    fn idle_while_exiting_asks_nothing() {
+        let mut fixture = running(0, |_, _| {});
+        fixture.driver.drain(&fixture.event_loop);
+        assert_eq!(fixture.driver.idle(&fixture.event_loop), None);
+        assert!(take(&fixture.log).is_empty());
     }
 }

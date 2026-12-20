@@ -13,8 +13,8 @@ use std::sync::Arc;
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::error::EventLoopError;
-use winit::event::WindowEvent;
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::event::{StartCause, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::monitor::MonitorHandle;
 #[cfg(not(target_os = "ios"))]
 use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
@@ -114,6 +114,10 @@ fn drive<A: AppHandler>(
 }
 
 impl<A: AppHandler> ApplicationHandler for Driver<A, HostWindow> {
+    fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
+        self.begin_turn(event_loop, cause);
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         self.resume(event_loop);
     }
@@ -136,7 +140,7 @@ impl<A: AppHandler> ApplicationHandler for Driver<A, HostWindow> {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        event_loop.set_control_flow(ControlFlow::Wait);
+        event_loop.set_control_flow(self.wait(event_loop));
     }
 
     fn exiting(&mut self, event_loop: &ActiveEventLoop) {

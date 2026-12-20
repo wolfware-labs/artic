@@ -28,8 +28,16 @@ x11rb.workspace = true
 artic = { workspace = true, features = ["xaml-compiler"] }
 
 [[example]]
+name = "frames"
+test = true
+
+[[example]]
 name = "hello"
 path = "examples/hello/main.rs"
+test = true
+
+[[example]]
+name = "input"
 test = true
 
 [[example]]
@@ -38,6 +46,10 @@ test = true
 
 [[test]]
 name = "window"
+harness = false
+
+[[test]]
+name = "dispatcher"
 harness = false
 
 [lints]

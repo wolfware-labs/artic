@@ -9,8 +9,9 @@
 //! - [`event`]: [`Event`](event::Event), the field type that declares a node's events.
 //! - [`input`] holds raw host input and the [`InputEvent`](input::InputEvent) an element receives.
 //! - [`text`]: [`TextEditor`](text::TextEditor), the editing state for text controls.
-//! - [`dispatcher`]: [`Dispatcher`](dispatcher::Dispatcher), the UI thread's task queue, which
-//!   flushes effects after each task.
+//! - [`dispatcher`]: [`Dispatcher`](dispatcher::Dispatcher) queues work by
+//!   [`Priority`](dispatcher::Priority), returns a [`Task`](dispatcher::Task) for each spawned
+//!   future and wakes [`Timer`](dispatcher::Timer) futures on the host clock.
 //! - [`time`]: [`Clock`](time::Clock), a monotonic time source the host supplies.
 //! - [`error`]: [`Chain`](error::Chain), which shows an error to a person with each of its causes.
 //! - [`ToRust`]: a value that writes the Rust expression that builds it, into a [`RustExpr`], for
@@ -22,7 +23,8 @@
 //! tests, and `testing`: `rerun` and `run_child`, which run a test again alone in a child process,
 //! `wake_turn`, which makes the tests of a process that install the dispatcher's wake hook take
 //! turns, `counting_wake_hook`, a hook that counts its calls, `frozen`, a clock that always reads
-//! zero, and `scripted`, a clock that reads a sequence of times supplied by a test.
+//! zero, `scripted`, which reads a sequence of times, and `ManualClock`, which tests advance
+//! by hand.
 //! `testing::NAMED_KEYS` and `testing::CODES` list key names and physical codes for tests.
 //! Tests can lay out text with `testing::FixedWidth` at one unit per grapheme.
 

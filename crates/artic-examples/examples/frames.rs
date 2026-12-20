@@ -106,6 +106,10 @@ impl<R: Renderer> AppHandler for Idle<R> {
         }
     }
 
+    fn idle(&mut self, cx: &mut dyn HostContext) -> Option<Duration> {
+        self.runner.idle(cx)
+    }
+
     fn surface_changed(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, info: SurfaceInfo) {
         self.runner.surface_changed(cx, surface, info);
     }
@@ -212,5 +216,24 @@ fn check(renderer: impl Renderer + 'static) -> Result<(), Report> {
         Some(true) => Ok(()),
         Some(false) => Err(io::Error::other("the loop did not go idle by the deadline").into()),
         None => Err(io::Error::other("the loop ended before the check").into()),
+    }
+}
+
+#[cfg(test)]
+mod common;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The frame wrapper forwards the runner's idle answer.
+    #[test]
+    fn frames_forward_idle() {
+        common::check_idle(|runner| Idle {
+            runner,
+            waker: None,
+            frames: Vec::new(),
+            quiet: Rc::new(Cell::new(None)),
+        });
     }
 }

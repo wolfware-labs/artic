@@ -686,6 +686,7 @@ pub trait Host {
 pub trait AppHandler {                                                // artic's side, called by the host
     fn started(&mut self, cx: &mut dyn HostContext, waker: Waker);
     fn woken(&mut self, cx: &mut dyn HostContext);
+    fn idle(&mut self, _cx: &mut dyn HostContext) -> Option<Duration> { None }
     fn surface_changed(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, info: SurfaceInfo);
     fn surface_lost(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, loss: SurfaceLoss);
     fn event(&mut self, cx: &mut dyn HostContext, event: HostEvent);
@@ -700,7 +701,7 @@ pub trait HostContext {                                               // handed 
 }
 ```
 
-- Every host reports `SurfaceInfo { size, scale, display, refresh_rate }` when a surface appears or changes, and reports when the surface is lost. It delivers raw events (§9, plus gamepads) as `HostEvent` variants. #73 covers pointer, wheel, key and text input. Each host drives frames per surface and supplies a monotonic clock (`HostContext::clock`). Every frame's time counts from that clock's origin. The host wakes the loop when another thread posts to the `Dispatcher`.
+- Every host reports `SurfaceInfo { size, scale, display, refresh_rate }` when a surface appears or changes, and reports when the surface is lost. It delivers raw events (§9, plus gamepads) as `HostEvent` variants. #73 covers pointer, wheel, key and text input. Each host drives frames per surface and supplies a monotonic clock (`HostContext::clock`). Every frame's time counts from that clock's origin. The host wakes the loop when another thread posts to the `Dispatcher`. After drawing requested frames it calls `idle` before sleeping. A deadline returned by `idle` uses the same clock. If the host calls the handler again before sleeping to report a window that `idle` opened or closed, it takes another turn at once because the wake time may have changed. The host calls `woken` when the deadline arrives.
 - Everything else is a capability whose default is `None`; artic decides the fallback at each use (no `clipboard`: Copy does nothing; no `windows`: each open `Surface` takes one whole host surface, in tree order, and one with no host surface left stays unbound). A new capability is a new default method, so existing adapters keep compiling.
 - Several displays: a windowed host reports one surface per window, moving between displays with its scale and refresh rate; a host without `windows` reports one full-screen surface per display. The app's `Surface`s are assigned to OS windows (on the primary display; choosing another is #267) or to display surfaces in tree order, so a multi-screen app runs unchanged on both.
 - The [host design](../design/host.md) (#39) fixes these traits: artic acts on the host only through the context it's handed, the target is lent only in `frame`, and a `Waker` lets other threads wake the loop, after which artic drains the `Dispatcher`.
@@ -761,16 +762,19 @@ The UI is single-threaded by construction: the tree, signals, and view-models ar
 ### Dispatcher
 
 - `Dispatcher::post_local(f: impl FnOnce())` queues a task on the current thread, the UI thread. `Dispatcher::post(f: impl FnOnce() + Send + 'static)` takes a task from any thread for the thread that installed the wake hook with `Dispatcher::set_wake`, which the runner's `WakeClaim` holds, and calls the hook, which wakes the event loop through the host's `Waker` the runner hands the claim when the loop starts; the next drain runs it. `set_wake` returns a `WakeHook` that removes the hook when it drops and can't be sent to another thread; the runner holds it, through the claim, until it drops, and tasks posted while no hook is installed wait for the next thread that installs one. The process has one hook at a time: while one is installed, `set_wake` from any thread returns `WakeTaken`, naming the thread that holds it, and leaves that hook in place. So `artic::run` claims the hook (`WakeClaim::take`) before the app's build closure runs, and `artic_platform::run` claims it for a runner that holds none before the host starts: an app run anywhere in the process while another runner lives returns `Error::WakeTaken` without building or starting its host. A runner a host starts without `run` that finds the hook taken reports the error to its `on_error` hooks and asks its host to exit.
-- Priorities, futures, blocking work and timers, below, come with #79.
-- Priorities: `Input > Render > Normal > Background` (background runs only when idle; used for virtualization prefetch).
-- `Dispatcher::spawn(fut: impl Future + 'static)` runs a `!Send` future on the UI executor: polled inside the event loop, wakes via the proxy on native hosts (on the web, see Threads). This is where async commands and async handlers run.
-- `Dispatcher::spawn_blocking(f) -> Task<T>` runs on a caller-supplied `BlockingPool` (`trait BlockingSpawner`); default implementation is a tiny std-thread pool on native targets, and on the web runs jobs on the main thread (see Threads), replaceable at `App` build time with tokio's or rayon's.
+- `Dispatcher::post_local_with(priority, f)` queues local work by priority. Each turn of `run_pending` takes the oldest task at the highest available priority, in order of `Input`, `Render`, then `Normal`. Both `post_local` and `post` use `Normal`. The dispatcher flushes effects after each task.
+- `Background` waits for idle. `Dispatcher::run_idle()` runs foreground work and at most one background job. The runner settles and checks `Dispatcher::has_background_work()` before sleeping, so even work added during that settle gets another turn.
+- `Dispatcher::spawn(future)` queues a first poll at normal priority and returns a local `Task<T>`. The future can hold UI state across an await. Await the handle for its value, drop it to cancel, or call `detach()` to let it finish without waiting. A panic during a poll propagates to the caller draining the queue and leaves the handle pending.
+- Wakes coalesce until the queued poll runs. A wake from a different thread goes through `post`. Only the owning thread can poll the task. If another thread receives the post it discards the wake. With no wake hook the post waits, and further wakes coalesce until a hook owner runs it.
+- The planned `Dispatcher::spawn_blocking(f) -> Task<T>` (#80) will use a caller-supplied `BlockingPool` through `BlockingSpawner`. The proposed defaults are a small thread pool on native targets and main-thread jobs on the web (see Threads).
 
 ### Runtime-agnostic contract
 
 - Framework futures use only `std::future` + `Waker`; no `tokio::` types in public APIs.
-- Integration with tokio: `App::new().with_blocking(TokioSpawner(handle))`; app code awaits tokio futures from a UI future by `spawn_blocking`-ing a `block_on`, or uses `tokio::task::spawn` and posts the result. Both patterns are shown in the docs; the second is preferred.
-- Timers: `Dispatcher::timer(Duration) -> impl Future` driven by the event loop's `ControlFlow::WaitUntil` on native hosts and by `setTimeout` on the web, so no timer thread.
+- Apps can already run work with `tokio::task::spawn` and post the result to the UI thread. The planned blocking pool integration (#80) would also support `App::new().with_blocking(TokioSpawner(handle))`.
+- `Dispatcher::timer(delay)` returns a `Timer` future. The deadline starts when the caller creates the timer. A zero delay is ready immediately. If the deadline exceeds `Duration::MAX`, the timer stays pending forever. Other timers register on the first poll and unregister on drop. The dispatcher wakes due timers when the foreground queues empty.
+- `started` sets the host clock before the first drain. Calling `timer` without a clock panics at the caller. A future spawned while building the app can create a timer on its first poll. The clock stays until the next `set_clock`, which also changes the time source for outstanding deadlines.
+- On the desktop, the host uses `ControlFlow::WaitUntil` for deadlines it can represent and `ControlFlow::Wait` otherwise. Timers need no thread of their own.
 
 ### Rules for app code
 

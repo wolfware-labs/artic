@@ -1,4 +1,4 @@
-//! A display-free driver for testing input.
+//! A display-free driver for testing input and idle turns.
 
 use crate::accessibility::{Access, Activation, Updates};
 use crate::driver::{Driver, Loop, Monitor, Window};
@@ -16,9 +16,10 @@ use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use winit::dpi::PhysicalSize as WinitSize;
-use winit::event::WindowEvent;
+use winit::event::{StartCause, WindowEvent};
+use winit::event_loop::ControlFlow;
 use winit::raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
 };
@@ -259,6 +260,11 @@ impl<R: FnMut(&str, &mut dyn HostContext)> AppHandler for Script<R> {
         self.record(cx, "woken".into());
     }
 
+    fn idle(&mut self, cx: &mut dyn HostContext) -> Option<Duration> {
+        self.record(cx, "idle".into());
+        Some(Duration::from_secs(2))
+    }
+
     fn surface_changed(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, info: SurfaceInfo) {
         let SurfaceInfo {
             size,
@@ -325,11 +331,19 @@ pub(crate) fn open(cx: &mut dyn HostContext) -> SurfaceId {
         .open(&desc("main"))
 }
 
-/// An app that opens one window and counts events without logging them.
+/// Counts of host events and wakes delivered to the app.
+#[derive(Debug, Default)]
+struct Counts {
+    events: Cell<usize>,
+    wakes: Cell<usize>,
+}
+
+/// An app that opens one window and counts events and wakes without logging them.
 #[derive(Debug)]
 pub(crate) struct Counter {
-    /// The number of events delivered to the app.
-    events: Rc<Cell<usize>>,
+    counts: Rc<Counts>,
+    deadline: Option<Duration>,
+    close_at_idle: bool,
 }
 
 impl AppHandler for Counter {
@@ -337,7 +351,18 @@ impl AppHandler for Counter {
         open(cx);
     }
 
-    fn woken(&mut self, _cx: &mut dyn HostContext) {}
+    fn woken(&mut self, _cx: &mut dyn HostContext) {
+        self.counts.wakes.set(self.counts.wakes.get() + 1);
+    }
+
+    fn idle(&mut self, cx: &mut dyn HostContext) -> Option<Duration> {
+        if std::mem::take(&mut self.close_at_idle) {
+            cx.windows()
+                .expect("the driver has windows")
+                .close(SurfaceId::new(1));
+        }
+        self.deadline
+    }
 
     fn surface_changed(
         &mut self,
@@ -351,7 +376,7 @@ impl AppHandler for Counter {
     }
 
     fn event(&mut self, _cx: &mut dyn HostContext, _event: HostEvent) {
-        self.events.set(self.events.get() + 1);
+        self.counts.events.set(self.counts.events.get() + 1);
     }
 
     fn frame(
@@ -364,11 +389,11 @@ impl AppHandler for Counter {
     }
 }
 
-/// One open window whose app counts host events.
+/// One open window whose app counts host events and wakes.
 pub struct OneWindow {
     driver: Driver<Counter, FakeWindow>,
     event_loop: FakeLoop,
-    events: Rc<Cell<usize>>,
+    counts: Rc<Counts>,
 }
 
 impl fmt::Debug for OneWindow {
@@ -388,18 +413,51 @@ impl Default for OneWindow {
 impl OneWindow {
     /// Starts the driver with one open window.
     pub fn new() -> Self {
+        Self::starting_at(Instant::now(), None)
+    }
+
+    /// Starts the driver's clock at `start`. Each idle turn returns `deadline`.
+    pub fn starting_at(start: Instant, deadline: Option<Duration>) -> Self {
+        Self::build(start, deadline, false)
+    }
+
+    /// Starts the driver's clock at `start`. The app closes its window on the first idle turn
+    /// and returns no deadline on any turn.
+    pub fn closing_at_idle(start: Instant) -> Self {
+        Self::build(start, None, true)
+    }
+
+    /// Starts a driver with the given idle deadline and window behavior.
+    fn build(start: Instant, deadline: Option<Duration>, close_at_idle: bool) -> Self {
         let event_loop = FakeLoop::default();
-        let events = Rc::new(Cell::new(0));
+        let counts = Rc::new(Counts::default());
         let app = Counter {
-            events: Rc::clone(&events),
+            counts: Rc::clone(&counts),
+            deadline,
+            close_at_idle,
         };
-        let mut driver = Driver::new(app, Waker::new(|| {}));
+        let mut driver = Driver::starting_at(app, Waker::new(|| {}), start);
         driver.resume(&event_loop);
         Self {
             driver,
             event_loop,
-            events,
+            counts,
         }
+    }
+
+    /// Asks the driver how long the loop should wait.
+    pub fn wait(&mut self) -> ControlFlow {
+        self.driver.wait(&self.event_loop)
+    }
+
+    /// Starts a turn for the given reason.
+    pub fn begin_turn(&mut self, cause: StartCause) {
+        self.driver.begin_turn(&self.event_loop, cause);
+    }
+
+    /// The number of wakes delivered to the app.
+    pub fn wakes(&self) -> usize {
+        self.counts.wakes.get()
     }
 
     /// Sends an event to the window.
@@ -409,7 +467,7 @@ impl OneWindow {
 
     /// The number of host events delivered to the app.
     pub fn events(&self) -> usize {
-        self.events.get()
+        self.counts.events.get()
     }
 }
 
@@ -450,6 +508,41 @@ mod tests {
         assert_eq!(window.events(), 1);
         assert_eq!(format!("{window:?}"), "OneWindow { events: 1, .. }");
         assert_eq!(&*window.event_loop.log.borrow(), &["dropped 1"]);
+    }
+
+    // Only a reached deadline wakes the app, even when an event interrupts the same wait.
+    #[test]
+    fn one_window_wakes_at_its_deadline() {
+        let start = Instant::now();
+        let delay = Duration::from_millis(10);
+        let deadline = start + delay;
+        let mut window = OneWindow::starting_at(start, Some(delay));
+        assert_eq!(window.wait(), ControlFlow::WaitUntil(deadline));
+        window.begin_turn(StartCause::WaitCancelled {
+            start,
+            requested_resume: Some(deadline),
+        });
+        assert_eq!(window.wakes(), 0);
+        window.begin_turn(StartCause::ResumeTimeReached {
+            start,
+            requested_resume: deadline,
+        });
+        assert_eq!(window.wakes(), 1);
+    }
+
+    // Closing the window at idle requests one more turn before the driver waits for an event.
+    #[test]
+    fn one_window_closing_at_idle_comes_back_at_once() {
+        let start = Instant::now();
+        let mut window = OneWindow::closing_at_idle(start);
+        assert_eq!(window.wait(), ControlFlow::WaitUntil(start));
+        assert_eq!(window.wait(), ControlFlow::Wait);
+    }
+
+    // Without a deadline the driver waits for an event.
+    #[test]
+    fn one_window_waits_for_events() {
+        assert_eq!(OneWindow::new().wait(), ControlFlow::Wait);
     }
 
     // The first move enters the window, and each move adds one event.

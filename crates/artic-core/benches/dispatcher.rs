@@ -16,12 +16,32 @@
 // before it's timed, that the drop releases them. `set_wake_refused` times what a second app pays
 // while another runner holds the hook: the refusal, which drops the hook it was given. It checks
 // once, before it's timed, that the call is refused and the live hook stays.
+//
+// Before timing, `priorities` checks that a batch drains in priority order and preserves the
+// posting order within each queue. `run_idle` checks that the whole background batch runs, with
+// one idle call per job.
+//
+// `spawn` detaches a batch of tasks and checks that all run and release their captures. `task_drop`
+// drops the handles before polling and checks that none run and all captures are released.
+// `wake` checks the count of self-wakes and `task_await` checks the sum of the child results.
+// `wake_from_thread` checks that every task finishes and the worker wakes the hook once per task.
+//
+// `timer` checks that one clock advance wakes the entire batch. `timer_drop` checks the registered
+// deadline before cancellation and that no deadline remains afterward.
 
-use artic_core::dispatcher::Dispatcher;
+use artic_core::dispatcher::{Dispatcher, Priority, Task};
+use artic_core::testing::{ManualClock, counting_wake_hook};
 use criterion::{Criterion, criterion_group, criterion_main};
+use std::cell::{Cell, RefCell};
+use std::future::poll_fn;
 use std::hint::black_box;
+use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::task::{Poll, Waker};
+use std::thread;
+use std::time::Duration;
 
 /// The tasks one batch posts.
 const BATCH: u64 = 100;
@@ -118,5 +138,191 @@ fn set_wake_refused(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(dispatcher, post, set_wake, set_wake_refused);
+/// A batch spread across the three foreground queues in reverse priority order.
+fn priorities() -> Vec<u64> {
+    let order = Rc::new(RefCell::new(Vec::with_capacity(BATCH as usize)));
+    for index in 0..BATCH {
+        let priority = [Priority::Normal, Priority::Render, Priority::Input][(index % 3) as usize];
+        let log = Rc::clone(&order);
+        Dispatcher::post_local_with(priority, move || log.borrow_mut().push(index));
+    }
+    Dispatcher::run_pending();
+    order.take()
+}
+
+/// One background job per idle call.
+fn run_idle() -> u64 {
+    let count = Rc::new(Cell::new(0));
+    for _ in 0..BATCH {
+        let ran = Rc::clone(&count);
+        Dispatcher::post_local_with(Priority::Background, move || ran.set(ran.get() + 1));
+    }
+    while Dispatcher::has_background_work() {
+        Dispatcher::run_idle();
+    }
+    count.get()
+}
+
+/// Detach or cancel a batch of futures before the first poll.
+fn spawn_batch(handle: impl Fn(Task<()>)) -> (usize, u64) {
+    let count = Rc::new(Cell::new(0));
+    for _ in 0..BATCH {
+        let ran = Rc::clone(&count);
+        handle(Dispatcher::spawn(async move { ran.set(ran.get() + 1) }));
+    }
+    Dispatcher::run_pending();
+    (Rc::strong_count(&count), count.get())
+}
+
+/// A single task that requeues itself once per poll until the batch is complete.
+fn wake() -> u64 {
+    let count = Rc::new(Cell::new(0));
+    let polls = Rc::clone(&count);
+    Dispatcher::spawn(poll_fn(move |cx| {
+        let n = polls.get();
+        if n == BATCH {
+            return Poll::Ready(());
+        }
+        polls.set(n + 1);
+        cx.waker().wake_by_ref();
+        Poll::Pending
+    }))
+    .detach();
+    Dispatcher::run_pending();
+    count.get()
+}
+
+/// One parent awaits the results of a batch of children.
+fn task_await() -> u64 {
+    let count = Rc::new(Cell::new(0));
+    let ran = Rc::clone(&count);
+    Dispatcher::spawn(async move {
+        let tasks: Vec<_> = (0..BATCH)
+            .map(|_| Dispatcher::spawn(async { 1_u64 }))
+            .collect();
+        for task in tasks {
+            ran.set(ran.get() + task.await);
+        }
+    })
+    .detach();
+    Dispatcher::run_pending();
+    count.get()
+}
+
+/// Priority scheduling, local polls, awaiting results and cancellation.
+fn local(c: &mut Criterion) {
+    let expected: Vec<_> = (0..3).rev().flat_map(|n| (n..BATCH).step_by(3)).collect();
+    assert_eq!(priorities(), expected);
+    assert_eq!(run_idle(), BATCH);
+    assert_eq!(spawn_batch(Task::detach), (1, BATCH));
+    assert_eq!(wake(), BATCH);
+    assert_eq!(task_await(), BATCH);
+    assert_eq!(spawn_batch(drop), (1, 0));
+    let mut group = c.benchmark_group("dispatcher");
+    group.bench_function("priorities", |b| b.iter(priorities));
+    group.bench_function("run_idle", |b| b.iter(run_idle));
+    group.bench_function("spawn", |b| b.iter(|| spawn_batch(Task::detach)));
+    group.bench_function("wake", |b| b.iter(wake));
+    group.bench_function("task_await", |b| b.iter(task_await));
+    group.bench_function("task_drop", |b| b.iter(|| spawn_batch(drop)));
+    group.finish();
+}
+
+/// A single worker wakes a batch of pending futures on the thread holding the hook.
+fn wake_from_thread(c: &mut Criterion) {
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let _hook = counting_wake_hook(&wakes);
+    let (send, receive) = mpsc::channel::<Vec<Waker>>();
+    let (reply, finished) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        for batch in receive {
+            for waker in batch {
+                waker.wake();
+            }
+            reply.send(()).unwrap();
+        }
+    });
+    let batch = || {
+        let wakers = Rc::new(RefCell::new(Vec::with_capacity(BATCH as usize)));
+        let count = Rc::new(Cell::new(0));
+        for _ in 0..BATCH {
+            let mut first = true;
+            let pending = Rc::clone(&wakers);
+            let ran = Rc::clone(&count);
+            Dispatcher::spawn(poll_fn(move |cx| {
+                if std::mem::take(&mut first) {
+                    pending.borrow_mut().push(cx.waker().clone());
+                    Poll::Pending
+                } else {
+                    ran.set(ran.get() + 1);
+                    Poll::Ready(())
+                }
+            }))
+            .detach();
+        }
+        Dispatcher::run_pending();
+        send.send(wakers.take()).unwrap();
+        finished.recv().unwrap();
+        Dispatcher::run_pending();
+        count.get()
+    };
+    assert_eq!(batch(), BATCH);
+    assert_eq!(wakes.load(Ordering::Relaxed), BATCH as usize);
+    c.bench_function("dispatcher/wake_from_thread", |b| b.iter(batch));
+    drop(send);
+    worker.join().unwrap();
+}
+
+const DELAY: Duration = Duration::from_millis(1);
+
+/// A batch whose timers all become due on one clock advance.
+fn timer(clock: &ManualClock) -> u64 {
+    let count = Rc::new(Cell::new(0));
+    for _ in 0..BATCH {
+        let ran = Rc::clone(&count);
+        Dispatcher::spawn(async move {
+            Dispatcher::timer(DELAY).await;
+            ran.set(ran.get() + 1);
+        })
+        .detach();
+    }
+    Dispatcher::run_pending();
+    clock.advance(DELAY);
+    Dispatcher::run_pending();
+    count.get()
+}
+
+/// Cancel the tasks while their timers are registered.
+fn timer_drop() -> Option<Duration> {
+    let tasks: Vec<_> = (0..BATCH)
+        .map(|_| Dispatcher::spawn(Dispatcher::timer(DELAY)))
+        .collect();
+    Dispatcher::run_pending();
+    let before = Dispatcher::next_deadline();
+    drop(tasks);
+    before
+}
+
+/// The cost of waking a timer batch and of dropping one before it fires.
+fn timers(c: &mut Criterion) {
+    let clock = ManualClock::default();
+    Dispatcher::set_clock(clock.clock());
+    assert_eq!(timer(&clock), BATCH);
+    assert_eq!(timer_drop(), Some(DELAY * 2));
+    assert_eq!(Dispatcher::next_deadline(), None);
+    let mut group = c.benchmark_group("dispatcher");
+    group.bench_function("timer", |b| b.iter(|| timer(&clock)));
+    group.bench_function("timer_drop", |b| b.iter(timer_drop));
+    group.finish();
+}
+
+criterion_group!(
+    dispatcher,
+    post,
+    set_wake,
+    set_wake_refused,
+    local,
+    wake_from_thread,
+    timers
+);
 criterion_main!(dispatcher);
