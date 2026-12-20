@@ -212,6 +212,17 @@ mod tests {
         assert_eq!(f32::from_text("1.5"), Ok(1.5));
     }
 
+    // A long invalid bool still shows both accepted values after the excerpt.
+    #[test]
+    fn excerpt_of_invalid_bool() {
+        let error = bool::from_text(&"t".repeat(100)).unwrap_err();
+        let prefix = "t".repeat(64);
+        assert_eq!(
+            error,
+            format!("'{prefix}…' is not a valid bool; expected one of: true, false")
+        );
+    }
+
     // Booleans, characters and slices write their literals.
     #[test]
     fn other_primitives_write_literals() {

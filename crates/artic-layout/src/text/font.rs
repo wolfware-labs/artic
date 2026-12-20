@@ -1,5 +1,6 @@
 //! Font families, weights and styles, and parsing them from text.
 
+use artic_core::text::Excerpt;
 use artic_core::{RustExpr, ToRust};
 use artic_macros::UiEnum;
 use std::str::FromStr;
@@ -127,10 +128,11 @@ impl GenericFamily {
 
 /// The error returned when text isn't a valid font family list.
 ///
-/// The message repeats the text, says what is wrong, and shows the accepted forms.
+/// The message quotes up to 64 characters of the text, explains the error and shows valid forms.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "invalid FontFamily '{text}': {problem}; expected forms like 'Inter, sans-serif' or 'system-ui'"
+    "invalid FontFamily '{}': {problem}; expected forms like 'Inter, sans-serif' or 'system-ui'",
+    Excerpt(.text)
 )]
 pub struct ParseFontFamilyError {
     /// The text that failed to parse.
@@ -153,7 +155,7 @@ pub enum FamilyProblem {
     UnclosedQuote,
     /// A name is only partly quoted, as `'Segoe' UI` and `Arial "Black"` are: a name is quoted
     /// whole or not at all.
-    #[error("'{0}' is partly quoted")]
+    #[error("'{}' is partly quoted", Excerpt(.0))]
     PartlyQuoted(String),
 }
 
@@ -350,10 +352,11 @@ const WEIGHT_NAMES: [(&str, FontWeight); 16] = [
 
 /// The error returned when text isn't a valid font weight.
 ///
-/// The message repeats the text, says what is wrong, and shows the accepted forms.
+/// The message quotes up to 64 characters of the text, explains the error and shows valid forms.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "invalid FontWeight '{text}': {problem}; expected a number from 1 to 1000 or a name like 'Bold'"
+    "invalid FontWeight '{}': {problem}; expected a number from 1 to 1000 or a name like 'Bold'",
+    Excerpt(.text)
 )]
 pub struct ParseFontWeightError {
     /// The text that failed to parse.
@@ -571,6 +574,21 @@ mod tests {
         assert_eq!(
             "slanted".parse::<FontStyle>().unwrap_err().expected,
             ["Normal", "Italic", "Oblique"]
+        );
+    }
+
+    // A derived enum keeps the full input and lists its variants after the excerpt.
+    #[test]
+    fn excerpt_of_invalid_style() {
+        let text = "斜".repeat(100);
+        let error = text.parse::<FontStyle>().unwrap_err();
+        let prefix = "斜".repeat(64);
+        assert_eq!(error.value, text);
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "'{prefix}…' is not a valid FontStyle; expected one of: Normal, Italic, Oblique"
+            )
         );
     }
 

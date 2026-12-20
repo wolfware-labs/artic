@@ -1,8 +1,10 @@
+use crate::text::Excerpt;
+
 /// The error for text that names none of the accepted values.
 ///
 /// `#[derive(UiEnum)]` returns it from the enum's `FromStr`. For `bool`,
 /// [`Written::from_text`](crate::Written::from_text) uses it to describe a refusal. The message
-/// repeats the text and lists every valid name.
+/// quotes up to 64 characters of the text and lists every valid name.
 ///
 /// # Examples
 ///
@@ -20,7 +22,11 @@
 /// );
 /// ```
 #[derive(Debug, Clone, Eq, PartialEq, thiserror::Error)]
-#[error("'{value}' is not a valid {type_name}; expected one of: {}", expected.join(", "))]
+#[error(
+    "'{}' is not a valid {type_name}; expected one of: {}",
+    Excerpt(.value),
+    expected.join(", ")
+)]
 pub struct ParseEnumError {
     /// The text that matched no value.
     pub value: String,

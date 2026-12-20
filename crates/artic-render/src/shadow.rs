@@ -1,4 +1,5 @@
 use crate::{Color, ParseColorError, Shape};
+use artic_core::text::Excerpt;
 use artic_core::{RustExpr, ToRust};
 use artic_layout::finite::{self, NumberProblem};
 use artic_layout::geometry::{CornerRadius, Point, Rect, RoundedRect};
@@ -117,10 +118,11 @@ impl BoxShadow {
 
 /// The error returned when text isn't a valid box shadow.
 ///
-/// The message repeats the text, says what is wrong, and shows the accepted form.
+/// The message quotes up to 64 characters of the text, explains the error and shows valid forms.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "invalid BoxShadow '{text}': {problem}; expected forms like '0 2 8 #40000000' or '4 4 Black'"
+    "invalid BoxShadow '{}': {problem}; expected forms like '0 2 8 #40000000' or '4 4 Black'",
+    Excerpt(.text)
 )]
 pub struct ParseBoxShadowError {
     /// The text that failed to parse.
@@ -151,10 +153,10 @@ pub enum ShadowProblem {
     #[error(transparent)]
     Number(#[from] NumberProblem),
     /// The blur is negative.
-    #[error("the blur '{0}' is negative")]
+    #[error("the blur '{}' is negative", Excerpt(.0))]
     NegativeBlur(String),
     /// The color doesn't parse.
-    #[error("its color '{}' is invalid: {}", .0.text, .0.problem)]
+    #[error("its color '{}' is invalid: {}", Excerpt(.0.text.as_str()), .0.problem)]
     Color(ParseColorError),
 }
 
@@ -287,6 +289,24 @@ mod tests {
     #[test]
     fn extra_whitespace_is_ignored() {
         assert_eq!(parse("  4\t4   Black "), parse("4 4 Black"));
+    }
+
+    // The shadow, its color and the unknown name each quote only their own excerpt.
+    #[test]
+    fn excerpt_of_shadow_color() {
+        let text = format!("4 4 {}", "z".repeat(100));
+        let error = text.parse::<BoxShadow>().unwrap_err();
+        let shadow = format!("4 4 {}…", "z".repeat(60));
+        let color = format!("{}…", "z".repeat(64));
+        assert_eq!(error.text, text);
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "invalid BoxShadow '{shadow}': its color '{color}' is invalid: \
+                 '{color}' is not a color name; expected forms like \
+                 '0 2 8 #40000000' or '4 4 Black'"
+            )
+        );
     }
 
     // Each problem is reported by name, and the message quotes the text.

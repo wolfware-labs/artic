@@ -1,5 +1,6 @@
 use crate::finite::{self, NumberProblem};
 use crate::geometry;
+use artic_core::text::Excerpt;
 use artic_core::{RustExpr, ToRust};
 use std::str::FromStr;
 
@@ -92,7 +93,7 @@ artic_core::text_value!(GridLength);
 
 /// Why a track length or a list of lengths could not be read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("invalid {type_name} '{text}': {problem}; expected {forms}")]
+#[error("invalid {type_name} '{}': {problem}; expected {forms}", Excerpt(.text))]
 pub struct ParseGridLengthError {
     /// The type being parsed.
     pub type_name: &'static str,
@@ -132,6 +133,6 @@ pub enum GridLengthProblem {
     #[error(transparent)]
     Number(#[from] NumberProblem),
     /// A length or weight is negative.
-    #[error("'{0}' is negative")]
+    #[error("'{}' is negative", Excerpt(.0))]
     Negative(String),
 }

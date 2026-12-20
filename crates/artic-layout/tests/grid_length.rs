@@ -55,6 +55,31 @@ fn track_limit_stops_at_the_first_extra_item() {
     }
 }
 
+// A refused list keeps its source but quotes only the start of it in the message.
+#[test]
+fn excerpt_of_oversized_list() {
+    let text = vec!["Auto"; 200_000].join(",");
+    let error = GridLength::parse_list(&text, 1024).expect_err("too many tracks");
+    let message = error.to_string();
+    assert_eq!(error.text, text);
+    assert!(message.len() < 256, "{} bytes", message.len());
+    assert!(message.starts_with("invalid GridLength 'Auto,"));
+    assert!(message.contains("…': more than 1024 items"));
+}
+
+// An invalid number in a track length is shortened in both parts of the message.
+#[test]
+fn excerpt_of_invalid_length() {
+    let error = "a".repeat(100).parse::<GridLength>().unwrap_err();
+    let shown = format!("{}…", "a".repeat(64));
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "invalid GridLength '{shown}': '{shown}' is not a number; expected Auto, *, 2* or 40"
+        )
+    );
+}
+
 // Negative zero has one spelling in debug output and generated Rust.
 #[test]
 fn normalizes_negative_zero_in_both_backends() {

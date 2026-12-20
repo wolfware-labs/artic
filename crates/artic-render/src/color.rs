@@ -1,5 +1,6 @@
 mod names;
 
+use artic_core::text::Excerpt;
 use artic_core::{RustExpr, ToRust};
 use std::str::FromStr;
 
@@ -103,9 +104,9 @@ fn hex(digits: &str) -> Result<Color, ColorProblem> {
 
 /// The error returned when text isn't a valid color.
 ///
-/// The message repeats the text, says what is wrong, and lists the accepted forms.
+/// The message quotes up to 64 characters of the text, explains the error and shows valid forms.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("invalid {type_name} '{text}': {problem}; expected {forms}")]
+#[error("invalid {type_name} '{}': {problem}; expected {forms}", Excerpt(.text))]
 pub struct ParseColorError {
     /// The type being parsed: `Color`, or `Brush` for a brush written as a color.
     pub type_name: &'static str,
@@ -130,7 +131,7 @@ pub enum ColorProblem {
     #[error("'{0}' is not a hex digit")]
     NotHex(char),
     /// The text isn't a color name.
-    #[error("'{0}' is not a color name")]
+    #[error("'{}' is not a color name", Excerpt(.0))]
     UnknownName(String),
 }
 
@@ -178,6 +179,19 @@ mod tests {
         assert_eq!("grey".parse(), Ok(Color::GRAY));
         assert_eq!("Transparent".parse(), Ok(Color::rgba(0, 0, 0, 0)));
         assert_eq!(names::NAMES.len(), 149, "CSS's 148 names and transparent");
+    }
+
+    // A long name is shortened in the color error and its reason.
+    #[test]
+    fn excerpt_of_unknown_color() {
+        let text = "z".repeat(100);
+        let error = text.parse::<Color>().unwrap_err();
+        let shown = format!("{}…", "z".repeat(64));
+        assert_eq!(error.text, text);
+        assert_eq!(
+            error.to_string(),
+            format!("invalid Color '{shown}': '{shown}' is not a color name; expected {FORMS}")
+        );
     }
 
     // Bad lengths, non-hex digits, unknown names and empty text are errors naming the input.

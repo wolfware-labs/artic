@@ -2,11 +2,31 @@ mod property;
 
 use crate::reactive::{Scope, assert_no_reactive_leaks, effect, flush_effects, live_counts};
 use crate::testing::FixedWidth;
-use crate::text::{Affinity, Caret, EditAction, Motion, TextEditor, Vertical, VisualLines};
+use crate::text::{
+    Affinity, Caret, EditAction, Excerpt, Motion, TextEditor, Vertical, VisualLines,
+};
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
+
+// The excerpt adds an ellipsis only after 64 whole characters, even at a multibyte cut.
+#[test]
+fn excerpt_keeps_whole_characters() {
+    assert_eq!(Excerpt("").to_string(), "");
+    let exact = "a".repeat(64);
+    assert_eq!(Excerpt(&exact).to_string(), exact);
+    assert_eq!(
+        Excerpt(&format!("{exact}b")).to_string(),
+        format!("{exact}…")
+    );
+    let mixed = format!("{}水", "a".repeat(63));
+    assert_eq!(Excerpt(&mixed).to_string(), mixed);
+    assert_eq!(
+        Excerpt(&format!("{mixed}β")).to_string(),
+        format!("{mixed}…")
+    );
+}
 
 /// Applies one action and returns the active byte offset.
 fn apply(editor: &mut TextEditor, action: EditAction) -> usize {

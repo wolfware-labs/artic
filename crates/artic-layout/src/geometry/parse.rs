@@ -9,14 +9,15 @@ use crate::finite::{self, NumberProblem};
 use crate::geometry::{
     CornerRadius, Point, Rect, RelativePoint, RelativeScalar, Scaling, Size, Thickness, Transform,
 };
+use artic_core::text::Excerpt;
 use artic_core::{RustExpr, ToRust};
 use std::str::FromStr;
 
 /// The error returned when text isn't a valid geometry value.
 ///
-/// The message repeats the text, says what is wrong, and lists the forms the type accepts.
+/// The message quotes up to 64 characters of the text, explains the error and shows valid forms.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
-#[error("invalid {type_name} '{text}': {problem}; expected {forms}")]
+#[error("invalid {type_name} '{}': {problem}; expected {forms}", Excerpt(.text))]
 pub struct ParseGeometryError {
     /// The type being parsed, such as `Thickness`.
     pub type_name: &'static str,
@@ -38,19 +39,19 @@ pub enum GeometryProblem {
     #[error(transparent)]
     Number(#[from] NumberProblem),
     /// A value that must not be negative is.
-    #[error("'{0}' is negative")]
+    #[error("'{}' is negative", Excerpt(.0))]
     Negative(String),
     /// The text has a number of values the type doesn't accept.
     #[error("it has {0} values")]
     Count(usize),
     /// A transform function artic doesn't know, or text that isn't a function.
-    #[error("'{0}' is not translate(x, y), rotate(degrees) or scale(x, y)")]
+    #[error("'{}' is not translate(x, y), rotate(degrees) or scale(x, y)", Excerpt(.0))]
     UnknownFunction(String),
     /// A point mixes percentages with logical units.
     #[error("it mixes percentages and fixed values")]
     MixedUnits,
     /// A `%` that doesn't follow a number.
-    #[error("'{0}' is not a percentage")]
+    #[error("'{}' is not a percentage", Excerpt(.0))]
     NotAPercent(String),
 }
 

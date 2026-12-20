@@ -33,7 +33,7 @@ The names are exactly CSS Color Module Level 4's `<named-color>` list: 148 names
 
 CSS writes 8-digit hex with alpha *last* (`#RRGGBBAA`); the rustdoc says so, since text copied from CSS parses as a different color. The names live in `color/names.rs` as constants (`Color::STEEL_BLUE`) and a lookup table.
 
-A failure is a `ParseColorError { type_name, text, problem, forms }`. Its message is worded like `ParseGeometryError`'s: it repeats the text, says what is wrong, and lists the accepted forms:
+A failure is a `ParseColorError { type_name, text, problem, forms }`. Like `ParseGeometryError`, it quotes up to 64 characters of the text, explains the error and lists the accepted forms.
 
 ```text
 invalid Color '#12': it has 2 hex digits; expected "#RGB", "#ARGB", "#RRGGBB", "#AARRGGBB" or a color name
