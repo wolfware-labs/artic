@@ -118,22 +118,21 @@ fn snippet(
     width: usize,
 ) {
     let file = sources.get(span.source);
-    let start = file.line_col(span.start);
-    let end = file.line_col(span.end);
-    let text = file.line_text(start.line);
-    let end_column = if end.line == start.line {
-        end.column - 1
-    } else {
-        usize::MAX
-    };
-    let (shown, marked) = window(text, start.column - 1, end_column);
+    let line = file.line_col(span.start).line;
+    let offset = file
+        .line_start(line)
+        .expect("the line contains the span start");
+    let text = file.line_text(line);
+    let start = span.start - offset;
+    let end = span.end.checked_sub(offset).unwrap_or(usize::MAX);
+    let (shown, marked) = window(text, start, end);
     let indent: String = shown
         .chars()
         .take(marked.start)
         .map(|character| if character == '\t' { '\t' } else { ' ' })
         .collect();
     let marks = mark.to_string().repeat(marked.len().max(1));
-    let _ = write!(output, "\n{:>width$} | {shown}", start.line);
+    let _ = write!(output, "\n{line:>width$} | {shown}");
     let _ = write!(output, "\n{:>width$} | {indent}{marks}", "");
     if let Some(label) = label {
         let _ = write!(output, " {}", escape_for_display(label));
@@ -149,37 +148,64 @@ fn source_character(character: char) -> char {
     }
 }
 
+/// Tests whether the line fits by reading at most the available number of characters.
+fn fits(text: &str, width: usize) -> bool {
+    if text.len() > 4 * width {
+        return false;
+    }
+    let mut chars = text.chars();
+    chars.nth(width - 1);
+    chars.as_str().is_empty()
+}
+
+/// Returns the byte where the last few characters begin, or zero for a shorter prefix.
+fn suffix_start(text: &str, count: usize) -> usize {
+    let mut chars = text.chars();
+    if count > 0 {
+        chars.nth_back(count - 1);
+    }
+    chars.as_str().len()
+}
+
 /// Returns a line window and the range to underline within it, in characters.
+/// Both input offsets count bytes from the beginning of the line.
 fn window(text: &str, start: usize, end: usize) -> (Cow<'_, str>, Range<usize>) {
     const WIDTH: usize = 240;
-    let len = text.chars().count();
-    let start = start.min(len);
-    let end = end.clamp(start, len);
-    if len <= WIDTH {
+    let start = text.floor_char_boundary(start);
+    let end = text.floor_char_boundary(end).max(start);
+    if fits(text, WIDTH) {
         let shown = if text.chars().all(shows_as_is) {
             Cow::Borrowed(text)
         } else {
             Cow::Owned(text.chars().map(source_character).collect())
         };
-        return (shown, start..end);
+        return (
+            shown,
+            text[..start].chars().count()..text[..end].chars().count(),
+        );
     }
 
-    let marked_len = (end - start).clamp(1, WIDTH - 2);
+    let length = text[start..end].chars().take(WIDTH).count();
+    let marked_len = length.clamp(1, WIDTH - 2);
     let context = (WIDTH - 2 - marked_len) / 2;
-    let first = start.saturating_sub(context).min(len - (WIDTH - 1));
+    let mut first = suffix_start(&text[..start], context);
     let leading = usize::from(first > 0);
-    let trailing = len - first > WIDTH - leading;
+    let trailing = !fits(&text[first..], WIDTH - leading);
+    if !trailing {
+        first = suffix_start(text, WIDTH - 1);
+    }
     let count = WIDTH - leading - usize::from(trailing);
 
     let mut shown = String::new();
     if first > 0 {
         shown.push('…');
     }
-    shown.extend(text.chars().skip(first).take(count).map(source_character));
+    shown.extend(text[first..].chars().take(count).map(source_character));
     if trailing {
         shown.push('…');
     }
-    let marked = (start - first + leading)..((end - first).min(count) + leading);
+    let offset = text[first..start].chars().count() + leading;
+    let marked = offset..(offset + length).min(count + leading);
     (Cow::Owned(shown), marked)
 }
 
@@ -255,7 +281,8 @@ mod tests {
     #[test]
     fn window_centers_a_short_mark_in_characters() {
         let text = format!("{}HERE{}", "é".repeat(200), "b".repeat(119));
-        let (shown, marked) = window(&text, 200, 204);
+        let start = text.find("HERE").unwrap();
+        let (shown, marked) = window(&text, start, start + 4);
 
         assert_eq!(
             shown,
@@ -272,6 +299,47 @@ mod tests {
 
         assert_eq!(shown, format!("…{}!", "a".repeat(238)));
         assert_eq!(marked, 239..240);
+    }
+
+    // Multibyte characters keep one column at each edge and on both sides of a centered mark.
+    #[test]
+    fn multibyte_windows() {
+        let line = format!("{}水{}", "é".repeat(260), "😀".repeat(260));
+        let (sources, file) = login(&format!("{line}\nnext"));
+        let middle = line.find('水').unwrap();
+        let end = line.len();
+        let first = format!("{}…", "é".repeat(239));
+        let centered = format!("…{}水{}…", "é".repeat(118), "😀".repeat(119));
+        let last = format!("…{}", "😀".repeat(239));
+        for (range, column, shown, indent, marks) in [
+            (0..2, 1, &first, 0, "^"),
+            (middle..middle + 3, 261, &centered, 119, "^"),
+            (end - 4..end, 521, &last, 239, "^"),
+            (end..end, 522, &last, 240, "^"),
+            (end - 8..end + 3, 520, &last, 238, "^^"),
+        ] {
+            let span = Span::new(file, range.start, range.end);
+            let rendered = Diagnostic::error(span, "bad").render(&sources);
+            assert_eq!(
+                rendered,
+                format!(
+                    "views/login.ui:1:{column}: error: bad\n1 | {shown}\n  | {}{marks}",
+                    " ".repeat(indent)
+                )
+            );
+        }
+    }
+
+    // A line that fits exactly has no ellipses, even when each character takes several bytes.
+    #[test]
+    fn window_at_exact_width() {
+        let line = "é".repeat(240);
+        let (sources, file) = login(&line);
+        let rendered = Diagnostic::error(Span::new(file, 0, 2), "bad").render(&sources);
+        assert_eq!(
+            rendered,
+            format!("views/login.ui:1:1: error: bad\n1 | {line}\n  | ^")
+        );
     }
 
     // A span over several lines is underlined to the end of its first line.

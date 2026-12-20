@@ -1,5 +1,6 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// Which source file a [`Span`] belongs to: an index into a [`SourceMap`].
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
@@ -55,12 +56,54 @@ pub struct LineCol {
     pub column: usize,
 }
 
+/// Byte spacing between character counts, rounded up to the next character boundary.
+const STRIDE: usize = 4096;
+
+/// Character counts and line ends needed only when displaying source positions and snippets.
+#[derive(Debug)]
+struct DisplayIndex {
+    checkpoints: Vec<usize>,
+    ends: Vec<usize>,
+}
+
+impl DisplayIndex {
+    /// Counts each character once, remembering the last content byte on each line.
+    fn new(text: &str, lines: usize) -> Self {
+        let mut checkpoints = Vec::with_capacity(text.len() / STRIDE + 1);
+        checkpoints.push(0);
+        let mut ends = Vec::with_capacity(lines);
+        let mut content_end = 0;
+        for (index, (byte, ch)) in text.char_indices().enumerate() {
+            let end = byte + ch.len_utf8();
+            if end >= checkpoints.len() * STRIDE {
+                checkpoints.push(index + 1);
+            }
+            if ch == '\n' {
+                ends.push(content_end);
+            }
+            if ch != '\r' {
+                content_end = end;
+            }
+        }
+        ends.push(content_end);
+        Self { checkpoints, ends }
+    }
+
+    /// Counts up to a character boundary from the nearest preceding checkpoint.
+    fn chars_before(&self, text: &str, byte: usize) -> usize {
+        let slot = byte / STRIDE;
+        let base = text.ceil_char_boundary(slot * STRIDE);
+        self.checkpoints[slot] + text[base..byte].chars().count()
+    }
+}
+
 /// A source file's path and text, with an index of where its lines start.
 #[derive(Debug)]
 pub struct SourceFile {
     path: PathBuf,
     text: String,
     line_starts: Vec<usize>,
+    display: OnceLock<DisplayIndex>,
 }
 
 impl SourceFile {
@@ -75,6 +118,7 @@ impl SourceFile {
             path: path.into(),
             text,
             line_starts,
+            display: OnceLock::new(),
         }
     }
 
@@ -106,12 +150,15 @@ impl SourceFile {
     /// ```
     #[must_use]
     pub fn line_col(&self, byte: usize) -> LineCol {
-        let byte = self.char_start(byte);
+        let byte = self.text.floor_char_boundary(byte);
         let line_index = self.line_starts.partition_point(|start| *start <= byte) - 1;
         let line_start = self.line_starts[line_index];
+        let index = self.display_index();
         LineCol {
             line: line_index + 1,
-            column: self.text[line_start..byte].chars().count() + 1,
+            column: index.chars_before(&self.text, byte)
+                - index.chars_before(&self.text, line_start)
+                + 1,
         }
     }
 
@@ -143,28 +190,22 @@ impl SourceFile {
     /// line.
     #[must_use]
     pub fn line_text(&self, line: usize) -> &str {
-        let Some(start) = line
-            .checked_sub(1)
-            .and_then(|index| self.line_starts.get(index))
-        else {
+        let Some(start) = self.line_start(line) else {
             return "";
         };
-        let end = self
-            .line_starts
-            .get(line)
-            .copied()
-            .unwrap_or(self.text.len());
-        self.text[*start..end]
-            .trim_end_matches('\n')
-            .trim_end_matches('\r')
+        let end = self.display_index().ends[line - 1];
+        &self.text[start..end]
     }
 
-    fn char_start(&self, byte: usize) -> usize {
-        let mut byte = byte.min(self.text.len());
-        while !self.text.is_char_boundary(byte) {
-            byte -= 1;
-        }
-        byte
+    /// Returns the first byte of a one-based line.
+    pub(crate) fn line_start(&self, line: usize) -> Option<usize> {
+        self.line_starts.get(line.checked_sub(1)?).copied()
+    }
+
+    /// Builds the shared index on the first request for a position or a line.
+    fn display_index(&self) -> &DisplayIndex {
+        self.display
+            .get_or_init(|| DisplayIndex::new(&self.text, self.line_starts.len()))
     }
 }
 
@@ -215,6 +256,51 @@ mod tests {
     fn line_col(text: &str, byte: usize) -> (usize, usize) {
         let position = SourceFile::new("test.ui", text).line_col(byte);
         (position.line, position.column)
+    }
+
+    /// Counts from the beginning of the line without using the file's index.
+    fn counted_position(text: &str, byte: usize) -> LineCol {
+        let prefix = &text[..text.floor_char_boundary(byte)];
+        let line = prefix.matches('\n').count() + 1;
+        let tail = prefix.rsplit_once('\n').map_or(prefix, |(_, tail)| tail);
+        LineCol {
+            line,
+            column: tail.chars().count() + 1,
+        }
+    }
+
+    /// Requires both thread safety bounds at compile time.
+    fn check_send_sync<T: Send + Sync>() {}
+
+    // A source map can be sent to another thread and shared between threads.
+    #[test]
+    fn source_map_is_send_and_sync() {
+        check_send_sync::<SourceMap>();
+    }
+
+    // Every byte resolves to the same character across long lines and both line endings.
+    #[test]
+    fn positions_across_long_lines() {
+        let mixed = "aé水😀".repeat(430);
+        let text = format!("{mixed}\r\n{mixed}\n{mixed}");
+        let file = SourceFile::new("test.ui", &text);
+        for byte in 0..=text.len() {
+            assert_eq!(
+                file.line_col(byte),
+                counted_position(&text, byte),
+                "byte {byte}"
+            );
+        }
+    }
+
+    // A long run of carriage returns before a newline stays out of the line and its snippet.
+    #[test]
+    fn trailing_carriage_returns() {
+        let mut sources = SourceMap::new();
+        let id = sources.add("test.ui", format!("aé水{}\nnext", "\r".repeat(5000)));
+        assert_eq!(sources.get(id).line_text(1), "aé水");
+        let rendered = crate::Diagnostic::error(Span::new(id, 1, 3), "bad").render(&sources);
+        assert_eq!(rendered, "test.ui:1:2: error: bad\n1 | aé水\n  |  ^");
     }
 
     // A span prints as its file and byte range, on one line.
