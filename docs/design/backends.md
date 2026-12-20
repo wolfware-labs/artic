@@ -203,7 +203,7 @@ fn main() -> Result<(), artic::Report> {
 }
 ```
 
-- **Entry points differ per platform anyway:** `main` on desktop, `android_main` on Android, a `wasm_bindgen` start function in a browser. The attribute generates a desktop entry today. It reports a compile error for Android and iOS. On the web, the attribute can report its own error once the facade builds for `wasm32-unknown-unknown` (#241).
+- **Entry points differ per platform anyway:** `main` on desktop, `android_main` on Android, a `wasm_bindgen` start function in a browser. The attribute generates a desktop entry on Windows, macOS and Linux. On Android, iOS and `wasm32` it emits a compile error in place of `main`, which appears only if `artic-launch` and its dependencies build for that target; no CI job checks that.
 - **`artic::run` is generic** over `H: Host` and `R: Renderer`, so the common case uses no trait objects. It checks that the renderer accepts what the host offers (section 3) before starting the host.
 - **The loop is the host's.** A desktop host blocks inside `run` until the app quits. A browser host installs its callbacks and returns, and the callbacks keep driving the `App`. App code can't tell the difference (D24).
 - **No link-time registration of backends.** `linkme` doesn't support wasm, and it couldn't produce `android_main` either. The type registry has the same `linkme` gap on wasm; that is #241.

@@ -30,7 +30,7 @@ A `cargo check` catches a dependency that doesn't compile for the target. It doe
 
 #459 gives both slices a wasm mechanism, and these crates join the job.
 
-Native-only by design, and never checked: `artic-winit` (a backend adapter, [architecture](../architecture.md)), `artic-launch` (starts the desktop runner), `artic-view-compiler` and `artic-xaml-lang` (build scripts), `artic-macros` (a proc macro, which runs on the build machine), `artic-cli`, `artic-lsp`, and the test and example crates. `artic-web` and `artic-vello-webgl` are the browser-only adapters. `artic-vello` runs on WebGPU in browsers, and #460 adds it to the job.
+Native-only by design, and never checked: `artic-winit` (a backend adapter, [architecture](../architecture.md)), `artic-launch` (the desktop launcher, which depends on `artic-winit` and `artic-vello` on every target), `artic-view-compiler` and `artic-xaml-lang` (build scripts), `artic-macros` (a proc macro, which runs on the build machine), `artic-cli`, `artic-lsp`, and the test and example crates. `artic-web` and `artic-vello-webgl` are the browser-only adapters. `artic-vello` runs on WebGPU in browsers, and #460 adds it to the job.
 
 ## Audit of the app-facing APIs
 
