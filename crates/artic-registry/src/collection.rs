@@ -12,6 +12,9 @@ use artic_core::tree::{NodeId, UiTree};
 /// A panel's children are the usual example: `<StackPanel><A/><B/></StackPanel>` adds `A`, then
 /// `B`. A collection may keep what it receives in the tree, as a panel's children are, or in its
 /// field, as a brush keeps its gradient stops; `field` reaches the field inside the owner node.
+///
+/// A child may arrive with or without its own content linked. The tree below it may change after
+/// the call. Read and change only the child itself, never its descendants.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` can't hold child elements",
     label = "a content field that isn't a `Property` is a collection of children",
