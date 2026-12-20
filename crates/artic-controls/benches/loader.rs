@@ -152,7 +152,7 @@ fn attached_access(owner: &'static TypeInfo, name: &str) -> &'static PropertyAcc
     info.access.expect("the access feature is on")
 }
 
-/// An edge on a child, through the attached access and the typed key.
+/// An edge on a child, through the attached access and the owner's typed setter.
 fn dock_attached(c: &mut Criterion) {
     let texts = ["Top", "Bottom"];
     let (mut tree, node) = one(Border::TYPE_INFO);
@@ -161,8 +161,7 @@ fn dock_attached(c: &mut Criterion) {
         (dock.set_text)(tree, node, text, Precedence::Local).expect("an edge");
     };
     let typed = |tree: &mut UiTree, text: &str| {
-        tree.attached_property(node, DockPanel::DOCK)
-            .set_at(Precedence::Local, text.parse().expect("an edge"));
+        DockPanel::set_dock(tree, node, text.parse().expect("an edge"));
     };
     loaded(&mut tree, texts[0]);
     assert_eq!(DockPanel::dock(&tree, node), Dock::Top);
