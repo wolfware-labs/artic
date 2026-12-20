@@ -333,13 +333,15 @@ mod tests {
     // A line that fits exactly has no ellipses, even when each character takes several bytes.
     #[test]
     fn window_at_exact_width() {
-        let line = "é".repeat(240);
-        let (sources, file) = login(&line);
-        let rendered = Diagnostic::error(Span::new(file, 0, 2), "bad").render(&sources);
-        assert_eq!(
-            rendered,
-            format!("views/login.ui:1:1: error: bad\n1 | {line}\n  | ^")
-        );
+        for (character, bytes) in [("é", 2), ("\u{1F600}", 4)] {
+            let line = character.repeat(240);
+            let (sources, file) = login(&line);
+            let rendered = Diagnostic::error(Span::new(file, 0, bytes), "bad").render(&sources);
+            assert_eq!(
+                rendered,
+                format!("views/login.ui:1:1: error: bad\n1 | {line}\n  | ^")
+            );
+        }
     }
 
     // A span over several lines is underlined to the end of its first line.
@@ -352,6 +354,17 @@ mod tests {
         assert_eq!(
             rendered,
             "views/login.ui:1:4: error: bad value\n1 | <A b=\"x\n  |    ^^^^"
+        );
+    }
+
+    // A span ending on an earlier line underlines the rest of its starting line.
+    #[test]
+    fn inverted_span_ends_on_an_earlier_line() {
+        let (sources, file) = login("ab\ncdef");
+        let rendered = Diagnostic::error(Span::new(file, 4, 1), "bad").render(&sources);
+        assert_eq!(
+            rendered,
+            "views/login.ui:2:2: error: bad\n2 | cdef\n  |  ^^^"
         );
     }
 

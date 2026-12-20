@@ -350,6 +350,14 @@ mod tests {
         );
     }
 
+    // The last line drops trailing carriage returns even without a newline.
+    #[test]
+    fn last_line_without_a_newline() {
+        check_lines(&SourceFile::new("test.ui", "a\nb\r\r"));
+        let mixed = long_line();
+        check_lines(&SourceFile::new("test.ui", format!("a\n{mixed}\r\r")));
+    }
+
     // A span prints as its file and byte range, on one line.
     #[test]
     fn debug_is_compact() {
