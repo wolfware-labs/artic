@@ -19,6 +19,6 @@ You can expect a first reply within 7 days. Once a fix is ready, the advisory is
 
 ## Scope
 
-Loading untrusted XAML with the `xaml-runtime` feature is in scope. By default the loader limits each file to 1 MiB, 4,096 XML elements including the root and property elements, 64 levels of nesting, 256 attributes per element, 32 nested markup extensions, 256 bytes per decoded namespace URI, and 100 diagnostics before a summary. An app reading an untrusted file should bound its own read before allocating the source text. A file may build a code type only when the caller explicitly requests it for that load.
+Loading untrusted XAML with the `xaml-runtime` feature is in scope. By default the loader limits each file to 1 MiB, 4,096 XML elements including the root and property elements, 64 levels of nesting, 256 attributes per element, 32 nested markup extensions, 256 bytes per decoded namespace URI, and 100 diagnostics before a summary. An app reading an untrusted file should bound its own read before allocating the source text. `Loader::load` rejects a file that names a code type, and `Loader::load_as` builds only the type the caller requests. In debug builds, view hot reload builds the code type named by each file in the app's views folder, so keep only trusted files there and never use this development feature to load untrusted XAML.
 
 Bugs in third-party dependencies should be reported upstream, but let us know if artic is affected.
