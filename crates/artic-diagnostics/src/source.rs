@@ -272,6 +272,18 @@ mod tests {
         }
     }
 
+    /// One- to four-byte characters spanning more than one stride.
+    fn long_line() -> String {
+        "aé水😀".repeat(430)
+    }
+
+    /// Checks each line against a direct split with trailing carriage returns removed.
+    fn check_lines(file: &SourceFile) {
+        for (index, line) in file.text().split('\n').enumerate() {
+            assert_eq!(file.line_text(index + 1), line.trim_end_matches('\r'));
+        }
+    }
+
     /// Requires both thread safety bounds at compile time.
     fn check_send_sync<T: Send + Sync>() {}
 
@@ -296,7 +308,7 @@ mod tests {
     // Every byte resolves to the same character across long lines and both line endings.
     #[test]
     fn positions_across_long_lines() {
-        let mixed = "aé水😀".repeat(430);
+        let mixed = long_line();
         let text = format!("{mixed}\r\n{mixed}\n{mixed}");
         check_positions(&SourceFile::new("test.ui", text));
     }
@@ -317,6 +329,25 @@ mod tests {
         assert_eq!(sources.get(id).line_text(1), "aé水");
         let rendered = crate::Diagnostic::error(Span::new(id, 1, 3), "bad").render(&sources);
         assert_eq!(rendered, "test.ui:1:2: error: bad\n1 | aé水\n  |  ^");
+    }
+
+    // Carriage returns inside a line keep their columns and the character that follows them.
+    #[test]
+    fn interior_carriage_returns() {
+        let mut sources = SourceMap::new();
+        let id = sources.add("test.ui", "a\r\rb\r\n\rc\n");
+        check_lines(sources.get(id));
+        let mixed = long_line();
+        check_lines(&SourceFile::new(
+            "test.ui",
+            format!("{mixed}\r\rb\r\n\rc\n"),
+        ));
+
+        let rendered = crate::Diagnostic::error(Span::new(id, 3, 4), "bad").render(&sources);
+        assert_eq!(
+            rendered,
+            "test.ui:1:4: error: bad\n1 | a\u{fffd}\u{fffd}b\n  |    ^"
+        );
     }
 
     // A span prints as its file and byte range, on one line.
