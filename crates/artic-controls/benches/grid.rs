@@ -114,7 +114,7 @@ fn spans(c: &mut Criterion) {
     c.bench_function("grid/spans", |b| b.iter(|| case.cold(WINDOW)));
 }
 
-// Every leaf spans the full list of Auto columns allowed in a definition string.
+// Each wider leaf grows every Auto column in the longest list a definition string allows.
 fn wide_auto_spans(c: &mut Criterion) {
     let count = 32_768;
     let span = NonZeroUsize::new(Grid::MAX_TRACKS).expect("tracks");
@@ -129,8 +129,9 @@ fn wide_auto_spans(c: &mut Criterion) {
             .expect("columns"),
     );
     let mut children = Vec::with_capacity(count + Grid::MAX_TRACKS);
-    for _ in 0..count {
-        let leaf = layout.add("leaf", Fixed::new(available.width, available.height));
+    let width = |i: usize| 1.0 + i as f32 / Grid::MAX_TRACKS as f32;
+    for i in 0..count {
+        let leaf = layout.add("leaf", Fixed::new(width(i), available.height));
         Grid::set_column_span(layout.tree(), leaf, span);
         children.push(leaf);
     }
@@ -146,14 +147,19 @@ fn wide_auto_spans(c: &mut Criterion) {
         children,
     };
     case.cold(available);
+    let widest = width(count - 1);
+    let track = widest / Grid::MAX_TRACKS as f32;
     for (column, marker) in case.children.drain(count..).enumerate() {
-        case.layout
-            .assert_rect(marker, Rect::new(column as f32, 0.0, 1.0, available.height));
+        case.layout.assert_rect(
+            marker,
+            Rect::new(column as f32 * track, 0.0, track, available.height),
+        );
         case.layout.tree().free(marker);
     }
     let measures = u32::try_from(2 * count + 1).expect("two per leaf and one for the grid");
     assert_eq!(case.cold(available).measured, measures);
-    case.layout.assert_desired(root, available);
+    case.layout
+        .assert_desired(root, Size::new(widest, available.height));
     let mut group = c.benchmark_group("grid");
     group.sample_size(10);
     group.bench_function("wide_auto_spans", |b| b.iter(|| case.cold(available)));
