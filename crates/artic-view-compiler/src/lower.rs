@@ -765,4 +765,17 @@ mod tests {
         }};
         assert_eq!(value.to_token_stream().to_string(), expected.to_string());
     }
+
+    // A null value in a converting field is the bare `None`: a conversion would have no target.
+    #[test]
+    fn optional_converting_field_takes_a_bare_null() {
+        let palette = element(file(), &PALETTE, 20, vec![null(file(), None, "Paint", 30)]);
+        let value = argument("Palette", vec![palette]);
+        let expected = quote::quote! {{
+            let mut __value: ::paint::Palette = ::core::default::Default::default();
+            __value.paint = ::core::option::Option::None;
+            __value
+        }};
+        assert_eq!(value.to_token_stream().to_string(), expected.to_string());
+    }
 }
