@@ -73,4 +73,8 @@ exclude_re = [
     # Pushing an equal visual parent visits it once more before its mark skips it. tree/link
     # measures that cost.
     'artic-core/src/tree\.rs:\d+:\d+: replace match guard logical != visual with true in UiTree::reaches_up$',
+    # At one stride, counting characters directly gives the same column as the index.
+    'artic-diagnostics/src/source\.rs:\d+:\d+: replace < with <= in SourceFile::line_col$',
+    # At one stride, trimming the line ending leaves the same text as the indexed slice.
+    'artic-diagnostics/src/source\.rs:\d+:\d+: replace < with <= in SourceFile::line_text$',
 ]
