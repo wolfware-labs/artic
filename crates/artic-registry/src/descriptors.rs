@@ -23,6 +23,8 @@ pub struct TypeInfo {
     /// Creates a node of this code type from the nodes its view names, which `lookup` finds by the
     /// code type's field names, and returns its id, or every field it found no node of the field's
     /// type for. `None` for any other type, and without the `access` feature.
+    /// The loader creates the named nodes and sets their values before this call. Read only
+    /// those nodes. The loader links them to their parents and children after the call returns.
     pub from_view: Option<FromView>,
     /// Points a node of this code type at the nodes another node of it names, by copying that
     /// node's named nodes into it, so a view rebuilt on a fresh node can keep its first node.
@@ -352,6 +354,9 @@ pub type WriteLiteral = fn(&str, &mut RustExpr) -> Result<(), String>;
 /// Creates a code type's node from the nodes its view names, which the lookup finds by field name,
 /// or returns every field it found no node of the field's type for. [`TypeInfo::from_view`] holds
 /// one.
+///
+/// The loader has created the named nodes and set their values. Read only the nodes themselves.
+/// The loader links them to their parents and children after this function returns.
 pub type FromView =
     fn(&mut UiTree, &dyn Fn(&str) -> Option<NodeId>) -> Result<NodeId, Vec<ViewError>>;
 
