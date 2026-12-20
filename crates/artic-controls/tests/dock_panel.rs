@@ -89,12 +89,14 @@ fn dock_panel_draws_its_background() {
     ));
 }
 
+/// Builds a panel whose last child docks to its edge like the others.
 fn panel_without_fill() -> DockPanel {
     let panel = DockPanel::default();
     panel.last_child_fill.set(false);
     panel
 }
 
+/// Adds a fixed-size child and sets its dock edge.
 fn docked(layout: &mut Headless, label: &str, edge: Dock, width: f32, height: f32) -> NodeId {
     let child = layout.add(label, Fixed::new(width, height));
     DockPanel::set_dock(layout.tree(), child, edge);
@@ -249,6 +251,7 @@ impl Layoutable for Probe {
     fn arrange(&self, _cx: &mut ArrangeCx<'_>, _rect: Rect) {}
 }
 
+/// Checks the size offered to each of the three children and the panel's desired size.
 fn check_offers(available: Size, second: Size, third: Size) {
     let mut layout = Headless::new();
     let children = [
