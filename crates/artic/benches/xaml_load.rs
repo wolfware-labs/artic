@@ -12,6 +12,7 @@
 // The render cases include a line near the file size limit with duplicate attributes spread
 // along it. Each duplicate shows its own location and the first assignment. A separate case
 // times the first render of duplicates on short lines, with a fresh source map each time.
+// xaml_load/render_many_on_long_line_first includes the first-use index build on the long line.
 //
 // Compare against main as the core benches do:
 //
@@ -357,12 +358,6 @@ fn boundary_cases(group: &mut BenchmarkGroup<'_, WallTime>, loader: &Loader) {
         "controls.xaml",
         "<Border xmlns=\"https://artic.rs/ui\" Other=\"\x1b\u{2028}\"/>",
     );
-    let gap = " ".repeat(10_360);
-    let duplicates = format!(r#"{gap}Padding="2""#).repeat(101);
-    let many = sources.add(
-        "many.xaml",
-        format!(r#"<Border xmlns="https://artic.rs/ui" Padding="1"{duplicates}/>"#),
-    );
     let refusal = |file, expected: &str| {
         let errors = loader
             .load(&mut UiTree::new(), &sources, file)
@@ -385,23 +380,45 @@ fn boundary_cases(group: &mut BenchmarkGroup<'_, WallTime>, loader: &Loader) {
         b.iter(|| black_box(&errors).render(black_box(&sources)));
     });
 
-    let errors = loader
-        .load(&mut UiTree::new(), &sources, many)
-        .expect_err("duplicate padding");
+    let gap = " ".repeat(10_360);
+    let duplicates = format!(r#"{gap}Padding="2""#).repeat(101);
+    let text = format!(r#"<Border xmlns="https://artic.rs/ui" Padding="1"{duplicates}/>"#);
+    let many = || {
+        let mut sources = SourceMap::new();
+        let file = sources.add("many.xaml", &text);
+        let errors = loader
+            .load(&mut UiTree::new(), &sources, file)
+            .expect_err("duplicate padding");
+        (sources, errors)
+    };
+    let (many_sources, errors) = many();
     assert_eq!(errors.len(), 101);
     assert!(errors.iter().take(100).all(|error| error.labels.len() == 1));
     assert_eq!(
         errors.iter().next_back().unwrap().message,
         "too many errors; parsing stopped after 100"
     );
-    let rendered = errors.render(&sources);
+    let rendered = errors.render(&many_sources);
     let mut lines = rendered
         .lines()
         .filter_map(|line| line.strip_prefix("1 | "));
     assert_eq!(lines.clone().count(), 201);
     assert!(lines.all(|line| line.chars().count() <= 240));
     group.bench_function("render_many_on_long_line", |b| {
-        b.iter(|| black_box(&errors).render(black_box(&sources)));
+        b.iter(|| black_box(&errors).render(black_box(&many_sources)));
+    });
+
+    let (first_sources, first_errors) = many();
+    assert_eq!(first_errors.render(&first_sources), rendered);
+    group.bench_function("render_many_on_long_line_first", |b| {
+        b.iter_batched(
+            many,
+            |(sources, errors)| {
+                let rendered = black_box(&errors).render(black_box(&sources));
+                (sources, errors, rendered)
+            },
+            BatchSize::PerIteration,
+        );
     });
 
     let entries = "  <Border Padding=\"1\" Padding=\"2\"/>\n".repeat(100);
