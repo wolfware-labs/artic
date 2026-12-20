@@ -43,10 +43,7 @@ impl ElementImpl for DockPanel {
         let mut used = Size::ZERO;
         let mut extent = Size::ZERO;
         for child in cx.children() {
-            let remaining = Size::new(
-                finite::add(available.width, -used.width).max(0.0),
-                finite::add(available.height, -used.height).max(0.0),
-            );
+            let remaining = available - Thickness::new(used.width, used.height, 0.0, 0.0);
             let desired = cx.measure(child, remaining);
             let width = finite::add(used.width, desired.width);
             let height = finite::add(used.height, desired.height);
