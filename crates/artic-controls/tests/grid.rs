@@ -245,6 +245,43 @@ impl Layoutable for Offer {
     }
 }
 
+/// Arranges the children in the whole window without measuring them.
+#[derive(Debug)]
+struct ArrangeOnly(Size);
+
+impl Object for ArrangeOnly {
+    fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+}
+
+artic_test::layout_element!(ArrangeOnly);
+
+impl Layoutable for ArrangeOnly {
+    fn measure(&self, _cx: &mut MeasureCx<'_>, _available: Size) -> Size {
+        self.0
+    }
+
+    fn arrange(&self, cx: &mut ArrangeCx<'_>, rect: Rect) {
+        cx.arrange_children(rect);
+    }
+}
+
+// A grid arranged without a measure gives the star column the remaining width.
+#[test]
+fn arrange_without_measure() {
+    let mut layout = Headless::new();
+    let first = layout.add("fixed", Fixed::new(10.0, 20.0));
+    let second = layout.add("star", Fixed::new(10.0, 20.0));
+    Grid::set_column(layout.tree(), second, 1);
+    let grid = layout.parent("grid", grid("40,*", ""), &[first, second]);
+    let size = Size::new(200.0, 100.0);
+    let root = layout.parent("frame", ArrangeOnly(size), &[grid]);
+
+    layout.run(root, size, 1.0);
+
+    layout.assert_rect(first, Rect::new(0.0, 0.0, 40.0, 100.0));
+    layout.assert_rect(second, Rect::new(40.0, 0.0, 160.0, 100.0));
+}
+
 /// A nonzero count of tracks.
 fn span(count: usize) -> NonZeroUsize {
     NonZeroUsize::new(count).expect("positive span")
