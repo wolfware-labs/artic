@@ -10,7 +10,8 @@
 // registry of every linked type and the XAML language over artic's namespaces.
 //
 // The render cases include a line near the file size limit with duplicate attributes spread
-// along it. Each duplicate shows its own location and the first assignment.
+// along it. Each duplicate shows its own location and the first assignment. A separate case
+// times the first render of duplicates on short lines, with a fresh source map each time.
 //
 // Compare against main as the core benches do:
 //
@@ -401,6 +402,30 @@ fn boundary_cases(group: &mut BenchmarkGroup<'_, WallTime>, loader: &Loader) {
     assert!(lines.all(|line| line.chars().count() <= 240));
     group.bench_function("render_many_on_long_line", |b| {
         b.iter(|| black_box(&errors).render(black_box(&sources)));
+    });
+
+    let entries = "  <Border Padding=\"1\" Padding=\"2\"/>\n".repeat(100);
+    let text = format!("<StackPanel xmlns=\"https://artic.rs/ui\">\n{entries}</StackPanel>");
+    let short = || {
+        let mut sources = SourceMap::new();
+        let file = sources.add("short.xaml", &text);
+        (sources, file)
+    };
+    let (short_sources, file) = short();
+    let errors = loader
+        .load(&mut UiTree::new(), &short_sources, file)
+        .expect_err("duplicate padding on separate lines");
+    assert_eq!(errors.len(), 100);
+    assert!(errors.iter().all(|error| error.labels.len() == 1));
+    group.bench_function("render_short_lines", |b| {
+        b.iter_batched(
+            short,
+            |(sources, _)| {
+                let rendered = black_box(&errors).render(black_box(&sources));
+                (sources, rendered)
+            },
+            BatchSize::PerIteration,
+        );
     });
 
     let errors = refusal(

@@ -153,12 +153,15 @@ impl SourceFile {
         let byte = self.text.floor_char_boundary(byte);
         let line_index = self.line_starts.partition_point(|start| *start <= byte) - 1;
         let line_start = self.line_starts[line_index];
-        let index = self.display_index();
+        let prefix = if byte - line_start < STRIDE {
+            self.text[line_start..byte].chars().count()
+        } else {
+            let index = self.display_index();
+            index.chars_before(&self.text, byte) - index.chars_before(&self.text, line_start)
+        };
         LineCol {
             line: line_index + 1,
-            column: index.chars_before(&self.text, byte)
-                - index.chars_before(&self.text, line_start)
-                + 1,
+            column: prefix + 1,
         }
     }
 
@@ -278,19 +281,32 @@ mod tests {
         check_send_sync::<SourceMap>();
     }
 
+    /// Checks every byte offset against a direct count from the start of its line.
+    fn check_positions(file: &SourceFile) {
+        let text = file.text();
+        for byte in 0..=text.len() {
+            assert_eq!(
+                file.line_col(byte),
+                counted_position(text, byte),
+                "byte {byte}"
+            );
+        }
+    }
+
     // Every byte resolves to the same character across long lines and both line endings.
     #[test]
     fn positions_across_long_lines() {
         let mixed = "aé水😀".repeat(430);
         let text = format!("{mixed}\r\n{mixed}\n{mixed}");
-        let file = SourceFile::new("test.ui", &text);
-        for byte in 0..=text.len() {
-            assert_eq!(
-                file.line_col(byte),
-                counted_position(&text, byte),
-                "byte {byte}"
-            );
-        }
+        check_positions(&SourceFile::new("test.ui", text));
+    }
+
+    // Short lines with either line ending keep their character columns across many strides.
+    #[test]
+    fn positions_across_short_lines() {
+        let file = SourceFile::new("test.ui", "aé水\r\nβc田\n".repeat(600));
+        check_positions(&file);
+        assert!(file.display.get().is_none());
     }
 
     // A long run of carriage returns before a newline stays out of the line and its snippet.
