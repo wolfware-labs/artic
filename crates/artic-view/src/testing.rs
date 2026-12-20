@@ -567,6 +567,22 @@ mod tests {
         assert!(matches!(value, Ok(PropertyValue::Value(text)) if text == expected));
     }
 
+    // A property of elements named at 10 spans byte 10, and its elements byte 11.
+    #[test]
+    fn property_elements_span_their_name_and_their_elements_after_it() {
+        let file = file();
+        let built = property_elements(file, "Items", 10, vec![]);
+
+        assert!(matches!(
+            built,
+            Member::Property {
+                span,
+                value: Ok(PropertyValue::Elements { span: inner, .. }),
+                ..
+            } if span == Span::new(file, 10, 11) && inner == Span::new(file, 11, 12)
+        ));
+    }
+
     // An attached property named at 10 spans byte 10 with its owner, and its value byte 11.
     #[test]
     fn attached_spans_its_name_and_its_value_after_it() {
