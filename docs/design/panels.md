@@ -264,6 +264,8 @@ Each axis without definitions gets a single star track. Lists use commas or whit
 `Auto` ignores case. A number sets a fixed size, `*` means one share and `2*` means two.
 Keep the weight next to the star. Writing `2 *` creates two tracks, a fixed 2 and a star.
 Numbers must be finite and nonnegative. Negative zero means zero. An empty item is an error.
+A definition list in text holds at most 1,024 tracks per axis, and a longer list fails with
+"more than 1024 items".
 
 Only children of a grid may set `Grid.Row`, `Grid.Column`, `Grid.RowSpan` and `Grid.ColumnSpan`.
 Indices start at 0 and default to 0. Spans default to 1 and must be positive. A start past the
