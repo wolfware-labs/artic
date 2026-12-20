@@ -16,10 +16,11 @@ mod element_limit;
 use element_limit::{DEEP, FLAT, mixed_node_count, mixed_text, siblings};
 
 /// Builds a view `depth` levels deep with a text block inside nested borders.
+/// The text is the block's content.
 fn nested_view(depth: usize) -> String {
     format!(
         r##"<Border xmlns="https://artic.rs/ui" Background="#334455">
-            {}<TextBlock Text="Ready"/>{}</Border>"##,
+            {}<TextBlock>Ready</TextBlock>{}</Border>"##,
         "<Border>".repeat(depth - 2),
         "</Border>".repeat(depth - 2),
     )
@@ -40,7 +41,7 @@ fn a_view_at_the_depth_limit_loads_lays_out_renders_and_frees() {
                 .load(layout.tree(), &sources, file)
                 .expect("supported depth")
                 .root;
-            assert_eq!(layout.tree().len(), depth);
+            assert_eq!(layout.tree().len(), depth + 1);
             let stats = layout.run(root, Size::new(200.0, 100.0), 1.0);
             assert_eq!(stats.arranged as usize, depth);
             let leaf = layout

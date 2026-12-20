@@ -8,7 +8,9 @@
 /// `2n - 1` text wrappers.
 ///
 /// The depth limit accounts for the stack each level needs to load, lay out and draw a view
-/// on a 512 KiB thread in a debug build. A view added below other nodes adds to their depth.
+/// on a 512 KiB thread in a debug build. A collection can wrap text in an extra node below
+/// its element, so the built view can be one level deeper than its source.
+/// A view added below other nodes adds to their depth.
 /// For a deeper trusted file, raise the limit with [`Limits::with_max_depth`] and allow enough
 /// stack for the resulting tree. These limits apply to the view's source text. Resource
 /// dictionaries and images referenced by a view will have their own limits when supported.
