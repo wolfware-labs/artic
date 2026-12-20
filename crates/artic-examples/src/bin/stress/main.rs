@@ -1033,27 +1033,22 @@ mod tests {
         }
     }
 
-    /// Returns the write end of a pipe after dropping its reader.
-    #[cfg(target_os = "linux")]
-    fn closed_pipe() -> io::PipeWriter {
-        let (_, writer) = io::pipe().expect("report pipe");
-        writer
-    }
-
-    // A broken idle report must reach the thread that ends the child.
+    // A failed idle write reaches the thread that ends the child.
     #[cfg(target_os = "linux")]
     #[test]
-    fn idle_reports_a_closed_pipe() {
-        let error = idle(Figures::default(), Duration::ZERO, &mut closed_pipe()).unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+    fn idle_reports_a_failed_write() {
+        let mut full: &mut [u8] = &mut [];
+        let error = idle(Figures::default(), Duration::ZERO, &mut full).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::WriteZero);
     }
 
-    // The idle thread exits successfully only when it writes the figures.
+    // A failed write gives the idle thread a failing exit status.
     #[cfg(target_os = "linux")]
     #[test]
-    fn idle_status_fails_on_a_closed_pipe() {
+    fn idle_status_fails_on_a_failed_write() {
+        let mut full: &mut [u8] = &mut [];
         assert_eq!(
-            idle_status(Figures::default(), Duration::ZERO, &mut closed_pipe()),
+            idle_status(Figures::default(), Duration::ZERO, &mut full),
             1
         );
         let mut report = Vec::new();
@@ -1357,18 +1352,18 @@ mod tests {
         assert_eq!(error.to_string(), "ticks failed");
     }
 
-    // A lost report reader fails both the presentation and machine lines.
-    #[cfg(target_os = "linux")]
+    // Both the presentation and machine lines report a failed write.
     #[test]
-    fn presentation_reports_a_closed_pipe() {
+    fn presentation_reports_a_failed_write() {
         let mut run = Run::default();
         let probe = FakeProbe::new();
-        let error = present(&mut run, &probe, SCREEN, &mut closed_pipe()).unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+        let mut full: &mut [u8] = &mut [];
+        let error = present(&mut run, &probe, SCREEN, &mut full).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::WriteZero);
         assert!(present(&mut run, &probe, SCREEN, &mut Vec::new()).unwrap());
         probe.advance(PHASES[0]);
-        let error = present(&mut run, &probe, SCREEN, &mut closed_pipe()).unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+        let error = present(&mut run, &probe, SCREEN, &mut full).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::WriteZero);
     }
 
     // The live probe reads this renderer and consumes each GPU interval exactly once.
