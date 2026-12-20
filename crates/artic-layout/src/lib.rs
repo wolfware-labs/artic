@@ -5,6 +5,7 @@
 
 pub mod finite;
 pub mod geometry;
+mod grid_length;
 mod layout;
 mod sizing;
 pub mod text;
@@ -12,6 +13,7 @@ pub mod text;
 pub use geometry::{
     CornerRadius, Point, Rect, RelativePoint, RelativeScalar, Size, Thickness, Transform,
 };
+pub use grid_length::{GridLength, GridLengthProblem, ParseGridLengthError};
 pub use layout::{
     ArrangeCx, LayoutManager, LayoutNodes, LayoutStats, Layoutable, MeasureCx, PixelGrid,
 };

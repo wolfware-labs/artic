@@ -32,7 +32,7 @@
 //
 // Each bench checks once, before it's timed, that both ways write the value they say they do.
 
-use artic_controls::{Border, StackPanel, TextBlock, TextElement};
+use artic_controls::{Border, ColumnDefinitions, Grid, StackPanel, TextBlock, TextElement};
 use artic_core::Written;
 use artic_core::property::{Precedence, Property};
 use artic_core::tree::{NodeId, UiTree};
@@ -143,6 +143,37 @@ fn attached_access(owner: &'static TypeInfo, name: &str) -> &'static PropertyAcc
         .attached_property(name)
         .expect("the attached property is registered");
     info.access.expect("the access feature is on")
+}
+
+/// The same grid tracks through the registry and the typed parser.
+fn grid_definitions(c: &mut Criterion) {
+    let texts = ["40,Auto,*,2*", "Auto,2*,*,30"];
+    let (mut tree, node) = one(Grid::TYPE_INFO);
+    let columns = access(Grid::TYPE_INFO, "ColumnDefinitions");
+    let loaded = |tree: &mut UiTree, text: &str| {
+        (columns.set_text)(tree, node, text, Precedence::Local).expect("column definitions");
+    };
+    let property = |tree: &UiTree| {
+        tree.get_as::<Grid>(node)
+            .expect("a grid")
+            .column_definitions
+    };
+    let typed = |tree: &mut UiTree, text: &str| {
+        let value: ColumnDefinitions = text.parse().expect("columns");
+        property(tree).set_at(Precedence::Local, value);
+    };
+    loaded(&mut tree, texts[0]);
+    assert_eq!(property(&tree).get(), texts[0].parse().expect("columns"));
+    typed(&mut tree, texts[1]);
+    assert_eq!(property(&tree).get(), texts[1].parse().expect("columns"));
+    compare(
+        c,
+        "loader/grid_definitions",
+        &mut tree,
+        texts,
+        loaded,
+        typed,
+    );
 }
 
 /// `Border.Padding`, a property of the type itself.
@@ -754,6 +785,7 @@ criterion_group!(
     own_property,
     bool_property,
     bool_refused,
+    grid_definitions,
     group_property,
     object_property,
     gradient_property,

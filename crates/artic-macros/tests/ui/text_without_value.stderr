@@ -1,0 +1,5 @@
+error: `text` requires `value`
+ --> tests/ui/text_without_value.rs:4:6
+  |
+4 | #[ui(text)]
+  |      ^^^^

@@ -9,14 +9,15 @@ use crate::finite::{self, NumberProblem};
 use crate::geometry::{
     CornerRadius, Point, Rect, RelativePoint, RelativeScalar, Scaling, Size, Thickness, Transform,
 };
+use artic_core::text::Excerpt;
 use artic_core::{RustExpr, ToRust};
 use std::str::FromStr;
 
 /// The error returned when text isn't a valid geometry value.
 ///
-/// The message repeats the text, says what is wrong, and lists the forms the type accepts.
+/// The message quotes up to 64 characters of the text, explains the error and shows valid forms.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
-#[error("invalid {type_name} '{text}': {problem}; expected {forms}")]
+#[error("invalid {type_name} '{}': {problem}; expected {forms}", Excerpt(.text))]
 pub struct ParseGeometryError {
     /// The type being parsed, such as `Thickness`.
     pub type_name: &'static str,
@@ -38,19 +39,19 @@ pub enum GeometryProblem {
     #[error(transparent)]
     Number(#[from] NumberProblem),
     /// A value that must not be negative is.
-    #[error("'{0}' is negative")]
+    #[error("'{}' is negative", Excerpt(.0))]
     Negative(String),
     /// The text has a number of values the type doesn't accept.
     #[error("it has {0} values")]
     Count(usize),
     /// A transform function artic doesn't know, or text that isn't a function.
-    #[error("'{0}' is not translate(x, y), rotate(degrees) or scale(x, y)")]
+    #[error("'{}' is not translate(x, y), rotate(degrees) or scale(x, y)", Excerpt(.0))]
     UnknownFunction(String),
     /// A point mixes percentages with logical units.
     #[error("it mixes percentages and fixed values")]
     MixedUnits,
     /// A `%` that doesn't follow a number.
-    #[error("'{0}' is not a percentage")]
+    #[error("'{}' is not a percentage", Excerpt(.0))]
     NotAPercent(String),
 }
 
@@ -372,17 +373,23 @@ fn parse<T>(
 }
 
 fn read_numbers(text: &str, sign: Sign) -> Result<Vec<f32>, GeometryProblem> {
-    values(text)?
+    values(text, usize::MAX)?
         .into_iter()
         .map(|value| number(value, sign))
         .collect()
 }
 
-fn values(text: &str) -> Result<Vec<&str>, GeometryProblem> {
+/// Splits comma or whitespace separated values, refusing empty segments and the first excess item.
+pub(crate) fn values(text: &str, limit: usize) -> Result<Vec<&str>, GeometryProblem> {
     let mut values = Vec::new();
     for segment in text.split(',') {
         let before = values.len();
-        values.extend(segment.split_whitespace());
+        for value in segment.split_whitespace() {
+            if values.len() == limit {
+                return Err(GeometryProblem::Count(values.len() + 1));
+            }
+            values.push(value);
+        }
         if values.len() == before {
             return Err(GeometryProblem::Empty);
         }
@@ -401,7 +408,7 @@ fn number(text: &str, sign: Sign) -> Result<f32, GeometryProblem> {
 fn read_relative(text: &str) -> Result<(Vec<f32>, Scaling), GeometryProblem> {
     let mut numbers = Vec::new();
     let mut scaling = None;
-    for value in values(text)? {
+    for value in values(text, usize::MAX)? {
         let (digits, this) = match value.strip_suffix('%') {
             Some(digits) if digits.is_empty() || digits.ends_with('%') => {
                 return Err(GeometryProblem::NotAPercent(value.to_owned()));

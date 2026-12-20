@@ -36,6 +36,11 @@ pub fn generate(analysis: &TypeAnalysis) -> syn::Result<TokenStream> {
     let content_functions = content_functions(ident, members, is_value);
     let builders = (!is_value).then(|| builders(analysis));
     let value_impl = is_value.then(|| quote!(impl __artic::UiValue for #ident {}));
+    let written_as = if analysis.attributes.text.is_some() {
+        quote!(__artic::AsText)
+    } else {
+        quote!(__artic::AsObject)
+    };
     let from_object = if is_value {
         quote!(__artic::TakesObject)
     } else {
@@ -84,7 +89,7 @@ pub fn generate(analysis: &TypeAnalysis) -> syn::Result<TokenStream> {
             #type_info
 
             impl __artic::Written for #ident {
-                type As = __artic::AsObject;
+                type As = #written_as;
                 type FromObject = #from_object;
             }
 

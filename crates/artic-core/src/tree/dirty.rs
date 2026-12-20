@@ -1,10 +1,10 @@
 //! Which frame stages each node needs redone.
 //!
-//! A node's dirty flags are an [`Affects`]: layout, render, or both. A new node starts with both. A
-//! property change adds the stages its key affects, through the sink the tree gives each of the
-//! node's properties; an edit to a node's visual children adds layout. The frame stages clear what
-//! they redo: layout clears [`Affects::LAYOUT`], rendering clears [`Affects::RENDER`]. Every mark
-//! also sets the tree's pending flag, which [`UiTree::take_pending`](super::UiTree::take_pending)
+//! A new node starts with [`Affects::LAYOUT`] and [`Affects::RENDER`]. A property change adds
+//! the stages its key affects through the node's property sink. An edit to its visual children
+//! adds layout. The layout pass first drains [`Affects::PARENT_LAYOUT`] and marks each current
+//! visual parent for layout, then drains the layout queue. Rendering clears its own stage.
+//! A mark sets the pending flag, which [`UiTree::take_pending`](super::UiTree::take_pending)
 //! reads and clears. A mark that adds a queued stage to a node also queues the node for that stage,
 //! so the stage finds its nodes through [`UiTree::take_dirty`](super::UiTree::take_dirty) without
 //! walking the tree. Every mark advances [the generation](super::UiTree::dirty_generation), even
@@ -21,8 +21,8 @@ use crate::tree::NodeId;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
-/// The stages whose newly marked nodes are queued.
-const QUEUED: [Affects; 1] = [Affects::LAYOUT];
+/// Separate queues let layout process parent requests before taking the nodes to measure.
+const QUEUED: [Affects; 2] = [Affects::LAYOUT, Affects::PARENT_LAYOUT];
 
 /// What every node's flags in one tree share: the pending flag, mark count and queues.
 #[derive(Debug, Default)]

@@ -4,6 +4,7 @@ use std::num::{
     NonZeroI8, NonZeroI16, NonZeroI32, NonZeroI64, NonZeroI128, NonZeroIsize, NonZeroU8,
     NonZeroU16, NonZeroU32, NonZeroU64, NonZeroU128, NonZeroUsize,
 };
+use std::sync::Arc;
 
 macro_rules! integers {
     ($($ty:ident)*) => {$(
@@ -100,6 +101,15 @@ impl<T: ToRust> ToRust for [T] {
     }
 }
 
+impl<T: ToRust> ToRust for Arc<[T]> {
+    /// Builds a shared slice from the array literal of its items.
+    fn to_rust(&self, out: &mut RustExpr) {
+        out.raw("::std::sync::Arc::from(");
+        self.as_ref().to_rust(out);
+        out.raw(")");
+    }
+}
+
 impl<T: ToRust + ?Sized> ToRust for &T {
     /// Writes the value the reference points to.
     fn to_rust(&self, out: &mut RustExpr) {
@@ -123,6 +133,15 @@ mod tests {
     fn floats_write_literals() {
         assert_eq!(written(&4.0_f32), "4.0_f32");
         assert_eq!(written(&-1.5_f64), "-1.5_f64");
+    }
+
+    // A shared slice builds an Arc from an array, even when it is empty.
+    #[test]
+    fn shared_slice_writes_from() {
+        let pair: Arc<[u8]> = [1, 2].into();
+        let empty: Arc<[u8]> = [].into();
+        assert_eq!(written(&pair), "::std::sync::Arc::from([1_u8, 2_u8])");
+        assert_eq!(written(&empty), "::std::sync::Arc::from([])");
     }
 
     // A reference writes what it points to, so a call can take a slice as one argument.
@@ -191,6 +210,17 @@ mod tests {
             );
         }
         assert_eq!(f32::from_text("1.5"), Ok(1.5));
+    }
+
+    // A long invalid bool still shows both accepted values after the excerpt.
+    #[test]
+    fn excerpt_of_invalid_bool() {
+        let error = bool::from_text(&"t".repeat(100)).unwrap_err();
+        let prefix = "t".repeat(64);
+        assert_eq!(
+            error,
+            format!("'{prefix}…' is not a valid bool; expected one of: true, false")
+        );
     }
 
     // Booleans, characters and slices write their literals.

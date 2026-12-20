@@ -2,6 +2,8 @@
 //! addition that saturates instead of overflowing, the values that count as a usable length, and
 //! reading a finite number from text.
 
+use artic_core::text::Excerpt;
+
 /// `a + b`, saturating at `f32::MAX` or `f32::MIN` by sign when finite operands overflow: two
 /// finite values never add up to an infinity, while an infinite operand, such as an infinite
 /// available size, stays infinite.
@@ -72,10 +74,10 @@ pub fn parse(text: &str) -> Result<f32, NumberProblem> {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum NumberProblem {
     /// It isn't a number.
-    #[error("'{0}' is not a number")]
+    #[error("'{}' is not a number", Excerpt(.0))]
     NotANumber(String),
     /// It's NaN or infinite.
-    #[error("'{0}' is not a finite number")]
+    #[error("'{}' is not a finite number", Excerpt(.0))]
     NotFinite(String),
 }
 

@@ -20,6 +20,8 @@ pub struct TypeAttributes {
     pub view: Option<Path>,
     /// `value`: the type is a value, staged then moved into the property that holds it.
     pub value: Option<proc_macro2::Span>,
+    /// `text`: a value also accepts a text literal.
+    pub text: Option<proc_macro2::Span>,
 }
 
 /// One `attached(...)` entry on the struct: an attached property the type owns, with the names of
@@ -60,6 +62,7 @@ pub fn parse_type_attributes(input: &DeriveInput) -> syn::Result<TypeAttributes>
     let mut code_type_root = false;
     let mut view = None;
     let mut value = None;
+    let mut text = None;
     for attribute in input
         .attrs
         .iter()
@@ -71,7 +74,12 @@ pub fn parse_type_attributes(input: &DeriveInput) -> syn::Result<TypeAttributes>
                 whitespace = match value.value().as_str() {
                     "collapse" => Whitespace::Collapse,
                     "significant" => Whitespace::Significant,
-                    _ => return Err(Error::new_spanned(value, "expected \"collapse\" or \"significant\"")),
+                    _ => {
+                        return Err(Error::new_spanned(
+                            value,
+                            "expected \"collapse\" or \"significant\"",
+                        ));
+                    }
                 };
             } else if meta.path.is_ident("crate") {
                 let value: LitStr = meta.value()?.parse()?;
@@ -88,10 +96,14 @@ pub fn parse_type_attributes(input: &DeriveInput) -> syn::Result<TypeAttributes>
                 view = Some(meta.value()?.parse::<Path>()?);
             } else if meta.path.is_ident("value") {
                 value = Some(meta.path.span());
+            } else if meta.path.is_ident("text") {
+                text = Some(meta.path.span());
             } else {
                 return Err(unknown_key(
                     &meta,
-                    "`whitespace`, `crate`, `attached`, `value_provider`, `override_defaults`, `code_type_root`, `view` or `value`",
+                    "`whitespace`, `crate`, `attached`, `value_provider`, \
+                     `override_defaults`, `code_type_root`, \
+                     `view`, `value` or `text`",
                 ));
             }
             Ok(())
@@ -106,6 +118,7 @@ pub fn parse_type_attributes(input: &DeriveInput) -> syn::Result<TypeAttributes>
         code_type_root,
         view,
         value,
+        text,
     })
 }
 

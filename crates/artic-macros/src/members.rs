@@ -260,7 +260,7 @@ impl<'a> Members<'a> {
                         ident,
                         vis: &field.vis,
                         ty: &field.ty,
-                        method: collection_method(&field.ty),
+                        method: collection_method(kind, &field.ty),
                     }))
                 }
             };
@@ -547,10 +547,12 @@ fn reject_unmarked_member(field: &Field, kind: Kind) -> syn::Result<()> {
     Ok(())
 }
 
-/// What the builder method of a collection content field takes: one child for a field written
-/// `Child`, children for any other collection, and nothing for a `Vec`, which holds values rather
-/// than child elements.
-fn collection_method(ty: &Type) -> Option<ContentMethod> {
+/// A value has no builder. On a node, `Child` takes one child, `Vec` holds values and any
+/// other collection takes any number of children.
+fn collection_method(kind: Kind, ty: &Type) -> Option<ContentMethod> {
+    if kind == Kind::Value {
+        return None;
+    }
     match named_collection(ty) {
         Some(method) => Some(method),
         None if generic_argument(ty, "Vec").is_some() => None,

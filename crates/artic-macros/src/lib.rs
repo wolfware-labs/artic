@@ -28,12 +28,12 @@ use syn::{DeriveInput, parse_macro_input};
 ///   another's. `#[ui_class]` writes it.
 /// - `crate = "path"`: where generated code finds artic, if neither `artic` nor `artic-registry`
 ///   is a direct dependency under its usual name.
-/// - `attached(name = "Row", ty = usize, default = 0, affects = layout, target = children)`, once
-///   per attached property the type owns: a property set on other elements as `Grid.Row`. `name`,
-///   `ty` and `target` are required; `target = children` allows it only on the logical children
-///   of an element of this type, `target = any` anywhere. The value type is checked like a
-///   property's. `inherits` or `inherits = f` works as on a property: a node that holds it follows
-///   its nearest logical ancestor that does, and one that doesn't reads that ancestor's value.
+/// - `attached(name = "Row", ty = usize, affects = parent_layout, target = children)` declares
+///   a property set on other elements, such as `Grid.Row`. Supply `name`, `ty` and `target`
+///   for each property. Use `target = children` for logical children of the owner type or
+///   `target = any` for any element. Use `default = expr` to set the default. The value type
+///   and inheritance rules match a property's. A node holding an inherited property follows
+///   its nearest logical ancestor that does, and one without it reads that ancestor's value.
 /// - `value_provider`, or `value_provider(positional(key, ...))`: the type is a value provider:
 ///   it computes a property's value when the UI is built, such as a localized string. Every
 ///   property is a named argument; `positional` lists, in order, the properties also set by
@@ -45,6 +45,8 @@ use syn::{DeriveInput, parse_macro_input};
 ///   are plain data that a UI language sets, such as `#[ui] color: Color`: no `Property`, `Event`,
 ///   group or `NodeId`, and no property settings. Its content, if any, is a collection of values,
 ///   such as `Vec<GradientStop>`.
+/// - `text`: with `value`, also accepts text via `FromStr` and emits Rust via `ToRust`.
+///   The type implements both traits and its parse error implements `Display`.
 ///
 /// # Fields
 ///
@@ -56,9 +58,11 @@ use syn::{DeriveInput, parse_macro_input};
 ///   is, a node type implementing `UiType` by hand becomes with `artic::core::node_type_value!`,
 ///   and a hand-written value type becomes by writing its `Written` impl with `TakesObject`, or a
 ///   `NodeId`, a property that names a node, such as a data context. Its settings: `default = expr`
-///   for the `Default` level (otherwise `T::default()`), `affects = layout | render` and
-///   `inherits` for its generated key, `key = KEY` to share a key with other types instead
-///   (inheritance across types needs it): a `static PropertyKey`, or an attached property's key
+///   for the `Default` level (otherwise `T::default()`), `affects` and `inherits` for its generated
+///   key. Combine stages with `|`, as in `affects = layout | render`. Use `parent_layout` to
+///   request layout of the current visual parent even if the child's desired size stays the same.
+///   Use `key = KEY` to share a key for inheritance across types. It can be a `static PropertyKey`
+///   or an attached property's key
 ///   such as `TextElement::FONT_SIZE`, which also gives the field its default, so `default` can't
 ///   go beside it, and `name = "..."` to rename it (the field name in PascalCase otherwise).
 ///   A bare `inherits` replaces what the property inherits with its own value; `inherits = f`

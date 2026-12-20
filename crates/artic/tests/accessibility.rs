@@ -4,7 +4,7 @@
 
 use accesskit::{Node, Role, TreeUpdate};
 use accesskit_consumer::{NodeRef, TreeChangeHandler};
-use artic::controls::{Border, StackPanel, TextBlock};
+use artic::controls::{Border, Grid, RowDefinitions, StackPanel, TextBlock};
 use artic::core::testing::{frozen, wake_turn};
 use artic::element::{Application, Surface, Visibility};
 use artic::prelude::*;
@@ -306,6 +306,29 @@ fn stack_panel_children_in_visual_order() {
         [id(first.id()), id(last.id())]
     );
     assert!(!sent(&update).contains(&id(hidden.id())));
+}
+
+// A Grid exposes children in visual order even when their row positions are reversed.
+#[test]
+fn grid_children_in_visual_order() {
+    let mut tree = UiTree::new();
+    let (first, _) = text_block(&mut tree, "bottom");
+    let (last, _) = text_block(&mut tree, "top");
+    let rows = "*,*".parse::<RowDefinitions>().expect("two rows");
+    let grid = Grid::new()
+        .row_definitions(rows)
+        .children([first, last])
+        .build(&mut tree);
+    Grid::set_row(&mut tree, first, 1);
+    let mut screen = Screen::new(tree, grid);
+
+    let update = screen.frame().expect("the whole tree");
+    let panel = node(&update, grid.id());
+    assert_eq!(
+        (panel.role(), panel.label()),
+        (Role::GenericContainer, None)
+    );
+    assert_eq!(panel.children(), [id(first.id()), id(last.id())]);
 }
 
 // A freed node leaves its parent's child list, which is how a screen reader learns it is gone.

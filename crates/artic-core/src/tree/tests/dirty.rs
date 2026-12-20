@@ -280,6 +280,21 @@ fn take_dirty_hands_over_a_marked_node_once() {
     assert_eq!(tree.take_dirty(Affects::LAYOUT, TreeKind::Visual, id), []);
 }
 
+// The parent layout queue is independent of a node's own layout queue.
+#[test]
+fn take_dirty_hands_over_parent_layout_once() {
+    let mut tree = UiTree::new();
+    let (id, _, _) = clean_label(&mut tree);
+    tree.mark_dirty(id, Affects::LAYOUT | Affects::PARENT_LAYOUT);
+    tree.mark_dirty(id, Affects::PARENT_LAYOUT);
+    let take = |tree: &mut UiTree| tree.take_dirty(Affects::PARENT_LAYOUT, TreeKind::Visual, id);
+
+    assert_eq!(take(&mut tree), [id]);
+    assert_eq!(tree.dirty(id), Affects::LAYOUT);
+    assert_eq!(take(&mut tree), []);
+    assert_eq!(tree.take_dirty(Affects::LAYOUT, TreeKind::Visual, id), [id]);
+}
+
 // A node whose layout flag was cleared since it was marked isn't handed over.
 #[test]
 fn take_dirty_skips_a_cleared_node() {

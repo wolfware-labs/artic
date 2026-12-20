@@ -63,9 +63,10 @@ struct Slot {
 
 /// Measures and arranges a visual tree, keeping each node's results to redo only what changed.
 ///
-/// A node is measured again when it's marked [`Affects::LAYOUT`] (a layout property changed, or its
-/// visual children did) or when its parent offers it a different size. When a measured node's
-/// size doesn't change, its ancestors keep theirs and only the node is arranged again.
+/// A node measures again when its available size changes or a layout change reaches it. A
+/// layout property change or a visual child list edit marks the node [`Affects::LAYOUT`].
+/// Before the upward pass each [`Affects::PARENT_LAYOUT`] request marks the child's current
+/// visual parent for layout. An unchanged desired size stops propagation to clean ancestors.
 ///
 /// A run visits the nodes marked since the last one, their ancestors, and what their measures and
 /// arranges reach; it walks the whole subtree only after a visual link under its root was made or
@@ -405,6 +406,7 @@ impl LayoutManager {
         if self.swept.replace(root) != Some(root) || relinked {
             self.sweep(tree, root);
         }
+        mark_parents(tree, root);
         let mut dirty = tree.take_dirty(Affects::LAYOUT, TreeKind::Visual, root);
         let state = &mut self.state;
         if collapsed(nodes, tree, root) {
@@ -1013,6 +1015,15 @@ impl std::fmt::Debug for ArrangeCx<'_> {
             .field("current", &self.pass.current)
             .field("grid", &self.grid)
             .finish_non_exhaustive()
+    }
+}
+
+/// Transfers each child request to its current visual parent before collecting layout work.
+fn mark_parents(tree: &mut UiTree, root: NodeId) {
+    for child in tree.take_dirty(Affects::PARENT_LAYOUT, TreeKind::Visual, root) {
+        if let Some(parent) = tree.parent(TreeKind::Visual, child) {
+            tree.mark_dirty(parent, Affects::LAYOUT);
+        }
     }
 }
 

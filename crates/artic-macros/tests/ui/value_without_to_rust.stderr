@@ -11,12 +11,12 @@ help: the trait `ToRust` is not implemented for `Telemetry`
    | ^^^^^^^^^^^^^^^^
    = help: the following other types implement trait `ToRust`:
              &T
+             Arc<[T]>
              NonZero<i128>
              NonZero<i16>
              NonZero<i32>
              NonZero<i64>
              NonZero<i8>
              NonZero<isize>
-             NonZero<u128>
            and $N others
    = note: required for `AsText` to implement `artic_registry::__private::Route<Telemetry>`

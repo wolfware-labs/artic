@@ -1,0 +1,9 @@
+<!-- Fixed, Auto and weighted star tracks with both forms of attached cell values. -->
+<Grid xmlns="https://artic.rs/ui"
+      ColumnDefinitions="Auto,*,2*" RowDefinitions="40,Auto">
+  <Border Width="100" Grid.RowSpan="2"/>
+  <TextBlock Grid.Column="1" Grid.ColumnSpan="2" Text="Heading"/>
+  <Border Grid.Column="2">
+    <Grid.Row>1</Grid.Row>
+  </Border>
+</Grid>

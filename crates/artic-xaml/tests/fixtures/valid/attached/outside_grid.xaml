@@ -1,0 +1,3 @@
+<StackPanel xmlns="https://artic.rs/ui">
+  <Border Grid.Row="1"/>
+</StackPanel>

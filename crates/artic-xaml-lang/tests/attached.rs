@@ -71,9 +71,9 @@ fn attached_property_unknown_is_error() {
 // An owner that isn't found is reported as an unknown type.
 #[test]
 fn unknown_owner_is_error() {
-    let errors =
-        compile(r#"<Border xmlns="https://artic.rs/ui" Grid.Row="1"/>"#).expect_err("no grid yet");
-    assert!(errors.contains("no type `Grid`"), "{errors}");
+    let errors = compile(r#"<Border xmlns="https://artic.rs/ui" MissingOwner.Row="1"/>"#)
+        .expect_err("unknown owner");
+    assert!(errors.contains("no type `MissingOwner`"), "{errors}");
 }
 
 // One attached property set twice, in either form, is reported once, at the second.
