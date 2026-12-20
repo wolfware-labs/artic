@@ -309,6 +309,21 @@ mod tests {
         );
     }
 
+    // The shadow and its negative blur each quote the start of their own text.
+    #[test]
+    fn excerpt_of_negative_blur() {
+        let blur = format!("-1.{}", "0".repeat(97));
+        let text = format!("4 4 {blur} Black");
+        let error = text.parse::<BoxShadow>().unwrap_err();
+        let message = error.to_string();
+        assert_eq!(error.text, text);
+        let shadow = &text[..64];
+        let amount = &blur[..64];
+        let expected = format!("'{shadow}…': the blur '{amount}…' is negative");
+        assert!(message.contains(&expected), "{message}");
+        assert!(!message.contains(&blur), "{message}");
+    }
+
     // Each problem is reported by name, and the message quotes the text.
     #[test]
     fn problems_are_named() {
