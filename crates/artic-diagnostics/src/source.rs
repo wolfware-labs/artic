@@ -196,8 +196,18 @@ impl SourceFile {
         let Some(start) = self.line_start(line) else {
             return "";
         };
-        let end = self.display_index().ends[line - 1];
-        &self.text[start..end]
+        let end = self
+            .line_starts
+            .get(line)
+            .copied()
+            .unwrap_or(self.text.len());
+        if end - start < STRIDE {
+            self.text[start..end]
+                .trim_end_matches('\n')
+                .trim_end_matches('\r')
+        } else {
+            &self.text[start..self.display_index().ends[line - 1]]
+        }
     }
 
     /// Returns the first byte of a one-based line.
@@ -205,7 +215,7 @@ impl SourceFile {
         self.line_starts.get(line.checked_sub(1)?).copied()
     }
 
-    /// Builds the shared index on the first request for a position or a line.
+    /// Builds the shared index on the first request for a long line or a position deep in one.
     fn display_index(&self) -> &DisplayIndex {
         self.display
             .get_or_init(|| DisplayIndex::new(&self.text, self.line_starts.len()))
@@ -313,11 +323,24 @@ mod tests {
         check_positions(&SourceFile::new("test.ui", text));
     }
 
+    /// Short lines with both kinds of line ending across several strides.
+    fn short_lines() -> SourceFile {
+        SourceFile::new("test.ui", "aé水\r\nβc田\n".repeat(600))
+    }
+
     // Short lines with either line ending keep their character columns across many strides.
     #[test]
     fn positions_across_short_lines() {
-        let file = SourceFile::new("test.ui", "aé水\r\nβc田\n".repeat(600));
+        let file = short_lines();
         check_positions(&file);
+        assert!(file.display.get().is_none());
+    }
+
+    // Reading every short line leaves the display index unbuilt.
+    #[test]
+    fn short_line_text_skips_the_index() {
+        let file = short_lines();
+        check_lines(&file);
         assert!(file.display.get().is_none());
     }
 

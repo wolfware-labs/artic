@@ -13,6 +13,8 @@
 // along it. Each duplicate shows its own location and the first assignment. A separate case
 // times the first render of duplicates on short lines, with a fresh source map each time.
 // xaml_load/render_many_on_long_line_first includes the first-use index build on the long line.
+// xaml_load/render_one_in_large_file includes the first use of a file near the size limit,
+// with one duplicate on a short line near the end.
 //
 // Compare against main as the core benches do:
 //
@@ -421,29 +423,50 @@ fn boundary_cases(group: &mut BenchmarkGroup<'_, WallTime>, loader: &Loader) {
         );
     });
 
-    let entries = "  <Border Padding=\"1\" Padding=\"2\"/>\n".repeat(100);
-    let text = format!("<StackPanel xmlns=\"https://artic.rs/ui\">\n{entries}</StackPanel>");
-    let short = || {
-        let mut sources = SourceMap::new();
-        let file = sources.add("short.xaml", &text);
-        (sources, file)
-    };
-    let (short_sources, file) = short();
-    let errors = loader
-        .load(&mut UiTree::new(), &short_sources, file)
-        .expect_err("duplicate padding on separate lines");
-    assert_eq!(errors.len(), 100);
-    assert!(errors.iter().all(|error| error.labels.len() == 1));
-    group.bench_function("render_short_lines", |b| {
-        b.iter_batched(
-            short,
-            |(sources, _)| {
-                let rendered = black_box(&errors).render(black_box(&sources));
-                (sources, rendered)
-            },
-            BatchSize::PerIteration,
+    let open = "<StackPanel xmlns=\"https://artic.rs/ui\">\n";
+    let entry = "  <Border Padding=\"1\" Padding=\"2\"/>\n";
+    let close = "</StackPanel>";
+    let short = format!("{open}{}{close}", entry.repeat(100));
+    let limit = Limits::default().max_size();
+    let blank = format!("{}\n", " ".repeat(63));
+    let lines = (limit - open.len() - entry.len() - close.len() - 1) / blank.len();
+    let large = format!("{open}{}{entry}{close}", blank.repeat(lines));
+    assert!(large.len() > 900_000 && large.len() < limit);
+    for (name, text, count, first) in [
+        ("render_short_lines", &short, 100, 2),
+        ("render_one_in_large_file", &large, 1, lines + 2),
+    ] {
+        let fresh = || {
+            let mut sources = SourceMap::new();
+            let file = sources.add("short.xaml", text);
+            (sources, file)
+        };
+        let (sources, file) = fresh();
+        let errors = loader
+            .load(&mut UiTree::new(), &sources, file)
+            .expect_err("duplicate padding on short lines");
+        assert_eq!(errors.len(), count);
+        assert!(errors.iter().all(|error| error.labels.len() == 1));
+        assert_eq!(
+            errors.iter().next().unwrap().message,
+            "this member is set twice on the same element"
         );
-    });
+        let rendered = errors.render(&sources);
+        assert_eq!(
+            rendered.lines().nth(1).unwrap(),
+            format!("{first} | {}", entry.trim_end())
+        );
+        group.bench_function(name, |b| {
+            b.iter_batched(
+                fresh,
+                |(sources, _)| {
+                    let rendered = black_box(&errors).render(black_box(&sources));
+                    (sources, rendered)
+                },
+                BatchSize::PerIteration,
+            );
+        });
+    }
 
     let errors = refusal(
         controls,
