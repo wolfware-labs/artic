@@ -1,0 +1,28 @@
+[package]
+name = "artic-launch-fixture-app"
+description = "Examples and diagnostics for the desktop launcher."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+artic.workspace = true
+artic-launch.workspace = true
+
+[dev-dependencies]
+artic-examples = { path = "../../../artic-examples" }
+artic-test.workspace = true
+criterion.workspace = true
+trybuild.workspace = true
+x11rb.workspace = true
+
+[[bench]]
+name = "startup"
+harness = false
+
+[lints]
+workspace = true

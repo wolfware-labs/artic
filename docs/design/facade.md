@@ -2,7 +2,7 @@
 
 Issue: #55. Builds on: the [host seam](host.md) (#39), the [frame pipeline](frame.md) (#40), [surfaces](surface.md) (#48), [code types](ui-class.md) (#52), the [backend seams](backends.md) (#240). Unblocks: #122 (`Application` resources and styles), #80 (`App::with_blocking`), #110 (the style pass), #141 and #142 (mobile hosts), #166 (`cargo artic new`).
 
-An app depends on one crate, `artic`. Its views and its code import nothing else, and its launcher adds a host and a renderer:
+A portable application library depends on `artic`. Its binary chooses a launcher. This sketch uses the view that the `hello` example compiles from `app.xaml`.
 
 ```rust,ignore
 // The app crate (a library), the same for every target.
@@ -13,20 +13,47 @@ pub struct HelloApp;
 pub fn app() -> artic::App {
     artic::App::new(HelloApp::create)
 }
+```
 
-// The launcher.
+These are three alternative binary entry points. They call the application library `my_app`, which supplies the app and its views. The examples use `rust,ignore` because that library belongs to the application.
+
+With `artic` and `artic-launch` as dependencies, let the attribute write `main`.
+
+```rust,ignore
+#[artic_launch::main]
+fn app() -> artic::App {
+    my_app::app()
+}
+```
+
+To do setup in a hand-written `main`, call the same launcher directly.
+
+```rust,ignore
 fn main() -> Result<(), artic::Report> {
-    artic::run(artic_winit::Host::new()?, artic_vello::Renderer::new()?, my_app::app())?;
+    artic_launch::run(my_app::app())
+}
+```
+
+To choose the adapters yourself, depend on their crates and pass them to the facade.
+
+```rust,ignore
+fn main() -> Result<(), artic::Report> {
+    let host = artic_winit::Host::new()?;
+    let renderer = artic_vello::Renderer::new()?;
+    artic::run(host, renderer, my_app::app())?;
     Ok(())
 }
 ```
+
+The attribute also accepts `Result<artic::App, E>` where `E: Into<artic::Report>`. An `Err` reaches `main` before a host or renderer exists. Rust prints the message and cause chain and exits with a failure code. Convert boxed trait-object errors by hand.
 
 ## 1. Who sees what
 
 | Who | Writes | Sees |
 | --- | --- | --- |
 | App code | views, code types, `pub fn app() -> artic::App` | `artic::…`: the modules, the root items (section 4), the prelude |
-| Launchers | `artic::run(host, renderer, app)` | `artic::run`, `artic::Error`, `artic::Report`, a host and a renderer |
+| Desktop entry | `#[artic_launch::main]` or `artic_launch::run(app)` | `artic::App` and `artic::Report` |
+| Custom launcher | `artic::run(host, renderer, app)` | `artic::Error`, a host and a renderer |
 | The facade | builds the tree from the `App`, creates the text engine and the `Runner`, registers its frame hooks, calls `artic_platform::run` | `Runner`, `Hooks`, `artic_platform::run`, `artic_text::Engine` |
 
 ## 2. `App`
@@ -105,7 +132,7 @@ pub fn run<H: Host, R: Renderer + 'static>(host: H, renderer: R, app: App) -> Re
 
 ## 6. `examples/hello`
 
-A multi-file example in `crates/artic-examples`, so it compiles against the facade's public API and nothing else:
+The `hello` example in `crates/artic-examples` separates the view from the desktop entry point.
 
 | File | Holds |
 | --- | --- |
@@ -113,11 +140,13 @@ A multi-file example in `crates/artic-examples`, so it compiles against the faca
 | `examples/hello/app.xaml`, `app.rs` | `HelloApp`: an `Application` with one `Surface` titled "Hello", holding a `Border` around a `StackPanel` of `TextBlock`s |
 | `build.rs` | `artic::xaml::compile_dir("examples/hello", &artic::xaml::namespaces())` |
 
-- `artic-examples` uses `artic` as a dev-dependency and, with `xaml-compiler`, a build-dependency. `hello` uses only `artic` and, in `main`, the two adapters. Every example's `main` returns `Result<(), artic::Report>`.
+- `artic-examples` uses `artic` as a dev-dependency and, with `xaml-compiler`, a build-dependency. Its `hello` example starts the shutdown timer and calls `artic_launch::run(app())`.
 - The surface's content is written inline, not as a `UserControl` view of its own, since a code type can't be an element of another view yet (ui-class.md, "Not in this design").
 - `hello_view_tree_shape` is a `#[test]` in the example, run by `cargo test -p artic-examples` with `test = true` on its `[[example]]`: it builds `HelloApp` into a tree with no window and checks the element types down the tree.
 - `check-ui-neutral.sh` allows `crates/artic-examples/examples/hello/` and the build script's line: an app is free to use XAML.
 - CI builds `hello` on the three desktops, as it builds every example, and runs it on each with `ARTIC_HELLO_SECONDS=3`: `main` then starts a thread that ends the process with code 0 after that long, and a host or renderer error before then ends `main` with that error. It runs on Metal on macOS, on lavapipe on Windows, whose runners' only other adapter is WARP, which vello refuses, and on lavapipe on Ubuntu, under Xvfb and again under a headless weston ([CONTRIBUTING.md](../../CONTRIBUTING.md#checks)).
+
+The `launch` example in `artic-launch-fixture-app` uses the attribute. CI runs it beside `hello` with `ARTIC_LAUNCH_SECONDS=3`. Both use the timer in `artic-examples`. The fixture's `failed-app` binary checks the error output without a display.
 
 Changing the title at runtime needs app code that runs after the tree is built (event handlers, #82, or a view-model, #94), so that criterion moves to #82. The runner's title reconcile is covered by its own tests and by `frames`.
 

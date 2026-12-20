@@ -1,0 +1,5 @@
+error: name the app's function something other than `main`, such as `app`. The attribute writes `main`
+ --> tests/ui/launch_main.rs:2:4
+  |
+2 | fn main() {}
+  |    ^^^^

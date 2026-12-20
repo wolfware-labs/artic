@@ -314,6 +314,7 @@ dependencies = [
  "artic",
  "artic-core",
  "artic-element",
+ "artic-launch",
  "artic-layout",
  "artic-platform",
  "artic-render",
@@ -336,6 +337,38 @@ dependencies = [
  "pretty_assertions",
  "syn 3.0.10",
  "unicode-ident",
+]
+
+[[package]]
+name = "artic-launch"
+version = "0.1.0"
+dependencies = [
+ "artic",
+ "artic-macros",
+ "artic-vello",
+ "artic-winit",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "artic-launch-fixture-app"
+version = "0.1.0"
+dependencies = [
+ "artic",
+ "artic-examples",
+ "artic-launch",
+ "artic-test",
+ "criterion",
+ "trybuild",
+ "x11rb 0.14.0",
+]
+
+[[package]]
+name = "artic-launch-fixture-renamed"
+version = "0.1.0"
+dependencies = [
+ "artic",
+ "artic-launch",
 ]
 
 [[package]]

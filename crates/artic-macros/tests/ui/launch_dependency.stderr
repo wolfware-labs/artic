@@ -1,0 +1,5 @@
+error: this macro needs `artic-launch` in this crate's dependencies
+ --> tests/ui/launch_dependency.rs:2:4
+  |
+2 | fn app() {}
+  |    ^^^

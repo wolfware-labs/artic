@@ -2,6 +2,7 @@
 
 mod crate_root;
 mod element;
+mod launch;
 mod members;
 mod ui_class;
 mod ui_enum;
@@ -10,6 +11,19 @@ mod ui_type;
 
 use proc_macro::TokenStream;
 use syn::{DeriveInput, parse_macro_input};
+
+/// Writes a desktop `main` that builds and runs the app on the calling thread.
+///
+/// Put `#[artic_launch::main]` on a plain function at the binary's root, with no parameters
+/// or generics and a name other than `main`. Return `artic::App` or `Result<artic::App, E>`
+/// where `E: Into<artic::Report>`. A construction error ends the program before a window opens.
+/// The function remains available under its original name.
+#[proc_macro_attribute]
+pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
+    launch::expand(attribute.into(), item.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
 
 /// Describes a struct to the registry, so a UI language can name it.
 ///

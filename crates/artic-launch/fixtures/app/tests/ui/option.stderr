@@ -1,0 +1,19 @@
+error[E0277]: `#[artic_launch::main]`'s function returns `Option<App>`, expected `artic::App` or `Result<artic::App, E>`
+ --> tests/ui/option.rs:2:13
+  |
+1 | #[artic_launch::main]
+  | --------------------- required by a bound introduced by this call
+2 | fn app() -> Option<artic::App> {
+  |             ^^^^^^ the trait `artic_launch::__private::IntoApp` is not implemented for `Option<App>`
+  |
+  = note: `E` must be an error type (`std::error::Error + 'static`) or `artic::Report`
+help: the trait `artic_launch::__private::IntoApp` is implemented for `App`
+ --> $WORKSPACE/crates/artic-launch/src/lib.rs
+  |
+  |     impl IntoApp for App {
+  |     ^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `artic_launch::__private::launch`
+ --> $WORKSPACE/crates/artic-launch/src/lib.rs
+  |
+  |     pub fn launch(app: impl IntoApp) -> Result<(), Report> {
+  |                             ^^^^^^^ required by this bound in `launch`
