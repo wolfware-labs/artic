@@ -685,11 +685,12 @@ mod tests {
         };
 
         let members = Members::analyze(&input, Kind::Type).expect("valid struct");
-        let Some(Content::Collection { max: Some(max), .. }) = members.content else {
-            panic!("a capped collection");
-        };
 
-        assert_eq!(max.to_token_stream().to_string(), "4");
+        assert!(matches!(
+            members.content,
+            Some(Content::Collection { max: Some(max), .. })
+                if max.to_token_stream().to_string() == "4"
+        ));
     }
 
     // A property takes one value and cannot use a collection cap.
