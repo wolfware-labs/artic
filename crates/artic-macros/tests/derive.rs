@@ -1599,6 +1599,20 @@ struct Rack {
     stops: Vec<Stop>,
 }
 
+// The builder stores the stops in the order it receives them.
+#[test]
+fn a_node_builder_keeps_its_values_in_order() {
+    let mut tree = UiTree::new();
+    let stops = [0.75, 0.25].map(|offset| Stop {
+        offset,
+        label: None,
+    });
+
+    let rack = Rack::new().stops(stops.clone()).build(&mut tree);
+
+    assert_eq!(rack.get(&tree).stops, stops);
+}
+
 // A node's collection of values takes the staged child out on a wrong owner too.
 #[test]
 fn a_node_owner_of_values_takes_the_child_on_a_wrong_owner() {

@@ -145,11 +145,9 @@ fn group_items(ident: &Ident, members: &Members) -> TokenStream {
         .iter()
         .flat_map(|field| hides_no_group_field(groups, "property", field.ident));
     let content_checks = match &members.content {
-        Some(Content::Collection {
-            ident: field,
-            method: Some(_),
-            ..
-        }) => hides_no_group_field(groups, "content field", field).collect(),
+        Some(Content::Collection { ident: field, .. }) => {
+            hides_no_group_field(groups, "content field", field).collect()
+        }
         _ => Vec::new(),
     };
     let pair_checks = groups.iter().enumerate().flat_map(|(index, first)| {

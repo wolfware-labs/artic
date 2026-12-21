@@ -87,14 +87,16 @@ pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
 /// - `Event<A>` is an event named like a property.
 /// - `#[ui(flatten)]` on a field whose type derives `UiProperties`: its properties are
 ///   listed and visited as the type's own, and the type gets the group's builder methods through
-///   the group's `Methods` trait. It takes no other settings. An own property named like a field
-///   of a flattened group, or two groups sharing a field name, is an error. A compiled view that
-///   sets a group's property to null needs access to the flattened field from the view's crate.
-/// - Any other `#[ui]` field is a collection of child elements: it must implement
-///   `UiCollection` and be the content, since children reach a type only through its content.
+///   the group's `Methods` trait. It takes no other settings. A property or collection method
+///   that hides a group's method is an error, as are two groups sharing a field name. A compiled
+///   view that sets a group's property to null needs access to the flattened field from the view's
+///   crate.
+/// - Any other `#[ui]` field holds child elements or values. It must implement `UiCollection`
+///   and be the content.
 /// - `#[ui(content)]` on one `Property` or collection field: it receives content written inside
 ///   the element. A flattened group may mark one of its properties instead; a type has at most one
-///   content member, counting its groups.
+///   content member, counting its groups. A node's `Vec<T>` of values gets a builder method
+///   named after the field that takes the values in order.
 ///
 /// - `#[ui(required)]` on a field of any type: it has no default, so `new` takes it as an argument,
 ///   in field order with the other required fields. It takes no other setting, and a property
@@ -116,12 +118,12 @@ pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
 /// `Property` field, named after the field, which sets the `Local` level and takes `impl Into<T>`
 /// (the `X` of `Option<X>`), or the number itself for a number type written as `f32` or
 /// `core::primitive::f32`, so a literal such as `8.0` needs no suffix; and `build(tree)`, which
-/// adds the node and returns a `Handle`. A type whose content is a collection gets a method named
-/// after the field: one node for a field written `Child` (`.child(node)`), and any number for any
-/// other collection (`.children(nodes)`, `.inlines(nodes)`); both return a `WithChildren`, whose
-/// `build` adds the node and links them in order, moving a child that has a parent. A `Vec`
-/// content holds values, not child elements, and gets no method. A
-/// type alias of a number isn't seen through, so a literal passed to its property needs a suffix
+/// adds the node and returns a `Handle`. A collection of child nodes gets a method named after
+/// the field. It takes one node for a field written `Child` (`.child(node)`) and any number for
+/// other child collections (`.children(nodes)`, `.inlines(nodes)`). Both return a `WithChildren`
+/// whose `build` adds the node and links them in order, moving a child that has a parent.
+/// For values, the method sets the field directly and returns `Self`.
+/// A type alias of a number isn't seen through, so a literal passed to its property needs a suffix
 /// (`8.0_f32`). Each property with its own key gets a constant for it, such as `Border::PADDING`;
 /// a shared key is named by its owner. A method and a constant have their field's visibility.
 ///

@@ -134,7 +134,7 @@ pub struct GroupField<'a> {
 pub enum Content<'a> {
     /// The property at this index in `Members::properties`.
     Property(usize),
-    /// A collection field, which holds the type's children.
+    /// A collection field, which holds child nodes or values.
     Collection {
         ident: &'a Ident,
         vis: &'a Visibility,
@@ -290,11 +290,8 @@ impl Members<'_> {
             .into_iter()
             .map(|item| (item.to_owned(), format!("`PropertyGroup::{item}`")))
             .collect();
-        if let Some(Content::Collection {
-            ident,
-            method: Some(_),
-            ..
-        }) = &self.content
+        if self.kind == Kind::Type
+            && let Some(Content::Collection { ident, .. }) = &self.content
         {
             take(
                 &mut taken,
@@ -662,6 +659,22 @@ mod tests {
             matches!(members.content, Some(Content::Collection { ident, method: None, .. }) if ident == "items")
         );
         assert_eq!(members.unmarked, ["layout"]);
+    }
+
+    // A node's value setter cannot take the name of the builder's finish.
+    #[test]
+    fn a_node_collection_cannot_use_the_build_method_name() {
+        let input: DeriveInput = parse_quote! {
+            struct Rack { #[ui(content)] build: Vec<Stop> }
+        };
+        let members = Members::analyze(&input, Kind::Type).expect("valid fields");
+
+        let error = members.check_names([]).expect_err("a reserved name");
+
+        assert_eq!(
+            error.to_string(),
+            "`build` would be both the builder's finish and the content method of `build`; rename one"
+        );
     }
 
     // `#[ui(flatten)]` makes a field a group, whatever its type looks like.
