@@ -1,0 +1,66 @@
+---
+source: crates/artic-xaml-lang/tests/snapshots.rs
+expression: rust
+input_file: crates/artic-xaml-lang/tests/fixtures/wrap_panel.xaml
+---
+// Generated from wrap_panel.xaml.
+
+use ::artic::core::tree::{Handle, UiTree};
+use ::artic::element::LayoutMethods as _;
+use ::artic::controls as _;
+use ::artic::core as _;
+use ::artic::element as _;
+use ::artic::layout as _;
+use ::artic::render as _;
+/// The type the view's code is, which takes the root's place, as the view names it.
+#[allow(dead_code, reason = "only a code type's macro reads it")]
+pub const CODE_TYPE: Option<&str> = None;
+/// The nodes of `wrap_panel.xaml`: its root and one handle per named element.
+#[derive(Clone, Copy, Debug)]
+pub struct View {
+    /// The view's root.
+    pub root: Handle<::artic::controls::WrapPanel>,
+}
+/// Builds `wrap_panel.xaml` in `tree` and returns its nodes.
+pub fn build(tree: &mut UiTree) -> View {
+    // wrap_panel.xaml:2:4
+    let __e0 = ::artic::controls::TextBlock::new()
+        .text(::std::string::String::from("First"))
+        .build(tree);
+    // wrap_panel.xaml:4:6
+    let __e1 = ::artic::controls::Border::new().width(40.0_f32).build(tree);
+    // wrap_panel.xaml:5:6
+    let __e2 = ::artic::controls::TextBlock::new()
+        .text(::std::string::String::from("Second"))
+        .build(tree);
+    // wrap_panel.xaml:3:4
+    let __e3 = ::artic::controls::WrapPanel::new()
+        .orientation(::artic::layout::Orientation::Vertical)
+        .item_height(20.0_f32)
+        .children([__e1.id(), __e2.id()])
+        .build(tree);
+    // wrap_panel.xaml:8:6
+    let __e4 = ::artic::controls::Border::new().build(tree);
+    // wrap_panel.xaml:7:4
+    let __e5 = ::artic::controls::WrapPanel::new()
+        .item_width(0.0_f32)
+        .item_height(-1.0_f32)
+        .children([__e4.id()])
+        .build(tree);
+    // wrap_panel.xaml:11:6
+    let __e6 = ::artic::controls::Border::new().build(tree);
+    // wrap_panel.xaml:10:4
+    let __e7 = ::artic::controls::WrapPanel::new()
+        .item_width(f32::NAN)
+        .item_height(f32::INFINITY)
+        .children([__e6.id()])
+        .build(tree);
+    // wrap_panel.xaml:1:2
+    let __e8 = ::artic::controls::WrapPanel::new()
+        .orientation(::artic::layout::Orientation::Horizontal)
+        .item_width(100.0_f32)
+        .item_height(60.0_f32)
+        .children([__e0.id(), __e3.id(), __e5.id(), __e7.id()])
+        .build(tree);
+    View { root: __e8 }
+}

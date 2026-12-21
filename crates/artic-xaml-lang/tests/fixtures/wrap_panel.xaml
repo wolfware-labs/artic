@@ -1,0 +1,13 @@
+<WrapPanel xmlns="https://artic.rs/ui" Orientation="Horizontal" ItemWidth="100" ItemHeight="60">
+  <TextBlock Text="First"/>
+  <WrapPanel Orientation="Vertical" ItemHeight="20">
+    <Border Width="40"/>
+    <TextBlock Text="Second"/>
+  </WrapPanel>
+  <WrapPanel ItemWidth="0" ItemHeight="-1">
+    <Border/>
+  </WrapPanel>
+  <WrapPanel ItemWidth="NaN" ItemHeight="Infinity">
+    <Border/>
+  </WrapPanel>
+</WrapPanel>

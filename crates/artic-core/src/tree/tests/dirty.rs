@@ -295,6 +295,26 @@ fn take_dirty_hands_over_parent_layout_once() {
     assert_eq!(tree.take_dirty(Affects::LAYOUT, TreeKind::Visual, id), [id]);
 }
 
+// Taking a parent arrange request leaves both layout queues intact.
+#[test]
+fn take_dirty_hands_over_parent_arrange_once() {
+    let mut tree = UiTree::new();
+    let (id, _, _) = clean_label(&mut tree);
+    let layout = Affects::LAYOUT | Affects::PARENT_LAYOUT;
+    tree.mark_dirty(id, layout | Affects::PARENT_ARRANGE);
+    tree.mark_dirty(id, Affects::PARENT_ARRANGE);
+    let mut take = |stage| tree.take_dirty(stage, TreeKind::Visual, id);
+
+    assert_eq!(take(Affects::PARENT_ARRANGE), [id]);
+    assert_eq!(take(Affects::PARENT_ARRANGE), []);
+    assert_eq!(tree.dirty(id), layout);
+    assert_eq!(
+        tree.take_dirty(Affects::PARENT_LAYOUT, TreeKind::Visual, id),
+        [id]
+    );
+    assert_eq!(tree.take_dirty(Affects::LAYOUT, TreeKind::Visual, id), [id]);
+}
+
 // A node whose layout flag was cleared since it was marked isn't handed over.
 #[test]
 fn take_dirty_skips_a_cleared_node() {

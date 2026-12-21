@@ -89,11 +89,14 @@ const RESOLVES: &[&str] = &[
     "artic-xaml/tests/fixtures/valid/whitespace/non_breaking_space.xaml",
     "artic-xaml/tests/fixtures/valid/whitespace/trim_and_collapse.xaml",
     "artic-xaml-lang/tests/fixtures/border.xaml",
+    "artic-xaml-lang/tests/fixtures/canvas.xaml",
     "artic-xaml-lang/tests/fixtures/dock_panel.xaml",
     "artic-xaml-lang/tests/fixtures/grid.xaml",
     "artic-xaml-lang/tests/fixtures/loader_values.xaml",
     "artic-xaml-lang/tests/fixtures/names.xaml",
     "artic-xaml-lang/tests/fixtures/stack_panel.xaml",
+    "artic-xaml-lang/tests/fixtures/uniform_grid.xaml",
+    "artic-xaml-lang/tests/fixtures/wrap_panel.xaml",
 ];
 
 /// The diagnostic for an untyped load of a view that declares a code type.

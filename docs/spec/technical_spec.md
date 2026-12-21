@@ -471,18 +471,29 @@ WPF two-pass measure/arrange with these rules:
 1. `measure(available)` returns the desired size, including `Margin`. The cache keeps the last
    result per node. Measure runs again when the available size changes or invalidation reaches
    the node. `LayoutManager::invalidate_measure`, an `Affects::LAYOUT` change or a visual child
-   list edit invalidates it. An `Affects::PARENT_LAYOUT` change invalidates its visual parent.
-2. `arrange(rect)` positions children; alignment and `Margin` are applied by `Layout` before the element's own `arrange_override`, so control authors only place children.
+   list edit invalidates it. An `Affects::PARENT_LAYOUT` change invalidates measure on the
+   current visual parent.
+2. `arrange(rect)` positions children. `Layout` applies alignment and `Margin` before the element's
+   `arrange_override`, so control authors only place children. `LayoutManager::invalidate_arrange`
+   schedules that node to arrange again. An `Affects::PARENT_ARRANGE` change on a child schedules
+   its current visual parent instead. Neither request requires a new measure.
 3. Infinite constraints are legal (`ScrollViewer`, `StackPanel` on its axis). An element that returns an infinite desired size is a bug and panics in debug.
 4. Layout runs top-down from the highest dirty node. During the upward pass a dirty leaf whose
-   desired size stays the same stops propagation. A child marked `Affects::PARENT_LAYOUT` already
-   requested layout of its current visual parent before that pass, independent of the child's size.
+   desired size stays the same stops propagation. The manager handles `Affects::PARENT_LAYOUT`
+   and `Affects::PARENT_ARRANGE` before that pass, so both requests reach the current visual
+   parent even when the child's size stays the same.
 5. Units are logical pixels (`f32`); the platform layer supplies the scale factor; rounding to device pixels happens in `arrange` (`PixelGrid::snap`), edge by edge so neighbors never leave a pixel's gap. Measure never sees the scale: `MeasureCx` has none, so a desired size can be known before a surface exists, and a scale change arranges again without measuring ([surface design](../design/surface.md)).
 6. Layout is synchronous and single-threaded; a `LayoutManager` runs it once per frame after effects.
 
-`measure` and `arrange` take `&self`: an element's inputs are its properties, and what layout works out (each node's last available size, desired size and rectangle) lives in the `LayoutManager`, so a parent measures its children through `MeasureCx` while the tree is only shared. `LayoutManager` finds a node's `Layoutable` through a `LayoutNodes` lookup the frame pipeline provides, so `artic-layout` never names `Element`. A node is laid out again when it's marked `Affects::LAYOUT` (a layout property changed, or its visual children did) or offered a different size.
+`measure` and `arrange` take `&self`: an element's inputs are its properties, and what layout works out (each node's last available size, desired size and rectangle) lives in the `LayoutManager`, so a parent measures its children through `MeasureCx` while the tree is only shared. `LayoutManager` finds a node's `Layoutable` through a `LayoutNodes` lookup the frame pipeline provides, so `artic-layout` never names `Element`. A node is measured again when it's marked `Affects::LAYOUT` (a layout property changed, or its visual children did) or offered a different size.
 
-Before collecting layout work, the manager drains `Affects::PARENT_LAYOUT` and marks each current visual parent `Affects::LAYOUT`. This lets a child move between cells without changing its own desired size. Rectangles are relative to the parent. In release builds, an invalid size or rectangle counts as zero instead of panicking.
+Before collecting nodes to measure, the manager drains `Affects::PARENT_LAYOUT` and marks each
+current visual parent `Affects::LAYOUT`. It then drains `Affects::PARENT_ARRANGE` and schedules
+each current visual parent with a layout record to arrange again. For example, a grid cell
+change can affect track sizes, while a canvas offset only moves the child.
+
+Rectangles are relative to the parent. In release builds, an invalid size or rectangle counts
+as zero instead of panicking.
 
 ### Panels (v1)
 
@@ -491,9 +502,9 @@ Before collecting layout work, the manager drains `Affects::PARENT_LAYOUT` and m
 | `StackPanel` | `Orientation`, `Spacing` |
 | [`DockPanel`](../design/panels.md#7-dockpanel) | Children dock in order to `Left` (default), `Top`, `Right` or `Bottom` through `DockPanel.Dock`. Each measures in the space left and takes a strip capped at that space. `LastChildFill` defaults to `true`, so the last child in layout fills the rest. With `false` it takes a strip too. |
 | [`Grid`](../design/panels.md#6-grid) | `RowDefinitions` and `ColumnDefinitions` accept fixed lengths, `Auto` and weighted stars, as in `ColumnDefinitions="Auto,*,2*"`. Text lists accept up to 1,024 tracks per axis. Stars measure as Auto at infinity. Spans grow only Auto tracks. `Grid.Row` and `Grid.Column` start at zero. `Grid.RowSpan` and `Grid.ColumnSpan` start at one. All clamp to the final track. |
-| `WrapPanel` | `Orientation`, `ItemWidth/ItemHeight` |
-| `Canvas` | `Canvas.Left/Top/Right/Bottom` |
-| `UniformGrid` | `Rows`, `Columns` |
+| [`WrapPanel`](../design/panels.md#9-wrappanel) | Children flow in rows by default or in columns with `Orientation="Vertical"`. `ItemWidth` and `ItemHeight` fix slot dimensions independently. An infinite extent along the flow keeps all children on one line. |
+| [`Canvas`](../design/panels.md#8-canvas) | Measures children without constraints and asks for zero space. Children keep their natural size and may extend past the edges. `Canvas.Left` wins over `Canvas.Right` and `Canvas.Top` over `Canvas.Bottom`. Non-finite offsets count as unset. With neither edge set on an axis, the child starts at zero. Offset changes only require the parent to arrange again. |
+| [`UniformGrid`](../design/panels.md#10-uniformgrid) | Equal cells fill by row. `Rows` and `Columns` must be positive when set. With both unset, round the square root of the child count up for the columns and use enough rows to fit. A child past the final cell gets no layout. |
 | `Panel` | a property group with `Background`; each panel declares its own `Children` |
 
 ### Control set (v1)

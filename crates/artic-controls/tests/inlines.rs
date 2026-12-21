@@ -1,10 +1,11 @@
 // A TextBlock's inlines: Run, Bold and Italic flatten into one styled text, inheriting their font
 // down the logical tree, and a change inside one reaches the block.
 
+mod common;
+
 use artic_controls::{Bold, Inlines, Italic, Run, StackPanel, TextBlock, TextFormatMethods};
 use artic_core::property::Affects;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
-use artic_element::{AccessCx, ElementTypes};
 use artic_layout::geometry::Size;
 use artic_layout::text::{FontStyle, FontWeight, StyledText};
 use artic_registry::{ContentInfo, UiType, ValueError, Whitespace};
@@ -208,12 +209,7 @@ fn textblock_inlines_accesskit_value() {
         .inlines([hello, bold.id()])
         .build(&mut tree)
         .id();
-    let types = ElementTypes::from_link_time();
-    let element = types
-        .element(tree.get(block).expect("a node"))
-        .expect("an element");
-
-    let node = element.accessibility(&AccessCx::new(&tree, block, Size::new(10.0, 10.0)));
+    let node = common::access_node(&tree, block);
 
     assert_eq!(node.value(), Some("Hello world"));
 }
@@ -269,18 +265,6 @@ fn a_stale_child_is_refused_by_the_link() {
     ));
 }
 
-/// The accessibility value of the block at `node`.
-fn value(tree: &UiTree, node: NodeId) -> Option<String> {
-    let types = ElementTypes::from_link_time();
-    let element = types
-        .element(tree.get(node).expect("a node"))
-        .expect("an element");
-    element
-        .accessibility(&AccessCx::new(tree, node, Size::new(10.0, 10.0)))
-        .value()
-        .map(str::to_owned)
-}
-
 // Once the last inline leaves, the block measures and reads `Text` again.
 #[test]
 fn text_shows_again_once_the_last_inline_leaves() {
@@ -299,7 +283,8 @@ fn text_shows_again_once_the_last_inline_leaves() {
 
     assert_eq!(stats.measured, 1);
     assert!(layout.manager().desired(block).expect("measured").width < with_inline.width);
-    assert_eq!(value(layout.tree(), block).as_deref(), Some("own"));
+    let node = common::access_node(layout.tree(), block);
+    assert_eq!(node.value(), Some("own"));
 }
 
 // Inlines with no run in them keep the block one line high, as empty text does.

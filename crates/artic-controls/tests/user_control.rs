@@ -1,9 +1,11 @@
 // UserControl: a view's root, which describes itself as a plain container and fills its content
 // into its box.
 
+mod common;
+
 use artic_controls::{Border, UserControl};
 use artic_core::tree::{TreeKind, UiTree};
-use artic_element::{AccessCx, ElementTypes};
+use artic_element::ElementTypes;
 use artic_layout::geometry::{Rect, Size};
 use artic_layout::{LayoutManager, PixelGrid};
 use artic_registry::UiType;
@@ -12,16 +14,7 @@ use pretty_assertions::assert_eq;
 // A UserControl is a plain container to accessibility.
 #[test]
 fn user_control_accesskit_node() {
-    let mut tree = UiTree::new();
-    let node = tree.alloc(Box::new(UserControl::default()));
-    let types = ElementTypes::from_link_time();
-
-    let element = types
-        .element(tree.get(node).expect("live"))
-        .expect("UserControl is an element");
-    let described = element.accessibility(&AccessCx::new(&tree, node, Size::new(10.0, 10.0)));
-
-    assert_eq!(described.role(), accesskit::Role::GenericContainer);
+    common::assert_container(UserControl::default());
 }
 
 // A UserControl wants its content's size and fills its content into its box.

@@ -1,0 +1,15 @@
+<UniformGrid xmlns="https://artic.rs/ui">
+  <UniformGrid Rows="1" Columns="2">
+    <Border/>
+    <TextBlock Text="Last cell"/>
+    <TextBlock Text="Past capacity"/>
+  </UniformGrid>
+  <UniformGrid Rows="2">
+    <TextBlock Text="Derived columns"/>
+  </UniformGrid>
+  <UniformGrid Columns="3">
+    <TextBlock Text="Derived rows"/>
+  </UniformGrid>
+  <Border/>
+  <Border/>
+</UniformGrid>

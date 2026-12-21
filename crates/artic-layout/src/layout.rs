@@ -67,6 +67,8 @@ struct Slot {
 /// layout property change or a visual child list edit marks the node [`Affects::LAYOUT`].
 /// Before the upward pass each [`Affects::PARENT_LAYOUT`] request marks the child's current
 /// visual parent for layout. An unchanged desired size stops propagation to clean ancestors.
+/// A [`Affects::PARENT_ARRANGE`] request instead schedules the current visual parent to arrange
+/// its children again without measuring them.
 ///
 /// A run visits the nodes marked since the last one, their ancestors, and what their measures and
 /// arranges reach; it walks the whole subtree only after a visual link under its root was made or
@@ -214,6 +216,14 @@ impl State {
     fn arrange_later(&mut self, node: NodeId) {
         let record = Self::record_in(&mut self.records, &mut self.changed, &mut self.moves, node);
         Self::wait(&mut self.waiting, node, record);
+    }
+
+    /// Marks `node` to be arranged again, even in the same rectangle, when layout has a record
+    /// of it. A node with none is arranged with its first layout anyway.
+    fn arrange_known_later(&mut self, node: NodeId) {
+        if let Some(record) = self.records.get_mut(node) {
+            Self::wait(&mut self.waiting, node, record);
+        }
     }
 
     /// Marks every node to be arranged again, even in the same rectangle.
@@ -406,9 +416,9 @@ impl LayoutManager {
         if self.swept.replace(root) != Some(root) || relinked {
             self.sweep(tree, root);
         }
-        mark_parents(tree, root);
-        let mut dirty = tree.take_dirty(Affects::LAYOUT, TreeKind::Visual, root);
         let state = &mut self.state;
+        mark_parents(tree, state, root);
+        let mut dirty = tree.take_dirty(Affects::LAYOUT, TreeKind::Visual, root);
         if collapsed(nodes, tree, root) {
             state.forget_all();
             dirty.clear();
@@ -507,9 +517,7 @@ impl LayoutManager {
     /// rectangle, for a change that moves its children without changing its size. A node not laid
     /// out yet is arranged with its first layout anyway.
     pub fn invalidate_arrange(&mut self, node: NodeId) {
-        if let Some(record) = self.state.records.get_mut(node) {
-            State::wait(&mut self.state.waiting, node, record);
-        }
+        self.state.arrange_known_later(node);
     }
 
     /// The size `node` last asked for, if it was measured.
@@ -1019,10 +1027,15 @@ impl std::fmt::Debug for ArrangeCx<'_> {
 }
 
 /// Transfers each child request to its current visual parent before collecting layout work.
-fn mark_parents(tree: &mut UiTree, root: NodeId) {
+fn mark_parents(tree: &mut UiTree, state: &mut State, root: NodeId) {
     for child in tree.take_dirty(Affects::PARENT_LAYOUT, TreeKind::Visual, root) {
         if let Some(parent) = tree.parent(TreeKind::Visual, child) {
             tree.mark_dirty(parent, Affects::LAYOUT);
+        }
+    }
+    for child in tree.take_dirty(Affects::PARENT_ARRANGE, TreeKind::Visual, root) {
+        if let Some(parent) = tree.parent(TreeKind::Visual, child) {
+            state.arrange_known_later(parent);
         }
     }
 }

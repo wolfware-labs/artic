@@ -1,0 +1,13 @@
+---
+source: crates/artic-xaml/tests/fixtures.rs
+expression: "print(sources.get(file), &document)"
+input_file: crates/artic-xaml/tests/fixtures/valid/attached/outside_canvas.xaml
+---
+Object StackPanel [https://artic.rs/ui] 1:2..1:12
+  xmlns "https://artic.rs/ui" 1:13..1:40
+  content 1:41..3:1
+    Value "" raw "\n  " 1:41..2:3
+    Object Border [https://artic.rs/ui] 2:4..2:10
+      attached Canvas.Left [https://artic.rs/ui] 2:11..2:22
+        Value "20" 2:24..2:26
+    Value "" raw "\n" 2:29..3:1

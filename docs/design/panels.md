@@ -376,11 +376,151 @@ panel. Children with unchanged constraints can reuse their measurements.
 - WPF gives a strip its requested thickness even when less room remains. Like
   [Avalonia](https://github.com/AvaloniaUI/Avalonia/blob/3c811ab374f668bdd9621caf5e938443c605ef88/src/Avalonia.Controls/DockPanel.cs#L215-L274), artic caps the strip at the width or height left.
 
-## 8. Accessibility
+## 8. Canvas
+
+`Canvas` places each child at its natural size. Only direct children of a canvas may set
+`Canvas.Left`, `Canvas.Top`, `Canvas.Right` or `Canvas.Bottom` in a view.
+
+```xml
+<Canvas xmlns="https://artic.rs/ui" Width="300" Height="200">
+  <TextBlock Canvas.Left="20" Canvas.Top="10" Text="Start" />
+  <Border Canvas.Right="12" Canvas.Bottom="8" Width="40" Height="20" />
+</Canvas>
+```
+
+The text starts at (20, 10). The border starts at (248, 172). To find its left edge,
+subtract the right offset and the border width from the canvas width (300 − 12 − 40).
+For its top edge, subtract the bottom offset and height from the canvas height (200 − 8 − 20).
+
+Measure offers each child infinite width and height. The canvas itself asks for zero
+space regardless of its children. In an `Auto` grid cell, set `Width` and `Height` on
+the canvas to reserve space, as in the example.
+
+All four offsets start unset. With neither edge set on an axis, the child starts at
+zero on that axis. A finite `Left` takes priority over `Right`, even when `Left` is zero.
+Likewise, `Top` takes priority over `Bottom`. Negative offsets are allowed. The canvas
+does not clip children that extend past its edges.
+
+A non-finite offset counts as unset. For example, with `Canvas.Left="NaN"` and
+`Canvas.Right="12"`, the child's right edge sits 12 pixels from the right of the canvas.
+Changing an offset queues `Affects::PARENT_ARRANGE` on the child. Its current visual
+parent arranges again without remeasuring the children.
+
+### Differences from WPF
+
+[WPF](https://source.dot.net/PresentationFramework/System/Windows/Controls/Canvas.cs.html)
+rejects infinite offsets. In artic, either infinity counts as unset, just like `NaN`.
+
+## 9. WrapPanel
+
+`WrapPanel` fills a row from left to right. When the next child would make a nonempty
+row too wide, that child starts a new row below it. An exact fit stays on the row.
+An oversized child gets its own row. With `Orientation="Vertical"`, children fill a
+column from top to bottom and the next column starts to its right.
+
+```xml
+<WrapPanel xmlns="https://artic.rs/ui">
+  <Border Width="100" Height="12"/>
+  <Border Width="80" Height="20"/>
+  <Border Width="90" Height="30"/>
+  <Border Width="60" Height="10"/>
+</WrapPanel>
+```
+
+Given 250 pixels of width, the first two borders fit in 180. The third would bring
+the total to 270, so the last two share a second row of width 150. The panel asks
+for 180 by 50, the widest row and the sum of the two row heights (20 and 30).
+
+By default each child measures in the available space and its desired size sets
+its slot. `ItemWidth` and `ItemHeight` each fix one dimension of both the offer
+and the slot. A zero width gives every slot zero width. A negative or nonfinite
+value leaves that dimension unset. Collapsed children take no slot.
+
+Measure breaks lines at the available extent. With infinite width, a horizontal
+panel has one row whose width is the sum of the slot widths. With infinite height,
+a vertical panel has one column. Sums of finite lengths saturate at `f32::MAX`.
+
+Arrange breaks the lines again at the final size. A stretched panel may now fit
+more children on a line. Each slot spans the full thickness of its line, so the
+first border above gets a slot 20 pixels high. A child's own size and alignment
+determine how much of the slot it uses.
+
+Snapping both edges can shorten a panel. For example, two children each 125.15
+pixels wide ask for 250.3 pixels together. At scale 1, a panel that fits them can
+round down to 250. Arrange allows up to one device pixel of overrun, including
+exactly one, so the last child stays on the line. The limit is `1 / scale` in
+logical pixels, even with snapping off. A nonpositive or nonfinite scale gives
+no extra room.
+
+### Differences from WPF
+
+- [WPF checks the item size when it is set](https://github.com/dotnet/wpf/blob/36778ab62f9092bb2233bcf6973509985a57aac8/src/Microsoft.DotNet.Wpf/src/PresentationFramework/System/Windows/Controls/WrapPanel.cs#L65-L69)
+  and rejects negative values and infinities. Here they count as unset during
+  layout. WPF and artic both accept zero.
+- [WPF compares the line length to the final extent with `DoubleUtil.GreaterThan`](https://github.com/dotnet/wpf/blob/36778ab62f9092bb2233bcf6973509985a57aac8/src/Microsoft.DotNet.Wpf/src/PresentationFramework/System/Windows/Controls/WrapPanel.cs#L291-L304).
+  The one-device-pixel allowance in artic depends on the display scale.
+
+## 10. UniformGrid
+
+`UniformGrid` gives every child an equal cell. It fills each row from left to
+right, then starts the next row at the left edge. Only children that take part
+in layout count, so a collapsed child leaves no hole.
+
+```xml
+<UniformGrid xmlns="https://artic.rs/ui">
+  <TextBlock Text="A"/>
+  <TextBlock Text="B"/>
+  <TextBlock Text="C"/>
+  <TextBlock Text="D"/>
+  <TextBlock Text="E"/>
+</UniformGrid>
+```
+
+With five children and both counts unset, the first row holds A, B and C.
+The next row holds D and E, leaving the last cell empty.
+
+| Counts set | Layout for `n` children |
+| --- | --- |
+| Neither | Round the square root of `n` up for the column count, then derive the rows. |
+| `Columns` | Divide `n` by the column count and round up for the rows. |
+| `Rows` | Divide `n` by the row count and round up for the columns. |
+| Both | Keep both counts, even if some cells are empty or some children have no cell. |
+
+A derived count is at least one. An explicit count must be positive. Each Rust
+property holds an `Option<NonZeroUsize>`. Use `None` to leave the count unset.
+
+Measure divides the available width by the column count and the height by the
+row count. Each child with a cell gets that offer. An infinite dimension stays
+infinite in the offer. For the desired size, multiply the widest child's width
+by the columns and the tallest child's height by the rows. Each product stops
+at `f32::MAX`. An empty grid asks for zero.
+
+Arrange divides the final size the same way. Each cell starts where the cell
+before it in the row ends, and each row where the row above ends, so neighboring
+cells keep a shared edge after snapping. In a grid 300 by 200 with three columns
+and two rows, every cell is 100 by 100.
+
+A child beyond the last cell stays in `Children`. The grid skips it in both
+passes. The layout manager walks its subtree to forget old results as described
+in [section 3](#3-collapsed-children). Without a rectangle it takes no part in
+drawing, hit testing or accessibility. Increasing the counts gives those children
+cells again.
+
+### Differences from WPF
+
+- [WPF derives a square when both counts are unset](https://github.com/dotnet/wpf/blob/36778ab62f9092bb2233bcf6973509985a57aac8/src/Microsoft.DotNet.Wpf/src/PresentationFramework/System/Windows/Controls/Primitives/UniformGrid.cs#L278-L299).
+  Five children get three columns and three rows there. Here they need only two rows.
+- [WPF advances to more rows below the grid](https://github.com/dotnet/wpf/blob/36778ab62f9092bb2233bcf6973509985a57aac8/src/Microsoft.DotNet.Wpf/src/PresentationFramework/System/Windows/Controls/Primitives/UniformGrid.cs#L199-L223)
+  when children outnumber the cells. Here the grid stops at its last cell.
+- [WPF uses zero to request a derived count and offers `FirstColumn`](https://github.com/dotnet/wpf/blob/36778ab62f9092bb2233bcf6973509985a57aac8/src/Microsoft.DotNet.Wpf/src/PresentationFramework/System/Windows/Controls/Primitives/UniformGrid.cs#L51-L137).
+  In artic, omit the count to derive it. `Rows="0"` and `Columns="0"` are errors,
+  and the first row always starts in the first column.
+
+## 11. Accessibility
 
 Elements return their own node; the tree of nodes is built by #54's walk, which takes children from the visual tree in order and skips nodes that layout didn't place. Child order is that walk's job for every element, so `StackPanel` only checks its role here, and #54's `stack_panel_children_in_visual_order` checks its children's order, with collapsed children left out.
 
-## 9. Documents that change
+## 12. Documents that change
 
 | Document | Change |
 | --- | --- |
@@ -393,16 +533,15 @@ Elements return their own node; the tree of nodes is built by #54's walk, which 
 | Spec §7 element composition | the group types are `Layout`, `Appearance`, `Interaction` and `Identity`; a control changes a group's default through `override_defaults`, not `ElementImpl::defaults`; `Collapsed` takes no part in layout and has no rectangle |
 | Spec §7 Panels | `Panel` is a property group with `Background`; each panel has its own `Children` |
 
-## 10. What waits
+## 13. What waits
 
 | Feature | How it fits | Tracked in |
 | --- | --- | --- |
-| `WrapPanel`, `UniformGrid`, `Canvas` | each flattens `Panel`, declares `Children` and writes measure and arrange | #69 to #70 |
-| Child order in the accesskit tree | the walk in section 8 | #54 |
+| Child order in the accesskit tree | the walk in section 11 | #54 |
 | Filling `Children` from a UI language | the loader calls `UiCollection::add_child` | the XAML runtime and compiler |
 | Virtualization | a different panel over the same `Children` | #131 |
 
-## 11. Testing
+## 14. Testing
 
 | Crate | Tests |
 | --- | --- |
@@ -414,22 +553,33 @@ Elements return their own node; the tree of nodes is built by #54's walk, which 
 | `artic-controls` | `tests/dock_panel.rs` covers the four edges, child order, fill, collapsed children, finite and infinite constraints, changes to either property, the background and the accesskit node. `dock_invariants_hold` checks containment over random strips and scales. |
 | `artic` | `dock_panel_children_in_visual_order` checks screen reader order when the first child docks below the second. |
 | `artic-xaml-conformance` | `dock_panel.xaml` builds the same tree from both forms of `DockPanel.Dock`. Both back ends reject `outside_dock_panel.xaml` at the same attribute. |
+| `artic-core` | `take_dirty_hands_over_parent_arrange_once` checks that the parent arrange queue leaves both layout queues intact. |
+| `artic-layout` | `parent_arrange_arranges_the_parent_without_measuring` and `parent_arrange_survives_a_measure_only_pass` check when the parent arranges. |
+| `artic-controls` | `tests/canvas.rs` covers edge offsets, priority, natural size, collapsed children, offset changes, the background and the accesskit node. `canvas_invariants_hold` compares cached and fresh layout across sizes, offsets and scales. |
+| `artic` | `canvas_children_in_children_order` checks reading order when the second child sits above and to the left of the first. |
+| `artic-xaml-conformance` | `canvas.xaml` checks both spellings of an offset, a nested canvas, and non-finite offsets. Both back ends reject `outside_canvas.xaml` at the same attribute. |
+| `artic-controls` | `tests/wrap_panel.rs` checks both orientations, item sizes, exact fits, stretching, infinite limits, snapping and a property changed after the first layout. `wrap_invariants_hold` checks that a fresh manager finds the same lines. |
+| `artic-controls` | `tests/uniform_grid.rs` checks explicit and derived counts, skipped cells, capacity changes, large counts, shared cell edges after snapping and a property changed after the first layout. `uniform_grid_invariants_hold` also checks containment. |
+| `artic` | `wrap_panel_children_in_children_order` and `uniform_grid_children_in_children_order` check reading order across a column or row break. |
+| `artic-xaml-conformance` | `wrap_panel.xaml` and `uniform_grid.xaml` compare the loaded and compiled trees. Both paths refuse `zero_columns.xaml` at the same value. |
 | `artic-vello` | `dock_panel_docks_four_borders` shows four edge strips, a fill child and the panel background. |
 | `artic-vello` | the golden `stack_panel_background`: a panel with a background and three fixed-size children |
 
 The `artic-controls` tests use `artic_test::layout::Headless` to lay out real panels with
-`Fixed` leaves. The dock panel tests also use a probe to record the size each child was
-offered. The goldens build their trees in `artic-vello/tests/goldens.rs`, following #38's
-rule that goldens belong to each renderer. For these tests, `artic-controls` depends on
-`artic-test` and `artic-vello` depends on `artic-controls` (section 9).
+`Fixed` leaves. The dock panel, canvas, wrap panel and uniform grid tests use
+`Fixed::offered` to check each child's last offer. The goldens build their trees in
+`artic-vello/tests/goldens.rs`, following #38's rule that goldens belong to each renderer.
+For these tests,
+`artic-controls` depends on `artic-test` and `artic-vello` depends on `artic-controls`
+(section 12).
 
-## 12. Pull requests
+## 15. Pull requests
 
 | PR | Contents | Done when |
 | --- | --- | --- |
 | A | this document | approved |
 | B | section 1: `#[element]` adding `derive(UiType)`, `override_defaults`, `#[ui(content)]` on fields, the group renames, with no change in behavior | the macro tests pass and every existing test passes after the renames |
 | C | sections 2 and 3: `UiEnum` from `artic-core`, `Orientation`, the derived alignment parsers, `collapsed()`, the manager's filter, composition and hit testing skipping nodes not laid out, the saturating geometry, and the `architecture.md` and `element.md` changes | the layout and render tests pass |
-| D | sections 4 and 5: `Children`, `UiCollection` on the tree, `Panel`, `StackPanel`, the controls tests and the golden; closes #44 | the tests in section 11 pass |
+| D | sections 4 and 5: `Children`, `UiCollection` on the tree, `Panel`, `StackPanel`, the controls tests and the golden; closes #44 | the tests in section 14 pass |
 
 B and C are independent; D needs both.

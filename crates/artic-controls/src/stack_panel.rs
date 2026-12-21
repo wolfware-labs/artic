@@ -1,9 +1,10 @@
 use crate::Panel;
+use crate::axis::Axis;
 use artic_core::property::Property;
 use artic_core::tree::NodeId;
 use artic_element::{Children, ElementImpl, RenderCx};
 use artic_layout::finite;
-use artic_layout::geometry::{Rect, Size};
+use artic_layout::geometry::Size;
 use artic_layout::{ArrangeCx, MeasureCx, Orientation};
 use artic_macros::element;
 use artic_render::SceneBuilder;
@@ -26,32 +27,6 @@ pub struct StackPanel {
     /// number of 0 or more counts as 0.
     #[ui(affects = layout)]
     pub spacing: Property<f32>,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct Axis(Orientation);
-
-impl Axis {
-    fn split(self, size: Size) -> (f32, f32) {
-        match self.0 {
-            Orientation::Vertical => (size.height, size.width),
-            Orientation::Horizontal => (size.width, size.height),
-        }
-    }
-
-    fn join(self, along: f32, across: f32) -> Size {
-        match self.0 {
-            Orientation::Vertical => Size::new(across, along),
-            Orientation::Horizontal => Size::new(along, across),
-        }
-    }
-
-    fn slot(self, start: f32, along: f32, across: f32) -> Rect {
-        match self.0 {
-            Orientation::Vertical => Rect::new(0.0, start, across, along),
-            Orientation::Horizontal => Rect::new(start, 0.0, along, across),
-        }
-    }
 }
 
 impl ElementImpl for StackPanel {
@@ -83,7 +58,7 @@ impl ElementImpl for StackPanel {
                 start = finite::add(start, finite::usable(self.spacing.get()));
             }
             let (along, _) = axis.split(cx.desired(child));
-            cx.arrange(child, axis.slot(start, along, across));
+            cx.arrange(child, axis.rect(start, 0.0, along, across));
             start = finite::add(start, along);
         }
     }

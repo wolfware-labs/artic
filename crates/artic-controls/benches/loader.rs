@@ -35,8 +35,8 @@
 // Each bench checks once, before it's timed, that both ways write the value they say they do.
 
 use artic_controls::{
-    Border, ColumnDefinitions, Dock, DockPanel, Grid, StackPanel, TextBlock, TextElement,
-    UserControl,
+    Border, Canvas, ColumnDefinitions, Dock, DockPanel, Grid, StackPanel, TextBlock, TextElement,
+    UniformGrid, UserControl, WrapPanel,
 };
 use artic_core::Written;
 use artic_core::property::{Precedence, Property};
@@ -59,6 +59,7 @@ use artic_view::testing::{
 use artic_view_loader::{Checked, check, load};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
+use std::num::NonZeroUsize;
 
 /// Two texts written in turn, so no write is skipped as setting the value already there.
 const PADDINGS: [&str; 2] = ["4,8", "8,4"];
@@ -150,6 +151,73 @@ fn attached_access(owner: &'static TypeInfo, name: &str) -> &'static PropertyAcc
         .attached_property(name)
         .expect("the attached property is registered");
     info.access.expect("the access feature is on")
+}
+
+/// Compares an optional panel dimension written through registry access and through its field.
+fn panel_property<P, T>(
+    c: &mut Criterion,
+    group: &str,
+    name: &str,
+    texts: [&str; 2],
+    expected: [T; 2],
+    field: impl Fn(&P) -> Property<Option<T>>,
+) where
+    P: artic_core::Object + artic_registry::UiType,
+    T: Copy + PartialEq + std::fmt::Debug + std::str::FromStr + 'static,
+    T::Err: std::fmt::Debug,
+{
+    let (mut tree, node) = one(P::TYPE_INFO);
+    let access = access(P::TYPE_INFO, name);
+    let dimension = |tree: &UiTree| field(tree.get_as::<P>(node).expect("a panel"));
+    let loaded = |tree: &mut UiTree, text: &str| {
+        (access.set_text)(tree, node, text, Precedence::Local).expect("a dimension");
+    };
+    let typed = |tree: &mut UiTree, text: &str| {
+        dimension(tree).set_at(Precedence::Local, Some(text.parse().expect("a dimension")));
+    };
+    loaded(&mut tree, texts[1]);
+    assert_eq!(dimension(&tree).get(), Some(expected[1]));
+    typed(&mut tree, texts[0]);
+    assert_eq!(dimension(&tree).get(), Some(expected[0]));
+    compare(c, group, &mut tree, texts, loaded, typed);
+}
+
+/// The item's width accepts zero. Column counts must be positive.
+fn panel_properties(c: &mut Criterion) {
+    panel_property(
+        c,
+        "loader/wrap_item_width",
+        "ItemWidth",
+        ["0", "20.5"],
+        [0.0, 20.5],
+        |panel: &WrapPanel| panel.item_width,
+    );
+    panel_property(
+        c,
+        "loader/uniform_grid_columns",
+        "Columns",
+        ["2", "3"],
+        [2, 3].map(|count| NonZeroUsize::new(count).expect("positive count")),
+        |panel: &UniformGrid| panel.columns,
+    );
+}
+
+/// A signed offset on a child, through the attached access and the owner's typed setter.
+fn canvas_attached(c: &mut Criterion) {
+    let texts = ["20", "-4.5"];
+    let (mut tree, node) = one(Border::TYPE_INFO);
+    let left = attached_access(Canvas::TYPE_INFO, "Left");
+    let loaded = |tree: &mut UiTree, text: &str| {
+        (left.set_text)(tree, node, text, Precedence::Local).expect("an offset");
+    };
+    let typed = |tree: &mut UiTree, text: &str| {
+        Canvas::set_left(tree, node, Some(text.parse().expect("an offset")));
+    };
+    loaded(&mut tree, texts[0]);
+    assert_eq!(Canvas::left(&tree, node), Some(20.0));
+    typed(&mut tree, texts[1]);
+    assert_eq!(Canvas::left(&tree, node), Some(-4.5));
+    compare(c, "loader/canvas_attached", &mut tree, texts, loaded, typed);
 }
 
 /// An edge on a child, through the attached access and the owner's typed setter.
@@ -942,6 +1010,8 @@ criterion_group!(
     value_field_clear,
     node_property,
     refused_object,
+    panel_properties,
+    canvas_attached,
     dock_attached,
     attached_property,
     attached_property_clear,

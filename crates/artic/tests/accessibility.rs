@@ -4,9 +4,13 @@
 
 use accesskit::{Node, Role, TreeUpdate};
 use accesskit_consumer::{NodeRef, TreeChangeHandler};
-use artic::controls::{Border, Dock, DockPanel, Grid, RowDefinitions, StackPanel, TextBlock};
+use artic::controls::{
+    Border, Canvas, Dock, DockPanel, Grid, RowDefinitions, StackPanel, TextBlock, UniformGrid,
+    WrapPanel,
+};
 use artic::core::testing::wake_turn;
 use artic::element::{Application, Surface, Visibility};
+use artic::layout::Orientation;
 use artic::prelude::*;
 use artic::render::{Color, PhysicalSize, PixelBuffer, PixelFormat, SurfaceId, Target};
 use artic::{NodeId, Property};
@@ -16,6 +20,7 @@ use artic_platform::{
 };
 use artic_test::doubles::Blank;
 use std::cell::{Cell, RefCell};
+use std::num::NonZeroUsize;
 use std::rc::Rc;
 use std::sync::MutexGuard;
 use std::time::Duration;
@@ -351,6 +356,95 @@ fn grid_children_in_visual_order() {
         (Role::GenericContainer, None)
     );
     assert_eq!(panel.children(), [id(first.id()), id(last.id())]);
+}
+
+// The second child sits above and to the left of the first but follows it in the reading order.
+#[test]
+fn canvas_children_in_children_order() {
+    let mut tree = UiTree::new();
+    let (first, _) = text_block(&mut tree, "first");
+    let (second, _) = text_block(&mut tree, "second");
+    let canvas = Canvas::new().children([first, second]).build(&mut tree);
+    Canvas::set_left(&mut tree, first, Some(80.0));
+    Canvas::set_top(&mut tree, first, Some(40.0));
+    let mut screen = Screen::new(tree, canvas);
+
+    let update = screen.frame().expect("the whole tree");
+
+    assert_eq!(
+        node(&update, first.id()).transform(),
+        Some(&accesskit::Affine::translate((80.0, 40.0)))
+    );
+    assert_eq!(node(&update, second.id()).transform(), None);
+    let panel = node(&update, canvas.id());
+    assert_eq!(
+        (panel.role(), panel.label()),
+        (Role::GenericContainer, None)
+    );
+    assert_eq!(panel.children(), [id(first.id()), id(second.id())]);
+}
+
+/// Three siblings in reading order.
+fn panel_children(tree: &mut UiTree) -> [Handle<TextBlock>; 3] {
+    ["first", "second", "third"].map(|label| text_block(tree, label).0)
+}
+
+/// A screen reader gets the panel's children in the order the app added them.
+#[track_caller]
+fn assert_panel_order(
+    update: &TreeUpdate,
+    panel: NodeId,
+    children: [Handle<TextBlock>; 3],
+    offsets: [(f64, f64); 2],
+) {
+    let panel = node(update, panel);
+    assert_eq!(
+        (panel.role(), panel.label()),
+        (Role::GenericContainer, None)
+    );
+    assert_eq!(panel.children(), children.map(|child| id(child.id())));
+    for (child, offset) in children[1..].iter().zip(offsets) {
+        assert_eq!(
+            node(update, child.id()).transform(),
+            Some(&accesskit::Affine::translate(offset))
+        );
+    }
+}
+
+// The third child starts a second column above the second child.
+#[test]
+fn wrap_panel_children_in_children_order() {
+    let mut tree = UiTree::new();
+    let children = panel_children(&mut tree);
+    let wrap = WrapPanel::new()
+        .orientation(Orientation::Vertical)
+        .item_height(100.0)
+        .item_width(80.0)
+        .children(children)
+        .build(&mut tree);
+    let mut screen = Screen::new(tree, wrap);
+
+    let update = screen.frame().expect("the whole tree");
+
+    assert_panel_order(&update, wrap.id(), children, [(0.0, 100.0), (80.0, 0.0)]);
+}
+
+// The third child returns to the left edge below the first row.
+#[test]
+fn uniform_grid_children_in_children_order() {
+    let mut tree = UiTree::new();
+    let children = panel_children(&mut tree);
+    let two = NonZeroUsize::new(2).expect("two cells");
+    let grid = UniformGrid::new()
+        .rows(two)
+        .columns(two)
+        .children(children)
+        .build(&mut tree);
+    let mut screen = Screen::new(tree, grid);
+
+    let update = screen.frame().expect("the whole tree");
+
+    assert_panel_order(&update, grid.id(), children, [(100.0, 0.0), (0.0, 100.0)]);
 }
 
 // A freed node leaves its parent's child list, which is how a screen reader learns it is gone.

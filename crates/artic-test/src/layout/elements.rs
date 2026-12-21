@@ -37,6 +37,7 @@ use std::cell::Cell;
 #[derive(Debug)]
 pub struct Fixed {
     size: Cell<Size>,
+    offered: Cell<Option<Size>>,
     measured: Cell<u32>,
     arranged: Cell<u32>,
 }
@@ -47,6 +48,7 @@ impl Fixed {
     pub fn new(width: f32, height: f32) -> Fixed {
         Fixed {
             size: Cell::new(Size::new(width, height)),
+            offered: Cell::new(None),
             measured: Cell::new(0),
             arranged: Cell::new(0),
         }
@@ -55,6 +57,12 @@ impl Fixed {
     /// Changes the size it asks for. Layout sees it once the node's measure is invalidated.
     pub fn set_size(&self, size: Size) {
         self.size.set(size);
+    }
+
+    /// The last size offered for measurement, or `None` before the first measure.
+    #[must_use]
+    pub fn offered(&self) -> Option<Size> {
+        self.offered.get()
     }
 
     /// How often it was measured.
@@ -77,7 +85,8 @@ impl Object for Fixed {
 crate::layout_element!(Fixed);
 
 impl Layoutable for Fixed {
-    fn measure(&self, _cx: &mut MeasureCx<'_>, _available: Size) -> Size {
+    fn measure(&self, _cx: &mut MeasureCx<'_>, available: Size) -> Size {
+        self.offered.set(Some(available));
         self.measured.set(self.measured.get() + 1);
         self.size.get()
     }
@@ -142,6 +151,26 @@ impl Layoutable for Stack {
             let height = cx.desired(child).height;
             cx.arrange(child, Rect::new(0.0, top, rect.width, height));
             top += height;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::Headless;
+
+    // A fixed leaf remembers only the last size it was offered for measurement.
+    #[test]
+    fn fixed_records_the_last_offer() {
+        let mut layout = Headless::new();
+        let leaf = layout.add("leaf", Fixed::new(10.0, 20.0));
+        let offer = |layout: &mut Headless| layout.tree().get_as::<Fixed>(leaf).unwrap().offered();
+
+        assert_eq!(offer(&mut layout), None);
+        for available in [Size::new(100.0, 50.0), Size::new(30.0, 40.0)] {
+            layout.run(leaf, available, 1.0);
+            assert_eq!(offer(&mut layout), Some(available));
         }
     }
 }

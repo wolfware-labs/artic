@@ -30,10 +30,13 @@ impl Headless {
     pub fn new() -> Headless;
     pub fn add(&mut self, label: &str, object: impl Object) -> NodeId;
     pub fn parent(&mut self, label: &str, object: impl Object, children: &[NodeId]) -> NodeId;
+    pub fn leaves(&mut self, sizes: &[(f32, f32)]) -> Vec<NodeId>;
     pub fn tree(&mut self) -> &mut UiTree;
     pub fn manager(&mut self) -> &mut LayoutManager;
     pub fn set_snap(&mut self, snap: bool);
     pub fn run(&mut self, root: NodeId, available: Size, scale: f32) -> LayoutStats;
+    pub fn run_fresh(&mut self, root: NodeId, available: Size, scale: f32) -> LayoutStats;
+    pub fn invalidate_measure(&mut self, nodes: impl IntoIterator<Item = NodeId>);
     pub fn label(&self, node: NodeId) -> String;
     pub fn record(&mut self, node: NodeId) -> Vec<Command>;
 }
@@ -41,7 +44,11 @@ impl Headless {
 
 `Headless` owns the test text engine (`artic_test::text::engine()`, from the [text design](text.md)) and passes it to `LayoutManager::run`, so `run` keeps its arguments and text measures the same on every machine.
 
-`parent` adds the node and links `children` as its visual children, in order. `run` calls `LayoutManager::run` with `ElementTypes`, so every registered element is laid out. `record` draws one node as the frame pipeline does, through `artic_element::ElementNodes`, without its children. Snapping is on, since a window always snaps, until `set_snap(false)`. A test that needs something else `Headless` doesn't wrap, such as invalidating a node, calls `tree()` and `manager()` directly.
+`parent` adds the node and links `children` as its visual children, in order. `leaves` adds one `Fixed` leaf without a parent for each size, in order, and labels it `child <index>` so a failed invariant identifies the leaf by its position.
+
+`run` calls `LayoutManager::run` with `ElementTypes`, so every registered element is laid out. `run_fresh` uses a new layout manager on the same tree so it cannot reuse cached layout results from an earlier run. `invalidate_measure` marks each supplied node for measurement on the next run. For anything else, a test can call `tree()` and `manager()` directly.
+
+`record` draws one node as the frame pipeline does, through `artic_element::ElementNodes`, without its children. Snapping is on, since a window always snaps, until `set_snap(false)`.
 
 `label` returns the label given to `add` or `parent`. A node allocated through `tree()` has none and shows as its `NodeId`.
 
@@ -115,17 +122,16 @@ Containment is opt-in because some layouts break it on purpose: a negative margi
 proptest! {
     #[test]
     fn layout_invariants_hold(
-        sizes in vec((0.0..500.0f32, 0.0..500.0f32), 0..6),
+        sizes in proptest::collection::vec((0.0..500.0f32, 0.0..500.0f32), 0..6),
+        before in strategy::available(),
         available in strategy::available(),
         scale in strategy::scale(),
     ) {
         let mut layout = Headless::new();
-        let children: Vec<_> = sizes
-            .iter()
-            .enumerate()
-            .map(|(index, (w, h))| layout.add(&format!("child {index}"), Fixed::new(*w, *h)))
-            .collect();
+        let children = layout.leaves(&sizes);
         let root = layout.parent("stack", Stack::new(), &children);
+        layout.run(root, before, scale);
+
         Invariants::default().assert(&mut layout, root, available, scale);
     }
 }

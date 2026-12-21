@@ -1,8 +1,9 @@
+mod common;
+
 use artic_controls::{ColumnDefinition, ColumnDefinitions, Grid, RowDefinition, RowDefinitions};
 use artic_core::property::{Precedence, PropertyVisitor};
 use artic_core::tree::UiTree;
 use artic_core::{Object, RustExpr, ToRust};
-use artic_element::{AccessCx, ElementTypes};
 use artic_layout::geometry::{Rect, Size};
 use artic_layout::{ArrangeCx, GridLength, LayoutManager, Layoutable, MeasureCx};
 use artic_registry::{ContentInfo, TypeKind, UiType, ValueError};
@@ -157,15 +158,7 @@ fn one_cell_by_default() {
 // Grid groups its children without imposing a data table role.
 #[test]
 fn grid_accesskit_node() {
-    let mut tree = UiTree::new();
-    let node = tree.alloc(Box::new(Grid::default()));
-    let types = ElementTypes::from_link_time();
-    let element = types
-        .element(tree.get(node).expect("a grid"))
-        .expect("an element");
-    let access = element.accessibility(&AccessCx::new(&tree, node, WINDOW));
-    assert_eq!(access.role(), accesskit::Role::GenericContainer);
-    assert_eq!(access.label(), None);
+    common::assert_container(Grid::default());
 }
 
 /// A grid with the given widths and heights, or the default track on an empty axis.

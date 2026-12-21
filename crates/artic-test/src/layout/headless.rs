@@ -1,5 +1,5 @@
-use super::TOLERANCE;
 use super::compare::{rects_match, sizes_match};
+use super::{Fixed, TOLERANCE};
 use artic_core::Object;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_element::{ElementNodes, ElementTypes, HitTarget};
@@ -81,6 +81,17 @@ impl Headless {
         node
     }
 
+    /// Adds a [`Fixed`] leaf with no parent for each of `sizes`, labeled `child <index>`, in order.
+    pub fn leaves(&mut self, sizes: &[(f32, f32)]) -> Vec<NodeId> {
+        sizes
+            .iter()
+            .enumerate()
+            .map(|(index, &(width, height))| {
+                self.add(&format!("child {index}"), Fixed::new(width, height))
+            })
+            .collect()
+    }
+
     /// The tree, for what `Headless` doesn't wrap.
     pub fn tree(&mut self) -> &mut UiTree {
         &mut self.tree
@@ -112,6 +123,21 @@ impl Headless {
             grid,
             &mut self.text,
         )
+    }
+
+    /// Lays out `root`'s subtree as [`run`](Headless::run) does, with a new layout manager, so
+    /// nothing comes from an earlier run.
+    pub fn run_fresh(&mut self, root: NodeId, available: Size, scale: f32) -> LayoutStats {
+        self.manager = LayoutManager::default();
+        self.run(root, available, scale)
+    }
+
+    /// Marks each of `nodes` to be measured again in the next run, as
+    /// [`LayoutManager::invalidate_measure`] does for one node.
+    pub fn invalidate_measure(&mut self, nodes: impl IntoIterator<Item = NodeId>) {
+        for node in nodes {
+            LayoutManager::invalidate_measure(&mut self.tree, node);
+        }
     }
 
     /// The label `node` was added with, or its id for a node made through [`tree`](Headless::tree).
