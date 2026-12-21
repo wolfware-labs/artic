@@ -29,5 +29,9 @@ syn = { workspace = true, features = ["extra-traits"] }
 name = "hit_test"
 harness = false
 
+[[bench]]
+name = "routed"
+harness = false
+
 [lints]
 workspace = true
