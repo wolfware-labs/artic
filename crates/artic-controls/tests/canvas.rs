@@ -4,7 +4,7 @@ use artic_element::{AccessCx, ElementTypes, Visibility};
 use artic_layout::geometry::{Rect, Size};
 use artic_registry::{AttachedTarget, UiType};
 use artic_render::{Color, Command};
-use artic_test::layout::{Fixed, Headless, Invariants, strategy};
+use artic_test::layout::{Fixed, Headless, Invariants, Stack, strategy};
 use pretty_assertions::assert_eq;
 use proptest::prelude::*;
 
@@ -273,6 +273,30 @@ fn changed_left_arranges_without_measuring() {
         let fixed = layout.tree().get_as::<Fixed>(child).expect("fixed child");
         assert_eq!(fixed.measured(), 1);
     }
+}
+
+// Moving a child arranges its canvas and leaves the stack above it alone.
+#[test]
+fn nested_canvas_arranges_without_its_parent() {
+    let mut layout = Headless::new();
+    let children = ["moved", "still"].map(|name| layout.add(name, Fixed::new(50.0, 30.0)));
+    let [moved, still] = children;
+    let canvas = layout.parent("canvas", Canvas::default(), &children);
+    let root = layout.parent("stack", Stack::new(), &[canvas]);
+    Canvas::set_left(layout.tree(), moved, Some(10.0));
+    layout.run(root, WINDOW, 1.0);
+    layout.assert_rect(moved, Rect::new(10.0, 0.0, 50.0, 30.0));
+    layout.assert_rect(still, Rect::new(0.0, 0.0, 50.0, 30.0));
+
+    Canvas::set_left(layout.tree(), moved, Some(50.0));
+    let stats = layout.run(root, WINDOW, 1.0);
+
+    layout.assert_rect(moved, Rect::new(50.0, 0.0, 50.0, 30.0));
+    layout.assert_rect(still, Rect::new(0.0, 0.0, 50.0, 30.0));
+    assert_eq!(stats.measured, 0);
+    assert_eq!(stats.arranged, 2);
+    let stack = layout.tree().get_as::<Stack>(root).expect("stack root");
+    assert_eq!(stack.arranged(), 1);
 }
 
 // Changing any one edge moves the child and arranges just the canvas and the child.
