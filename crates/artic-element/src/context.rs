@@ -9,7 +9,7 @@ use std::marker::PhantomData;
 /// Whether an element or a routed event handler handled the event.
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
 pub enum Handled {
-    /// The event goes on to the next element on its route.
+    /// Keeps the handled state unchanged for later handlers here and on the rest of the route.
     No,
     /// Stop delivery except to subscribers that also receive handled events.
     Yes,

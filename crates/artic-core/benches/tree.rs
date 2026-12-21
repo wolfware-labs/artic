@@ -16,6 +16,10 @@
 // each value untracked, and checks the count once before timing.
 // The attached benches create, write and read an attached value held by the node, inherited from
 // 1, 8 or 32 levels up, or supplied by default. Each checks what it reads or writes before timing.
+// Before timing, the handler benches check that tree/add_handler/{1,32,256} grows a live list
+// by one, tree/add_handler/pruning/{1,32,256} replaces disposed cells with one live handler,
+// tree/handlers/32 reads all 32 saved handlers, and tree/free_with_handlers/8 empties the tree
+// and invalidates all eight saved handlers.
 
 use artic_core::Object;
 use artic_core::event::EventKey;

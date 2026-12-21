@@ -29,6 +29,7 @@ fn chain(count: usize) -> (UiTree, Vec<NodeId>, NodeId) {
     (tree, nodes, source)
 }
 
+/// Adds a handler that counts each call and returns the given result.
 fn listen(tree: &mut UiTree, node: NodeId, event: &'static Event, result: Handled) {
     event.subscribe(tree, node, move |_, calls| {
         calls.set(calls.get() + 1);
@@ -36,6 +37,7 @@ fn listen(tree: &mut UiTree, node: NodeId, event: &'static Event, result: Handle
     });
 }
 
+/// Checks the result and call count, then times the raise.
 fn measure(
     c: &mut Criterion,
     name: &str,
@@ -47,6 +49,7 @@ fn measure(
     c.bench_function(name, |b| b.iter(|| raise(black_box(&calls))));
 }
 
+/// Checks that each strategy calls every handler once and leaves the event unhandled.
 fn raise(c: &mut Criterion) {
     for (name, event, count) in [
         ("bubble/1", &BUBBLE, 1),
@@ -68,6 +71,7 @@ fn raise(c: &mut Criterion) {
     }
 }
 
+/// Bubbles up 32 nodes and checks for zero calls and an unhandled event.
 fn no_handlers(c: &mut Criterion) {
     let (mut tree, _, source) = chain(32);
     measure(
@@ -78,6 +82,7 @@ fn no_handlers(c: &mut Criterion) {
     );
 }
 
+/// Checks that the root handles the tunnel event and no other handler runs.
 fn handled(c: &mut Criterion) {
     let (mut tree, nodes, source) = chain(32);
     listen(&mut tree, nodes[0], &TUNNEL, Handled::Yes);
@@ -89,6 +94,7 @@ fn handled(c: &mut Criterion) {
     });
 }
 
+/// Raises a preview and its pair and checks for 64 calls and an unhandled event.
 fn paired(c: &mut Criterion) {
     let (mut tree, nodes, source) = chain(32);
     for node in nodes {
@@ -103,6 +109,7 @@ fn paired(c: &mut Criterion) {
     );
 }
 
+/// Checks that a new handler runs once and leaves the event unhandled, then times subscribing.
 fn subscribe(c: &mut Criterion) {
     let setup = || {
         let (tree, _, node) = chain(1);
