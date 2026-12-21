@@ -544,8 +544,8 @@ fn reject_unmarked_member(field: &Field, kind: Kind) -> syn::Result<()> {
     Ok(())
 }
 
-/// A value has no builder. On a node, `Child` takes one child, `Vec` holds values and any
-/// other collection takes any number of children.
+/// A value has no builder. On a node, `Child` takes one child, `Vec<T>` and `Arc<[T]>` hold
+/// values and any other collection takes any number of children.
 fn collection_method(kind: Kind, ty: &Type) -> Option<ContentMethod> {
     if kind == Kind::Value {
         return None;
@@ -553,6 +553,7 @@ fn collection_method(kind: Kind, ty: &Type) -> Option<ContentMethod> {
     match named_collection(ty) {
         Some(method) => Some(method),
         None if generic_argument(ty, "Vec").is_some() => None,
+        None if matches!(generic_argument(ty, "Arc"), Some(Type::Slice(_))) => None,
         None => Some(ContentMethod::Children),
     }
 }
@@ -659,6 +660,39 @@ mod tests {
             matches!(members.content, Some(Content::Collection { ident, method: None, .. }) if ident == "items")
         );
         assert_eq!(members.unmarked, ["layout"]);
+    }
+
+    // A shared slice on a node takes values just as a vector does.
+    #[test]
+    fn a_node_arc_of_a_slice_holds_values() {
+        let input: DeriveInput = parse_quote! {
+            struct Rack { #[ui(content)] stops: Arc<[Stop]> }
+        };
+
+        let members = Members::analyze(&input, Kind::Type).expect("valid struct");
+
+        assert!(matches!(
+            members.content,
+            Some(Content::Collection { method: None, .. })
+        ));
+    }
+
+    // An Arc around any other type still takes children.
+    #[test]
+    fn a_node_arc_of_a_non_slice_keeps_its_children_method() {
+        let input: DeriveInput = parse_quote! {
+            struct Rack { #[ui(content)] items: Arc<Other> }
+        };
+
+        let members = Members::analyze(&input, Kind::Type).expect("valid struct");
+
+        assert!(matches!(
+            members.content,
+            Some(Content::Collection {
+                method: Some(ContentMethod::Children),
+                ..
+            })
+        ));
     }
 
     // A node's value setter cannot take the name of the builder's finish.

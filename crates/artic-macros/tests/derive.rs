@@ -1599,18 +1599,39 @@ struct Rack {
     stops: Vec<Stop>,
 }
 
+/// A node that shares its collection of stops.
+#[derive(Debug, UiType)]
+struct SharedRack {
+    #[ui(content)]
+    stops: std::sync::Arc<[Stop]>,
+}
+
+/// Two stops in descending order so sorting them would change the result.
+fn ordered_stops() -> [Stop; 2] {
+    [0.75, 0.25].map(|offset| Stop {
+        offset,
+        label: None,
+    })
+}
+
 // The builder stores the stops in the order it receives them.
 #[test]
 fn a_node_builder_keeps_its_values_in_order() {
     let mut tree = UiTree::new();
-    let stops = [0.75, 0.25].map(|offset| Stop {
-        offset,
-        label: None,
-    });
 
-    let rack = Rack::new().stops(stops.clone()).build(&mut tree);
+    let rack = Rack::new().stops(ordered_stops()).build(&mut tree);
 
-    assert_eq!(rack.get(&tree).stops, stops);
+    assert_eq!(rack.get(&tree).stops, ordered_stops());
+}
+
+// A shared slice accepts an array of stops and keeps their order.
+#[test]
+fn a_node_builder_keeps_shared_values_in_order() {
+    let mut tree = UiTree::new();
+
+    let rack = SharedRack::new().stops(ordered_stops()).build(&mut tree);
+
+    assert_eq!(&*rack.get(&tree).stops, &ordered_stops());
 }
 
 // A node's collection of values takes the staged child out on a wrong owner too.
