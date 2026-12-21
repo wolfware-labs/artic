@@ -66,6 +66,44 @@ fn capture(tree: &mut UiTree, node: NodeId, value: &Rc<()>) -> HandlerRef<Callba
     saved
 }
 
+// Both references read the same callback until its node is freed.
+#[test]
+#[expect(clippy::clone_on_copy, reason = "covers HandlerRef's Clone impl")]
+fn a_cloned_handler_ref_reads_the_same_handler() {
+    let mut tree = UiTree::new();
+    let [node] = nodes(&mut tree);
+    let value = Rc::new(());
+    let saved = capture(&mut tree, node, &value);
+    let cloned = saved.clone();
+
+    assert!(Rc::ptr_eq(
+        &saved.get().expect("the saved handler"),
+        &cloned.get().expect("the cloned reference's handler"),
+    ));
+    tree.free(node);
+    assert!(saved.get().is_none());
+    assert!(cloned.get().is_none());
+}
+
+// Debug identifies the cell even when two handlers hold the same value.
+#[test]
+fn a_handler_ref_formats_its_cell() {
+    let mut tree = UiTree::new();
+    let [node] = nodes(&mut tree);
+    let key = EventKey::of(&FIRST);
+    tree.add_handler(node, key, 1);
+    tree.add_handler(node, key, 1);
+    assert_eq!(values(&tree, node, key), [1, 1]);
+    let mut handlers = tree.handlers::<i32>(node, key);
+    let saved = handlers.next().expect("the first handler");
+    let other = handlers.next().expect("the second handler");
+
+    let text = format!("{saved:?}");
+    assert_ne!(text, format!("{other:?}"));
+    assert!(text.starts_with("HandlerRef("));
+    assert_eq!(text, format!("{:?}", saved.clone()));
+}
+
 // A saved reference stops working when the node goes away.
 #[test]
 fn freeing_a_node_drops_its_handlers() {

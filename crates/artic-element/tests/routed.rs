@@ -132,6 +132,36 @@ fn handlers_dropped_on_scope_dispose() {
 static TUNNEL: RoutedEvent<NodeId> = RoutedEvent::new("PreviewPing", RoutingStrategy::Tunnel);
 static BUBBLE: RoutedEvent<NodeId> = RoutedEvent::new("Ping", RoutingStrategy::Bubble);
 
+// Debug names both fields of the descriptor.
+#[test]
+fn a_descriptor_formats_its_name_and_strategy() {
+    assert_eq!(
+        format!("{TUNNEL:?}"),
+        format!(
+            "RoutedEvent {{ name: {:?}, strategy: {:?} }}",
+            TUNNEL.name(),
+            TUNNEL.strategy()
+        )
+    );
+}
+
+// A fresh descriptor follows the same route without sharing the static's subscriptions.
+#[test]
+fn a_descriptor_built_at_run_time_routes_like_its_static() {
+    let built: &'static RoutedEvent<NodeId> =
+        Box::leak(Box::new(RoutedEvent::new(TUNNEL.name(), TUNNEL.strategy())));
+    let (mut tree, nodes @ [root, panel, button]) = branch();
+    let visits = record(&mut tree, built, &nodes);
+    let original = record(&mut tree, &TUNNEL, &nodes);
+
+    assert!(!built.name().is_empty());
+    assert_eq!(built.name(), TUNNEL.name());
+    assert_eq!(built.strategy(), TUNNEL.strategy());
+    assert_eq!(built.raise(&mut tree, button, &button), Handled::No);
+    assert_eq!(*visits.borrow(), [root, panel, button]);
+    assert!(original.borrow().is_empty());
+}
+
 // A tunnel follows visual links from the root to the source.
 #[test]
 fn tunnel_order_root_to_target() {
