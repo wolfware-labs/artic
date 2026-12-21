@@ -152,7 +152,7 @@ fn attached_access(owner: &'static TypeInfo, name: &str) -> &'static PropertyAcc
     info.access.expect("the access feature is on")
 }
 
-/// A signed offset on a child, through the attached access and the typed key.
+/// A signed offset on a child, through the attached access and the owner's typed setter.
 fn canvas_attached(c: &mut Criterion) {
     let texts = ["20", "-4.5"];
     let (mut tree, node) = one(Border::TYPE_INFO);
@@ -161,8 +161,7 @@ fn canvas_attached(c: &mut Criterion) {
         (left.set_text)(tree, node, text, Precedence::Local).expect("an offset");
     };
     let typed = |tree: &mut UiTree, text: &str| {
-        tree.attached_property(node, Canvas::LEFT)
-            .set_at(Precedence::Local, Some(text.parse().expect("an offset")));
+        Canvas::set_left(tree, node, Some(text.parse().expect("an offset")));
     };
     loaded(&mut tree, texts[0]);
     assert_eq!(Canvas::left(&tree, node), Some(20.0));
