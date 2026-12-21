@@ -1,14 +1,23 @@
 #![allow(dead_code, reason = "each bench binary uses part of it")]
 
+use artic_controls::Panel;
 use artic_core::Object;
 use artic_core::tree::NodeId;
 use artic_layout::LayoutStats;
 use artic_layout::geometry::Size;
-use artic_render::Command;
+use artic_render::{Color, Command};
 use artic_test::layout::{Fixed, Headless};
 use criterion::{BenchmarkId, Criterion};
 
 pub(super) const WINDOW: Size = Size::new(800.0, 600.0);
+
+/// The fill color for the panel recording benchmarks.
+const BACKGROUND: Color = Color::rgb(32, 56, 84);
+
+/// Gives a panel the background `Case::bench_record` draws.
+pub(super) fn paint(panel: &Panel) {
+    panel.background.set(Some(BACKGROUND.into()));
+}
 
 /// A panel and its fixed leaves, ready to lay out repeatedly.
 pub(super) struct Case {
@@ -71,6 +80,7 @@ impl Case {
     }
 
     /// Records one background fill at the panel's arranged size.
+    /// The builder paints the panel with [`paint`] first.
     pub(super) fn bench_record(&mut self, c: &mut Criterion, name: &str) {
         self.cold(WINDOW);
         assert!(matches!(

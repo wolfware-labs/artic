@@ -4,7 +4,6 @@ mod common;
 
 use artic_controls::{Dock, DockPanel};
 use artic_layout::geometry::{Rect, Size};
-use artic_render::Color;
 use artic_test::layout::{Fixed, Headless};
 use common::{Case, WINDOW};
 use criterion::{Criterion, criterion_group, criterion_main};
@@ -27,10 +26,7 @@ fn docked(count: usize, edges: &[Dock]) -> Case {
         })
         .collect();
     let panel = DockPanel::default();
-    panel
-        .panel
-        .background
-        .set(Some(Color::rgb(32, 56, 84).into()));
+    common::paint(&panel.panel);
     let root = layout.parent("panel", panel, &children);
     Case {
         layout,

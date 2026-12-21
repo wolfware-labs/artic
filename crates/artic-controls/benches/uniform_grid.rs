@@ -4,7 +4,6 @@ mod common;
 
 use artic_controls::UniformGrid;
 use artic_layout::geometry::Rect;
-use artic_render::Color;
 use artic_test::layout::{Fixed, Headless, Stack};
 use common::{Case, WINDOW};
 use criterion::{Criterion, criterion_group, criterion_main};
@@ -75,10 +74,7 @@ fn overflow(c: &mut Criterion) {
 /// Draws the panel behind the cells.
 fn record(c: &mut Criterion) {
     let panel = UniformGrid::default();
-    panel
-        .panel
-        .background
-        .set(Some(Color::rgb(32, 56, 84).into()));
+    common::paint(&panel.panel);
     Case::new(panel, 100).bench_record(c, "uniform_grid/record");
 }
 

@@ -5,7 +5,6 @@ mod common;
 use artic_controls::WrapPanel;
 use artic_layout::Orientation;
 use artic_layout::geometry::{Rect, Size};
-use artic_render::Color;
 use common::{Case, WINDOW};
 use criterion::{Criterion, criterion_group, criterion_main};
 
@@ -66,10 +65,7 @@ fn resize(c: &mut Criterion) {
 /// Draws the panel behind the rows.
 fn record(c: &mut Criterion) {
     let panel = WrapPanel::default();
-    panel
-        .panel
-        .background
-        .set(Some(Color::rgb(32, 56, 84).into()));
+    common::paint(&panel.panel);
     Case::new(panel, 100).bench_record(c, "wrap_panel/record");
 }
 

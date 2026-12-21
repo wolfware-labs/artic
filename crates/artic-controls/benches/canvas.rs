@@ -3,7 +3,6 @@
 mod common;
 
 use artic_controls::Canvas;
-use artic_render::Color;
 use artic_test::layout::{Fixed, Headless};
 use common::{Case, WINDOW};
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
@@ -28,10 +27,7 @@ fn canvas(count: usize) -> Case {
         children.push(child);
     }
     let canvas = Canvas::default();
-    canvas
-        .panel
-        .background
-        .set(Some(Color::rgb(32, 56, 84).into()));
+    common::paint(&canvas.panel);
     let root = layout.parent("canvas", canvas, &children);
     Case {
         layout,
