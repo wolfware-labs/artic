@@ -23,6 +23,11 @@ pub mod views {
     pub mod login;
     pub mod null_root;
 
+    /// `src/views/presets.xaml`.
+    pub mod presets {
+        include!(concat!(env!("OUT_DIR"), "/views/src/views/presets.rs"));
+    }
+
     /// `src/views/swatches.xaml`.
     pub mod swatches {
         include!(concat!(env!("OUT_DIR"), "/views/src/views/swatches.rs"));

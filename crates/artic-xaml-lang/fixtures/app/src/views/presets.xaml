@@ -1,0 +1,9 @@
+<!-- The two brushes replace the preset's default brush. -->
+<Swatches xmlns="https://fixture.example/docking" xmlns:ui="https://artic.rs/ui">
+  <Swatches.Preset>
+    <Shades>
+      <ui:SolidColorBrush Color="#FF0000"/>
+      <ui:SolidColorBrush Color="#0000FF"/>
+    </Shades>
+  </Swatches.Preset>
+</Swatches>

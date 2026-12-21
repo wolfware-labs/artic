@@ -199,11 +199,11 @@ fn descriptors(ident: &Ident, members: &Members, attached: &[Attached]) -> Token
     }
 }
 
-/// Checks a capped field before the collection takes any of the staged values.
-fn capacity_check(adding: TokenStream) -> TokenStream {
+/// Prepares a value collection, leaving a wrong owner for the collection to report.
+fn with_content_field(body: TokenStream) -> TokenStream {
     quote! {
         if let ::core::option::Option::Some(items) = __content_field(tree, owner) {
-            __artic::check_capacity(__MAX_ITEMS, items.len(), #adding)?;
+            #body
         }
     }
 }
@@ -223,7 +223,11 @@ fn content_functions(ident: &Ident, members: &Members, is_value: bool) -> Option
     let limit = max
         .as_ref()
         .map(|max| quote!(const __MAX_ITEMS: usize = #max;));
-    let check = max.as_ref().map(|_| capacity_check(quote!(1)));
+    let check = max.as_ref().map(|_| {
+        with_content_field(quote! {
+            __artic::check_capacity(__MAX_ITEMS, items.len(), 1)?;
+        })
+    });
     let value_check = is_value.then(|| quote!(const _: () = __artic::value_collection::<#ty>();));
     Some(quote! {
         #limit
@@ -265,7 +269,17 @@ fn content_info(members: &Members) -> TokenStream {
             ..
         }) => {
             let name = ident.to_string();
-            let check = max.as_ref().map(|_| capacity_check(quote!(children.len())));
+            let prepare = method.is_none().then(|| {
+                let check = max.as_ref().map(|_| {
+                    quote! {
+                        __artic::check_capacity(__MAX_ITEMS, 0, children.len())?;
+                    }
+                });
+                with_content_field(quote! {
+                    #check
+                    *items = ::core::default::Default::default();
+                })
+            });
             let max = match max {
                 Some(_) => quote!(::core::option::Option::Some(__MAX_ITEMS)),
                 None => quote!(::core::option::Option::None),
@@ -286,7 +300,7 @@ fn content_info(members: &Members) -> TokenStream {
                 text_wrapper: <#ty as __artic::UiCollection>::text_wrapper,
                 add_child: __add_child,
                 add_children: |tree, owner, children| {
-                    #check
+                    #prepare
                     <#ty as __artic::UiCollection>::add_children(
                         tree, owner, children, __content_field,
                     )

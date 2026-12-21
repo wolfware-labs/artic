@@ -438,8 +438,8 @@ pub enum ContentInfo {
         /// How the builder links children, or `None` for a collection of values.
         /// A node takes its values through a setter named after the field.
         method: Option<ContentMethod>,
-        /// The item limit, read only when `method` is `None`. A fill past the limit leaves the
-        /// tree untouched and returns [`ValueError::TooManyItems`].
+        /// The limit on items in one markup batch, read only when `method` is `None`. Exceeding
+        /// the limit leaves the tree untouched and returns [`ValueError::TooManyItems`].
         max: Option<usize>,
         /// The types of child the collection takes, or `None` for any: `UiCollection::takes`.
         takes: fn() -> Option<&'static [&'static TypeInfo]>,
@@ -448,12 +448,13 @@ pub enum ContentInfo {
         /// The type text written inside the collection becomes, or `None` when it takes no text:
         /// `UiCollection::text_wrapper`.
         text_wrapper: fn() -> Option<&'static TypeInfo>,
-        /// Checks the item limit when `max` is set, then calls the field's
-        /// `UiCollection::add_child` with an accessor to the field. See
+        /// Appends one item through `UiCollection::add_child`, counting the existing items
+        /// toward `max` when set. See
         /// [`UiCollection`](crate::UiCollection) for what the callback may read and change.
         add_child: fn(&mut UiTree, NodeId, NodeId) -> Result<(), ValueError>,
-        /// Checks the whole batch against `max` when set, then calls the field's
-        /// `UiCollection::add_children`.
+        /// For a collection of values, checks the batch alone against `max` when set, then
+        /// replaces the field's items with the batch. A collection of child nodes receives
+        /// the batch through `UiCollection::add_children` without a reset.
         add_children: fn(&mut UiTree, NodeId, &[NodeId]) -> Result<(), ValueError>,
     },
 }

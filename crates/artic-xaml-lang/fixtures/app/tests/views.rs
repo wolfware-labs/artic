@@ -15,7 +15,7 @@ use artic_core::tree::{NodeId, TreeKind};
 use artic_registry::{Registry, ViewError};
 use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
 use artic_xaml_compiler_fixture_app::views::login::{LoginView, login_view};
-use artic_xaml_compiler_fixture_app::views::{card, docking, swatches};
+use artic_xaml_compiler_fixture_app::views::{card, docking, presets, swatches};
 use artic_xaml_compiler_fixture_app::{email, namespaces};
 use artic_xaml_compiler_fixture_docking::{Dock, Swatches};
 use std::cell::Cell;
@@ -495,6 +495,47 @@ fn loaded_node_values_match_the_compiled_ones() {
 
     let node = tree.get_as::<Swatches>(loaded.root).expect("swatches");
     assert_eq!(node.brushes, compiled.root.get(&tree).brushes);
+}
+
+// Both back ends replace the default brush, and only the checker reports a third brush.
+#[test]
+fn markup_replaces_the_default_brush() {
+    use artic::render::{Brush, Color};
+
+    let loader = Loader::new(namespaces()).expect("no duplicate types");
+    let source = include_str!("../src/views/presets.xaml");
+    let mut sources = SourceMap::new();
+    let file = sources.add("presets.xaml", source);
+    let mut tree = UiTree::new();
+    let compiled = presets::build(&mut tree);
+    let expected = compiled.root.get(&tree).preset.get().brushes;
+    assert_eq!(
+        expected,
+        [
+            Brush::from(Color::rgb(255, 0, 0)),
+            Brush::from(Color::rgb(0, 0, 255))
+        ]
+    );
+
+    let loaded = loader
+        .load(&mut tree, &sources, file)
+        .unwrap_or_else(|errors| panic!("presets.xaml loads:\n{}", errors.render(&sources)));
+    let node = tree.get_as::<Swatches>(loaded.root).expect("swatches");
+    assert_eq!(node.preset.get().brushes, expected);
+
+    let extra = source.replace(
+        "</Shades>",
+        r##"<ui:SolidColorBrush Color="#FFFFFF"/></Shades>"##,
+    );
+    let file = sources.add("extra.xaml", extra);
+    let errors = loader
+        .load(&mut tree, &sources, file)
+        .expect_err("one brush too many");
+    assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors.iter().next().unwrap().message,
+        "`Shades` holds more than 2 items"
+    );
 }
 
 // The compiler writes optional fields and converts each brush to the collection's item type.

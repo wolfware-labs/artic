@@ -1514,6 +1514,112 @@ fn capped_collection_keeps_the_wrong_owner_error() {
     assert!(!tree.contains(item));
 }
 
+/// A capped collection that starts with one stop.
+#[derive(Debug, Clone, UiType)]
+#[ui(value)]
+struct PresetPair {
+    #[ui(content(max = 2))]
+    stops: Vec<Stop>,
+}
+
+impl Default for PresetPair {
+    fn default() -> Self {
+        Self {
+            stops: vec![Stop::default()],
+        }
+    }
+}
+
+/// An uncapped shared collection that starts with one stop.
+#[derive(Debug, Clone, UiType)]
+#[ui(value)]
+struct PresetGradient {
+    #[ui(content)]
+    stops: std::sync::Arc<[Stop]>,
+}
+
+impl Default for PresetGradient {
+    fn default() -> Self {
+        Self {
+            stops: [Stop::default()].into(),
+        }
+    }
+}
+
+/// Fills the staged default with the two ordered stops in one batch.
+fn fill_preset(info: &'static TypeInfo) -> (UiTree, NodeId) {
+    let mut tree = UiTree::new();
+    let owner = stage(&mut tree, info);
+    let items = ordered_stops().map(|stop| tree.alloc(Box::new(stop)));
+    let Some(ContentInfo::Collection { add_children, .. }) = info.content else {
+        panic!("a collection");
+    };
+
+    add_children(&mut tree, owner, &items).expect("both stops fit");
+
+    assert!(items.iter().all(|&item| !tree.contains(item)));
+    (tree, owner)
+}
+
+// A batch at the cap replaces the default stop without counting it.
+#[test]
+fn a_capped_batch_replaces_the_default_stop() {
+    let (tree, owner) = fill_preset(PresetPair::TYPE_INFO);
+    let pair = tree.get_as::<PresetPair>(owner).unwrap();
+    assert_eq!(pair.stops, ordered_stops());
+}
+
+// An uncapped batch replaces the shared slice in the order written.
+#[test]
+fn an_uncapped_batch_replaces_the_default_stop() {
+    let (tree, owner) = fill_preset(PresetGradient::TYPE_INFO);
+    let gradient = tree.get_as::<PresetGradient>(owner).unwrap();
+    assert_eq!(&*gradient.stops, &ordered_stops());
+}
+
+// A refusal preserves both the default stop and every staged item.
+#[test]
+fn a_refused_batch_keeps_the_default_stop() {
+    let mut tree = UiTree::new();
+    let owner = stage(&mut tree, PresetPair::TYPE_INFO);
+    let items = [(); 3].map(|()| stage(&mut tree, Stop::TYPE_INFO));
+    let Some(ContentInfo::Collection { add_children, .. }) = PresetPair::TYPE_INFO.content else {
+        panic!("a collection");
+    };
+
+    let result = add_children(&mut tree, owner, &items);
+
+    assert_eq!(result, Err(ValueError::TooManyItems { max: 2 }));
+    assert!(items.iter().all(|&item| tree.contains(item)));
+    assert_eq!(
+        tree.get_as::<PresetPair>(owner).unwrap().stops,
+        [Stop::default()]
+    );
+}
+
+// Adding one stop leaves the default stop in front of it.
+#[test]
+fn a_single_item_appends_after_the_default_stop() {
+    let mut tree = UiTree::new();
+    let owner = stage(&mut tree, PresetPair::TYPE_INFO);
+    let [first, second] = ordered_stops();
+    let item = tree.alloc(Box::new(first.clone()));
+    let add = add_child_of(PresetPair::TYPE_INFO);
+
+    add(&mut tree, owner, item).expect("one more stop fits");
+
+    let extra = tree.alloc(Box::new(second));
+    assert_eq!(
+        add(&mut tree, owner, extra),
+        Err(ValueError::TooManyItems { max: 2 })
+    );
+    assert!(tree.contains(extra));
+    assert_eq!(
+        tree.get_as::<PresetPair>(owner).unwrap().stops,
+        [Stop::default(), first]
+    );
+}
+
 // A staged value moves into a property that holds its type, and leaves the tree.
 #[test]
 fn set_object_moves_a_staged_value_into_the_property() {

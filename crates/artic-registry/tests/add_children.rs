@@ -57,6 +57,32 @@ fn fill<T: UiType>(
     add_children(tree, owner, children)
 }
 
+/// The field accessor for calls to the shared slice's collection implementation.
+fn shared_items(tree: &mut UiTree, owner: NodeId) -> Option<&mut Arc<[Item]>> {
+    tree.get_as_mut::<Shared>(owner)
+        .map(|value| &mut value.items)
+}
+
+// The registered operation replaces every existing item, even for an explicit empty batch.
+#[test]
+fn a_registered_batch_replaces_the_shared_slice() {
+    for count in [0, 2] {
+        let mut tree = UiTree::new();
+        let owner = tree.alloc(Box::new(Shared {
+            items: [Item { number: 0 }].into(),
+        }));
+        let children = stage(&mut tree, 1..=count);
+        CLONES.set(0);
+
+        fill::<Shared>(&mut tree, owner, &children).unwrap();
+
+        assert_eq!(CLONES.get(), 0);
+        assert_eq!(tree.len(), 1);
+        let items = &tree.get_as::<Shared>(owner).unwrap().items;
+        assert!(items.iter().map(|item| item.number).eq(1..=count));
+    }
+}
+
 // Each existing value is copied once. No staged item needs a clone.
 #[test]
 fn shared_slice_appends_a_thousand_staged_items_in_order() {
@@ -67,7 +93,7 @@ fn shared_slice_appends_a_thousand_staged_items_in_order() {
     let children = stage(&mut tree, 2..1002);
     CLONES.set(0);
 
-    fill::<Shared>(&mut tree, owner, &children).unwrap();
+    Arc::<[Item]>::add_children(&mut tree, owner, &children, shared_items).unwrap();
 
     assert_eq!(CLONES.get(), 2);
     assert_eq!(tree.len(), 1);
@@ -161,7 +187,7 @@ fn empty_batch_keeps_the_existing_slice() {
         items: Arc::clone(&items),
     }));
 
-    fill::<Shared>(&mut tree, owner, &[]).unwrap();
+    Arc::<[Item]>::add_children(&mut tree, owner, &[], shared_items).unwrap();
 
     assert!(Arc::ptr_eq(
         &items,
