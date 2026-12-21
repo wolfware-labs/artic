@@ -81,7 +81,7 @@ The workspace is layered. A crate depends only on crates in lower layers, so the
 | 3 | `artic-view-compiler` | Build-time compiler from any UI language to Rust |
 | 3 | `artic-view-loader` | Runtime loader that builds the view of any UI language into a tree |
 | 3 | `artic-xaml-lang` | XAML as a UI language, read into the view the compiler takes |
-| 4 | `artic-element` | The `Element` trait and its contexts, the property groups every control has (`layout`, `appearance`, `interaction`, `identity`), and the table that finds a node's element |
+| 4 | `artic-element` | The `Element` trait and its contexts, routed events, the property groups every control has (`layout`, `appearance`, `interaction`, `identity`), and the table that finds a node's element |
 | 4 | `artic-lsp` | Language server for `.xaml` files |
 | 4 | `artic-vello` | Default renderer adapter: `vello` on `wgpu` |
 | 5 | `artic-controls` | Templated controls such as `Button`, `TextBox` and `ListBox` |

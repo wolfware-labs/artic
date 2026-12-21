@@ -159,7 +159,7 @@ A child the tree can't link is `ValueError::InvalidChild`, a second child where 
 
 ## 7. Events
 
-**Lookup is built. Subscribing comes with event routing, and binding a handler name to code with `#[ui_class]` (#52).**
+**Lookup and subscription are built. Use `RoutedEvent::subscribe` to register a handler. Binding a handler name to code comes with `#[ui_class]` (#52).**
 
 `TypeInfo::events` lists each event's name and the Rust path of its arguments (`EventInfo`). A language binds a handler name to a method of the view's code type and checks the method against the arguments type. [Spec §9](technical_spec.md#9-events-routing-commands-code-behind) describes how XAML does it.
 
