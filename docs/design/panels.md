@@ -188,7 +188,23 @@ pub trait UiCollection: Sized {
 //     |tree, owner| tree.get_as_mut::<StackPanel>(owner).map(|panel| &mut panel.children))
 ```
 
-Every implementation of a collection of elements calls `field` first, and refuses with `ValueError::WrongNode` an owner it doesn't reach, a node of another type, before changing anything. `Children` then links `child` into both trees, returning `ValueError::InvalidChild` (new), with the `LinkError`, when a check fails. `Child` does the same, and also refuses a child when the owner has one already, since a UI language gives a single-child element one child. A value collection such as `Rack`'s `Vec<Stop>` ([value objects](value-objects.md)) is served by one implementation in `artic-registry`, `impl<T: FromUiObject> UiCollection for Vec<T>` (#57), and `Arc<[T]>` by another: each refuses with `ValueError::NotStaged`, the tree untouched, a child that isn't a staged value (a stale id, the owner itself, or a node linked in either tree), then takes the staged value out of the tree with `T::from_object`, and only then calls `field` to push it, so a wrong owner is refused with `WrongNode` after the value is taken out and no staged value is left behind; no crate that defines a value type needs its own. A derived `ContentInfo` calls `UiCollection::add_child`, which checks the owner, then the child's type against `takes`, before `push_child`; the two value collections override it to call `push_child` at once, so a node type holding values, as a grid holds its row definitions, takes the staged value out on a wrong owner too. The `Vec<NodeId>` implementation is removed; nothing calls `push_child` yet. Its remaining uses move with it, in the same pull request: the collection check in `artic-registry`'s `__private`, the `children: Vec<NodeId>` fields in `artic-macros/tests/derive.rs`, and the expected output of the `ui_on_plain_field` trybuild case become `Children`.
+A derived `ContentInfo` checks the collection's item limit, if it has one, before calling
+`UiCollection::add_child`. If the item would exceed the limit, the call returns
+`ValueError::TooManyItems` and leaves the tree untouched.
+
+By default, `UiCollection::add_child` checks the owner, then the child's type against `takes`,
+before calling `push_child`. A collection of elements returns `ValueError::WrongNode` without
+changing the tree if `field` cannot reach the owner. `Children` links the child into both trees
+and returns `ValueError::InvalidChild` with the `LinkError` if a check fails. `Child` also refuses
+a second child. Both use the tree to store the links.
+
+For [value objects](value-objects.md), `artic-registry` implements `UiCollection` for `Vec<T>`
+and `Arc<[T]>` where `T` implements `FromUiObject` (#57). The shared slice also requires `T: Clone`.
+Both implementations of `add_child` call `push_child` directly.
+A stale id, the owner itself or a node linked in either tree gives `ValueError::NotStaged`
+and leaves the tree untouched. For a staged value, `T::from_object` takes it out of the tree
+before `field` looks up the owner. A wrong owner then gives `ValueError::WrongNode` with no
+staged value left behind.
 
 The builder ([builder API](builder-api.md), #43) takes children in the same expression as the properties, before `build` has the tree. The ids wait in a wrapper, not in the node, since a relationship is tree data:
 
@@ -264,8 +280,8 @@ Each axis without definitions gets a single star track. Lists use commas or whit
 `Auto` ignores case. A number sets a fixed size, `*` means one share and `2*` means two.
 Keep the weight next to the star. Writing `2 *` creates two tracks, a fixed 2 and a star.
 Numbers must be finite and nonnegative. Negative zero means zero. An empty item is an error.
-A definition list in text holds at most 1,024 tracks per axis, and a longer list fails with
-"more than 1024 items".
+A definition list written as text or as elements holds at most 1,024 tracks per axis. A longer
+list fails with "more than 1024 items".
 
 Only children of a grid may set `Grid.Row`, `Grid.Column`, `Grid.RowSpan` and `Grid.ColumnSpan`.
 Indices start at 0 and default to 0. Spans default to 1 and must be positive. A start past the

@@ -61,13 +61,13 @@ pub struct SolidColorBrush {
 | `TypeInfo.kind` is `TypeKind::Value` | Both back ends can tell nodes from values |
 | `Event<A>` fields are a compile error | Values aren't in the tree, so they raise no events |
 | A `NodeId` field, optional or not, is a compile error | A value taken out of the tree would leave the node there with no owner, and each copy would point at it. The derive refuses a field written `NodeId`; an alias fails the field's check, since a plain field's routes (`PlainRoute`) are text and objects, not a child |
-| A content collection of values is allowed | `LinearGradientBrush` holds its `GradientStop`s in order. A node can also hold a `Vec<T>` or `Arc<[T]>` of values as its content. The loader fills either collection with one call to `add_children`. |
+| A content collection of values is allowed | `LinearGradientBrush` holds its `GradientStop`s in order. A node can also hold a `Vec<T>` or `Arc<[T]>` of values as its content. A collection can limit its item count with `#[ui(content(max = N))]`. The loader fills either collection with one call to `add_children`. |
 | The type must be `Clone` and implement `Default` itself | Each use gets its own copy; `new` stages the default |
 | It implements `UiValue` and gets no builder methods | `UiValue` is how a value takes itself (below); the type keeps its own constructors, such as `SolidColorBrush::new(color)` |
 
-#67 will let a type accept both text and elements through `#[ui(value, text)]` with
-`FromStr` and `ToRust`. Grid's definition lists will use this form. A text assignment
-will parse the list, while individual definition elements will build the same value.
+A type accepts text and elements through `#[ui(value, text)]` with `FromStr` and `ToRust`.
+Grid's definition lists use this form. A text assignment parses the list, while individual
+definition elements build the same value.
 A value declared with `#[ui(value)]` accepts its object form.
 
 ## From a staged object to the property's type
@@ -109,18 +109,20 @@ order.
 3. If the property accepts exactly one type, and that type is a constructible value with a
    collection as its content and no builder method, the checker can supply the collection
    implicitly. Every item must be a value that the collection's `takes` accepts. The checker
-   inserts the collection around the items in their written order. Once #67 registers
-   `RowDefinition`, this rule will let `<Grid.RowDefinitions>` hold individual
-   `RowDefinition` elements.
+   inserts the collection around the items in their written order. For example,
+   `<Grid.RowDefinitions>` holds individual `RowDefinition` elements. Each axis accepts up to
+   `Grid::MAX_TRACKS` (1,024) definitions.
 4. Otherwise the first unacceptable element gets an error. A second direct object where the
    property takes only one value also points back to the first. When a list mixes items and
    direct values, the checker first reports any element that is neither an item nor an accepted
    value. Otherwise it reports the first direct value as an item of the collection.
 
 A collection of values (`method: None`) follows the same item rule whether a node or a value
-owns it. Each item is a value, never a child node. Write `GradientStop` elements inside
-`LinearGradientBrush`. Writing a separate `LinearGradientBrush.Stops` property element gives
-an error at that member. The checker also rejects nonblank text in a value collection, elements
+owns it. Each item is a value, never a child node. If the collection declares a limit,
+the checker reports the first accepted item past that limit, at the item itself.
+Write `GradientStop` elements inside `LinearGradientBrush`. Writing a separate
+`LinearGradientBrush.Stops` property element gives an error at that member.
+The checker also rejects nonblank text in a value collection, elements
 on an attached property and attached properties on a value. A value cannot serve as a view's
 root or as a child node.
 
@@ -147,7 +149,8 @@ For `<Border.Background><SolidColorBrush Color="#3B82F6"/></Border.Background>`:
 `set_object` always takes the staging node out of the tree, on success and on error, so no value is left there. It refuses, with `ValueError::NotStaged` and the tree untouched, an object that isn't a staged value: a stale id, the owner itself, or a node linked in either tree. A staged value is a detached leaf, so taking it out frees nothing else.
 
 For either kind of owner, the loader stages the items of a value collection and calls
-`ContentInfo::Collection`'s `add_children` once for the whole batch.
+`ContentInfo::Collection`'s `add_children` once for the whole batch. If the batch would exceed
+the collection's limit, the generated `add_children` refuses it before taking any item.
 The default `UiCollection::add_children` calls `add_child` in order and
 stops at the first error. A `Vec<T>` uses that default. An `Arc<[T]>` first checks that each
 id is distinct and staged. It takes the items into a vector and builds one shared slice, copying

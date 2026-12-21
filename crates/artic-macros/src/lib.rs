@@ -97,6 +97,8 @@ pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
 ///   the element. A flattened group may mark one of its properties instead; a type has at most one
 ///   content member, counting its groups. A node's `Vec<T>` or `Arc<[T]>` of values gets a
 ///   builder method named after the field that takes the values in order.
+///   On a collection of values, `#[ui(content(max = N))]` limits markup to `N` items.
+///   Use a `usize` constant expression for `N`.
 ///
 /// - `#[ui(required)]` on a field of any type: it has no default, so `new` takes it as an argument,
 ///   in field order with the other required fields. It takes no other setting, and a property

@@ -118,6 +118,8 @@ pub enum ValueError {
     /// An object given as a staged value that isn't one: a stale id, the owner itself, or a node
     /// linked in either tree.
     NotStaged(NodeId),
+    /// The collection would exceed its limit. The caller frees the staged values.
+    TooManyItems { max: usize },
     /// A second child for an element that takes one.
     OneChildOnly,
     /// A child of a kind the content doesn't take.

@@ -448,11 +448,12 @@ pub enum ContentInfo {
         /// The type text written inside the collection becomes, or `None` when it takes no text:
         /// `UiCollection::text_wrapper`.
         text_wrapper: fn() -> Option<&'static TypeInfo>,
-        /// Adds one child element as content, calling the field's `UiCollection::add_child` with
-        /// an accessor to the field. See [`UiCollection`](crate::UiCollection) for what the
-        /// callback may read and change.
+        /// Checks the item limit when `max` is set, then calls the field's
+        /// `UiCollection::add_child` with an accessor to the field. See
+        /// [`UiCollection`](crate::UiCollection) for what the callback may read and change.
         add_child: fn(&mut UiTree, NodeId, NodeId) -> Result<(), ValueError>,
-        /// Adds several children through the field's `UiCollection::add_children`.
+        /// Checks the whole batch against `max` when set, then calls the field's
+        /// `UiCollection::add_children`.
         add_children: fn(&mut UiTree, NodeId, &[NodeId]) -> Result<(), ValueError>,
     },
 }
