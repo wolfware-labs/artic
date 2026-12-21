@@ -34,9 +34,12 @@
 //
 // Each bench checks once, before it's timed, that both ways write the value they say they do.
 
+#[path = "../tests/common/grid_rows.rs"]
+mod grid_rows;
+
 use artic_controls::{
-    Border, Canvas, ColumnDefinitions, Dock, DockPanel, Grid, StackPanel, TextBlock, TextElement,
-    UniformGrid, UserControl, WrapPanel,
+    Border, Canvas, ColumnDefinitions, Dock, DockPanel, Grid, RowDefinition, RowDefinitions,
+    StackPanel, TextBlock, TextElement, UniformGrid, UserControl, WrapPanel,
 };
 use artic_core::Written;
 use artic_core::property::{Precedence, Property};
@@ -273,6 +276,55 @@ fn grid_definitions(c: &mut Criterion) {
         loaded,
         typed,
     );
+}
+
+/// Loads both forms of a row list at the limit and one row past it.
+fn grid_rows_elements(c: &mut Criterion) {
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.ui", "");
+    let registry = Registry::from_link_time().expect("registered controls");
+    let mut group = c.benchmark_group("loader/grid_rows_elements");
+    for (name, form) in [
+        ("implicit", grid_rows::Form::Implicit),
+        ("explicit", grid_rows::Form::Explicit),
+    ] {
+        for (case, count) in [
+            ("at_limit", Grid::MAX_TRACKS),
+            ("refused", Grid::MAX_TRACKS + 1),
+        ] {
+            let language = Built(|file| grid_rows::document(file, form, count));
+            let run = |mut tree: UiTree| {
+                let result = load(
+                    &mut tree,
+                    &sources,
+                    file,
+                    black_box(&language),
+                    &registry,
+                    None,
+                    usize::MAX,
+                );
+                (tree, result)
+            };
+            let (tree, result) = run(UiTree::new());
+            if count == Grid::MAX_TRACKS {
+                let root = result.expect("rows at the limit").root;
+                let grid = tree.get_as::<Grid>(root).expect("a grid");
+                assert_eq!(grid.row_definitions.get().items.len(), count);
+                assert_eq!(tree.len(), 1);
+            } else {
+                let errors = result.expect_err("one row too many");
+                assert_eq!(errors.len(), 1);
+                let error = errors.iter().next().expect("a diagnostic");
+                assert_eq!(error.span.start, grid_rows::row_start(Grid::MAX_TRACKS));
+                assert_eq!(error.message, "`RowDefinitions` holds more than 1024 items");
+                assert!(tree.is_empty());
+            }
+            group.bench_function(BenchmarkId::new(name, case), |b| {
+                b.iter_batched(UiTree::new, run, BatchSize::LargeInput);
+            });
+        }
+    }
+    group.finish();
 }
 
 /// `Border.Padding`, a property of the type itself.
@@ -535,6 +587,34 @@ fn value_collection(c: &mut Criterion) {
             black_box(typed(text));
         },
     );
+}
+
+/// Refuses a batch of rows before taking any value out of the tree.
+fn add_children_refused(c: &mut Criterion) {
+    let Some(ContentInfo::Collection { add_children, .. }) = RowDefinitions::TYPE_INFO.content
+    else {
+        panic!("the collection holds rows");
+    };
+    let (mut tree, owner) = one(RowDefinitions::TYPE_INFO);
+    let rows = (0..=Grid::MAX_TRACKS)
+        .map(|_| tree.alloc(Box::new(RowDefinition::default())))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        add_children(&mut tree, owner, &rows),
+        Err(ValueError::TooManyItems {
+            max: Grid::MAX_TRACKS
+        })
+    );
+    assert!(rows.iter().all(|&row| tree.contains(row)));
+    assert!(
+        tree.get_as::<RowDefinitions>(owner)
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    c.bench_function("loader/add_children_refused", |b| {
+        b.iter(|| add_children(black_box(&mut tree), owner, black_box(&rows)));
+    });
 }
 
 /// Fills a vector from a batch of staged stops, including the move out of the tree.
@@ -1137,11 +1217,13 @@ criterion_group!(
     bool_property,
     bool_refused,
     grid_definitions,
+    grid_rows_elements,
     group_property,
     object_property,
     gradient_property,
     value_collection,
     vec_add_children,
+    add_children_refused,
     value_elements,
     value_field_clear,
     node_property,
