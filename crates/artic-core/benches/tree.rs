@@ -16,14 +16,21 @@
 // each value untracked, and checks the count once before timing.
 // The attached benches create, write and read an attached value held by the node, inherited from
 // 1, 8 or 32 levels up, or supplied by default. Each checks what it reads or writes before timing.
+// Before timing, the handler benches check that tree/add_handler/{1,32,256} grows a live list
+// by one, tree/add_handler/pruning/{1,32,256} replaces disposed cells with one live handler,
+// tree/handlers/32 reads all 32 saved handlers, and tree/free_with_handlers/8 empties the tree
+// and invalidates all eight saved handlers.
 
 use artic_core::Object;
+use artic_core::event::EventKey;
 use artic_core::property::{
     Affects, AttachedKey, Inheritance, Property, PropertyKey, PropertyVisitor, inherit,
 };
+use artic_core::reactive::Scope;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
+use std::sync::atomic::AtomicBool;
 
 static ENABLED: PropertyKey<bool> = PropertyKey::new(
     "Enabled",
@@ -234,6 +241,83 @@ fn free_subtree(c: &mut Criterion) {
     group.finish();
 }
 
+static EVENT: AtomicBool = AtomicBool::new(false);
+
+/// One node with `count` subscriptions, all live or all disposed together.
+fn with_handlers(count: usize, dispose: bool) -> (UiTree, NodeId) {
+    let (mut tree, node) = single();
+    let key = EventKey::of(&EVENT);
+    let mut subscribe = || {
+        for index in 0..count {
+            tree.add_handler(node, key, index);
+        }
+    };
+    if dispose {
+        let scope = Scope::new_root();
+        scope.run(subscribe);
+        scope.dispose();
+    } else {
+        subscribe();
+    }
+    (tree, node)
+}
+
+// Add one handler to a live list or prune a list of disposed cells before adding it.
+fn add_handler(c: &mut Criterion) {
+    let key = EventKey::of(&EVENT);
+    for (name, dispose) in [
+        ("tree/add_handler", false),
+        ("tree/add_handler/pruning", true),
+    ] {
+        let mut group = c.benchmark_group(name);
+        for count in [1, 32, 256] {
+            let setup = || with_handlers(count, dispose);
+            let add = |(mut tree, node): (UiTree, NodeId)| {
+                tree.add_handler(node, key, count);
+                tree
+            };
+            let (tree, node) = setup();
+            let live = if dispose { 0 } else { count };
+            assert_eq!(tree.handlers::<usize>(node, key).count(), live);
+            let tree = add((tree, node));
+            assert_eq!(tree.handlers::<usize>(node, key).count(), live + 1);
+            group.bench_function(BenchmarkId::from_parameter(count), |b| {
+                b.iter_batched(setup, add, BatchSize::LargeInput);
+            });
+        }
+        group.finish();
+    }
+}
+
+// Collect the subscriptions before reading each one, as a routed event does.
+fn handlers(c: &mut Criterion) {
+    let (tree, node) = with_handlers(32, false);
+    let key = EventKey::of(&EVENT);
+    let read = || {
+        let saved: Vec<_> = tree.handlers::<usize>(node, key).collect();
+        saved.into_iter().filter_map(|entry| entry.get()).count()
+    };
+    assert_eq!(read(), 32);
+    c.bench_function("tree/handlers/32", |b| b.iter(read));
+}
+
+// Free a subscribed node and check that none of its saved handlers survive.
+fn free_with_handlers(c: &mut Criterion) {
+    let setup = || with_handlers(8, false);
+    let free = |(mut tree, node): (UiTree, NodeId)| {
+        tree.free(black_box(node));
+        tree
+    };
+    let (tree, node) = setup();
+    let saved: Vec<_> = tree.handlers::<usize>(node, EventKey::of(&EVENT)).collect();
+    assert_eq!(saved.len(), 8);
+    assert!(free((tree, node)).is_empty());
+    assert!(saved.iter().all(|entry| entry.get().is_none()));
+    c.bench_function("tree/free_with_handlers/8", |b| {
+        b.iter_batched(setup, free, BatchSize::LargeInput);
+    });
+}
+
 /// A node without properties, so a link measures tree bookkeeping alone.
 #[derive(Debug)]
 struct Part;
@@ -440,6 +524,9 @@ criterion_group!(
     handle,
     visit_properties,
     free_subtree,
+    add_handler,
+    handlers,
+    free_with_handlers,
     link,
     first_write,
     write,

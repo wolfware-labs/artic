@@ -14,7 +14,8 @@ Every control has the same body: a size, a margin, an alignment, a visibility, a
 | `ElementType` | `artic-element` | How the pipeline finds a node's `&dyn Element` |
 | `HitTestCx`, `HitTestResult` | `artic-element` | The context and answer for one element's hit test |
 | `ElementNodes`, `HitTarget`, `HitCache` | `artic-element` | The visual tree walk, its answer and the optional cache |
-| `EventCx`, `RenderCx`, `AccessCx`, `Handled` | `artic-element` | Contexts for input, drawing and accessibility, and whether an element handled an event |
+| `EventCx`, `RenderCx`, `AccessCx`, `Handled` | `artic-element` | Contexts for input, drawing and accessibility, and whether an element or a routed event's handler handled an event |
+| `RoutedEvent`, `RoutingStrategy`, `RouteCx` | `artic-element` | A routed event's descriptor, its route and what its handlers receive |
 | `InputEvent` | `artic-core` | Placeholder input data, named to avoid `Event<A>`, the field type |
 | `Layout`, `Appearance`, `Interaction`, `Identity`, `Visibility`, `Cursor`, `Classes` | `artic-element` | The properties every control has, in four groups |
 | `#[element]`, `#[derive(UiProperties)]` | `artic-macros` | The element attribute and the group derive |

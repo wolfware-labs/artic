@@ -2,7 +2,7 @@
 
 Issue: #21, amended for #43. Builds on: `derive(UiType)` (#18), [value objects](value-objects.md) (#32), geometry (#22). Implemented by: #43 (builder generation in the derive), #49 (compiler emission), #31 (attached-property helpers).
 
-The XAML compiler and, in v2, hand-written Rust views both build trees through one API: `Button::new().content("Hi").on_click(…)` (D8; `on_click` comes with routed events, #75). This document fixes that API's shape, so every later codegen issue follows it.
+The XAML compiler and, in v2, hand-written Rust views both build trees through one API: `Button::new().content("Hi").on_click(…)` (D8; `on_click` comes with #82). This document fixes that API's shape, so every later codegen issue follows it.
 
 ## Constraints
 
@@ -68,7 +68,7 @@ impl<T> From<Handle<T>> for NodeId { /* … */ }
 
 ## Member methods
 
-A method is named after its field, which is already snake_case: the name UI languages use, `CornerRadius`, comes from the field `corner_radius`, whose method is `.corner_radius(…)`. Event methods, with routed events (#75), add the prefix `on_`. A method and a key constant have their field's visibility, so a private field's setter and key stay private.
+A method is named after its field, which is already snake_case: the name UI languages use, `CornerRadius`, comes from the field `corner_radius`, whose method is `.corner_radius(…)`. Event methods (#82) add the prefix `on_`. A method and a key constant have their field's visibility, so a private field's setter and key stay private.
 
 | Member | Generated method | What it does |
 | --- | --- | --- |
@@ -77,7 +77,7 @@ A method is named after its field, which is already snake_case: the name UI lang
 | `Property<Option<V>>` | `fn background(self, value: impl Into<Brush>) -> Self` | `set(Some(value.into()))`. It takes `V`, so a family conversion (`SolidColorBrush` → `Brush`) still applies; `None` is the default |
 | `Child` field | `fn child(self, child: impl Into<NodeId>) -> WithChildren<Self, Option<NodeId>>` | Wraps the node; `WithChildren::build` links the child in both trees ([children](#children)) |
 | `Children` field | `fn children<I: IntoIterator<Item: Into<NodeId>>>(self, items: I) -> WithChildren<Self, I>` | Wraps the node: the ids wait in `WithChildren`, not in the node, and `WithChildren::build` links them in order in both trees ([children](#children)) |
-| `Event<A>` | None yet | `Event<A>` has nowhere to store a handler. Routed events (#75) add the storage and the `on_<event>` method together, with the handler's parameters |
+| `Event<A>` | None yet | `Event<A>` declares the event. The tree stores handlers per node, keyed by the routed event (#75). The `on_<event>` methods come with #82, which links a field to its routed event |
 | Fields of a `#[ui(flatten)]` group | `.margin(…)`, `.width(…)`, `.classes(…)` on every element | Provided methods of the group's trait ([property groups](#property-groups)) |
 
 Each property's key is also exposed, for styles. A key has one public name, on the type that owns it:
@@ -243,7 +243,7 @@ For `Border` as built:
 | Start and finish | `Border::new() -> Border`, `fn build(self, tree: &mut UiTree) -> Handle<Border>` |
 | Content | `.child(item)`, returning `WithChildren` ([panels](panels.md)) |
 | Properties | `.padding(impl Into<Thickness>)`, `.background(impl Into<Brush>)`, `.corner_radius(impl Into<CornerRadius>)` |
-| Events | none; `on_…` methods come with #75 |
+| Events | None yet. The `on_…` methods come with #82 |
 | Keys | `Border::PADDING`, `Border::BACKGROUND`, `Border::CORNER_RADIUS` |
 | Registry | `Border::TYPE_INFO` (#18) |
 | Through the groups | `.margin(…)`, `.width(…)`, `.height(…)`, `.classes(…)` and the other group members, from `LayoutMethods`, `IdentityMethods` and the other group traits |
@@ -313,7 +313,8 @@ pub fn build(tree: &mut UiTree) -> Handle<LoginView> {
 | --- | --- |
 | #43 Builder generation | `Handle<T>`, `new`, `build`, the property methods, the key constants and the collision errors; `WithChildren` with `.child` and `.children`; `HasGroup`, the group traits, `PropertyGroup::METHODS` and `Layout::MARGIN`-style constants; `artic::prelude`; the conversions above |
 | #57 Loader value type | None: value types keep their own constructors and get no builder methods ([value objects](value-objects.md)) |
-| #75 Routed events | Handler storage in `Event<A>` and the `on_<event>` methods |
+| #75 Routed events | None. The tree stores handlers outside `Event<A>` |
+| #82 `x:Class` event handlers | The `on_<event>` methods, with the link from an `Event<A>` field to its routed event |
 | #42 `#[element]` | None: the group methods come from the group traits (#43) |
 | #31 Attached properties | The `set_<name>` / `<name>` helper pair on the owner, called after `build` |
 | #49 Compiler emission | Post-order `let` statements, build-time literals through `ToRust`, the `View` struct and `build` function, imports of the group traits from `PropertyGroup::METHODS`; resource functions with #112 and binding calls with #94 ([XAML compiler design](xaml-compiler.md)) |

@@ -22,6 +22,7 @@
 //! - `hierarchy`: `Tree`, one tree's parent and child links; `UiTree` keeps one per kind.
 //! - `dirty`: which frame stages each node needs redone.
 //! - `attached`: attached property values, stored per node.
+//! - `handlers`: event handlers, stored per node and owned by their subscription scopes.
 //! - `inheritance`: how inheritable properties follow the logical tree, as functions over the
 //!   objects and the logical links.
 //! - `outside`: the queued nodes `take_dirty` and `take_relinked` found under no root, set aside so
@@ -41,6 +42,7 @@
 mod attached;
 mod dirty;
 mod handle;
+mod handlers;
 mod hierarchy;
 mod inheritance;
 mod node_map;
@@ -50,6 +52,7 @@ mod outside;
 use crate::Object;
 use crate::arena::SlotId;
 use crate::arena::SlotMap;
+use crate::event::EventKey;
 use crate::object::for_each_property;
 use crate::property::{
     Affects, AnyProperty, AttachedKey, KeyId, Property, PropertyKey, PropertyView,
@@ -59,6 +62,8 @@ use attached::AttachedValues;
 use dirty::DirtyFlags;
 pub(crate) use dirty::DirtyHandle;
 pub use handle::Handle;
+pub use handlers::HandlerRef;
+use handlers::Handlers;
 use hierarchy::Tree;
 pub use node_map::NodeMap;
 use objects::Objects;
@@ -114,6 +119,7 @@ pub struct UiTree {
     walk_stack: Vec<NodeId>,
     dirty_flags: DirtyFlags,
     attached_values: AttachedValues,
+    handlers: Handlers,
     /// The properties each node's fields hold, which `free` disposes; its attached values are kept
     /// in `attached_values`. Each property has a sink that marks the node dirty when its effective
     /// value changes, and that goes when the property is disposed.
@@ -215,7 +221,7 @@ pub enum LinkError {
 }
 
 /// Dropping a tree frees every node still in it, as [`free`](UiTree::free) would, so their
-/// properties and attached values don't outlive it.
+/// properties, attached values and handler subscriptions don't outlive it.
 impl Drop for UiTree {
     fn drop(&mut self) {
         let nodes: Vec<NodeId> = self.objects.ids().collect();
@@ -240,6 +246,7 @@ impl UiTree {
             walk_stack: Vec::new(),
             dirty_flags: DirtyFlags::new(),
             attached_values: AttachedValues::new(),
+            handlers: Handlers::new(),
             listed: SlotMap::new(),
             structure_generation: 0,
             relinked: [NodeMap::new(), NodeMap::new()],
@@ -312,7 +319,7 @@ impl UiTree {
         Handle::new(self.alloc(Box::new(node)))
     }
 
-    /// Removes one live node from the arena and disposes its properties and attached values. Its
+    /// Removes one live node and disposes its properties, attached values and handlers. Its
     /// links are left to [`free`](UiTree::free), which only calls this once no surviving node names
     /// it, and to dropping the tree, which frees every node. A property is disposed only if this
     /// node lists it: where a field replaced through `get_mut` goes unreported, in release builds
@@ -333,6 +340,7 @@ impl UiTree {
             .of(node_id)
             .for_each(|property| property.dispose());
         self.attached_values.remove(node_id);
+        self.handlers.remove(node_id);
         self.dirty_flags.remove(node_id);
         for relinked in &mut self.relinked {
             relinked.remove(node_id);
@@ -552,6 +560,28 @@ impl UiTree {
     #[must_use]
     pub fn contains(&self, id: NodeId) -> bool {
         self.objects.contains(id)
+    }
+
+    /// Adds a handler for `event` on `node`. Freeing the node or disposing the scope active
+    /// here drops the tree's reference to the handler.
+    ///
+    /// # Panics
+    ///
+    /// If `node` is stale.
+    #[track_caller]
+    pub fn add_handler<H: 'static>(&mut self, node: NodeId, event: EventKey, handler: H) {
+        self.check(node);
+        self.handlers.insert(node, event, handler);
+    }
+
+    /// Returns the live handlers for `event` on `node` in subscription order, or none for a
+    /// stale node. Collect the references before calling handlers that may change the tree.
+    pub fn handlers<H: 'static>(
+        &self,
+        node: NodeId,
+        event: EventKey,
+    ) -> impl Iterator<Item = HandlerRef<H>> {
+        self.handlers.of(node, event)
     }
 
     /// Returns the parent of `id` in `tree`, or `None` if it has none or `id` is stale.
@@ -819,6 +849,8 @@ impl UiTree {
     /// and panics if it runs again for another reason and reads it; give such observers a
     /// [`Scope`](crate::reactive::Scope) disposed with the nodes they read. A property its scope
     /// already disposed is skipped, so freeing a node after disposing that scope is fine.
+    ///
+    /// Freeing also removes the node's event handlers. Saved [`HandlerRef`]s then return `None`.
     ///
     /// Freeing bumps each slot's generation, which invalidates the freed ids and every copy of
     /// them. The generation wraps around after `u32::MAX` reuses of the same slot, so an id kept

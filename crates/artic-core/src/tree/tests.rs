@@ -3,6 +3,7 @@ mod both;
 mod dirty;
 mod free;
 mod handle;
+mod handlers;
 mod inheritance;
 mod links;
 mod node_map;

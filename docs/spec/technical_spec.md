@@ -78,7 +78,7 @@ Each layer builds on the ones below it. The exact dependency edges and the rules
 | `artic-xaml-lang` | XAML as a UI language: infoset → `Document`, reached through the facade's `xaml-compiler` feature | `Xaml` |
 | `artic-xaml-macros` (planned) | `xaml!`: a view written inline in XAML, compiled like a `.xaml` file. It sits beside the XAML compiler, so no generic crate names XAML | proc macro |
 | `artic-layout` | Measure/arrange protocol, invalidation; the text values layout and renderers share, and the `TextEngine` seam | `Layoutable`, `MeasureCx`, `ArrangeCx`, `LayoutManager`, `Size`, `Rect`, `Thickness`, `TextEngine`, `FontFamily`, `TextStyle`, `Paragraph` |
-| `artic-element` | The `Element` trait and its render, hit-test, event and accessibility contexts; the property groups every control has; gesture recognizers. Shared by controls and the platform host (D25) | `Element`, `Layout`, `RenderCx`, `EventCx`, `AccessCx` |
+| `artic-element` | The `Element` trait and its render, hit-test, event and accessibility contexts, the property groups every control has, routed events and gesture recognizers. Shared by controls and the platform host (D25) | `Element`, `Layout`, `RenderCx`, `EventCx`, `AccessCx`, `RoutedEvent` |
 | `artic-controls` | Templated controls, primitives, panels, default `ControlTemplate`s | `Button`, `TextBox`, `ItemsControl`, … |
 | `artic-style` | Selector parser and matcher, `Style`, `Setter`, pseudo-classes, resource dictionaries, theme switching | `Selector`, `Style`, `ResourceDictionary` |
 | `artic-render` | `Renderer` trait, scene graph (display list), `Target`. No backend dependencies | `Renderer`, `Scene`, `Target`, `DrawingContext` |
@@ -340,7 +340,7 @@ Signals are the only change-propagation mechanism; `Property<T>`, bindings, styl
 - `Memo<T>`: derived signal, recomputed lazily when a dependency changes and its value is read.
 - `effect`: a function that registers a closure re-run when its dependencies change. `set()` never runs effects directly; it marks dependents dirty and queues effects. Queued effects run in topological order (glitch-free) at a flush point: the end of the current dispatcher task, the end of the outermost `batch`, or an explicit `flush_effects()`. Memos are pull-based, so a read always sees current values.
 - `batch(|| …)` makes its closure one flush point: several `set`s inside it produce one flush when the outermost `batch` returns. Inside a dispatcher task every task is already a flush point (D26).
-- Ownership: signals and effects belong to a `Scope`; disposing a scope (a view subtree) disposes everything created in it. A node's properties are disposed with their scope or their node, whichever goes first, and its attached values with the node alone: `UiTree::free`, or dropping the tree, disposes them. Memos and effects a control creates still need the per-view scope. No leaks when a view is unloaded, no manual unsubscribe.
+- Ownership: signals and effects belong to a `Scope`; disposing a scope (a view subtree) disposes everything created in it. A node's properties and routed event handlers are disposed with their scope or their node, whichever goes first. Its attached values live until `UiTree::free` frees the node or the tree is dropped. Memos and effects a control creates still need the per-view scope. No leaks when a view is unloaded, no manual unsubscribe.
 - `set()` always marks dependents dirty; `set_if_changed()`, for `T: PartialEq`, skips propagation when the value is unchanged.
 
 ### `Property<T>`
@@ -613,8 +613,8 @@ Input becomes routed events (tunnel then bubble through the visual tree, as in W
 
 ### Routed events
 
-- `RoutedEvent<A>` is a static descriptor (name, routing strategy `Tunnel | Bubble | Direct`, args type). Raising one walks the visual tree from root to target (tunnel, `Preview*`) then target to root (bubble); any handler sets `args.handled = true` to stop.
-- Handlers are stored per node in a small vec keyed by event id; `handled_events_too: bool` lets a handler see already-handled events.
+- `RoutedEvent<A>` is a static descriptor with a name, an argument type `A` and one routing strategy. `raise` follows the visual tree from root to target (`Tunnel`, used by `Preview*` events), from target to root (`Bubble`) or visits the target alone (`Direct`). `raise_with_preview` runs a preview and its pair over one route, each with its own strategy. The second phase starts with the preview's handled state.
+- The tree stores handlers per node, keyed by event. A handler returns `Handled::Yes` to skip later normal handlers, even on the same node. `subscribe_including_handled` registers a handler that also sees handled events. The route and subscriptions for both phases are fixed before the first handler runs. A handler added during a raise runs from the next raise. A handler whose node is freed or whose scope is disposed before its turn is skipped.
 - Core events (all `Preview*` variants exist for tunnel): `PointerPressed/Released/Moved/Entered/Exited/Wheel`, `Tapped`, `DoubleTapped`, `LongPressed` (touch long-press), `KeyDown/KeyUp`, `TextInput`, `GotFocus/LostFocus`, `Loaded/Unloaded`, `AttachedToVisualTree/Detached`, `SizeChanged`.
 - Gesture recognition (`Tapped`, `DoubleTapped`, `LongPressed`, pan/pinch via `GestureRecognizer` attached collection) runs on raw pointer events in the platform layer and raises the gesture event at the hit-test target, so mouse and touch produce the same high-level events.
 - Hosts report raw input in web-standard vocabulary (W3C Pointer Events, UI Events `key`/`code`, the Standard Gamepad mapping), in physical pixels. artic maps keys and gamepad buttons to actions (`Next`/`Previous`, `Up`/`Down`/`Left`/`Right`, `Activate`, `Cancel`, `Menu`) and moves focus directionally from layout geometry, so a gamepad-driven device needs no adapter-side navigation ([backend design](../design/backends.md) §5).
@@ -647,7 +647,7 @@ impl LoginView {
 - `Command` is a concrete value produced by `#[command]` on a view-model method (§6): `execute(&self, param: P)`, `enabled: Memo<bool>`, `running: Signal<bool>`. No trait object; the parameter type `P` is checked at compile time against `CommandParameter`.
 - `Button`, `MenuItem` (v2), and `KeyBinding` consume commands; `IsEnabled` follows `enabled` unless a local value overrides it.
 - `KeyBindings`: `<UserControl.KeyBindings><KeyBinding Gesture="Ctrl+S" Command="{Binding Save}"/></UserControl.KeyBindings>`; `Cmd` on macOS maps from `Ctrl` via `PlatformModifier`.
-- Handlers return `Handled::Yes | No` rather than mutating a flag on the event; routing stops on `Yes`. `HandledEventsToo` becomes `subscribe_including_handled(…)`.
+- Handlers return `Handled::Yes` or `Handled::No`. `Yes` skips later normal handlers on the route, even on the same element. Handlers registered with `subscribe_including_handled(…)` (`HandledEventsToo`) still run.
 
 ### Focus and keyboard navigation
 
