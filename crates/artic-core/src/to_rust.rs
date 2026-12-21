@@ -10,7 +10,7 @@ mod route;
 mod rust_expr;
 mod std_impls;
 
-pub use route::{AsChild, AsObject, AsText, RefusesObject, TakesObject, Written};
+pub use route::{AsChild, AsObject, AsTemplate, AsText, RefusesObject, TakesObject, Written};
 pub use rust_expr::RustExpr;
 
 /// A value that can write the Rust expression that builds it, for code generated at build time.
