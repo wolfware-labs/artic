@@ -42,7 +42,7 @@
 //!   start it. In debug builds the watcher reloads saved views and shows failed loads in an
 //!   accessible overlay in each window. Release builds omit both unless `testing` is on.
 //!
-//! With `xaml-hot-reload`, the `testing` feature exposes the watcher, overlay and after-drain
+//! With hot reload enabled, the `testing` feature exposes the watcher, overlay and after-drain
 //! hook to tests and benchmarks. Its `testing::start` can watch files even in release builds.
 //! The public `HotReload::start` still requires debug assertions. The testing helpers are
 //! outside the stable API.
