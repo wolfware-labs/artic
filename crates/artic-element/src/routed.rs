@@ -2,7 +2,7 @@
 
 use crate::Handled;
 use artic_core::event::EventKey;
-use artic_core::tree::{NodeId, UiTree};
+use artic_core::tree::{NodeId, TreeKind, UiTree};
 use std::fmt::{self, Debug, Formatter};
 use std::marker::PhantomData;
 use std::sync::atomic::AtomicBool;
@@ -42,7 +42,8 @@ pub enum RoutingStrategy {
 ///     assert_eq!(name, "notes.txt");
 ///     Handled::Yes
 /// });
-/// SAVED.raise(&mut tree, window, &String::from("notes.txt"));
+/// let result = SAVED.raise(&mut tree, window, &String::from("notes.txt"));
+/// assert_eq!(result, Handled::Yes);
 /// ```
 ///
 /// A `const` is copied at each use and cannot serve as a descriptor.
@@ -190,23 +191,41 @@ impl<A> RoutedEvent<A> {
 
     /// Raises the event on `source` and returns whether any handler handled it.
     /// A stale source runs no handlers and returns [`Handled::No`].
+    ///
+    /// The visual route and its subscriptions are fixed before the first handler runs.
+    /// New handlers run from the next raise. A handler whose node is freed or whose scope
+    /// is disposed before its turn is skipped.
     pub fn raise(&'static self, tree: &mut UiTree, source: NodeId, args: &A) -> Handled {
-        let handlers: Vec<_> = tree
-            .handlers::<Handler<A>>(source, EventKey::of(self))
-            .collect();
-        let mut cx = RouteCx {
-            tree,
-            source,
-            node: source,
-            handled: Handled::No,
-        };
-        for saved in handlers {
-            if let Some(handler) = saved.get()
-                && (handler.call)(&mut cx, args) == Handled::Yes
-            {
-                cx.handled = Handled::Yes;
+        let mut route = vec![source];
+        if self.strategy != RoutingStrategy::Direct {
+            route.extend(tree.ancestors(TreeKind::Visual, source));
+        }
+        if self.strategy == RoutingStrategy::Tunnel {
+            route.reverse();
+        }
+
+        let key = EventKey::of(self);
+        let mut handlers = Vec::new();
+        for node in route {
+            let subscriptions = tree.handlers::<Handler<A>>(node, key);
+            handlers.extend(subscriptions.map(|saved| (node, saved)));
+        }
+
+        let mut handled = Handled::No;
+        for (node, saved) in handlers {
+            let Some(handler) = saved.get() else {
+                continue;
+            };
+            let mut cx = RouteCx {
+                tree,
+                source,
+                node,
+                handled,
+            };
+            if (handler.call)(&mut cx, args) == Handled::Yes {
+                handled = Handled::Yes;
             }
         }
-        cx.handled
+        handled
     }
 }

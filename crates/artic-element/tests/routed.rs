@@ -128,3 +128,103 @@ fn handlers_dropped_on_scope_dispose() {
     assert!(visits.borrow().is_empty());
     assert_no_reactive_leaks(before);
 }
+
+static TUNNEL: RoutedEvent<NodeId> = RoutedEvent::new("PreviewPing", RoutingStrategy::Tunnel);
+static BUBBLE: RoutedEvent<NodeId> = RoutedEvent::new("Ping", RoutingStrategy::Bubble);
+
+// A tunnel follows visual links from the root to the source.
+#[test]
+fn tunnel_order_root_to_target() {
+    let (mut tree, nodes @ [_, _, button]) = branch();
+    let visits = record(&mut tree, &TUNNEL, &nodes);
+
+    assert_eq!(TUNNEL.raise(&mut tree, button, &button), Handled::No);
+    assert_eq!(*visits.borrow(), nodes);
+}
+
+// A bubble starts on the source and reaches its visual root last.
+#[test]
+fn bubble_order_target_to_root() {
+    let (mut tree, nodes @ [root, panel, button]) = branch();
+    let visits = record(&mut tree, &BUBBLE, &nodes);
+
+    assert_eq!(BUBBLE.raise(&mut tree, button, &button), Handled::No);
+    assert_eq!(*visits.borrow(), [button, panel, root]);
+}
+
+// Freeing the panel skips its handlers but the detached button still gets its turn.
+#[test]
+fn route_is_snapshot_during_mutation() {
+    let (mut tree, nodes @ [root, panel, button]) = branch();
+    let visits = record(&mut tree, &TUNNEL, &nodes);
+    TUNNEL.subscribe(&mut tree, root, move |cx, _| {
+        assert_eq!(cx.tree_mut().detach(TreeKind::Visual, button), Some(panel));
+        cx.tree_mut().free(panel);
+        Handled::No
+    });
+
+    TUNNEL.raise(&mut tree, button, &button);
+
+    assert!(!tree.contains(panel));
+    assert_eq!(*visits.borrow(), [root, button]);
+}
+
+// Even a handler added to a node the walk has yet to reach waits for the next raise.
+#[test]
+fn a_handler_added_during_a_raise_runs_from_the_next_one() {
+    let (mut tree, [root, _, button]) = branch();
+    let visits = record(&mut tree, &BUBBLE, &[button, root]);
+    let log = Rc::clone(&visits);
+    BUBBLE.subscribe(&mut tree, button, move |cx, _| {
+        let log = Rc::clone(&log);
+        BUBBLE.subscribe(cx.tree_mut(), root, move |cx, _| {
+            log.borrow_mut().push(cx.node());
+            Handled::No
+        });
+        Handled::No
+    });
+
+    BUBBLE.raise(&mut tree, button, &button);
+    assert_eq!(*visits.borrow(), [button, root]);
+
+    visits.borrow_mut().clear();
+    BUBBLE.raise(&mut tree, button, &button);
+    assert_eq!(*visits.borrow(), [button, root, root]);
+}
+
+// Disposing one subscription leaves the other handlers on the same node in place.
+#[test]
+fn a_handler_disposed_during_a_raise_does_not_run() {
+    let (mut tree, [root, panel, button]) = branch();
+    let scope = Scope::new_root();
+    BUBBLE.subscribe(&mut tree, button, move |_, _| {
+        scope.dispose();
+        Handled::No
+    });
+    let disposed = scope.run(|| record(&mut tree, &BUBBLE, &[panel]));
+    let visits = record(&mut tree, &BUBBLE, &[panel, root]);
+
+    BUBBLE.raise(&mut tree, button, &button);
+
+    assert!(disposed.borrow().is_empty());
+    assert_eq!(*visits.borrow(), [panel, root]);
+}
+
+// A nested raise has its own source, route and handled state.
+#[test]
+fn a_handler_can_raise_another_event() {
+    let (mut tree, [root, panel, button]) = branch();
+    let inner = record(&mut tree, &TUNNEL, &[root, panel, button]);
+    TUNNEL.subscribe(&mut tree, panel, |_, _| Handled::Yes);
+    BUBBLE.subscribe(&mut tree, button, move |cx, _| {
+        assert_eq!(TUNNEL.raise(cx.tree_mut(), panel, &panel), Handled::Yes);
+        assert_eq!(cx.source(), button);
+        assert_eq!(cx.handled(), Handled::No);
+        Handled::No
+    });
+    let outer = record(&mut tree, &BUBBLE, &[button, panel, root]);
+
+    assert_eq!(BUBBLE.raise(&mut tree, button, &button), Handled::No);
+    assert_eq!(*inner.borrow(), [root, panel]);
+    assert_eq!(*outer.borrow(), [button, panel, root]);
+}
