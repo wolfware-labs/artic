@@ -453,8 +453,9 @@ pub enum ContentInfo {
         /// [`UiCollection`](crate::UiCollection) for what the callback may read and change.
         add_child: fn(&mut UiTree, NodeId, NodeId) -> Result<(), ValueError>,
         /// For a collection of values, checks the batch alone against `max` when set, then
-        /// replaces the field's items with the batch. A collection of child nodes receives
-        /// the batch through `UiCollection::add_children` without a reset.
+        /// replaces the field's items with the batch. A refused batch leaves the field's
+        /// items as they were. A collection of child nodes receives the batch through
+        /// `UiCollection::add_children` without a reset.
         add_children: fn(&mut UiTree, NodeId, &[NodeId]) -> Result<(), ValueError>,
     },
 }

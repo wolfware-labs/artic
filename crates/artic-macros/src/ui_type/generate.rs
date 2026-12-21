@@ -199,7 +199,8 @@ fn descriptors(ident: &Ident, members: &Members, attached: &[Attached]) -> Token
     }
 }
 
-/// Prepares a value collection, leaving a wrong owner for the collection to report.
+/// Checks a value collection's capacity or restores its items after a refused batch.
+/// The collection reports a wrong owner.
 fn with_content_field(body: TokenStream) -> TokenStream {
     quote! {
         if let ::core::option::Option::Some(items) = __content_field(tree, owner) {
@@ -269,17 +270,37 @@ fn content_info(members: &Members) -> TokenStream {
             ..
         }) => {
             let name = ident.to_string();
-            let prepare = method.is_none().then(|| {
+            let add = quote! {
+                <#ty as __artic::UiCollection>::add_children(
+                    tree, owner, children, __content_field,
+                )
+            };
+            let add_children = if method.is_none() {
                 let check = max.as_ref().map(|_| {
                     quote! {
                         __artic::check_capacity(__MAX_ITEMS, 0, children.len())?;
                     }
                 });
-                with_content_field(quote! {
-                    #check
-                    *items = ::core::default::Default::default();
-                })
-            });
+                let restore = with_content_field(quote! {
+                    *items = old;
+                });
+                quote! {
+                    let old = match __content_field(tree, owner) {
+                        ::core::option::Option::Some(items) => {
+                            #check
+                            ::core::option::Option::Some(::core::mem::take(items))
+                        }
+                        ::core::option::Option::None => ::core::option::Option::None,
+                    };
+                    let result = #add;
+                    if result.is_err() && let ::core::option::Option::Some(old) = old {
+                        #restore
+                    }
+                    result
+                }
+            } else {
+                add
+            };
             let max = match max {
                 Some(_) => quote!(::core::option::Option::Some(__MAX_ITEMS)),
                 None => quote!(::core::option::Option::None),
@@ -299,12 +320,7 @@ fn content_info(members: &Members) -> TokenStream {
                 convert_items: <#ty as __artic::UiCollection>::CONVERT_ITEMS,
                 text_wrapper: <#ty as __artic::UiCollection>::text_wrapper,
                 add_child: __add_child,
-                add_children: |tree, owner, children| {
-                    #prepare
-                    <#ty as __artic::UiCollection>::add_children(
-                        tree, owner, children, __content_field,
-                    )
-                },
+                add_children: |tree, owner, children| { #add_children },
             }))
         }
     };

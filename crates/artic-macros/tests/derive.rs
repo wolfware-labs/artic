@@ -1577,7 +1577,7 @@ fn an_uncapped_batch_replaces_the_default_stop() {
     assert_eq!(&*gradient.stops, &ordered_stops());
 }
 
-// A refusal preserves both the default stop and every staged item.
+// A batch over the cap preserves both the default stop and every staged item.
 #[test]
 fn a_refused_batch_keeps_the_default_stop() {
     let mut tree = UiTree::new();
@@ -1595,6 +1595,41 @@ fn a_refused_batch_keeps_the_default_stop() {
         tree.get_as::<PresetPair>(owner).unwrap().stops,
         [Stop::default()]
     );
+}
+
+/// Submits a staged stop followed by a freed id and returns the tree, owner and first id.
+fn refuse_stale_batch(info: &'static TypeInfo) -> (UiTree, NodeId, NodeId) {
+    let mut tree = UiTree::new();
+    let owner = stage(&mut tree, info);
+    let [first, _] = ordered_stops();
+    let item = tree.alloc(Box::new(first));
+    let gone = stale(&mut tree);
+    let Some(ContentInfo::Collection { add_children, .. }) = info.content else {
+        panic!("a collection");
+    };
+
+    let result = add_children(&mut tree, owner, &[item, gone]);
+
+    assert_eq!(result, Err(ValueError::NotStaged(gone)));
+    (tree, owner, item)
+}
+
+// A vector consumes the first stop but gets its old items back when the second id is stale.
+#[test]
+fn a_stale_batch_restores_the_default_stop_in_a_vector() {
+    let (tree, owner, item) = refuse_stale_batch(PresetPair::TYPE_INFO);
+    assert!(!tree.contains(item));
+    let pair = tree.get_as::<PresetPair>(owner).unwrap();
+    assert_eq!(pair.stops, [Stop::default()]);
+}
+
+// A shared slice rejects the stale id before taking the first stop and keeps its old items.
+#[test]
+fn a_stale_batch_restores_the_default_stop_in_a_shared_slice() {
+    let (tree, owner, item) = refuse_stale_batch(PresetGradient::TYPE_INFO);
+    assert!(tree.contains(item));
+    let gradient = tree.get_as::<PresetGradient>(owner).unwrap();
+    assert_eq!(&*gradient.stops, &[Stop::default()]);
 }
 
 // Adding one stop leaves the default stop in front of it.

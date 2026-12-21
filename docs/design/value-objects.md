@@ -149,18 +149,21 @@ For `<Border.Background><SolidColorBrush Color="#3B82F6"/></Border.Background>`:
 `set_object` always takes the staging node out of the tree, on success and on error, so no value is left there. It refuses, with `ValueError::NotStaged` and the tree untouched, an object that isn't a staged value: a stale id, the owner itself, or a node linked in either tree. A staged value is a detached leaf, so taking it out frees nothing else.
 
 For either kind of owner, the loader stages the items written in markup and calls
-`ContentInfo::Collection`'s `add_children` once for the whole batch. The generated operation
-checks the batch against the limit before it clears the field. A batch over the limit leaves
-the default items and all staged values intact. A batch that fits replaces the default items
-in written order. When markup supplies no items, the loader skips the call and keeps the
-defaults. Calling the descriptor directly with an empty batch clears the field.
+`ContentInfo::Collection`'s `add_children` once for the whole batch. A successful batch replaces
+the field's items in written order. A refused batch leaves the field's items as they were.
+When markup supplies no items, the loader skips the call and keeps the defaults. Calling
+the descriptor directly with an empty batch clears the field.
 
-After the reset, `UiCollection::add_children` fills the empty field. A `Vec<T>` uses the
-trait's default implementation, which calls `add_child` in order until the first error.
-An `Arc<[T]>` first checks that each id is distinct and staged. It takes the items into a
-vector and builds one shared slice. The reset leaves no old items to copy. Adding one item
-through the descriptor's `add_child` still appends it and counts existing items toward the
-limit. On failure the loader frees the remaining staged nodes.
+The generated operation checks the limit first. A batch over the limit leaves every value
+staged. Otherwise the operation sets the old items aside and calls `UiCollection::add_children`
+on the empty field. If the collection refuses the batch, the operation restores the old items.
+The collection determines which staged values it consumes. A `Vec<T>` calls `add_child` in
+order until the first error. An `Arc<[T]>` checks that every id is distinct and staged before
+taking any values. It takes the items into a vector and builds one shared slice without copying
+the old items. On failure the loader frees the remaining staged nodes.
+
+Adding one item through the descriptor's `add_child` still appends it and counts existing
+items toward the limit.
 
 When a reload keeps the root, `build_into` builds the fresh view first. A failure leaves the
 kept node unchanged. After success, each object property on the kept root gets a newly staged
