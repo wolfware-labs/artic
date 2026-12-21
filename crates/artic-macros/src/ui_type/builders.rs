@@ -64,8 +64,8 @@ fn new(analysis: &TypeAnalysis) -> TokenStream {
     }
 }
 
-/// A collection's method sets values directly or returns a `WithChildren` that links nodes
-/// when the owner is built.
+/// Returns `None` for content other than a collection, or a method that sets values directly
+/// or returns a `WithChildren` that links nodes when the owner is built.
 fn content_builder(analysis: &TypeAnalysis) -> Option<TokenStream> {
     let Some(Content::Collection {
         ident,
@@ -79,7 +79,7 @@ fn content_builder(analysis: &TypeAnalysis) -> Option<TokenStream> {
     };
     Some(match method {
         None => quote! {
-            #[doc = "Sets the values the element holds as its content, in order."]
+            /// Sets the values the element holds as its content, in order.
             #[must_use]
             #vis fn #ident(mut self, items: impl ::core::convert::Into<#ty>) -> Self {
                 self.#ident = ::core::convert::Into::into(items);
