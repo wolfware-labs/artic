@@ -565,9 +565,9 @@ fn node_value_collection_checks_its_elements() {
     assert!(blank_only.is_empty(), "{blank_only}");
 }
 
-// A node without a content builder also refuses nonblank text.
+// A node whose collection takes any value type still refuses nonblank text.
 #[test]
-fn node_collection_without_a_builder_refuses_text() {
+fn node_collection_of_any_value_type_refuses_text() {
     let nodes = vec![text(file(), "text", 21)];
     let (_, diagnostics) = check(&Document {
         root: element(file(), &STOPS, 0, vec![content(file(), 20, nodes)]),
@@ -948,8 +948,7 @@ fn code_type_named_twice_points_at_both() {
     );
 }
 
-// A code type takes its root's content as a `Child` or `Children` field, so a root whose content
-// is a property, or a collection no builder method fills, is reported at the root, with that help.
+// A code type rejects a root whose content is a property or a collection of values.
 #[test]
 fn code_type_root_content_is_a_child_or_children() {
     for (root, name) in [(&CAPTION, "Caption"), (&BAG, "Bag")] {

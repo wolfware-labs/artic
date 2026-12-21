@@ -95,8 +95,8 @@ pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
 ///   and be the content.
 /// - `#[ui(content)]` on one `Property` or collection field: it receives content written inside
 ///   the element. A flattened group may mark one of its properties instead; a type has at most one
-///   content member, counting its groups. A node's `Vec<T>` of values gets a builder method
-///   named after the field that takes the values in order.
+///   content member, counting its groups. A node's `Vec<T>` or `Arc<[T]>` of values gets a
+///   builder method named after the field that takes the values in order.
 ///
 /// - `#[ui(required)]` on a field of any type: it has no default, so `new` takes it as an argument,
 ///   in field order with the other required fields. It takes no other setting, and a property

@@ -126,8 +126,7 @@ pub static CAPTION: TypeInfo = info("Caption", "test_ui::Caption")
     .with_properties(&TEXT)
     .with_code_type_root(true);
 
-/// A collection of values, which no builder method fills; a view's code type can take its place
-/// at the root.
+/// A node marked as a code type root even though its collection takes values.
 pub static BAG: TypeInfo = info("Bag", "test_ui::Bag")
     .with_content(ContentInfo::Collection {
         field: "items",
@@ -154,7 +153,7 @@ pub static TINT: TypeInfo = info("Tint", "test_ui::Tint").with_kind(TypeKind::Va
 /// Takes no content.
 pub static IMAGE: TypeInfo = info("Image", "test_ui::Image");
 
-/// A collection of values, which no builder method fills.
+/// A node whose collection accepts any value type.
 pub static STOPS: TypeInfo =
     info("Stops", "test_ui::Stops").with_content(ContentInfo::Collection {
         field: "stops",

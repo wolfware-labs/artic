@@ -204,10 +204,11 @@ the document in member order and performs these checks for each element.
    [code type](facade.md#3-a-code-type-on-an-application). If it takes content, that content
    must be `Child` or `Children`. A field visibility requires a name and must be `pub` or
    `pub(crate)`.
-5. Check content against its descriptor. A content property takes text. A node collection
-   takes children, wrapping text only if the collection declares a text wrapper. A single
-   `Child` takes at most one child. A value collection takes only the value elements its
-   `takes` rule permits. A type without content rejects nonblank text and child elements.
+5. Check content against its descriptor. A content property takes text. A collection of child
+   nodes wraps text only if it declares a text wrapper. A `Child` field takes at most one
+   child. A node's `Vec<T>` or `Arc<[T]>` content is a value collection. Like a value's own
+   collection, it accepts only the values its `takes` rule permits. A type without content
+   rejects nonblank text and child elements.
 6. Report each `Unsupported` member.
 7. Report a value (`TypeKind::Value`) placed at the root or among child nodes. Check
    the value's members but leave the value out of the child count and the view.
@@ -439,7 +440,7 @@ Beside the move, a name gives its field in snake_case, with each run of undersco
 | Where | Tests |
 | --- | --- |
 | `artic-diagnostics` | the tests and the render snapshot that move from `artic-xaml`, with neutral file names in the examples |
-| `artic-view` | `check` on hand-built documents: an unknown property, an event, a property set twice, a value's problem reported only once its property is found, each content rule, an element in a value collection never reached, a name invalid twice, two elements with one name, an element whose type isn't found with a checked child, a `once` problem reported once; `keywords_match_syn` |
+| `artic-view` | `check` on hand-built documents: an unknown property, an event, a property set twice, a value's problem reported only once its property is found, each content rule, each item of a value collection checked as a value, a name invalid twice, two elements with one name, an element whose type isn't found with a checked child, a `once` problem reported once; `keywords_match_syn` |
 | `artic-view-compiler` | `hand_built_view_compiles`: a test language whose `read` returns a document built in code compiles to Rust that `syn` parses and names the types through `CratePaths`; `CratePaths`' tests, moved from `artic-xaml`; `diagnostics_are_sorted_across_stages`; the `dir.rs` tests, run with the test language |
 | `artic-xaml-lang` | every snapshot, the #28 fixture run and the fixture app, moved from the XAML compiler crate with no change below any `.snap` header other than PR 4's three lines; the headers name the moved test and fixture paths; the test helper sets paths on a `CratePaths` instead of the namespace map |
 | `artic` | the facade's map tests split: `namespaces()` holds the URI, `crate_paths()` the paths; `defining_crates_have_facade_paths` moves to `tests/view.rs` and reads `crate_paths()` under `view-compiler` |

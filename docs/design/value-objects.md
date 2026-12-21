@@ -61,7 +61,7 @@ pub struct SolidColorBrush {
 | `TypeInfo.kind` is `TypeKind::Value` | Both back ends can tell nodes from values |
 | `Event<A>` fields are a compile error | Values aren't in the tree, so they raise no events |
 | A `NodeId` field, optional or not, is a compile error | A value taken out of the tree would leave the node there with no owner, and each copy would point at it. The derive refuses a field written `NodeId`; an alias fails the field's check, since a plain field's routes (`PlainRoute`) are text and objects, not a child |
-| A content collection of values is allowed | `LinearGradientBrush` holds its `GradientStop`s in order. The loader fills a `Vec<T>` or `Arc<[T]>` with one call to `add_children`. |
+| A content collection of values is allowed | `LinearGradientBrush` holds its `GradientStop`s in order. A node can also hold a `Vec<T>` or `Arc<[T]>` of values as its content. The loader fills either collection with one call to `add_children`. |
 | The type must be `Clone` and implement `Default` itself | Each use gets its own copy; `new` stages the default |
 | It implements `UiValue` and gets no builder methods | `UiValue` is how a value takes itself (below); the type keeps its own constructors, such as `SolidColorBrush::new(color)` |
 
@@ -117,7 +117,8 @@ order.
    direct values, the checker first reports any element that is neither an item nor an accepted
    value. Otherwise it reports the first direct value as an item of the collection.
 
-A value's own collection follows the same item rule. Write `GradientStop` elements inside
+A collection of values (`method: None`) follows the same item rule whether a node or a value
+owns it. Each item is a value, never a child node. Write `GradientStop` elements inside
 `LinearGradientBrush`. Writing a separate `LinearGradientBrush.Stops` property element gives
 an error at that member. The checker also rejects nonblank text in a value collection, elements
 on an attached property and attached properties on a value. A value cannot serve as a view's
@@ -145,8 +146,9 @@ For `<Border.Background><SolidColorBrush Color="#3B82F6"/></Border.Background>`:
 
 `set_object` always takes the staging node out of the tree, on success and on error, so no value is left there. It refuses, with `ValueError::NotStaged` and the tree untouched, an object that isn't a staged value: a stale id, the owner itself, or a node linked in either tree. A staged value is a detached leaf, so taking it out frees nothing else.
 
-For a collection, the loader stages the items and calls `ContentInfo::Collection`'s
-`add_children` once. The default `UiCollection::add_children` calls `add_child` in order and
+For either kind of owner, the loader stages the items of a value collection and calls
+`ContentInfo::Collection`'s `add_children` once for the whole batch.
+The default `UiCollection::add_children` calls `add_child` in order and
 stops at the first error. A `Vec<T>` uses that default. An `Arc<[T]>` first checks that each
 id is distinct and staged. It takes the items into a vector and builds one shared slice, copying
 any previous items only once. On failure the loader frees the remaining staged nodes.
@@ -183,10 +185,28 @@ and writes `None` for an explicit null. It converts a nested family member with 
 when `PropertyInfo::convert_object` is true. A hand-written descriptor can request that
 conversion with `with_object_conversion()`.
 
-After the fields, the compiler assigns `__value.items = [first, second].into();` to build
-a `Vec<T>` or `Arc<[T]>` in document order. The descriptor's `convert_items` comes from
-`UiCollection::CONVERT_ITEMS`. If true, each member converts before the array does. A
-gradient uses its `GradientStop` values directly.
+After setting a value's fields, the compiler assigns
+`__value.items = [first, second].into();` to build a `Vec<T>` or `Arc<[T]>` in document
+order. The descriptor's `convert_items` comes from `UiCollection::CONVERT_ITEMS`. If true,
+each member converts before the array does. A gradient uses its `GradientStop` values
+directly.
+
+For a node, the derive names the builder method after the content field. The compiler
+passes the items as one array. For example, a `Rack` with a `stops: Vec<Stop>` field takes
+two stops through `.stops`. The method converts the array to the field's type and returns
+the node. The same call works for `stops: Arc<[Stop]>`.
+
+```rust,ignore
+Rack::new()
+    .stops(
+        #[allow(
+            clippy::field_reassign_with_default,
+            reason = "markup sets only the fields it writes"
+        )]
+        { [first, second] }
+    )
+    .build(tree)
+```
 
 ## Resources
 

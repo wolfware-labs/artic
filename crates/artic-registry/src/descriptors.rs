@@ -426,17 +426,17 @@ pub struct PropertyGroupInfo {
     pub methods: &'static str,
 }
 
-/// What a type takes as content: a property, or a collection field of child elements.
+/// A type takes content through a property or a collection of child nodes or values.
 #[derive(Debug, Clone, Copy)]
 pub enum ContentInfo {
     /// A property that takes the content as its value, set through its property access.
     Property(PropertyRef),
-    /// A collection field that takes child elements.
+    /// A collection field that takes child nodes or values.
     Collection {
         /// The collection field.
         field: &'static str,
-        /// What the builder method named after the field takes, or `None` for a collection of
-        /// values, which has no builder method.
+        /// How the builder links children, or `None` for a collection of values.
+        /// A node takes its values through a setter named after the field.
         method: Option<ContentMethod>,
         /// The types of child the collection takes, or `None` for any: `UiCollection::takes`.
         takes: fn() -> Option<&'static [&'static TypeInfo]>,
