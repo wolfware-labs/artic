@@ -6,12 +6,12 @@ use artic_layout::geometry::{Point, Rect, Size};
 use std::any::Any;
 use std::marker::PhantomData;
 
-/// Whether an element handled an input event, which stops it from going further.
+/// Whether an element or a routed event handler handled the event.
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
 pub enum Handled {
     /// The event goes on to the next element on its route.
     No,
-    /// The event stops here.
+    /// Stop delivery except to subscribers that also receive handled events.
     Yes,
 }
 

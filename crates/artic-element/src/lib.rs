@@ -5,6 +5,8 @@
 //!   [`Layoutable`](artic_layout::Layoutable)), drawing, hit testing, input and accessibility.
 //! - [`ElementImpl`] is what a control author writes; `#[element]` connects the two.
 //! - [`HasState`] gives a control's state structs to the traits built on them.
+//! - [`RoutedEvent`] declares an event and [`RoutingStrategy`] sets its route. Each handler
+//!   receives a [`RouteCx`].
 //! - [`ElementTypes`] finds a node's `Element` from its `Box<dyn Object>`; each element type adds
 //!   itself with [`element_type!`].
 //! - [`Layout`], [`Appearance`], [`Interaction`] and
@@ -26,6 +28,7 @@ mod element;
 mod hit;
 mod nodes;
 mod properties;
+mod routed;
 mod surface;
 mod types;
 mod visibility;
@@ -41,6 +44,7 @@ pub use properties::{
     Appearance, AppearanceMethods, Identity, IdentityMethods, Interaction, InteractionMethods,
     Layout, LayoutMethods,
 };
+pub use routed::{RouteCx, RoutedEvent, RoutingStrategy};
 pub use surface::{Application, Chrome, Desktop, SizeToContent, Surface};
 pub use types::{ELEMENT_TYPES, ElementType, ElementTypes};
 pub use visibility::{Cursor, Visibility};
