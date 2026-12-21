@@ -3,11 +3,28 @@
 use std::fmt::{Debug, Formatter, Result};
 use std::marker::PhantomData;
 
+/// The identity of an event kind, given by the address of its static descriptor.
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
+pub struct EventKey(*const ());
+
+impl EventKey {
+    /// Returns the key for `descriptor`. Two keys are equal when they name the same static.
+    ///
+    /// Give each event its own `static`. A `const` is copied at each use and has no single address.
+    /// The descriptor must have nonzero size, since zero-sized statics can share an address.
+    /// Give it interior mutability to prevent Rust from promoting a `const` to a `&'static`
+    /// reference.
+    #[must_use]
+    pub fn of<T>(descriptor: &'static T) -> EventKey {
+        EventKey(std::ptr::from_ref(descriptor).cast())
+    }
+}
+
 /// An event a node raises, whose handlers receive arguments of type `A`.
 ///
-/// Declaring an `Event<A>` field makes it an event of the node's type, such as
-/// `PointerPressed`. For now the field only declares the event; raising it and calling handlers
-/// come with event routing.
+/// An `Event<A>` field declares the event for UI languages. Handlers subscribe and callers
+/// raise the event through a routed event descriptor. Linking the field to its descriptor
+/// comes with #82.
 ///
 /// # Examples
 ///
