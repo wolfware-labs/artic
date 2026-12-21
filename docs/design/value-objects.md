@@ -163,9 +163,12 @@ value because the first write consumed the previous one.
 ## Compiled output
 
 The compiler starts with the type's default value and assigns only the fields written in
-markup. That lets a value keep private fields or use `#[non_exhaustive]`. The builder accepts
-`impl Into<Brush>`, so the block returns a `SolidColorBrush`. An outer `.into()` would leave
-its target ambiguous (E0283).
+markup. Those fields must be visible to the generated code in the app crate. If markup
+writes a field that the app crate can't access, Rust reports a privacy error when the
+view is built. Unwritten fields may stay private, and the type may be `#[non_exhaustive]`.
+
+The builder accepts `impl Into<Brush>`, so the block returns a `SolidColorBrush`. An outer
+`.into()` would leave its target ambiguous (E0283).
 
 ```rust,ignore
 ::artic::controls::Border::new()
@@ -194,10 +197,11 @@ order. The descriptor's `convert_items` comes from `UiCollection::CONVERT_ITEMS`
 each member converts before the array does. A gradient uses its `GradientStop` values
 directly.
 
-For a node, the derive names the builder method after the content field. The compiler
-passes the items as one array. For example, a `Rack` with a `stops: Vec<Stop>` field takes
-two stops through `.stops`. The method converts the array to the field's type and returns
-the node. The same call works for `stops: Arc<[Stop]>`.
+For a node, the derive names the builder method after the content field. Like a property's
+builder method, this setter has the field's visibility. The compiler passes the items as
+one array. For example, a `Rack` with a `stops: Vec<Stop>` field takes two stops through
+`.stops`. The method converts the array to the field's type and returns the node. The same
+call works for `stops: Arc<[Stop]>`.
 
 ```rust,ignore
 Rack::new()
