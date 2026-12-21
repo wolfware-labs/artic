@@ -618,10 +618,11 @@ impl Check<'_> {
             }
             Some(ContentInfo::Collection {
                 method: None,
+                max,
                 takes,
                 ..
             }) => {
-                members.content = self.value_content(info, takes(), nodes);
+                members.content = self.value_content(info, takes(), max, nodes);
             }
             Some(ContentInfo::Collection {
                 method: Some(method),

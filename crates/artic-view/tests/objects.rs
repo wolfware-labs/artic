@@ -13,22 +13,27 @@ use common::check;
 static DOT: TypeInfo = info("Dot", "test_ui::Dot")
     .with_kind(TypeKind::Value)
     .with_properties(&[PropertyInfo::new("Size", "size", "f32")]);
-static POINTS: TypeInfo = points(|| Some(DOTS));
-/// A node with the same collection of dots as Points.
-static PLOT: TypeInfo = info("Plot", "test_ui::Plot").with_content(POINTS.content.unwrap());
+static POINTS: TypeInfo = points(|| Some(DOTS), None);
+/// The points that define a line segment.
+static PAIR: TypeInfo = points(|| Some(DOTS), Some(2));
+/// A node with room for two dots.
+static PLOT: TypeInfo = info("Plot", "test_ui::Plot").with_content(PAIR.content.unwrap());
 /// A collection of dots that markup cannot create.
 static PRESET: TypeInfo = TypeInfo::node("Preset", "test_ui::Preset", no_object)
     .with_kind(TypeKind::Value)
     .with_content(POINTS.content.unwrap());
 
 /// A collection with the given restriction on its items.
-const fn points(takes: fn() -> Option<&'static [&'static TypeInfo]>) -> TypeInfo {
+const fn points(
+    takes: fn() -> Option<&'static [&'static TypeInfo]>,
+    max: Option<usize>,
+) -> TypeInfo {
     info("Points", "test_ui::Points")
         .with_kind(TypeKind::Value)
         .with_content(ContentInfo::Collection {
             field: "items",
             method: None,
-            max: None,
+            max,
             takes,
             convert_items: false,
             text_wrapper: || None,
@@ -39,12 +44,14 @@ const fn points(takes: fn() -> Option<&'static [&'static TypeInfo]>) -> TypeInfo
 
 static DOTS: &[&TypeInfo] = &[&DOT];
 static SERIES: &[&TypeInfo] = &[&POINTS];
+static SEGMENTS: &[&TypeInfo] = &[&PAIR];
 static SHAPES: &[&TypeInfo] = &[&DOT, &POINTS];
 static PLOTS: &[&TypeInfo] = &[&PLOT];
 static PRESETS: &[&TypeInfo] = &[&PRESET];
 static GRAPH: TypeInfo = info("Graph", "test_ui::Graph").with_properties(&[
     PropertyInfo::new("Origin", "origin", "Dot").with_objects(|| DOTS),
     PropertyInfo::new("Series", "series", "Points").with_objects(|| SERIES),
+    PropertyInfo::new("Segment", "segment", "Points").with_objects(|| SEGMENTS),
     PropertyInfo::new("Shape", "shape", "Shape").with_objects(|| SHAPES),
     PropertyInfo::new("Nodes", "nodes", "Plot").with_objects(|| PLOTS),
     PropertyInfo::new("Fixed", "fixed", "Preset").with_objects(|| PRESETS),
@@ -122,6 +129,58 @@ fn node_collection_takes_its_values_in_order() {
         assert_eq!(item.ty.info.name, "Dot");
         assert_eq!(item.ty.span.start, start);
     }
+}
+
+// Only the first excess dot gets a diagnostic and no excess item reaches the loader.
+#[test]
+fn node_collection_stops_at_the_first_extra_dot() {
+    for count in [3, 4] {
+        let items = children(file(), 10, (0..count).map(|i| dot(20 + 10 * i)).collect());
+        let root = element(file(), &PLOT, 0, vec![items]);
+
+        let (view, diagnostics) = check(&Document { root });
+
+        assert_eq!(
+            reported(&diagnostics),
+            [at("`Plot` holds more than 2 items", 40)]
+        );
+        assert_eq!(view.root, Some(2));
+        assert_eq!(
+            view.elements[2].content,
+            CheckedContent::Children(vec![0, 1])
+        );
+    }
+}
+
+// A rejected item does not use up a place in the collection.
+#[test]
+fn node_collection_counts_only_accepted_dots() {
+    let label = element(file(), &LABEL, 30, vec![]);
+    let items = children(file(), 10, vec![dot(20), label, dot(40), dot(50)]);
+    let root = element(file(), &PLOT, 0, vec![items]);
+
+    let (_, diagnostics) = check(&Document { root });
+
+    assert_eq!(
+        reported(&diagnostics),
+        [
+            at("`Plot` takes `Dot`, not `Label`", 30),
+            at("`Plot` holds more than 2 items", 50),
+        ]
+    );
+}
+
+// An implicit wrapper refuses the third dot before staging the first.
+#[test]
+fn implicit_collection_refuses_the_third_dot() {
+    let (view, diagnostics) = graph("Segment", vec![dot(20), dot(30), dot(40)]);
+
+    assert_eq!(
+        reported(&diagnostics),
+        [at("`Points` holds more than 2 items", 40)]
+    );
+    assert_eq!(view.elements.len(), 1);
+    assert!(view.elements[0].properties.is_empty());
 }
 
 // A child node cannot join a collection of dots.
@@ -463,8 +522,8 @@ fn empty_element_list_is_not_an_object() {
 // of accepted types admits nothing.
 #[test]
 fn explicit_collection_cannot_admit_nodes() {
-    static ANY: TypeInfo = points(|| None);
-    static EMPTY: TypeInfo = points(|| Some(&[]));
+    static ANY: TypeInfo = points(|| None, None);
+    static EMPTY: TypeInfo = points(|| Some(&[]), None);
     for (ty, expected) in [
         (&ANY, "`Points` takes values, not `Label`"),
         (&EMPTY, "`Points` takes no items, not `Label`"),

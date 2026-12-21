@@ -62,6 +62,7 @@ impl Check<'_> {
             && wrapper.new.is_some()
             && let Some(ContentInfo::Collection {
                 method: None,
+                max,
                 takes,
                 ..
             }) = wrapper.content
@@ -80,6 +81,12 @@ impl Check<'_> {
                     return None;
                 }
             } else {
+                if let Some(max) = max
+                    && elements.len() > max
+                {
+                    self.too_many(wrapper.name, max, elements[max].span);
+                    return None;
+                }
                 let children = elements
                     .iter()
                     .map(|item| self.element(item, Parent::Value))
@@ -113,6 +120,7 @@ impl Check<'_> {
         &mut self,
         info: &TypeInfo,
         takes: Option<&[&TypeInfo]>,
+        max: Option<usize>,
         nodes: &[Content],
     ) -> CheckedContent {
         let mut children = Vec::new();
@@ -129,7 +137,16 @@ impl Check<'_> {
                 Content::Element(item) if !takes_value(takes, item) => {
                     self.wrong_value(info.name, takes, item)
                 }
-                Content::Element(item) => children.extend(self.element(item, Parent::Value)),
+                Content::Element(item) => {
+                    let count = children.len() + 1;
+                    if let Some(max) = max
+                        && count > max
+                    {
+                        self.too_many(info.name, max, item.span);
+                        break;
+                    }
+                    children.extend(self.element(item, Parent::Value));
+                }
             }
         }
         if children.is_empty() {
@@ -137,6 +154,14 @@ impl Check<'_> {
         } else {
             CheckedContent::Children(children)
         }
+    }
+
+    /// Reports the first accepted item beyond the collection's limit.
+    fn too_many(&mut self, owner: &str, max: usize, span: Span) {
+        self.diagnostics.push(Diagnostic::error(
+            span,
+            format!("`{owner}` holds more than {max} items"),
+        ));
     }
 
     /// Reports a misplaced item or the lookup failure that prevented checking its type.

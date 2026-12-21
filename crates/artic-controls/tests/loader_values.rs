@@ -1,14 +1,18 @@
 //! Value properties loaded through the registered control and brush descriptors.
 
-use artic_controls::Border;
+#[path = "common/grid_rows.rs"]
+mod grid_rows;
+
+use artic_controls::{Border, Grid};
 use artic_core::property::Precedence;
 use artic_core::tree::UiTree;
 use artic_diagnostics::{SourceId, SourceMap};
 use artic_registry::{Registry, UiType};
 use artic_render::{Brush, Color, GradientStop, LinearGradientBrush, RadialGradientBrush};
 use artic_view::document::{Document, Element};
-use artic_view::testing::{Built, children, element, property, property_elements};
+use artic_view::testing::{Built, at, children, element, property, property_elements, reported};
 use artic_view_loader::load;
+use grid_rows::Form;
 
 /// Loads a brush on a real border and checks that only the border remains in the tree.
 fn background(brush: impl Fn(SourceId) -> Element) -> Brush {
@@ -130,4 +134,59 @@ fn value_collection_of_65536_items() {
         };
         assert_eq!(gradient.stops.len(), count);
     }
+}
+
+/// Loads a list up to the limit or checks where the first excess row was refused.
+fn load_grid_rows(form: Form, count: usize) {
+    let mut tree = UiTree::new();
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.ui", "");
+    let registry = Registry::from_link_time().unwrap();
+    let language = Built(|file| grid_rows::document(file, form, count));
+
+    let result = load(
+        &mut tree,
+        &sources,
+        file,
+        &language,
+        &registry,
+        None,
+        usize::MAX,
+    );
+
+    if count <= Grid::MAX_TRACKS {
+        let grid = tree.get_as::<Grid>(result.unwrap().root).unwrap();
+        assert_eq!(grid.row_definitions.get().items.len(), count);
+        assert_eq!(tree.len(), 1);
+    } else {
+        let errors = result.expect_err("one row too many");
+        assert_eq!(
+            reported(&errors),
+            [at(
+                "`RowDefinitions` holds more than 1024 items",
+                grid_rows::row_start(Grid::MAX_TRACKS)
+            )]
+        );
+        assert!(tree.is_empty());
+    }
+}
+
+// Both forms of the list can fill every track.
+#[test]
+fn loading_rows_at_the_limit() {
+    for form in [Form::Implicit, Form::Explicit] {
+        load_grid_rows(form, Grid::MAX_TRACKS);
+    }
+}
+
+// The implicit wrapper refuses the list before staging rows.
+#[test]
+fn loading_implicit_rows_refuses_one_past_the_limit() {
+    load_grid_rows(Form::Implicit, Grid::MAX_TRACKS + 1);
+}
+
+// The explicit wrapper reports only the first extra row, without a second error at the owner.
+#[test]
+fn loading_explicit_rows_refuses_one_past_the_limit() {
+    load_grid_rows(Form::Explicit, Grid::MAX_TRACKS + 1);
 }

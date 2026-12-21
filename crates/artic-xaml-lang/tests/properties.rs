@@ -4,6 +4,7 @@
 
 mod common;
 
+use artic::controls::Grid;
 use artic_core::event::Event;
 use artic_core::property::Property;
 use artic_diagnostics::{CappedDiagnostics, SourceMap};
@@ -210,6 +211,37 @@ fn markup_extensions_report_their_issue() {
 
 /// The namespaces for a border with primitives or null values.
 const NAMESPACES: &str = r#"xmlns="https://artic.rs/ui" xmlns:m="https://artic.rs/markup""#;
+
+/// Compiles a grid with one excess row in the given wrapper.
+fn excess_rows(open: &str, close: &str) {
+    let mut xaml = format!(r#"<Grid {NAMESPACES}><Grid.RowDefinitions>{open}"#);
+    for _ in 0..=Grid::MAX_TRACKS {
+        xaml.push_str("<RowDefinition/>");
+    }
+    xaml.push_str(close);
+    xaml.push_str("</Grid.RowDefinitions></Grid>");
+
+    let Err(errors) = compile(&xaml) else {
+        panic!("one row too many");
+    };
+
+    assert_eq!(
+        messages(&errors),
+        ["`RowDefinitions` holds more than 1024 items"]
+    );
+}
+
+// Individual row elements obey the same limit as a list written as text.
+#[test]
+fn compiling_implicit_rows_refuses_one_past_the_limit() {
+    excess_rows("", "");
+}
+
+// Spelling out the list leaves the limit in force.
+#[test]
+fn compiling_explicit_rows_refuses_one_past_the_limit() {
+    excess_rows("<RowDefinitions>", "</RowDefinitions>");
+}
 
 /// A border whose property element holds `content`.
 fn property_element(property: &str, content: &str) -> String {
