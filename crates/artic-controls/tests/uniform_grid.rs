@@ -8,7 +8,7 @@ use artic_layout::geometry::{Rect, Size};
 use artic_registry::{UiType, ValueError};
 use artic_render::Color;
 use artic_test::layout::{Fixed, Headless, Invariants, strategy};
-use common::{assert_offered, leaves};
+use common::assert_offered;
 use pretty_assertions::assert_eq;
 use proptest::prelude::*;
 use std::num::NonZeroUsize;
@@ -77,17 +77,14 @@ fn uniform_grid_draws_its_background() {
 #[test]
 fn explicit_rows_and_columns() {
     let mut layout = Headless::new();
-    let children = leaves(
-        &mut layout,
-        &[
-            (10.0, 20.0),
-            (50.0, 30.0),
-            (20.0, 15.0),
-            (30.0, 40.0),
-            (15.0, 25.0),
-            (25.0, 10.0),
-        ],
-    );
+    let children = layout.leaves(&[
+        (10.0, 20.0),
+        (50.0, 30.0),
+        (20.0, 15.0),
+        (30.0, 40.0),
+        (15.0, 25.0),
+        (25.0, 10.0),
+    ]);
     let root = layout.parent("grid", grid(2, 3), &children);
 
     layout.run(root, WINDOW, 1.0);
@@ -109,7 +106,7 @@ fn explicit_rows_and_columns() {
 #[test]
 fn neighboring_cells_share_their_snapped_edges() {
     let mut layout = Headless::new();
-    let children = leaves(&mut layout, &[(1.0, 1.0); 144]);
+    let children = layout.leaves(&[(1.0, 1.0); 144]);
     let root = layout.parent("grid", grid(12, 12), &children);
 
     layout.run(root, Size::new(25.0, 25.0), 1.0);
@@ -132,7 +129,7 @@ fn neighboring_cells_share_their_snapped_edges() {
 #[test]
 fn children_are_offered_a_cell() {
     let mut layout = Headless::new();
-    let children = leaves(&mut layout, &[(50.0, 20.0), (60.0, 30.0)]);
+    let children = layout.leaves(&[(50.0, 20.0), (60.0, 30.0)]);
     let root = layout.parent("grid", grid(4, 3), &children);
 
     layout.run(root, WINDOW, 1.0);
@@ -190,7 +187,7 @@ fn collapsed_children_take_no_cell() {
 #[test]
 fn derived_square_rule() {
     let mut layout = Headless::new();
-    let children = leaves(&mut layout, &[(15.0, 20.0); 5]);
+    let children = layout.leaves(&[(15.0, 20.0); 5]);
     let root = layout.parent("grid", UniformGrid::default(), &children);
 
     layout.run(root, WINDOW, 1.0);
@@ -204,7 +201,7 @@ fn derived_square_rule() {
 #[test]
 fn columns_only_derives_rows() {
     let mut layout = Headless::new();
-    let children = leaves(&mut layout, &[(20.0, 30.0); 5]);
+    let children = layout.leaves(&[(20.0, 30.0); 5]);
     let root = layout.parent("grid", grid(0, 4), &children);
 
     layout.run(root, WINDOW, 1.0);
@@ -218,7 +215,7 @@ fn columns_only_derives_rows() {
 #[test]
 fn rows_only_derives_columns() {
     let mut layout = Headless::new();
-    let children = leaves(&mut layout, &[(20.0, 30.0); 5]);
+    let children = layout.leaves(&[(20.0, 30.0); 5]);
     let root = layout.parent("grid", grid(4, 0), &children);
 
     layout.run(root, WINDOW, 1.0);
@@ -232,7 +229,7 @@ fn rows_only_derives_columns() {
 #[test]
 fn derived_grid_counts_only_children_in_layout() {
     let mut layout = Headless::new();
-    let mut children = leaves(&mut layout, &[(10.0, 20.0); 4]);
+    let mut children = layout.leaves(&[(10.0, 20.0); 4]);
     let hidden = UniformGrid::default();
     hidden.appearance.visibility.set(Visibility::Collapsed);
     children.push(layout.add("hidden", hidden));
@@ -261,7 +258,7 @@ fn empty_grid_is_zero() {
 #[test]
 fn changed_rows_moves_cells() {
     let mut layout = Headless::new();
-    let children = leaves(&mut layout, &[(20.0, 30.0); 6]);
+    let children = layout.leaves(&[(20.0, 30.0); 6]);
     let root = layout.parent("grid", UniformGrid::default(), &children);
     layout.run(root, WINDOW, 1.0);
     layout.assert_rect(children[2], Rect::new(200.0, 0.0, 100.0, 100.0));
@@ -279,7 +276,7 @@ fn children_past_the_cells_are_not_laid_out() {
     let mut layout = Headless::new();
     let mut sizes = [(20.0, 30.0); 6];
     sizes[4..].fill((80.0, 70.0));
-    let children = leaves(&mut layout, &sizes);
+    let children = layout.leaves(&sizes);
     let root = layout.parent("grid", grid(2, 3), &children);
     layout.run(root, WINDOW, 1.0);
     layout.assert_desired(root, Size::new(240.0, 140.0));
@@ -332,7 +329,7 @@ proptest! {
         scale in strategy::scale(),
     ) {
         let mut layout = Headless::new();
-        let children = leaves(&mut layout, &sizes);
+        let children = layout.leaves(&sizes);
         let root = layout.parent("grid", grid(rows, columns), &children);
 
         Invariants::default().contained().assert(&mut layout, root, available, scale);

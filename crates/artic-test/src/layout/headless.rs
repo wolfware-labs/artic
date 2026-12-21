@@ -1,5 +1,5 @@
-use super::TOLERANCE;
 use super::compare::{rects_match, sizes_match};
+use super::{Fixed, TOLERANCE};
 use artic_core::Object;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_element::{ElementNodes, ElementTypes, HitTarget};
@@ -79,6 +79,17 @@ impl Headless {
             self.tree.add_child(TreeKind::Visual, node, *child);
         }
         node
+    }
+
+    /// Adds a [`Fixed`] leaf with no parent for each of `sizes`, labeled `child <index>`, in order.
+    pub fn leaves(&mut self, sizes: &[(f32, f32)]) -> Vec<NodeId> {
+        sizes
+            .iter()
+            .enumerate()
+            .map(|(index, &(width, height))| {
+                self.add(&format!("child {index}"), Fixed::new(width, height))
+            })
+            .collect()
     }
 
     /// The tree, for what `Headless` doesn't wrap.

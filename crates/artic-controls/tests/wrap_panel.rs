@@ -452,7 +452,7 @@ fn huge_slots_stay_finite() {
 #[test]
 fn huge_lines_stay_finite() {
     let mut layout = Headless::new();
-    let children = common::leaves(&mut layout, &[(300.0, f32::MAX); 3]);
+    let children = layout.leaves(&[(300.0, f32::MAX); 3]);
     let root = layout.parent("panel", WrapPanel::default(), &children);
 
     layout.run(root, Size::new(250.0, f32::INFINITY), 1.0);
@@ -475,7 +475,7 @@ proptest! {
         horizontal in any::<bool>(),
     ) {
         let mut layout = Headless::new();
-        let children = common::leaves(&mut layout, &sizes);
+        let children = layout.leaves(&sizes);
         let panel = if horizontal { WrapPanel::default() } else { vertical() };
         panel.item_width.set(width);
         panel.item_height.set(height);

@@ -234,7 +234,7 @@ proptest! {
         horizontal in any::<bool>(),
     ) {
         let mut layout = Headless::new();
-        let children = common::leaves(&mut layout, &sizes);
+        let children = layout.leaves(&sizes);
         let orientation = if horizontal { Orientation::Horizontal } else { Orientation::Vertical };
         let root = layout.parent("stack", stack(orientation, 4.0), &children);
 

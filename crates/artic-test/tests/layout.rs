@@ -160,6 +160,28 @@ fn two_in_a_stack() -> (Headless, [NodeId; 3]) {
     (layout, [root, first, second])
 }
 
+// Each size gives an unparented fixed leaf labeled by its position in the input.
+#[test]
+fn leaves_adds_one_labeled_fixed_leaf_per_size() {
+    let mut layout = Headless::new();
+    let leaves = layout.leaves(&[(10.0, 20.0), (30.0, 40.0)]);
+
+    let expected = [
+        ("child 0", Size::new(10.0, 20.0)),
+        ("child 1", Size::new(30.0, 40.0)),
+    ];
+    assert_eq!(leaves.len(), expected.len());
+    for (node, (label, size)) in leaves.into_iter().zip(expected) {
+        assert_eq!(layout.label(node), label);
+        assert!(layout.tree().get_as::<Fixed>(node).is_some());
+        for kind in TreeKind::ALL {
+            assert_eq!(layout.tree().parent(kind, node), None);
+        }
+        layout.run(node, WINDOW, 1.0);
+        layout.assert_desired(node, size);
+    }
+}
+
 // A fresh run measures the whole stack again even when the window stays the same.
 #[test]
 fn run_fresh_measures_every_node_again() {
@@ -486,11 +508,7 @@ proptest! {
         scale in strategy::scale(),
     ) {
         let mut layout = Headless::new();
-        let children: Vec<_> = sizes
-            .iter()
-            .enumerate()
-            .map(|(index, (width, height))| layout.add(&format!("child {index}"), Fixed::new(*width, *height)))
-            .collect();
+        let children = layout.leaves(&sizes);
         let root = layout.parent("stack", Stack::new(), &children);
         layout.run(root, before, scale);
 
