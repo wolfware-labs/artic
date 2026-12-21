@@ -2,18 +2,20 @@
 //! `{Binding Email, Mode=TwoWay}`.
 
 use super::text::{Decoded, OffsetMap};
-use super::{Fatal, duplicate_of, unresolved};
+use super::{Errors, Fatal, FirstSet, unresolved};
+use crate::Limits;
 use crate::infoset::{Member, MemberKey, TypeRef, XamlNode};
-use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, Span};
+use artic_diagnostics::{Diagnostic, SourceId, Span};
 
 /// Parses an attribute value that starts with `{`: a markup extension, or literal text after a
 /// `{}` escape. Returns `None` if the value has an error, which is recorded in `diagnostics`.
 pub(super) fn parse(
     value: &Decoded,
     file: SourceId,
-    diagnostics: &mut Diagnostics,
+    limits: Limits,
+    diagnostics: &mut Errors,
 ) -> Option<XamlNode> {
-    Parser::new(value, file, diagnostics).run()
+    Parser::new(value, file, limits, diagnostics).run()
 }
 
 struct Parser<'a> {
@@ -21,16 +23,25 @@ struct Parser<'a> {
     text: &'a str,
     /// The byte of `text` read next.
     position: usize,
+    depth: usize,
+    limits: Limits,
     offsets: &'a OffsetMap,
     file: SourceId,
-    diagnostics: &'a mut Diagnostics,
+    diagnostics: &'a mut Errors,
 }
 
 impl<'a> Parser<'a> {
-    fn new(value: &'a Decoded, file: SourceId, diagnostics: &'a mut Diagnostics) -> Parser<'a> {
+    fn new(
+        value: &'a Decoded,
+        file: SourceId,
+        limits: Limits,
+        diagnostics: &'a mut Errors,
+    ) -> Parser<'a> {
         Parser {
             text: &value.text,
             position: 0,
+            depth: 0,
+            limits,
             offsets: &value.offsets,
             file,
             diagnostics,
@@ -51,7 +62,7 @@ impl<'a> Parser<'a> {
         self.skip_whitespace();
         if self.position < text.len() {
             let span = self.span(self.position, text.trim_end().len());
-            self.diagnostics.push(Diagnostic::error(
+            self.diagnostics.report(Diagnostic::error(
                 span,
                 "unexpected text after the markup extension",
             ));
@@ -72,12 +83,23 @@ impl<'a> Parser<'a> {
         {
             self.bump();
         }
+        let opened = self.span(open, self.position);
+        let max = self.limits.max_markup_depth();
+        if self.depth >= max {
+            return Err(self.fatal(
+                Diagnostic::error(
+                    opened,
+                    format!("markup extensions are nested more than {max} deep"),
+                )
+                .with_help("a caller that trusts the file raises `Limits::max_markup_depth`"),
+            ));
+        }
+        self.depth += 1;
         let name = &text[name_start..self.position];
         if name.is_empty() {
             let span = self.span(name_start, name_start);
             return Err(self.fatal(Diagnostic::error(span, "expected a markup extension name")));
         }
-        let opened = self.span(open, self.position);
         let (prefix, local) = match name.split_once(':') {
             Some((prefix, local)) => (Some(prefix.to_owned()), local),
             None => (None, name),
@@ -89,7 +111,7 @@ impl<'a> Parser<'a> {
             span: self.span(name_start, self.position),
         };
         let mut positional = Vec::new();
-        let mut named = Vec::new();
+        let mut named = FirstSet::default();
         self.skip_whitespace();
         if self.peek() != Some('}') {
             loop {
@@ -114,10 +136,11 @@ impl<'a> Parser<'a> {
             }
         }
         self.bump();
+        self.depth -= 1;
         Ok(XamlNode::MarkupExtension {
             ty,
             positional,
-            named,
+            named: named.members,
             span: self.span(open, self.position),
         })
     }
@@ -126,7 +149,7 @@ impl<'a> Parser<'a> {
     fn argument(
         &mut self,
         positional: &mut Vec<XamlNode>,
-        named: &mut Vec<Member>,
+        named: &mut FirstSet,
     ) -> Result<(), Fatal> {
         let start = self.position;
         match self.peek() {
@@ -144,7 +167,7 @@ impl<'a> Parser<'a> {
         let value = self.value()?;
         self.skip_whitespace();
         if self.peek() != Some('=') {
-            if let Some(first) = named.first() {
+            if let Some(first) = named.members.first() {
                 return Err(self.fatal(
                     Diagnostic::error(value.span(), "positional argument after a named one")
                         .with_secondary(first.span, "named argument here")
@@ -171,11 +194,8 @@ impl<'a> Parser<'a> {
             value: vec![self.value()?],
             span: name_span,
         };
-        match duplicate_of(named, &member) {
-            Some(duplicate) => self.diagnostics.push(duplicate),
-            None => named.push(member),
-        }
-        Ok(())
+        named.insert(member, self.diagnostics);
+        self.diagnostics.check()
     }
 
     /// Parses an argument's value: a nested extension, an escaped, quoted or plain text.
@@ -311,7 +331,7 @@ impl<'a> Parser<'a> {
     }
 
     fn fatal(&mut self, diagnostic: Diagnostic) -> Fatal {
-        self.diagnostics.push(diagnostic);
+        self.diagnostics.report(diagnostic);
         Fatal
     }
 
@@ -329,16 +349,16 @@ impl<'a> Parser<'a> {
 mod tests {
     use super::*;
     use crate::parse::text::{Kind, decode};
-    use artic_diagnostics::SourceMap;
+    use artic_diagnostics::{Diagnostics, SourceMap};
     use pretty_assertions::assert_eq;
 
     /// Parses `value` as an attribute value written at the start of a file.
     fn parse_value(value: &str) -> (Option<XamlNode>, Diagnostics) {
         let file = SourceMap::new().add("test.xaml", value);
         let decoded = decode(value, 0, Kind::Attribute).expect("valid attribute text");
-        let mut diagnostics = Diagnostics::new();
-        let node = parse(&decoded, file, &mut diagnostics);
-        (node, diagnostics)
+        let mut diagnostics = Errors::new(Limits::default().max_errors());
+        let node = parse(&decoded, file, Limits::default(), &mut diagnostics);
+        (node, diagnostics.finish())
     }
 
     /// Parses `value`, panicking on errors, and returns the result as compact text, such as
@@ -387,6 +407,47 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    // Each extension counts once, including the innermost extension with no arguments.
+    #[test]
+    fn extensions_nested_past_the_limit_are_refused() {
+        let value = format!("{}{{Leaf}}{}", "{Outer ".repeat(32), "}".repeat(32));
+        let (node, diagnostics) = parse_value(&value);
+        assert!(node.is_none());
+        assert_eq!(diagnostics.len(), 1);
+        let error = diagnostics.iter().next().unwrap();
+        assert_eq!(
+            error.message,
+            "markup extensions are nested more than 32 deep"
+        );
+        assert_eq!(&value[error.span.start..error.span.end], "{Leaf");
+    }
+
+    // The innermost extensions may be siblings at the exact limit.
+    #[test]
+    fn extensions_at_the_limit_parse() {
+        let value = format!(
+            "{}{{First}}, {{Second}}{}",
+            "{Outer ".repeat(31),
+            "}".repeat(31)
+        );
+        let (node, diagnostics) = parse_value(&value);
+        assert!(node.is_some());
+        assert!(diagnostics.is_empty());
+    }
+
+    // Quoted and escaped braces remain text inside the last permitted extension.
+    #[test]
+    fn escapes_and_quotes_add_no_depth() {
+        let value = format!(
+            "{}{{Leaf '{{word}}', {{}}{{literal}}}}{}",
+            "{Outer ".repeat(31),
+            "}".repeat(31)
+        );
+        let (node, diagnostics) = parse_value(&value);
+        assert!(node.is_some());
+        assert!(diagnostics.is_empty());
     }
 
     // Arguments given only by position, including none at all.

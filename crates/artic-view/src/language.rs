@@ -7,7 +7,8 @@ use artic_registry::Registry;
 /// A UI language: what reads its files into documents.
 ///
 /// It takes `&self` and returns owned values, so a tool can pick one at run time, as a `&dyn
-/// Language`.
+/// Language`. A language that reads untrusted files must bound the nesting depth and number of
+/// elements in the [`Document`] it returns before the checker and loader walk the view.
 pub trait Language {
     /// Reads `file` into a document, looking each type up in `registry`. Returns `None` when the
     /// file can't be read as a document, with at least one diagnostic saying why. The diagnostics

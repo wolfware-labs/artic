@@ -23,7 +23,9 @@
 // text a `Run` wraps, the same view with the stack panel and both text blocks named, whose names
 // are mapped to their nodes, the same view with two values its types refuse, whose errors are
 // built, sorted, and whose nodes are all freed again, and a file the language reads no document
-// from, whose two errors are sorted. Each run loads into a tree of its own.
+// from, whose two errors keep the language's order. Each run loads into a tree of its own.
+//
+// `build_into/later_copy_refused` frees two fresh copies when the third refuses a value.
 //
 // Compare against main as the core benches do:
 //
@@ -32,11 +34,14 @@
 //
 // Each bench checks once, before it's timed, that both ways write the value they say they do.
 
-use artic_controls::{Border, ColumnDefinitions, Grid, StackPanel, TextBlock, TextElement};
+use artic_controls::{
+    Border, ColumnDefinitions, Grid, StackPanel, TextBlock, TextElement, UserControl,
+};
 use artic_core::Written;
 use artic_core::property::{Precedence, Property};
 use artic_core::tree::{NodeId, UiTree};
 use artic_diagnostics::{SourceId, SourceMap};
+use artic_element::Child;
 use artic_layout::HorizontalAlignment;
 use artic_layout::geometry::Thickness;
 use artic_macros::UiType;
@@ -47,9 +52,10 @@ use artic_render::{Brush, Color, GradientStop, LinearGradientBrush, SolidColorBr
 use artic_view::document::Document;
 use artic_view::document::Member;
 use artic_view::testing::{
-    Built, Unreadable, attached, children, content, element, name, property, text,
+    Built, Ticket, Unreadable, at, attached, children, code_type, content, element, name, property,
+    reported, text,
 };
-use artic_view_loader::load;
+use artic_view_loader::{Checked, check, load};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 
@@ -670,9 +676,17 @@ fn load_view(c: &mut Criterion) {
     let refused = Built(|file| view(file, "wide", "big", false));
 
     let mut tree = UiTree::new();
-    let root = load(&mut tree, &sources, file, &valid, &registry)
-        .expect("a valid view")
-        .root;
+    let root = load(
+        &mut tree,
+        &sources,
+        file,
+        &valid,
+        &registry,
+        None,
+        usize::MAX,
+    )
+    .expect("a valid view")
+    .root;
     assert_eq!(
         tree.get_as::<Border>(root)
             .map(|border| border.padding.get()),
@@ -680,7 +694,16 @@ fn load_view(c: &mut Criterion) {
     );
     assert_eq!(tree.len(), 5);
     let mut tree = UiTree::new();
-    let loaded = load(&mut tree, &sources, file, &named, &registry).expect("a valid view");
+    let loaded = load(
+        &mut tree,
+        &sources,
+        file,
+        &named,
+        &registry,
+        None,
+        usize::MAX,
+    )
+    .expect("a valid view");
     let names: Vec<(&str, bool)> = loaded
         .names
         .iter()
@@ -695,17 +718,33 @@ fn load_view(c: &mut Criterion) {
             .is_some()
     );
     let mut tree = UiTree::new();
-    let diagnostics =
-        load(&mut tree, &sources, file, &refused, &registry).expect_err("two refused values");
+    let diagnostics = load(
+        &mut tree,
+        &sources,
+        file,
+        &refused,
+        &registry,
+        None,
+        usize::MAX,
+    )
+    .expect_err("two refused values");
     assert_eq!(diagnostics.len(), 2);
     assert!(tree.is_empty());
-    let diagnostics =
-        load(&mut tree, &sources, file, &Unreadable, &registry).expect_err("no document");
+    let diagnostics = load(
+        &mut tree,
+        &sources,
+        file,
+        &Unreadable,
+        &registry,
+        None,
+        usize::MAX,
+    )
+    .expect_err("no document");
     let starts: Vec<usize> = diagnostics
         .iter()
         .map(|diagnostic| diagnostic.span.start)
         .collect();
-    assert_eq!(starts, [0, 4]);
+    assert_eq!(starts, [4, 0]);
     assert!(tree.is_empty());
 
     let mut group = c.benchmark_group("load");
@@ -719,6 +758,8 @@ fn load_view(c: &mut Criterion) {
                     file,
                     black_box(&valid),
                     &registry,
+                    None,
+                    usize::MAX,
                 ))
                 .expect("a valid view");
                 tree
@@ -736,6 +777,8 @@ fn load_view(c: &mut Criterion) {
                     file,
                     black_box(&named),
                     &registry,
+                    None,
+                    usize::MAX,
                 ))
                 .expect("a valid view");
                 tree
@@ -753,6 +796,8 @@ fn load_view(c: &mut Criterion) {
                     file,
                     black_box(&refused),
                     &registry,
+                    None,
+                    usize::MAX,
                 ))
                 .expect_err("two refused values");
                 tree
@@ -770,6 +815,8 @@ fn load_view(c: &mut Criterion) {
                     file,
                     black_box(&Unreadable),
                     &registry,
+                    None,
+                    usize::MAX,
                 ))
                 .expect_err("no document");
                 tree
@@ -778,6 +825,89 @@ fn load_view(c: &mut Criterion) {
         );
     });
     group.finish();
+}
+
+/// A child whose property spends one ticket each time the loader sets it.
+#[derive(Debug, UiType)]
+struct Admission {
+    #[ui]
+    ticket: Property<Ticket>,
+}
+
+/// The view has no named fields.
+mod form_view {
+    use artic_core::tree::{NodeId, UiTree};
+    use artic_registry::ViewError;
+
+    /// The empty set of named nodes.
+    #[derive(Debug, Clone, Copy)]
+    pub struct View;
+
+    impl View {
+        /// Builds a view that needs no lookups.
+        pub fn from_nodes(
+            _tree: &UiTree,
+            _lookup: &dyn Fn(&str) -> Option<NodeId>,
+        ) -> Result<Self, Vec<ViewError>> {
+            Ok(Self)
+        }
+    }
+}
+
+/// The code type of a form holding one admission.
+#[derive(Debug, UiType)]
+#[ui(view = form_view)]
+struct Form {
+    #[ui(required)]
+    ui: form_view::View,
+    #[ui(content)]
+    child: Child,
+}
+
+/// Building three copies with two tickets frees the first two copies on the third refusal.
+fn later_copy_refused(c: &mut Criterion) {
+    let mut sources = SourceMap::new();
+    let file = sources.add("form.view", "");
+    let registry = Registry::from_types(&[Form::TYPE_INFO]).expect("one code type");
+    let form = Built(|file| {
+        let admission = element(
+            file,
+            Admission::TYPE_INFO,
+            10,
+            vec![property(file, "Ticket", 11, "one")],
+        );
+        Document {
+            root: element(
+                file,
+                UserControl::TYPE_INFO,
+                0,
+                vec![
+                    code_type(file, Form::TYPE_INFO.rust_path, 1),
+                    children(file, 5, vec![admission]),
+                ],
+            ),
+        }
+    });
+    let mut tree = UiTree::new();
+    let targets = [(); 3].map(|_| tree.alloc(Box::new(Form::new(form_view::View))));
+    let prepare = || check(&sources, file, &form, &registry, usize::MAX);
+    let build = |tree: &mut UiTree, checked: Checked<'_>| {
+        Ticket::reset(2);
+        checked.build_into(tree, &targets, Form::TYPE_INFO)
+    };
+    let nodes = tree.len();
+    let errors = build(&mut tree, prepare()).expect_err("the third copy has no ticket");
+    assert_eq!(reported(&errors), [at("no tickets left", 12)]);
+    assert_eq!(tree.len(), nodes);
+
+    c.bench_function("build_into/later_copy_refused", |b| {
+        b.iter_batched(
+            prepare,
+            |checked| build(&mut tree, checked),
+            BatchSize::SmallInput,
+        );
+    });
+    Ticket::reset(usize::MAX);
 }
 
 criterion_group!(
@@ -795,6 +925,7 @@ criterion_group!(
     refused_object,
     attached_property,
     attached_property_clear,
-    load_view
+    load_view,
+    later_copy_refused
 );
 criterion_main!(benches);

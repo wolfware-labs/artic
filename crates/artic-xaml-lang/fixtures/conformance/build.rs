@@ -2,6 +2,7 @@
 
 use artic::view::{SourceMap, crate_paths};
 use artic::xaml::Xaml;
+use artic_diagnostics::CappedDiagnostics;
 use artic_registry::Registry;
 use artic_view::{CheckedView, Language};
 use artic_view_compiler::{CompileError, Extension, compile_str, find_views};
@@ -95,7 +96,10 @@ fn generate() -> Result<(), CompileError> {
             let compiled = match compile_str(&sources, file, &xaml, &registry, &paths) {
                 Ok(rust) => {
                     let (document, _) = xaml.read(&sources, file, &registry);
-                    let (view, _) = artic_view::check(&document.expect("a compiled document"));
+                    let view = artic_view::check(
+                        &document.expect("a compiled document"),
+                        &mut CappedDiagnostics::new(usize::MAX),
+                    );
                     compiled_view(&mut modules, &cases, i, rust, view)?
                 }
                 Err(errors) => {

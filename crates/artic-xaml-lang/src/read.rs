@@ -8,16 +8,19 @@ use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap};
 use artic_registry::Registry;
 use artic_view::Language;
 use artic_view::document::{Content, Document, Element, Member, Problem, Text, TypeUse, Value};
+use artic_xaml::Limits;
 use artic_xaml::infoset::{
     Directive, MarkupType, Member as XamlMember, MemberKey, TypeRef, XamlNode,
 };
 use artic_xaml::namespaces::NamespaceMap;
 
 /// XAML as a [`Language`]: reads `.xaml` files, finding types through the URIs `namespaces`
-/// declares or a `using:` module.
+/// declares or a `using:` module. Each file uses the default [`Limits`], including 4,096
+/// elements, unless the caller uses [`Xaml::with_limits`].
 #[derive(Debug, Clone)]
 pub struct Xaml {
     namespaces: NamespaceMap,
+    limits: Limits,
     app_crate: Option<String>,
 }
 
@@ -31,7 +34,14 @@ impl Xaml {
         Xaml {
             namespaces,
             app_crate: None,
+            limits: Limits::default(),
         }
+    }
+
+    /// Sets the parsing limits for files this language reads.
+    #[must_use]
+    pub fn with_limits(self, limits: Limits) -> Xaml {
+        Xaml { limits, ..self }
     }
 
     /// XAML read for the package whose build script runs, such as `env!("CARGO_PKG_NAME")`, a `-`
@@ -52,40 +62,22 @@ impl Language for Xaml {
         file: SourceId,
         registry: &Registry,
     ) -> (Option<Document>, Diagnostics) {
-        read(
-            sources,
-            file,
-            registry,
-            &self.namespaces,
-            self.app_crate.as_deref(),
-        )
+        match artic_xaml::parse_with(sources, file, &self.limits) {
+            Ok(document) => {
+                let reader = Reader {
+                    registry,
+                    namespaces: &self.namespaces,
+                    app_crate: self.app_crate.as_deref(),
+                };
+                let root = reader.element(&document.root);
+                (Some(Document { root }), Diagnostics::new())
+            }
+            Err(diagnostics) => (None, diagnostics),
+        }
     }
 
     fn crates(&self) -> Vec<&str> {
         self.namespaces.crates_named().collect()
-    }
-}
-
-/// Reads `file` into a document, or returns the parser's errors. Every other problem is the
-/// document's, for the checker to report where it reaches it.
-fn read(
-    sources: &SourceMap,
-    file: SourceId,
-    registry: &Registry,
-    namespaces: &NamespaceMap,
-    app_crate: Option<&str>,
-) -> (Option<Document>, Diagnostics) {
-    match artic_xaml::parse(sources, file) {
-        Ok(document) => {
-            let reader = Reader {
-                registry,
-                namespaces,
-                app_crate,
-            };
-            let root = reader.element(&document.root);
-            (Some(Document { root }), Diagnostics::new())
-        }
-        Err(diagnostics) => (None, diagnostics),
     }
 }
 

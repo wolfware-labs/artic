@@ -1,5 +1,7 @@
-use crate::{Diagnostic, Diagnostics, SourceMap, Span};
+use crate::{Diagnostic, Diagnostics, SourceMap, Span, escape_for_display, shows_as_is};
+use std::borrow::Cow;
 use std::fmt::Write;
+use std::ops::Range;
 
 impl Diagnostic {
     /// Renders the diagnostic as plain text, with positions and source lines from `sources`.
@@ -8,7 +10,9 @@ impl Diagnostic {
     /// recognize. Then come the source line with the main place underlined by `^`, each secondary
     /// place underlined by `-` after a `:::` line naming its position, and the help text. A span
     /// that covers no bytes gets one `^`, and a span over several lines is underlined to the end of
-    /// its first line.
+    /// its first line. Lines over 240 characters show a window around each label.
+    /// Characters that [`shows_as_is`] rejects appear as escapes in messages, labels, help
+    /// and paths and as U+FFFD in source lines.
     ///
     /// # Examples
     ///
@@ -48,7 +52,7 @@ impl Diagnostic {
             "{}: {}: {}",
             position(sources, self.span),
             self.severity,
-            self.message
+            escape_for_display(&self.message)
         );
         snippet(
             &mut output,
@@ -75,7 +79,7 @@ impl Diagnostic {
             );
         }
         if let Some(help) = &self.help {
-            let _ = write!(output, "\nhelp: {help}");
+            let _ = write!(output, "\nhelp: {}", escape_for_display(help));
         }
         output
     }
@@ -96,7 +100,12 @@ impl Diagnostics {
 fn position(sources: &SourceMap, span: Span) -> String {
     let file = sources.get(span.source);
     let start = file.line_col(span.start);
-    format!("{}:{}:{}", file.path().display(), start.line, start.column)
+    format!(
+        "{}:{}:{}",
+        escape_for_display(&file.path().to_string_lossy()),
+        start.line,
+        start.column
+    )
 }
 
 /// Appends the source line `span` starts on and a line underlining the span with `mark`.
@@ -109,27 +118,95 @@ fn snippet(
     width: usize,
 ) {
     let file = sources.get(span.source);
-    let start = file.line_col(span.start);
-    let end = file.line_col(span.end);
-    let text = file.line_text(start.line);
-    let end_column = if end.line == start.line {
-        end.column
-    } else {
-        text.chars().count() + 1
-    };
-    let indent: String = text
+    let line = file.line_col(span.start).line;
+    let offset = file
+        .line_start(line)
+        .expect("the line contains the span start");
+    let text = file.line_text(line);
+    let start = span.start - offset;
+    let end = span.end.checked_sub(offset).unwrap_or(usize::MAX);
+    let (shown, marked) = window(text, start, end);
+    let indent: String = shown
         .chars()
-        .take(start.column - 1)
+        .take(marked.start)
         .map(|character| if character == '\t' { '\t' } else { ' ' })
         .collect();
-    let marks = mark
-        .to_string()
-        .repeat(end_column.saturating_sub(start.column).max(1));
-    let _ = write!(output, "\n{:>width$} | {text}", start.line);
+    let marks = mark.to_string().repeat(marked.len().max(1));
+    let _ = write!(output, "\n{line:>width$} | {shown}");
     let _ = write!(output, "\n{:>width$} | {indent}{marks}", "");
     if let Some(label) = label {
-        let _ = write!(output, " {label}");
+        let _ = write!(output, " {}", escape_for_display(label));
     }
+}
+
+/// Keeps one source column per character, even when it cannot be shown directly.
+fn source_character(character: char) -> char {
+    if shows_as_is(character) {
+        character
+    } else {
+        char::REPLACEMENT_CHARACTER
+    }
+}
+
+/// Tests whether the line fits by reading at most the available number of characters.
+fn fits(text: &str, width: usize) -> bool {
+    if text.len() > 4 * width {
+        return false;
+    }
+    let mut chars = text.chars();
+    chars.nth(width - 1);
+    chars.as_str().is_empty()
+}
+
+/// Returns the byte where the last few characters begin, or zero for a shorter prefix.
+fn suffix_start(text: &str, count: usize) -> usize {
+    let mut chars = text.chars();
+    if count > 0 {
+        chars.nth_back(count - 1);
+    }
+    chars.as_str().len()
+}
+
+/// Returns a line window and the range to underline within it, in characters.
+/// Both input offsets count bytes from the beginning of the line.
+fn window(text: &str, start: usize, end: usize) -> (Cow<'_, str>, Range<usize>) {
+    const WIDTH: usize = 240;
+    let start = text.floor_char_boundary(start);
+    let end = text.floor_char_boundary(end).max(start);
+    if fits(text, WIDTH) {
+        let shown = if text.chars().all(shows_as_is) {
+            Cow::Borrowed(text)
+        } else {
+            Cow::Owned(text.chars().map(source_character).collect())
+        };
+        return (
+            shown,
+            text[..start].chars().count()..text[..end].chars().count(),
+        );
+    }
+
+    let length = text[start..end].chars().take(WIDTH).count();
+    let marked_len = length.clamp(1, WIDTH - 2);
+    let context = (WIDTH - 2 - marked_len) / 2;
+    let mut first = suffix_start(&text[..start], context);
+    let leading = usize::from(first > 0);
+    let trailing = !fits(&text[first..], WIDTH - leading);
+    if !trailing {
+        first = suffix_start(text, WIDTH - 1);
+    }
+    let count = WIDTH - leading - usize::from(trailing);
+
+    let mut shown = String::new();
+    if first > 0 {
+        shown.push('…');
+    }
+    shown.extend(text[first..].chars().take(count).map(source_character));
+    if trailing {
+        shown.push('…');
+    }
+    let offset = text[first..start].chars().count() + leading;
+    let marked = offset..(offset + length).min(count + leading);
+    (Cow::Owned(shown), marked)
 }
 
 #[cfg(test)]
@@ -190,6 +267,83 @@ mod tests {
         );
     }
 
+    // A mark wider than the window fills the space between the ellipses.
+    #[test]
+    fn window_clips_a_long_mark_from_its_start() {
+        let text = format!("{}{}{}", "a".repeat(200), "X".repeat(300), "b".repeat(200));
+        let (shown, marked) = window(&text, 200, 500);
+
+        assert_eq!(shown, format!("…{}…", "X".repeat(238)));
+        assert_eq!(marked, 1..239);
+    }
+
+    // One extra character beyond the window calls for a trailing ellipsis.
+    #[test]
+    fn window_centers_a_short_mark_in_characters() {
+        let text = format!("{}HERE{}", "é".repeat(200), "b".repeat(119));
+        let start = text.find("HERE").unwrap();
+        let (shown, marked) = window(&text, start, start + 4);
+
+        assert_eq!(
+            shown,
+            format!("…{}HERE{}…", "é".repeat(117), "b".repeat(117))
+        );
+        assert_eq!(marked, 118..122);
+    }
+
+    // A mark at the end leaves room for more context on the left.
+    #[test]
+    fn window_ends_at_the_last_character() {
+        let text = format!("{}!", "a".repeat(299));
+        let (shown, marked) = window(&text, 299, 300);
+
+        assert_eq!(shown, format!("…{}!", "a".repeat(238)));
+        assert_eq!(marked, 239..240);
+    }
+
+    // Multibyte characters keep one column at each edge and on both sides of a centered mark.
+    #[test]
+    fn multibyte_windows() {
+        let line = format!("{}水{}", "é".repeat(260), "😀".repeat(260));
+        let (sources, file) = login(&format!("{line}\nnext"));
+        let middle = line.find('水').unwrap();
+        let end = line.len();
+        let first = format!("{}…", "é".repeat(239));
+        let centered = format!("…{}水{}…", "é".repeat(118), "😀".repeat(119));
+        let last = format!("…{}", "😀".repeat(239));
+        for (range, column, shown, indent, marks) in [
+            (0..2, 1, &first, 0, "^"),
+            (middle..middle + 3, 261, &centered, 119, "^"),
+            (end - 4..end, 521, &last, 239, "^"),
+            (end..end, 522, &last, 240, "^"),
+            (end - 8..end + 3, 520, &last, 238, "^^"),
+        ] {
+            let span = Span::new(file, range.start, range.end);
+            let rendered = Diagnostic::error(span, "bad").render(&sources);
+            assert_eq!(
+                rendered,
+                format!(
+                    "views/login.ui:1:{column}: error: bad\n1 | {shown}\n  | {}{marks}",
+                    " ".repeat(indent)
+                )
+            );
+        }
+    }
+
+    // A line that fits exactly has no ellipses, even when each character takes several bytes.
+    #[test]
+    fn window_at_exact_width() {
+        for (character, bytes) in [("é", 2), ("\u{1F600}", 4)] {
+            let line = character.repeat(240);
+            let (sources, file) = login(&line);
+            let rendered = Diagnostic::error(Span::new(file, 0, bytes), "bad").render(&sources);
+            assert_eq!(
+                rendered,
+                format!("views/login.ui:1:1: error: bad\n1 | {line}\n  | ^")
+            );
+        }
+    }
+
     // A span over several lines is underlined to the end of its first line.
     #[test]
     fn multi_line_span_underlines_its_first_line() {
@@ -203,6 +357,17 @@ mod tests {
         );
     }
 
+    // A span ending on an earlier line underlines the rest of its starting line.
+    #[test]
+    fn inverted_span_ends_on_an_earlier_line() {
+        let (sources, file) = login("ab\ncdef");
+        let rendered = Diagnostic::error(Span::new(file, 4, 1), "bad").render(&sources);
+        assert_eq!(
+            rendered,
+            "views/login.ui:2:2: error: bad\n2 | cdef\n  |  ^^^"
+        );
+    }
+
     // Underlines line up under text that has tabs and multi-byte characters before them.
     #[test]
     fn underline_aligns_after_tabs_and_wide_characters() {
@@ -212,6 +377,76 @@ mod tests {
         let rendered = Diagnostic::error(Span::new(file, start, start + 1), "x").render(&sources);
 
         assert_eq!(rendered.lines().nth(2), Some("  | \t         ^"));
+    }
+
+    // A line separator takes one source column and cannot split the message.
+    #[test]
+    fn line_separator_keeps_the_mark_under_the_value() {
+        let (sources, file) = login("a\u{2028}b");
+        let rendered = Diagnostic::error(Span::new(file, 4, 5), "bad '\u{2028}'").render(&sources);
+
+        assert_eq!(
+            rendered,
+            "views/login.ui:1:3: error: bad '\\u{2028}'\n1 | a\u{fffd}b\n  |   ^"
+        );
+    }
+
+    // A control takes one source column, and a quoted value shows the escape in the message.
+    #[test]
+    fn controls_keep_the_mark_under_the_value() {
+        let (sources, file) = login("\x1b\x07ab");
+        let rendered = Diagnostic::error(Span::new(file, 2, 4), "bad '\x1b'").render(&sources);
+
+        assert_eq!(
+            rendered,
+            "views/login.ui:1:3: error: bad '\\u{1b}'\n1 | \u{fffd}\u{fffd}ab\n  |   ^^"
+        );
+        assert!(!rendered.contains(['\x1b', '\x07']));
+    }
+
+    // The path, both labels and help show controls as escapes.
+    #[test]
+    fn controls_in_paths_labels_and_help() {
+        let mut sources = SourceMap::new();
+        let file = sources.add("bad\r.ui", "ab");
+        let rendered = Diagnostic::error(Span::new(file, 0, 1), "bad")
+            .with_label("here\u{202e}")
+            .with_secondary(Span::new(file, 1, 2), "there\x07")
+            .with_help("try\u{202e}")
+            .render(&sources);
+
+        assert_eq!(
+            rendered,
+            concat!(
+                "bad\\r.ui:1:1: error: bad\n1 | ab\n  | ^ here\\u{202e}\n",
+                "  ::: bad\\r.ui:1:2\n1 | ab\n  |  - there\\u{7}\nhelp: try\\u{202e}"
+            )
+        );
+    }
+
+    // A tab stays in the borrowed line and the underline even beside a replaced character.
+    #[test]
+    fn tabs_keep_their_columns() {
+        assert!(matches!(window("\ta", 1, 2).0, Cow::Borrowed(_)));
+        let (sources, file) = login("\t\x07a");
+        let rendered = Diagnostic::error(Span::new(file, 2, 3), "a\tb").render(&sources);
+
+        assert_eq!(
+            rendered,
+            "views/login.ui:1:3: error: a\tb\n1 | \t\u{fffd}a\n  | \t ^"
+        );
+    }
+
+    // A replacement in a clipped line leaves the marked range and both ellipses in place.
+    #[test]
+    fn controls_in_long_lines() {
+        let text = format!("{}\x1b{}", "a".repeat(150), "b".repeat(150));
+        let (shown, marked) = window(&text, 150, 151);
+
+        assert_eq!(shown.chars().count(), 240);
+        assert_eq!(marked, 119..120);
+        assert_eq!(shown.chars().nth(marked.start), Some('\u{fffd}'));
+        assert!(shown.starts_with('…') && shown.ends_with('…'));
     }
 
     // A diagnostic with a primary label, a secondary label on another line and help text.

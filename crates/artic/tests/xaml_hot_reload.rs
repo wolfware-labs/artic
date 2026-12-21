@@ -23,6 +23,7 @@ use artic::xaml::testing::{
     watched_folder, write_rapidly,
 };
 use artic::xaml::{HotReload, Reload, namespaces};
+use artic_diagnostics::escape_for_display;
 use artic_platform::Runner;
 use artic_test::doubles::{Blank, WakeDriven, WakeLoop};
 use log::Level;
@@ -44,13 +45,15 @@ fn card(padding: u32) -> String {
 }
 
 /// A temporary folder holding `views/`, with the file `name` in each of them written as `text`, in
-/// the subfolders `name` names.
+/// the subfolders `name` names. The app folder's name holds a line separator, so every path the
+/// service logs from it has a character to escape.
 fn folder(files: &[(&str, &str)]) -> (TempDir, PathBuf) {
     let root = tempfile::tempdir().expect("a temporary folder");
-    let views = root.path().join("views");
-    std::fs::create_dir(&views).expect("the views folder");
+    let app = root.path().join("app\u{2028}");
+    let views = app.join("views");
+    std::fs::create_dir_all(&views).expect("the views folder");
     for (name, text) in files {
-        let file = root.path().join(name);
+        let file = app.join(name);
         std::fs::create_dir_all(file.parent().expect("a folder")).expect("the view's folder");
         std::fs::write(file, text).expect("a view file");
     }
@@ -117,6 +120,40 @@ fn a_folder_that_cannot_be_watched_warns() {
     ));
 }
 
+// An unwatchable folder's name cannot put a raw escape character in a log line.
+#[test]
+fn a_missing_folder_is_escaped_in_the_warning() {
+    capture_logs();
+    let (root, _views) = folder(&[]);
+    let missing = root.path().join("missing\x1b");
+    HotReload::start(namespaces(), Some(&missing), |_, _| panic!("nothing loads"));
+
+    assert_warned(&format!(
+        "view hot reload is off for {}: the folder can't be watched: ",
+        root.path().join(r"missing\u{1b}").display()
+    ));
+    assert!(logged().iter().all(|(_, line)| !line.contains('\x1b')));
+}
+
+// A non-UTF-8 folder name still escapes control characters after lossy conversion.
+#[cfg(unix)]
+#[test]
+fn a_non_utf8_folder_is_escaped_in_the_warning() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    capture_logs();
+    let (root, _views) = folder(&[]);
+    let missing = root.path().join(OsStr::from_bytes(b"missing\xff\x1b"));
+    HotReload::start(namespaces(), Some(&missing), |_, _| panic!("nothing loads"));
+
+    assert_warned(&format!(
+        "view hot reload is off for {}: ",
+        escape_for_display(&missing.to_string_lossy())
+    ));
+    assert!(logged().iter().all(|(_, line)| !line.contains('\x1b')));
+}
+
 /// What the watcher thread handed on: a view due, or a request to watch the folder again.
 #[derive(Debug, PartialEq)]
 enum Posted {
@@ -127,11 +164,13 @@ enum Posted {
 // The watcher thread hands on a changed view once it's due, however many changes to it it reads at
 // once, and posts no task that watches the folder again, warns of an error the watcher reports,
 // since changes may have been missed, and returns, within the deadline, once the watcher's side of
-// the channel is gone.
+// the channel is gone. The warning escapes the folder name.
 #[test]
 fn the_watcher_thread_posts_due_views_warns_of_errors_and_ends_with_its_watcher() {
     capture_logs();
     let (sender, events) = mpsc::channel();
+    let views = Path::new("views\u{2028}");
+    let file = views.join("a.xaml");
     let changes = [
         EventKind::Create(CreateKind::File),
         EventKind::Modify(ModifyKind::Data(DataChange::Content)),
@@ -139,7 +178,7 @@ fn the_watcher_thread_posts_due_views_warns_of_errors_and_ends_with_its_watcher(
     ];
     for kind in changes {
         sender
-            .send(Ok(Event::new(kind).add_path(PathBuf::from("views/a.xaml"))))
+            .send(Ok(Event::new(kind).add_path(file.clone())))
             .expect("the watcher thread's channel");
     }
     sender
@@ -149,7 +188,7 @@ fn the_watcher_thread_posts_due_views_warns_of_errors_and_ends_with_its_watcher(
     let (done, returned) = mpsc::channel();
     thread::spawn(move || {
         testing::watch(
-            Path::new("views"),
+            views,
             &events,
             |file| {
                 let _ = post.send(Posted::Due(file));
@@ -169,14 +208,13 @@ fn the_watcher_thread_posts_due_views_warns_of_errors_and_ends_with_its_watcher(
         .recv_timeout(DEADLINE)
         .expect("the watcher thread returns once its watcher is gone");
     let posted: Vec<Posted> = [first].into_iter().chain(posted.try_iter()).collect();
-    assert_eq!(posted, [Posted::Due(PathBuf::from("views/a.xaml"))]);
-    assert!(
-        lines.contains(&(
-            Level::Warn,
-            "view hot reload may have missed changes in views: the watcher failed: lost".to_owned()
-        )),
-        "{lines:?}"
-    );
+    assert_eq!(posted, [Posted::Due(file)]);
+    let folder = views.to_string_lossy();
+    let folder = escape_for_display(&folder);
+    let warning =
+        format!("view hot reload may have missed changes in {folder}: the watcher failed: lost");
+    assert!(lines.contains(&(Level::Warn, warning)), "{lines:?}");
+    assert!(lines.iter().all(|(_, line)| !line.contains('\u{2028}')));
 }
 
 // A folder made in the folder is scanned once it's due, not when the watcher names it: a view
@@ -420,7 +458,8 @@ fn is_duration(text: &str) -> bool {
 }
 
 // Each load is logged at debug level: a view that loads with its file and the time it took, and a
-// view that fails with its file, its problem count and the time it took.
+// view that fails with its file, its problem count and the time it took. The log escapes the
+// watched folder and both file paths.
 #[test]
 fn loads_are_logged_with_their_file_count_and_time() {
     capture_logs();
@@ -441,9 +480,14 @@ fn loads_are_logged_with_their_file_count_and_time() {
     report_due(broken.clone());
     reload_due(&mut tree);
 
-    let [card, broken] = [card, broken].map(|file| file.display().to_string());
+    let [card, broken] =
+        [card, broken].map(|file| escape_for_display(&file.to_string_lossy()).into_owned());
     let lines = logged();
-    let watching = format!("watching views in {}", watched_folder(&views).display());
+    assert!(lines.iter().all(|(_, line)| !line.contains('\u{2028}')));
+    let watching = format!(
+        "watching views in {}",
+        escape_for_display(&watched_folder(&views).to_string_lossy())
+    );
     assert!(lines.contains(&(Level::Debug, watching)), "{lines:?}");
     let loaded: Vec<&str> = lines
         .iter()
@@ -501,8 +545,8 @@ fn a_file_removed_before_it_is_due_is_not_loaded() {
 }
 
 // A rescan on a folder that can't be watched again, here one removed since the start, wakes the UI
-// thread, whose after-drain hook warns that changes may be missed, naming the folder and the step
-// that failed. Only Linux and Android watch the folder again on a rescan.
+// thread, whose after-drain hook warns that changes may be missed, naming the folder, escaped, and
+// the step that failed. Only Linux and Android watch the folder again on a rescan.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[test]
 fn a_rescan_on_a_folder_that_cannot_be_watched_again_warns() {
@@ -517,8 +561,9 @@ fn a_rescan_on_a_folder_that_cannot_be_watched_again_warns() {
 
     assert_warned(&format!(
         "view hot reload may miss changes in {}: the folder can't be watched again: ",
-        watched.display()
+        escape_for_display(&watched.to_string_lossy())
     ));
+    assert!(logged().iter().all(|(_, line)| !line.contains('\u{2028}')));
 }
 
 /// Starts hot reload on `views` on the current thread, with an `on_reload` that counts the reloads

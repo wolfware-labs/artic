@@ -10,6 +10,8 @@ use artic_core::tree::{NodeId, UiTree};
 /// finds its property on the node by its key, so a property of a group is written the same way on
 /// every type that holds the group.
 ///
+/// A caller may write a property before or after the node is linked to its parent or children.
+///
 /// A property is found as the node's field of that key, or else its attached value of that key, as
 /// [`UiTree::property`] finds it, so an access whose key is an attached key, such as a group's
 /// property that shares one, also writes a node that holds the attached value.

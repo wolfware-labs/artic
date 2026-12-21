@@ -4,12 +4,13 @@
 //! it up, and an app's `build.rs` passes the same map to the compiler, so both resolve the same
 //! names. An app adds its own URIs with [`NamespaceMap::alias`].
 
+pub use artic_xaml::Limits;
 pub use artic_xaml::namespaces::NamespaceMap;
 #[cfg(feature = "xaml-runtime")]
 use {
     crate::view::{Diagnostics, LoadedView, RegistryError, SourceId, SourceMap},
     artic_core::tree::UiTree,
-    artic_registry::Registry,
+    artic_registry::{Registry, TypeInfo, UiType},
 };
 
 /// XAML as a UI language, which [`compile_dir`] compiles with.
@@ -18,7 +19,9 @@ pub use artic_xaml_lang::Xaml;
 
 /// Compiles every `.xaml` file under `dir` from a build script, with artic's paths: the short
 /// form of [`crate::view::compile_dir`] for XAML. It reads `CARGO_PKG_NAME` for
-/// [`Xaml::with_app_crate`]; the long form passes `env!("CARGO_PKG_NAME")` itself.
+/// [`Xaml::with_app_crate`] and uses the default [`Limits`]. For a trusted view that needs a
+/// higher limit, pass a language configured with [`Xaml::with_limits`] to
+/// [`crate::view::compile_dir`]. The long form passes `env!("CARGO_PKG_NAME")` itself.
 ///
 /// An app's `build.rs`, with `artic` as a build-dependency and its `xaml-compiler` feature on. It
 /// ends with [`CompileError::exit`](crate::view::CompileError::exit) when a view has errors, so
@@ -70,11 +73,21 @@ pub fn compile_dir(
 /// Loads XAML views into a tree at run time, as a compiled view builds them: each element created
 /// from its type's descriptor, each property set from its text through the registry, and every
 /// problem reported in the compiler's words. A load returns the view's root, the node of each name
-/// it writes with `x:Name`, and its code type (`x:Class`), built in the root element's place.
+/// it writes with `x:Name`, and the code type built at the root for a typed load.
 ///
 /// It finds types in the crates linked into the app, through the URIs of the map it's made with,
-/// and keeps the registry it builds for every load. Load only files from a trusted source: limits
-/// on the size and depth of untrusted input come with #72.
+/// and keeps that registry for every load. [`Loader::load`] refuses a view with an `x:Class`.
+/// Use [`Loader::load_as`] to name the one code type that this load can build.
+///
+/// The default [`Limits`] allow 1 MiB of source text, 4,096 elements (including the root and
+/// property elements), 64 levels of nesting, 256 attributes per element (including namespace
+/// declarations), 32 nested markup extensions and 256 UTF-8 bytes per decoded namespace URI
+/// (including any `using:` prefix). A failed load shows up to 100 diagnostics before a summary.
+/// Set different bounds with [`Loader::with_limits`].
+///
+/// [`SourceMap`] already holds the text when the loader checks its size. When reading an
+/// untrusted file, read at most `max_size + 1` bytes, for example with [`std::io::Read::take`],
+/// and reject it if the extra byte exists before adding the text to the source map.
 ///
 /// ```
 /// use artic::UiTree;
@@ -104,6 +117,7 @@ pub fn compile_dir(
 #[derive(Debug)]
 pub struct Loader {
     registry: Registry,
+    max_errors: usize,
     xaml: artic_xaml_lang::Xaml,
 }
 
@@ -119,30 +133,65 @@ impl Loader {
     pub fn new(namespaces: NamespaceMap) -> Result<Loader, RegistryError> {
         Ok(Loader {
             registry: Registry::from_link_time()?,
+            max_errors: Limits::default().max_errors(),
             xaml: artic_xaml_lang::Xaml::new(namespaces),
         })
     }
 
-    /// Loads the XAML file `file` of `sources` into `tree` and returns the loaded view: its root,
-    /// the node of each name it writes with `x:Name`, and its code type. A view with a code type
-    /// (`x:Class`) builds it at the root in the root element's place, from the named nodes, as its
-    /// compiled `create` does; the code type's crate must be linked into the app.
+    /// Sets the parsing limits and how many problems each load reports before its summary.
+    #[must_use]
+    pub fn with_limits(mut self, limits: Limits) -> Loader {
+        self.xaml = self.xaml.with_limits(limits);
+        self.max_errors = limits.max_errors();
+        self
+    }
+
+    /// Loads a XAML view without a code type. Returns its root and its named nodes.
+    /// To build a view that declares `x:Class`, call [`Loader::load_as`] with the expected type.
     ///
     /// # Errors
     ///
-    /// Returns every problem the view has, in source order, which render against `sources` as
-    /// `file:line:col`, a code type that isn't linked into the app and an `x:Class` naming a type
-    /// that isn't a view's code type among them, and each `x:Name` the code type's compiled view
-    /// has that this file no longer writes, or writes on another type. When the code type isn't
-    /// built, after its own error or an earlier one, the root element's attributes are still
-    /// checked against its own type. `tree` then holds no node this call created.
+    /// Returns parsing problems in the order the parser reports them, with its summary last.
+    /// If parsing succeeds, returns the view's problems in source order, including a declared
+    /// `x:Class`. Its refusal comes with all checker problems before looking up the code type
+    /// or building any node. A summary counts problems beyond the limit. A failed load leaves
+    /// no new node in `tree`.
     pub fn load(
         &self,
         tree: &mut UiTree,
         sources: &SourceMap,
         file: SourceId,
     ) -> Result<LoadedView, Diagnostics> {
-        self.check(sources, file).build(tree)
+        self.load_with_type(tree, sources, file, None)
+    }
+
+    /// Loads a XAML view that declares `T` as its code type. Its named nodes supply the fields
+    /// of the code type built in place of the root element.
+    ///
+    /// # Errors
+    ///
+    /// Returns the view's problems as [`Loader::load`] does. An absent or different `x:Class`
+    /// is reported with the checker's problems before looking up the code type or building
+    /// any node.
+    pub fn load_as<T: UiType>(
+        &self,
+        tree: &mut UiTree,
+        sources: &SourceMap,
+        file: SourceId,
+    ) -> Result<LoadedView, Diagnostics> {
+        self.load_with_type(tree, sources, file, Some(T::TYPE_INFO))
+    }
+
+    fn load_with_type(
+        &self,
+        tree: &mut UiTree,
+        sources: &SourceMap,
+        file: SourceId,
+        expected: Option<&'static TypeInfo>,
+    ) -> Result<LoadedView, Diagnostics> {
+        self.check(sources, file)
+            .require_document()?
+            .build(tree, expected)
     }
 
     /// Reads and checks the XAML file `file` of `sources` once, for its code type and then its
@@ -152,7 +201,7 @@ impl Loader {
         sources: &SourceMap,
         file: SourceId,
     ) -> artic_view_loader::Checked<'_> {
-        artic_view_loader::check(sources, file, &self.xaml, &self.registry)
+        artic_view_loader::check(sources, file, &self.xaml, &self.registry, self.max_errors)
     }
 }
 

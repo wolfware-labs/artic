@@ -1,17 +1,17 @@
 //! Writing a [`View`] as a formatted module body.
 
 use crate::lower::{AttachedCall, ContentCall, Element, Name, PropertySet, Setter, View};
-use artic_diagnostics::SourceFile;
+use artic_diagnostics::{SourceFile, escape_for_display};
 use artic_view::CheckedContent;
 use proc_macro2::{Literal, TokenStream};
 use quote::{format_ident, quote};
 use std::path::{Component, Path};
 use syn::ext::IdentExt;
 
-/// The module body for `view`, compiled from `source`. The path is written with its control
-/// characters and bidirectional controls escaped in its header and comments, so it can't end a
-/// comment and add code. Each element's statements follow a `// path:line:col` comment naming
-/// where the element is written, so a rustc error in them leads back to the view.
+/// The module body for `view`, compiled from `source`. The header and comments escape tabs and
+/// nonprinting characters in the path so it can't end a comment and add code. Each element's
+/// statements follow a `// path:line:col` comment naming where the element is written, so a
+/// rustc error in them leads back to the view.
 pub(crate) fn emit(view: &View, source: &SourceFile) -> String {
     let file = escaped(&display(source.path()));
     let marker = |index: usize| {
@@ -312,20 +312,9 @@ fn local(index: usize) -> proc_macro2::Ident {
     format_ident!("__e{index}")
 }
 
-/// `text` with its control characters, which can end a line, and the bidirectional controls rustc
-/// refuses in comments written as escapes; every other character, accents and quotes among them,
-/// as it is.
+/// Escapes nonprinting characters and tabs in generated comments.
 fn escaped(text: &str) -> String {
-    let mut escaped = String::with_capacity(text.len());
-    for character in text.chars() {
-        let bidi = matches!(character, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
-        if character.is_control() || bidi {
-            escaped.extend(character.escape_debug());
-        } else {
-            escaped.push(character);
-        }
-    }
-    escaped
+    escape_for_display(text).replace('\t', "\\t")
 }
 
 /// `path` with `/` separators and without a root, so the output is the same on every platform.
@@ -342,6 +331,13 @@ fn display(path: &Path) -> String {
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
+
+    // Comments escape tabs, controls and bidirectional overrides, preserving quotes and accents.
+    #[test]
+    fn comment_escapes_keep_the_original_spelling() {
+        assert_eq!(escaped("'é'\t\x1b\u{202e}"), "'é'\\t\\u{1b}\\u{202e}");
+        assert_eq!(escaped("\u{2028}\u{a0}"), "\\u{2028}\\u{a0}");
+    }
 
     // Each marker at the body's indent becomes its comment, in the order emitted. A line that reads
     // like a marker inside a multi-line string literal stays as it is: one at another indent, or

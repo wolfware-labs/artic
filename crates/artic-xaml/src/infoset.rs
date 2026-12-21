@@ -8,6 +8,7 @@
 
 use artic_diagnostics::{SourceId, Span};
 use std::fmt;
+use std::sync::Arc;
 
 /// A parsed XAML file.
 #[derive(Debug, Clone, PartialEq)]
@@ -310,9 +311,9 @@ pub enum XamlNamespace {
     /// `https://artic.rs/markup`, the XAML language itself: `x:Name`, `{x:Null}`, `<x:String>`.
     Markup,
     /// A vocabulary URI declared by XAML types, such as `https://artic.rs/ui`.
-    Uri(String),
+    Uri(Arc<str>),
     /// A Rust module path written as `using:my_app::views`, without the `using:`.
-    Using(String),
+    Using(Arc<str>),
 }
 
 /// A namespace prefix declared with `xmlns` or `xmlns:prefix`.
@@ -385,10 +386,7 @@ mod tests {
             ty(XamlNamespace::Markup).markup_type(),
             Some(MarkupType::Null)
         );
-        assert_eq!(
-            ty(XamlNamespace::Using("app".to_owned())).markup_type(),
-            None
-        );
+        assert_eq!(ty(XamlNamespace::Using("app".into())).markup_type(), None);
     }
 
     // A type is shown as written, with its prefix when it has one.
@@ -414,7 +412,7 @@ mod tests {
         let ty = |prefix: &str, name: &str, namespace: &str, at: usize| TypeRef {
             prefix: Some(prefix.to_owned()),
             name: name.to_owned(),
-            namespace: XamlNamespace::Using(namespace.to_owned()),
+            namespace: XamlNamespace::Using(namespace.into()),
             span: Span::new(file, at, at),
         };
         let gauge = ty("a", "Gauge", "app", 0);

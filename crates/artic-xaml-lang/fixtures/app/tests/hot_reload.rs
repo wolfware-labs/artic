@@ -31,6 +31,7 @@ use artic::xaml::testing::{
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use artic::xaml::testing::{make_unseen_subfolder, report_rescan};
 use artic::xaml::{HotReload, Reload, namespaces};
+use artic_diagnostics::escape_for_display;
 use artic_platform::{AppHandler, Clock, Host, HostContext, Waker, WindowDesc, Windows};
 use artic_test::doubles::{Blank, Idle, WakeDriven, WakeLoop};
 use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
@@ -40,6 +41,7 @@ use log::Level;
 use notify::event::{Event, EventKind, Flag};
 use std::cell::{Cell, RefCell};
 use std::convert::Infallible;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use tempfile::TempDir;
@@ -68,8 +70,13 @@ fn with_bad_margin() -> String {
 }
 
 /// A temporary folder holding `views/`, with each of `files` written under it, `(name, text)`.
+/// The temporary root's name holds a line separator, so every path the service logs from it has
+/// a character to escape.
 fn folder(files: &[(&str, String)]) -> (TempDir, PathBuf) {
-    let root = tempfile::tempdir().expect("a temporary folder");
+    let root = tempfile::Builder::new()
+        .prefix("app\u{2028}")
+        .tempdir()
+        .expect("a temporary folder");
     let views = root.path().join("views");
     std::fs::create_dir(&views).expect("the views folder");
     for (name, text) in files {
@@ -340,7 +347,8 @@ fn a_view_that_now_names_another_code_type_builds_compiled() {
     assert_eq!(status(&tree, login), COMPILED);
     assert_eq!(tree.len(), 5);
     let mismatch = format!(
-        "the view no longer names `{}` as its code type",
+        "this view names the code type `{}`, not `{}`",
+        FixtureApp::TYPE_INFO.rust_path,
         LoginView::TYPE_INFO.rust_path
     );
     assert_eq!(
@@ -349,6 +357,36 @@ fn a_view_that_now_names_another_code_type_builds_compiled() {
     );
     let app = FixtureApp::create(&mut tree);
     assert_eq!(greeting(&tree, app), "From file");
+}
+
+/// Saves a login view with an unknown code type and checks the whole report without a live view.
+fn assert_unregistered_reload(view: &str, other: &[&str]) {
+    let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
+    let heard = start_noting(&views, problems);
+    let unknown = "app::views::AnotherView";
+    let view = view.replace(LoginView::TYPE_INFO.rust_path, unknown);
+    std::fs::write(views.join("signin.xaml"), view).expect("a view file");
+    let mut tree = UiTree::new();
+
+    reload(&mut tree, &views, "signin.xaml");
+
+    let mut expected = vec![format!("`{unknown}` isn't a registered type")];
+    expected.extend(other.iter().map(|message| (*message).to_owned()));
+    assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), expected)]);
+    assert!(tree.is_empty());
+}
+
+// Saving a view with an unknown code type reports the missing registration for that file.
+#[test]
+fn a_save_naming_an_unregistered_code_type_reports_it() {
+    assert_unregistered_reload(&login("From file"), &[]);
+}
+
+// A missing registration and a later unknown child property appear together in source order.
+#[test]
+fn a_save_naming_an_unregistered_code_type_reports_its_other_problems() {
+    let view = login("From file").replace("Spacing=", "Unknown=");
+    assert_unregistered_reload(&view, &["`StackPanel` has no property `Unknown`"]);
 }
 
 // A mapped file saved with an `x:Class` that names a type the registry doesn't hold keeps its
@@ -794,8 +832,9 @@ fn a_renamed_view_reloads_without_a_warning() {
     assert_eq!(warnings(), []);
 }
 
-// Two files that name one code type are not guessed between: the service warns, naming both, and
-// the code type builds compiled until one of them changes to another code type or goes.
+// Two files that name one code type are not guessed between: the service warns, naming both with
+// their paths escaped, and the code type builds compiled until one of them changes to another code
+// type or goes.
 #[test]
 fn two_files_naming_one_code_type_build_it_compiled() {
     capture_logs();
@@ -807,12 +846,11 @@ fn two_files_naming_one_code_type_build_it_compiled() {
 
     assert_eq!(status(&tree, both), COMPILED);
     let [one, two] = ["one.xaml", "two.xaml"].map(|name| {
-        std::fs::canonicalize(views.join(name))
-            .expect("a view file")
-            .display()
-            .to_string()
+        let path = std::fs::canonicalize(views.join(name)).expect("a view file");
+        escape_for_display(&path.to_string_lossy()).into_owned()
     });
     let lines = logged();
+    assert!(lines.iter().all(|(_, line)| !line.contains('\u{2028}')));
     let named = format!(
         "`artic_xaml_compiler_fixture_app::views::login::LoginView` is the code type of several view files, {one}, {two}; \
      it builds compiled until one of them changes"
@@ -993,43 +1031,46 @@ fn a_failed_reload_leaves_the_tree_unchanged() {
     assert_eq!(status(&tree, view), "From file");
 }
 
-// A view whose logical and visual children differ, as when code linked a child in one tree only,
-// fails the whole reload before any view changes, though another view of the code type passes its
-// checks, and `on_reload` hears why.
+/// A login view with more unknown root properties than the report keeps.
+fn with_many_problems() -> String {
+    let mut properties = String::new();
+    for i in 0..150 {
+        write!(properties, r#" Unknown{i}="1""#).unwrap();
+    }
+    LOGIN.replace(r#"Margin="16""#, &properties)
+}
+
+/// Checks every retained property and the summary, before any live view's own problem.
+fn assert_capped(messages: &[String]) {
+    for (i, message) in messages[..100].iter().enumerate() {
+        assert_eq!(
+            message,
+            &format!("`UserControl` has no property `Unknown{i}`")
+        );
+    }
+    assert_eq!(messages[100], "50 more problems not shown");
+}
+
+// Even without a live view the file's problems share the default cap.
 #[test]
-fn a_view_that_fails_its_checks_fails_the_reload_and_changes_no_view() {
+fn a_reload_without_a_live_view_caps_the_file_problems() {
     let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
     let heard = start_noting(&views, problems);
     let mut tree = UiTree::new();
-    let fine = LoginView::create(&mut tree);
-    let stray_in = LoginView::create(&mut tree);
-    let stray = TextBlock::new().build(&mut tree).id();
-    tree.link(TreeKind::Logical, stray_in.id(), None, stray)
-        .expect("a logical child only");
-    let before = (tree.len(), status(&tree, fine), status(&tree, stray_in));
-    std::fs::write(views.join("signin.xaml"), login("Reloaded")).expect("a view file");
+    std::fs::write(views.join("signin.xaml"), with_many_problems()).expect("a view file");
 
     reload(&mut tree, &views, "signin.xaml");
 
-    assert_eq!(
-        (tree.len(), status(&tree, fine), status(&tree, stray_in)),
-        before
-    );
-    assert_eq!(
-        *heard.borrow(),
-        [(
-            "signin.xaml".to_owned(),
-            vec![
-                "the node to build the view into holds different logical and visual children"
-                    .to_owned()
-            ]
-        )]
-    );
+    let heard = heard.borrow();
+    assert_eq!(heard.len(), 1);
+    let messages = &heard[0].1;
+    assert_eq!(messages.len(), 101);
+    assert_capped(messages);
+    assert!(tree.is_empty());
 }
 
-// A failed reload reports the file's problems before the reason a live view cannot take it.
-#[test]
-fn a_bad_file_and_a_bad_view_report_both_problems_without_changing_either_view() {
+/// Reloads a file while one of two live views cannot take it. Neither view may change.
+fn reload_with_bad_view(source: String) -> Vec<String> {
     let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
     let heard = start_noting(&views, problems);
     let mut tree = UiTree::new();
@@ -1037,26 +1078,54 @@ fn a_bad_file_and_a_bad_view_report_both_problems_without_changing_either_view()
     let stray = TextBlock::new().build(&mut tree).id();
     tree.link(TreeKind::Logical, stray_in.id(), None, stray)
         .unwrap();
-    let before = (tree.len(), live_counts());
-    std::fs::write(views.join("signin.xaml"), with_bad_margin()).expect("a view file");
+    let handles = |tree: &UiTree| [fine, stray_in].map(|view| view.get(tree).status().id());
+    let before = (tree.len(), live_counts(), handles(&tree));
+    std::fs::write(views.join("signin.xaml"), source).expect("a view file");
 
     reload(&mut tree, &views, "signin.xaml");
 
-    let margin =
-        r#"invalid Thickness 'wide': 'wide' is not a number; expected "4", "4,8" or "1,2,3,4""#;
-    let children = "the node to build the view into holds different logical and visual children";
-    assert_eq!(
-        *heard.borrow(),
-        [(
-            "signin.xaml".to_owned(),
-            vec![margin.to_owned(), children.to_owned()]
-        )]
-    );
     assert_eq!(
         [status(&tree, fine), status(&tree, stray_in)],
         ["From file", "From file"]
     );
-    assert_eq!((tree.len(), live_counts()), before);
+    assert_eq!((tree.len(), live_counts(), handles(&tree)), before);
+    let mut heard = heard.borrow_mut();
+    assert_eq!(heard.len(), 1);
+    let (file, messages) = heard.pop().unwrap();
+    assert_eq!(file, "signin.xaml");
+    messages
+}
+
+// A clean file reports only the second view's refusal and leaves both views intact.
+#[test]
+fn a_second_live_view_that_refuses_changes_neither_view() {
+    let messages = reload_with_bad_view(login("Reloaded"));
+    assert_eq!(
+        messages,
+        ["the node to build the view into holds different logical and visual children"]
+    );
+}
+
+// A live view's own refusal follows the file's summary.
+#[test]
+fn a_reload_appends_the_view_problem_after_the_capped_file_problems() {
+    let messages = reload_with_bad_view(with_many_problems());
+    assert_eq!(messages.len(), 102);
+    assert_capped(&messages);
+    assert_eq!(
+        messages[101],
+        "the node to build the view into holds different logical and visual children"
+    );
+}
+
+// A failed reload reports the file's problems before the reason a live view cannot take it.
+#[test]
+fn a_bad_file_and_a_bad_view_report_both_problems_without_changing_either_view() {
+    let messages = reload_with_bad_view(with_bad_margin());
+    let margin =
+        r#"invalid Thickness 'wide': 'wide' is not a number; expected "4", "4,8" or "1,2,3,4""#;
+    let children = "the node to build the view into holds different logical and visual children";
+    assert_eq!(messages, [margin, children]);
 }
 
 // Every live view of the code type swaps, in the order `create` built them.
@@ -1115,7 +1184,7 @@ fn through_both_trees(tree: &mut UiTree, panel: NodeId, inner: NodeId) {
 /// Creates two login views with `create`, which returns the outer and the inner, puts the inner one
 /// in the outer one's panel with `nest`, as code may, and reloads their file: checks that the
 /// reload returns and swaps the outer view alone, whose swap frees the inner one with its old
-/// content, and logs the inner one as skipped at debug level.
+/// content, and logs the inner one as skipped exactly once at debug level with the escaped path.
 fn assert_a_view_inside_another_is_skipped(
     create: fn(&mut UiTree) -> [Handle<LoginView>; 2],
     nest: fn(&mut UiTree, NodeId, NodeId),
@@ -1137,13 +1206,17 @@ fn assert_a_view_inside_another_is_skipped(
     let skipped = format!(
         "skipped a view of `{}` that the swap of {} frees with another view's content",
         LoginView::TYPE_INFO.rust_path,
-        reported_path(&views, "signin.xaml").display()
+        escape_for_display(&reported_path(&views, "signin.xaml").to_string_lossy())
     );
+    let lines = logged();
     assert!(
-        logged().contains(&(Level::Debug, skipped)),
-        "{:?}",
-        logged()
+        lines
+            .iter()
+            .filter(|(_, text)| text.starts_with("skipped a view of"))
+            .eq([&(Level::Debug, skipped)]),
+        "{lines:?}"
     );
+    assert!(lines.iter().all(|(_, line)| !line.contains('\u{2028}')));
 }
 
 // A view that code put inside another view of the same code type, created after it, isn't swapped:
@@ -1229,6 +1302,7 @@ fn two_views_cannot_be_linked_into_each_other() {
 // Both views swap when their panels share a descendant through different trees.
 #[test]
 fn two_views_sharing_a_descendant_through_different_trees_both_swap() {
+    capture_logs();
     let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
     let swaps = start_swapping(&views);
     let mut tree = UiTree::new();
@@ -1252,6 +1326,13 @@ fn two_views_sharing_a_descendant_through_different_trees_both_swap() {
     assert_eq!(status(&tree, first), "Reloaded");
     assert_eq!(status(&tree, second), "Reloaded");
     assert!(!tree.contains(shared));
+    let lines = logged();
+    assert!(
+        !lines
+            .iter()
+            .any(|(level, text)| *level == Level::Debug && text.starts_with("skipped a view of")),
+        "{lines:?}"
+    );
 }
 
 // The same for a view inside another in the visual tree only, which the outer view's swap frees

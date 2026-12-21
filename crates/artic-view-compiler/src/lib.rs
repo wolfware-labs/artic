@@ -41,15 +41,15 @@ mod paths;
 pub use dir::{CompileError, Extension, compile_dir, compile_into, find_views};
 pub use paths::CratePaths;
 
-use artic_diagnostics::{Diagnostics, SourceId, SourceMap};
+use artic_diagnostics::{CappedDiagnostics, Diagnostics, SourceId, SourceMap};
 use artic_registry::Registry;
 use artic_view::Language;
 
 /// Compiles one document of `language` to the Rust module body for it.
 ///
-/// The file's path in `sources` is written into the output's header and doc comments, with its
-/// control characters and bidirectional controls escaped, so pass a path relative to the crate,
-/// such as `src/views/login.ui`.
+/// Use a path relative to the crate in `sources`, such as `src/views/login.ui`. The header and
+/// doc comments show that path, escaping tabs and any character that
+/// `artic_diagnostics::shows_as_is` rejects.
 ///
 /// # Errors
 ///
@@ -68,11 +68,12 @@ pub fn compile_str(
         diagnostics.sort_by_start();
         return Err(diagnostics);
     };
-    let (view, checked) = artic_view::check(&document);
+    let mut report = CappedDiagnostics::new(usize::MAX);
+    report.extend(diagnostics);
+    let view = artic_view::check(&document, &mut report);
     let (view, lowered) = lower::lower(&view, paths, &language.crates());
-    diagnostics.extend(checked);
-    diagnostics.extend(lowered);
-    diagnostics.sort_by_start();
+    report.extend(lowered);
+    let diagnostics = report.finish();
     match view {
         Some(view) if !diagnostics.has_errors() => Ok(emit::emit(&view, sources.get(file))),
         _ => Err(diagnostics),

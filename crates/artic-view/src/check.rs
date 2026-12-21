@@ -3,13 +3,14 @@
 
 use crate::document::{Content, Element, Member, Problem, Text, TypeUse, Value};
 use crate::{Document, field_name, null_error, unsupported};
-use artic_diagnostics::{Diagnostic, Diagnostics, Span};
+use artic_diagnostics::{CappedDiagnostics, Diagnostic, Span};
 use artic_registry::{
     AttachedPropertyInfo, AttachedTarget, ContentInfo, ContentMethod, PropertyRef, TypeInfo,
     TypeKind, ValueError, Whitespace, type_names,
 };
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 /// A view whose members are all found, ready for a back end.
 #[derive(Debug, Clone)]
@@ -104,38 +105,37 @@ pub enum CheckedContent {
 }
 
 /// Checks `document`'s members: each property against its type's descriptor, the content against
-/// the type's content rule, and the names. Returns the view and every problem the walk reaches,
-/// in the order it reaches them.
+/// the type's content rule, and the names. Returns the checked view and adds each problem to
+/// `diagnostics`, which reports them in source order up to its cap when finished.
 #[must_use]
-pub fn check(document: &Document) -> (CheckedView, Diagnostics) {
+pub fn check(document: &Document, diagnostics: &mut CappedDiagnostics) -> CheckedView {
     let mut check = Check {
         elements: Vec::new(),
         names: Vec::new(),
-        diagnostics: Diagnostics::new(),
+        diagnostics,
         named: HashMap::new(),
         reported: HashSet::new(),
         code_type: None,
     };
     let root = check.element(&document.root, Parent::Root);
-    let view = CheckedView {
+    CheckedView {
         elements: check.elements,
         root,
         span: document.root.span,
         names: check.names,
         code_type: check.code_type,
-    };
-    (view, check.diagnostics)
+    }
 }
 
 /// The walk's state.
-struct Check {
+struct Check<'a> {
     elements: Vec<CheckedElement>,
     names: Vec<CheckedName>,
-    diagnostics: Diagnostics,
+    diagnostics: &'a mut CappedDiagnostics,
     /// The name that first gave each field, where it's written.
     named: HashMap<String, Text>,
     /// The `once` keys already reported.
-    reported: HashSet<String>,
+    reported: HashSet<Arc<str>>,
     /// The code type the root names.
     code_type: Option<Text>,
 }
@@ -155,7 +155,7 @@ struct Members {
     visibility: Option<(Span, Option<FieldVisibility>)>,
 }
 
-impl Check {
+impl Check<'_> {
     /// Checks an element written in `parent` and the elements in its content, returning its index,
     /// or `None` when its type wasn't found or is a value. Only the root may name the view's code
     /// type.
@@ -480,12 +480,8 @@ impl Check {
                         .with_label("named again here")
                         .with_secondary(first.get().span, "first named here");
                 if first.get().text != name.text {
-                    diagnostic = diagnostic.with_help(format!(
-                        "`{}` and `{}` both give the field `{}`",
-                        first.get().text,
-                        name.text,
-                        first.key()
-                    ));
+                    diagnostic = diagnostic
+                        .with_help(format!("both names give the field `{}`", first.key()));
                 }
                 self.diagnostics.push(diagnostic);
                 None

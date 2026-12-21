@@ -23,6 +23,7 @@ pub struct TypeInfo {
     /// Creates a node of this code type from the nodes its view names, which `lookup` finds by the
     /// code type's field names, and returns its id, or every field it found no node of the field's
     /// type for. `None` for any other type, and without the `access` feature.
+    /// See [`FromView`] for what the callback may read.
     pub from_view: Option<FromView>,
     /// Points a node of this code type at the nodes another node of it names, by copying that
     /// node's named nodes into it, so a view rebuilt on a fresh node can keep its first node.
@@ -352,6 +353,9 @@ pub type WriteLiteral = fn(&str, &mut RustExpr) -> Result<(), String>;
 /// Creates a code type's node from the nodes its view names, which the lookup finds by field name,
 /// or returns every field it found no node of the field's type for. [`TypeInfo::from_view`] holds
 /// one.
+///
+/// The named nodes exist with their values set. They may not yet be linked to their parents or
+/// children. Read only the nodes themselves.
 pub type FromView =
     fn(&mut UiTree, &dyn Fn(&str) -> Option<NodeId>) -> Result<NodeId, Vec<ViewError>>;
 
@@ -420,7 +424,8 @@ pub enum ContentInfo {
         /// `UiCollection::text_wrapper`.
         text_wrapper: fn() -> Option<&'static TypeInfo>,
         /// Adds one child element as content, calling the field's `UiCollection::add_child` with
-        /// an accessor to the field.
+        /// an accessor to the field. See [`UiCollection`](crate::UiCollection) for what the
+        /// callback may read and change.
         add_child: fn(&mut UiTree, NodeId, NodeId) -> Result<(), ValueError>,
     },
 }

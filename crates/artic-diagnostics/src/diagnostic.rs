@@ -1,4 +1,4 @@
-use crate::Span;
+use crate::{Span, escape_for_display};
 use std::error::Error;
 use std::fmt::{Display, Formatter, Result};
 
@@ -133,6 +133,11 @@ impl Diagnostics {
         self.0.push(diagnostic);
     }
 
+    /// Keeps the first `len` diagnostics, or all of them if there are fewer.
+    pub fn truncate(&mut self, len: usize) {
+        self.0.truncate(len);
+    }
+
     /// Whether there are no diagnostics at all.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -210,12 +215,18 @@ impl<'a> IntoIterator for &'a Diagnostics {
 
 impl Display for Diagnostics {
     /// Writes `severity: message`, one diagnostic per line.
+    /// Messages use [`escape_for_display`] to keep each diagnostic on one line.
     fn fmt(&self, formatter: &mut Formatter<'_>) -> Result {
         for (index, diagnostic) in self.0.iter().enumerate() {
             if index > 0 {
                 writeln!(formatter)?;
             }
-            write!(formatter, "{}: {}", diagnostic.severity, diagnostic.message)?;
+            write!(
+                formatter,
+                "{}: {}",
+                diagnostic.severity,
+                escape_for_display(&diagnostic.message)
+            )?;
         }
         Ok(())
     }
@@ -233,6 +244,25 @@ mod tests {
     fn span() -> Span {
         let mut sources = SourceMap::new();
         Span::new(sources.add("test.ui", "<A/>"), 0, 1)
+    }
+
+    // Truncation keeps the first diagnostics and never restores discarded ones.
+    #[test]
+    fn truncate_keeps_the_first() {
+        let mut diagnostics = Diagnostics::new();
+        diagnostics
+            .extend(["first", "second", "third"].map(|message| Diagnostic::error(span(), message)));
+
+        diagnostics.truncate(2);
+        diagnostics.truncate(3);
+
+        let messages: Vec<_> = diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.message.as_str())
+            .collect();
+        assert_eq!(messages, ["first", "second"]);
+        diagnostics.truncate(0);
+        assert!(diagnostics.is_empty());
     }
 
     // Warnings alone are not failures; one error is.
@@ -260,6 +290,14 @@ mod tests {
             diagnostic.help.as_deref(),
             Some("rename one of the two elements")
         );
+    }
+
+    // Display escapes the message without changing the stored text.
+    #[test]
+    fn display_escapes_controls() {
+        let diagnostics = Diagnostics::from(Diagnostic::error(span(), "bad\x1b\nline"));
+        assert_eq!(diagnostics.to_string(), "error: bad\\u{1b}\\nline");
+        assert_eq!(diagnostics.iter().next().unwrap().message, "bad\x1b\nline");
     }
 
     // Display lists severity and message per diagnostic, one per line.
