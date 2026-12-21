@@ -229,6 +229,38 @@ fn a_handler_can_raise_another_event() {
     assert_eq!(*outer.borrow(), [button, panel, root]);
 }
 
+// Handling a nested raise of the same event leaves the outer route and handled state intact.
+#[test]
+fn a_handler_can_raise_the_same_event_again() {
+    static BUBBLE: RoutedEvent<u8> = RoutedEvent::new("Ping", RoutingStrategy::Bubble);
+    let (mut tree, [root, panel, button]) = branch();
+    let visits = Rc::new(RefCell::new(Vec::new()));
+    let panel_visits = Rc::clone(&visits);
+    BUBBLE.subscribe(&mut tree, panel, move |cx, &depth| {
+        panel_visits.borrow_mut().push((cx.node(), depth));
+        if depth == 0 {
+            assert_eq!(BUBBLE.raise(cx.tree_mut(), button, &1), Handled::Yes);
+            assert_eq!(cx.handled(), Handled::No);
+        }
+        Handled::No
+    });
+    let root_visits = Rc::clone(&visits);
+    BUBBLE.subscribe(&mut tree, root, move |cx, &depth| {
+        root_visits.borrow_mut().push((cx.node(), depth));
+        if depth == 1 {
+            Handled::Yes
+        } else {
+            Handled::No
+        }
+    });
+
+    assert_eq!(BUBBLE.raise(&mut tree, button, &0), Handled::No);
+    assert_eq!(
+        *visits.borrow(),
+        [(panel, 0), (panel, 1), (root, 1), (root, 0)]
+    );
+}
+
 // A handled event skips later normal handlers on the same node and on its ancestors.
 #[test]
 fn handled_stops_route() {
