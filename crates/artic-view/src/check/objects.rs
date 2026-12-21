@@ -108,8 +108,7 @@ impl Check<'_> {
         None
     }
 
-    /// A value collection keeps its children in order. A node with no builder for its field
-    /// cannot take these items.
+    /// A collection keeps its accepted values in order, whether a node or a value owns it.
     pub(super) fn value_content(
         &mut self,
         info: &TypeInfo,
@@ -127,12 +126,6 @@ impl Check<'_> {
                 }
                 Content::Text { .. } => {}
                 Content::Unsupported(problem) => self.report(problem),
-                Content::Element(item) if info.kind != TypeKind::Value => {
-                    self.diagnostics.push(Diagnostic::error(
-                        item.span,
-                        format!("`{}` takes no child elements", info.name),
-                    ));
-                }
                 Content::Element(item) if !takes_value(takes, item) => {
                     self.wrong_value(info.name, takes, item)
                 }

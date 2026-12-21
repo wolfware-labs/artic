@@ -1,0 +1,7 @@
+<!-- A node holds a solid brush followed by a gradient with one stop. -->
+<Swatches xmlns="https://fixture.example/docking" xmlns:ui="https://artic.rs/ui">
+  <ui:SolidColorBrush Color="#0000FF"/>
+  <ui:LinearGradientBrush>
+    <ui:GradientStop Offset="0.25" Color="#FF0000"/>
+  </ui:LinearGradientBrush>
+</Swatches>

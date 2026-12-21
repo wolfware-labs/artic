@@ -63,9 +63,9 @@ pub(crate) struct Element {
     pub ty: Path,
     /// Where the element is written: its type's name.
     pub span: Span,
-    /// The property methods, in the order the document sets them.
+    /// The property methods in document order, followed by the value collection's setter.
     pub setters: Vec<Setter>,
-    /// The call that takes its children, for a type whose content is a collection.
+    /// The call that links child nodes, if the collection takes them.
     pub content: Option<ContentCall>,
     /// Whole property values assigned after the builder returns its handle.
     pub property_sets: Vec<PropertySet>,
@@ -104,7 +104,7 @@ pub(crate) struct ContentCall {
 
 /// A builder method call: `.method(value)`.
 pub(crate) struct Setter {
-    /// The method, named after the property's field.
+    /// The method, named after the property or collection field.
     pub method: Ident,
     /// The expression that builds the value.
     pub value: Expr,
@@ -262,10 +262,14 @@ fn root_content(
     Some((field_ident(field), ty))
 }
 
-/// The content call of `element`, a method named after its type's content field, or `None` when
-/// the content isn't a collection.
+/// The builder call that links child nodes. A collection of values uses a setter instead.
 fn content_call(element: &CheckedElement, locals: &[usize]) -> Option<ContentCall> {
-    let Some(ContentInfo::Collection { field, .. }) = element.ty.info.content else {
+    let Some(ContentInfo::Collection {
+        field,
+        method: Some(_),
+        ..
+    }) = element.ty.info.content
+    else {
         return None;
     };
     Some(ContentCall {
@@ -342,19 +346,30 @@ impl Lower<'_> {
                     value: argument,
                 });
             } else {
-                if let (CheckedValue::Object(_), Expr::Block(block)) = (value, &mut argument) {
-                    block.attrs.push(parse_quote! {
-                        #[allow(
-                            clippy::field_reassign_with_default,
-                            reason = "markup sets only the fields it writes"
-                        )]
-                    });
+                if matches!(value, CheckedValue::Object(_)) {
+                    Self::allow_reassign(&mut argument);
                 }
                 setters.push(Setter {
                     method: field,
                     value: argument,
                 });
             }
+        }
+        if let CheckedContent::Children(children) = &element.content
+            && let Some(ContentInfo::Collection {
+                method: None,
+                field,
+                convert_items,
+                ..
+            }) = element.ty.info.content
+        {
+            let items = self.value_items(view, children, convert_items);
+            let mut value = parse_quote!({ [#(#items),*] });
+            Self::allow_reassign(&mut value);
+            setters.push(Setter {
+                method: field_ident(field),
+                value,
+            });
         }
         let attached = element
             .attached
@@ -426,14 +441,7 @@ impl Lower<'_> {
             }) = element.ty.info.content
         {
             let field = field_ident(field);
-            let items = children.iter().filter_map(|&index| {
-                let item = self.object(view, index)?;
-                Some(if convert_items {
-                    parse_quote!(#item.into())
-                } else {
-                    item
-                })
-            });
+            let items = self.value_items(view, children, convert_items);
             assignments.push(parse_quote!(__value.#field = [#(#items),*].into();));
         }
         let ty = ty?;
@@ -445,6 +453,38 @@ impl Lower<'_> {
             #(#assignments)*
             __value
         }))
+    }
+
+    /// Builds each value in order, converting it when the collection takes a family of types.
+    fn value_items(
+        &mut self,
+        view: &CheckedView,
+        children: &[usize],
+        convert_items: bool,
+    ) -> Vec<Expr> {
+        children
+            .iter()
+            .filter_map(|&index| {
+                let item = self.object(view, index)?;
+                Some(if convert_items {
+                    parse_quote!(#item.into())
+                } else {
+                    item
+                })
+            })
+            .collect()
+    }
+
+    /// Allows a setter's argument to assign the fields written in markup after `Default`.
+    fn allow_reassign(argument: &mut Expr) {
+        if let Expr::Block(block) = argument {
+            block.attrs.push(parse_quote! {
+                #[allow(
+                    clippy::field_reassign_with_default,
+                    reason = "markup sets only the fields it writes"
+                )]
+            });
+        }
     }
 
     /// Records the methods trait of `info`'s group `field`, which its properties' setters call.
@@ -558,6 +598,8 @@ mod tests {
         }
     }
 
+    /// A node that takes brushes as its content.
+    static SWATCH: TypeInfo = info("Swatch", "paint::Swatch").with_content(items(true));
     static SET: TypeInfo = info("Set", "paint::Set")
         .with_kind(TypeKind::Value)
         .with_content(items(false));
@@ -667,6 +709,35 @@ mod tests {
             <::paint::SolidColorBrush as ::core::default::Default>::default()
         };
         assert_eq!(value.to_token_stream().to_string(), expected.to_string());
+    }
+
+    // A node takes one array of converted values through a setter and no child handles.
+    #[test]
+    fn node_value_items_use_one_setter() {
+        let items = children(file(), 10, vec![solid()]);
+        let (view, errors) = checked(element(file(), &SWATCH, 0, vec![items]));
+        assert!(!errors.has_errors(), "{errors}");
+
+        let (view, errors) = lower(&view, &CratePaths::new(), &[]);
+
+        assert!(!errors.has_errors(), "{errors}");
+        let view = view.unwrap();
+        let [node] = view.elements.as_array().expect("only the swatch");
+        let [setter] = node.setters.as_array().expect("one setter");
+        let item = argument("Paint", vec![solid()]);
+        let expected = quote::quote! {
+            #[allow(
+                clippy::field_reassign_with_default,
+                reason = "markup sets only the fields it writes"
+            )]
+            { [#item.into()] }
+        };
+        assert_eq!(setter.method, "items");
+        assert_eq!(
+            setter.value.to_token_stream().to_string(),
+            expected.to_string()
+        );
+        assert!(node.content.is_none());
     }
 
     // A concrete collection field does have a target for the array conversion.

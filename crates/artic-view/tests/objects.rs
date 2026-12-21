@@ -103,6 +103,70 @@ fn implicit_collection_keeps_items_in_order() {
     }
 }
 
+// A node keeps both values in written order, with their own type spans.
+#[test]
+fn node_collection_takes_its_values_in_order() {
+    let items = children(file(), 10, vec![dot(20), dot(30)]);
+    let root = element(file(), &PLOT, 0, vec![items]);
+
+    let (view, diagnostics) = check(&Document { root });
+
+    assert!(diagnostics.is_empty(), "{diagnostics}");
+    assert_eq!(view.root, Some(2));
+    assert_eq!(
+        view.elements[2].content,
+        CheckedContent::Children(vec![0, 1])
+    );
+    for (item, start) in view.elements[..2].iter().zip([21, 31]) {
+        assert_eq!(item.ty.info.name, "Dot");
+        assert_eq!(item.ty.span.start, start);
+    }
+}
+
+// A child node cannot join a collection of dots.
+#[test]
+fn node_collection_refuses_a_node_item() {
+    let label = element(file(), &LABEL, 30, vec![]);
+    let items = children(file(), 10, vec![dot(20), label]);
+    let root = element(file(), &PLOT, 0, vec![items]);
+
+    let (_, diagnostics) = check(&Document { root });
+
+    assert_eq!(
+        reported(&diagnostics),
+        [at("`Plot` takes `Dot`, not `Label`", 30)]
+    );
+}
+
+// A node's collection of values rejects nonblank text at the text itself.
+#[test]
+fn node_collection_refuses_text() {
+    let items = content(file(), 10, vec![text(file(), "bad", 20)]);
+    let root = element(file(), &PLOT, 0, vec![items]);
+
+    let (_, diagnostics) = check(&Document { root });
+
+    assert_eq!(
+        reported(&diagnostics),
+        [at("`Plot` takes no text content", 20)]
+    );
+}
+
+// A value inside a node's collection cannot have a name.
+#[test]
+fn node_collection_item_keeps_the_value_rules() {
+    let item = element(file(), &DOT, 20, vec![name(file(), "point", 25)]);
+    let root = element(file(), &PLOT, 0, vec![children(file(), 10, vec![item])]);
+
+    let (view, diagnostics) = check(&Document { root });
+
+    assert_eq!(
+        reported(&diagnostics),
+        [at("a name identifies an element, but `Dot` is a value", 25)]
+    );
+    assert!(view.names.is_empty());
+}
+
 // A node collection cannot wrap values in an object property.
 #[test]
 fn implicit_collection_requires_a_value_type() {

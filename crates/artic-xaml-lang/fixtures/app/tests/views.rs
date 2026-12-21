@@ -9,15 +9,15 @@ use artic::element::Surface;
 use artic::layout::Thickness;
 use artic::prelude::UiTree;
 use artic::view::{SourceMap, TypeInfo};
-use artic::xaml::{Loader, namespaces};
+use artic::xaml::Loader;
 use artic_core::property::Precedence;
 use artic_core::tree::{NodeId, TreeKind};
 use artic_registry::{Registry, ViewError};
-use artic_xaml_compiler_fixture_app::email;
 use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
 use artic_xaml_compiler_fixture_app::views::login::{LoginView, login_view};
-use artic_xaml_compiler_fixture_app::views::{card, docking};
-use artic_xaml_compiler_fixture_docking::Dock;
+use artic_xaml_compiler_fixture_app::views::{card, docking, swatches};
+use artic_xaml_compiler_fixture_app::{email, namespaces};
+use artic_xaml_compiler_fixture_docking::{Dock, Swatches};
 use std::cell::Cell;
 use std::path::Path;
 
@@ -458,6 +458,43 @@ fn attached_properties_are_set_on_their_nodes() {
     assert_eq!(Dock::slot(&tree, view.rest), 2);
     assert_eq!(TextElement::font_size(&tree, view.root), 16.0);
     assert_eq!(view.top.get(&tree).format.font_size.get(), 16.0);
+}
+
+// The compiled node keeps both brushes and the gradient's own stop in written order.
+#[test]
+fn node_values_are_built_in_order() {
+    use artic::render::{Brush, Color, GradientStop, LinearGradientBrush};
+
+    let mut tree = UiTree::new();
+    let view = swatches::build(&mut tree);
+
+    let gradient = LinearGradientBrush {
+        stops: [GradientStop::new(0.25, Color::rgb(255, 0, 0))].into(),
+        ..LinearGradientBrush::default()
+    };
+    assert_eq!(
+        view.root.get(&tree).brushes,
+        [Brush::from(Color::rgb(0, 0, 255)), Brush::from(gradient)]
+    );
+}
+
+// The loader fills the node and its nested gradient just as the compiled builder does.
+#[test]
+fn loaded_node_values_match_the_compiled_ones() {
+    let loader = Loader::new(namespaces()).expect("no duplicate types");
+    let mut sources = SourceMap::new();
+    let file = sources.add("swatches.xaml", include_str!("../src/views/swatches.xaml"));
+    let mut tree = UiTree::new();
+    let compiled = swatches::build(&mut tree);
+
+    let loaded = loader
+        .load(&mut tree, &sources, file)
+        .unwrap_or_else(|diagnostics| {
+            panic!("swatches.xaml loads:\n{}", diagnostics.render(&sources))
+        });
+
+    let node = tree.get_as::<Swatches>(loaded.root).expect("swatches");
+    assert_eq!(node.brushes, compiled.root.get(&tree).brushes);
 }
 
 // The compiler writes optional fields and converts each brush to the collection's item type.

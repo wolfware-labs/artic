@@ -534,10 +534,9 @@ fn no_content_ignores_blank_text() {
     );
 }
 
-// A collection of values reports anything but blank text, and the elements inside are never
-// reached; blank text alone reports nothing.
+// A node's value collection reports an unknown item at its type name and ignores blank text.
 #[test]
-fn value_collection_never_reaches_its_elements() {
+fn node_value_collection_checks_its_elements() {
     let filled = Document {
         root: element(
             file(),
@@ -562,10 +561,7 @@ fn value_collection_never_reaches_its_elements() {
     let (_, filled) = check(&filled);
     let (_, blank_only) = check(&blank_only);
 
-    assert_eq!(
-        reported(&filled),
-        [at("`Stops` takes no child elements", 21)]
-    );
+    assert_eq!(reported(&filled), [at("no type `Gauge`", 22)]);
     assert!(blank_only.is_empty(), "{blank_only}");
 }
 
@@ -789,16 +785,13 @@ fn once_problem_is_reported_once() {
 // A `once` problem the walk never reaches doesn't spend its key: the next reached use reports it.
 #[test]
 fn once_key_is_spent_only_where_reached() {
-    let stops = element(
+    let panel = element(
         file(),
-        &STOPS,
-        20,
-        vec![content(
-            file(),
-            21,
-            vec![Content::Element(undeclared(file(), 22))],
-        )],
+        &PANEL,
+        22,
+        vec![children(file(), 23, vec![undeclared(file(), 24)])],
     );
+    let stops = element(file(), &STOPS, 20, vec![children(file(), 21, vec![panel])]);
     let nodes = vec![
         Content::Element(stops),
         Content::Element(undeclared(file(), 40)),
@@ -812,7 +805,7 @@ fn once_key_is_spent_only_where_reached() {
     assert_eq!(
         reported(&diagnostics),
         [
-            at("`Stops` takes no child elements", 22),
+            at("`Stops` takes values, not `Panel`", 22),
             at("no namespace `https://example.com/ui`", 41),
         ]
     );

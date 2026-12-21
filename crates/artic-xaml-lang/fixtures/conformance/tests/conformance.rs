@@ -4,7 +4,7 @@ use artic::xaml::Loader;
 use artic_registry::Registry;
 use artic_test::serialize_tree;
 use artic_xaml_compiler_fixture_app::views::{
-    app::FixtureApp, card, docking, login::LoginView, null_root::NullRootView, values,
+    app::FixtureApp, card, docking, login::LoginView, null_root::NullRootView, swatches, values,
 };
 use artic_xaml_compiler_fixture_app::{email, namespaces};
 use artic_xaml_conformance::{APP_VIEWS, Built, CASES, Case, Compiled};
@@ -67,6 +67,10 @@ const APP: &[Case] = &[
             root: NullRootView::create(tree).id(),
             names: vec![],
         }
+    }),
+    app_view!("swatches.xaml", |tree| Built {
+        root: swatches::build(tree).root.id(),
+        names: vec![],
     }),
     app_view!("values.xaml", |tree| {
         let view = values::build(tree);

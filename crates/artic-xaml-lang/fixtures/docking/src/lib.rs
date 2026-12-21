@@ -1,5 +1,5 @@
-//! A test-only owner for checking attached properties on children of an app-defined type, with a
-//! `Palette` of brushes and an attached `Slot` property that only its children may carry.
+//! The fixture app's `Dock` has a `Palette` of brushes and an attached `Slot` property that only
+//! its children may carry. `Swatches` is a node that holds brushes as its content.
 
 use artic_core::property::Property;
 use artic_element::Children;
@@ -31,6 +31,14 @@ impl Palette {
     pub fn revision(&self) -> u32 {
         self.revision
     }
+}
+
+/// A node with an ordered collection of brushes.
+#[derive(Debug, UiType)]
+pub struct Swatches {
+    /// The brushes written inside the element.
+    #[ui(content)]
+    pub brushes: Vec<Brush>,
 }
 
 /// Holds children, each placed in the slot its attached `Dock.Slot` gives.

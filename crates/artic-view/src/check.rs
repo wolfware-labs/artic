@@ -60,7 +60,7 @@ pub struct CheckedElement {
     pub properties: Vec<(PropertyRef, CheckedValue)>,
     /// Each attached property set on it, in member order.
     pub attached: Vec<CheckedAttached>,
-    /// The children its content method takes.
+    /// The children its content method takes or the values its collection holds.
     pub content: CheckedContent,
 }
 
@@ -105,7 +105,7 @@ enum Parent {
     Unknown,
 }
 
-/// The children an element's content method takes.
+/// The children an element's content method takes or the values its collection holds.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum CheckedContent {
     /// No content call.
@@ -113,7 +113,7 @@ pub enum CheckedContent {
     None,
     /// One child, for a `Child` field, with the child's index.
     Child(usize),
-    /// Any number of children, with their indices in document order; never empty.
+    /// A nonempty list of child or value indices in document order.
     Children(Vec<usize>),
 }
 

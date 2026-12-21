@@ -568,14 +568,22 @@ impl Build<'_> {
         let new = element.ty.info.new?;
         let node = new(self.tree);
         self.values(view, element, node);
+        if matches!(
+            element.ty.info.content,
+            Some(ContentInfo::Collection { method: None, .. })
+        ) {
+            self.fill_values(view, element, node);
+        }
         Some(node)
     }
 
-    /// Stages a value and fills its collection in one batch. The owning property or collection
-    /// takes it out of the tree, so a second write to a kept root stages it again.
+    /// Stages a fresh value for each write because its owner takes it out of the tree.
     fn object(&mut self, view: &CheckedView, index: usize) -> Option<NodeId> {
-        let element = &view.elements[index];
-        let node = self.element(view, element)?;
+        self.element(view, &view.elements[index])
+    }
+
+    /// Stages the collection's values and hands them to their owner in one batch.
+    fn fill_values(&mut self, view: &CheckedView, element: &CheckedElement, node: NodeId) {
         let items = children(element);
         if !items.is_empty()
             && let Some(ContentInfo::Collection { add_children, .. }) = element.ty.info.content
@@ -592,7 +600,6 @@ impl Build<'_> {
                 ));
             }
         }
-        Some(node)
     }
 
     /// Sets the values of the view's root on a node of the root's own type, reporting what it
@@ -662,8 +669,13 @@ impl Build<'_> {
             } else {
                 element.ty.info
             };
-            for &child in children(element) {
-                self.add_child(view, owner, node, child);
+            if !matches!(
+                owner.content,
+                Some(ContentInfo::Collection { method: None, .. })
+            ) {
+                for &child in children(element) {
+                    self.add_child(view, owner, node, child);
+                }
             }
         }
     }
