@@ -669,13 +669,8 @@ impl Build<'_> {
             } else {
                 element.ty.info
             };
-            if !matches!(
-                owner.content,
-                Some(ContentInfo::Collection { method: None, .. })
-            ) {
-                for &child in children(element) {
-                    self.add_child(view, owner, node, child);
-                }
+            for &child in children(element) {
+                self.add_child(view, owner, node, child);
             }
         }
     }
