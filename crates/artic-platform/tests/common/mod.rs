@@ -217,12 +217,17 @@ pub fn leaf(tree: &mut UiTree, height: f32) -> LeafHandles {
 /// A renderer for pixel buffers that counts renders and lost surfaces, and fails once on demand.
 #[derive(Debug, Clone, Default)]
 pub struct Counter {
+    pub clocks: Rc<RefCell<Vec<Clock>>>,
     pub rendered: Rc<Cell<u32>>,
     pub lost: Rc<RefCell<Vec<SurfaceId>>>,
     pub fail: Rc<RefCell<Option<RenderError>>>,
 }
 
 impl Renderer for Counter {
+    fn set_clock(&mut self, clock: Clock) {
+        self.clocks.borrow_mut().push(clock);
+    }
+
     fn accepts(&self, kind: TargetKind) -> bool {
         kind == TargetKind::Pixels
     }
@@ -242,9 +247,9 @@ impl Renderer for Counter {
 
 /// A host context that logs what the runner asks for and opens windows numbered from 1. A screen
 /// reader reads the surfaces in `reading`, and the accessibility updates it is handed are kept.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Context {
-    pub clock: Option<Clock>,
+    pub clock: Clock,
     pub frames: Vec<SurfaceId>,
     pub exited: bool,
     pub opened: Vec<WindowDesc>,
@@ -253,6 +258,22 @@ pub struct Context {
     pub windowless: bool,
     pub reading: Vec<SurfaceId>,
     pub accessibility_updates: Vec<(SurfaceId, TreeUpdate)>,
+}
+
+impl Default for Context {
+    fn default() -> Self {
+        Self {
+            clock: Clock::frozen(),
+            frames: Vec::new(),
+            exited: false,
+            opened: Vec::new(),
+            updated: Vec::new(),
+            closed: Vec::new(),
+            windowless: false,
+            reading: Vec::new(),
+            accessibility_updates: Vec::new(),
+        }
+    }
 }
 
 impl Context {
@@ -273,9 +294,7 @@ impl HostContext for Context {
     }
 
     fn clock(&self) -> Clock {
-        self.clock
-            .clone()
-            .unwrap_or_else(artic_core::testing::frozen)
+        self.clock.clone()
     }
 
     fn windows(&mut self) -> Option<&mut dyn Windows> {

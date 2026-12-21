@@ -197,7 +197,7 @@ fn started(c: &mut Criterion) {
     clock.advance(DELAY);
     let setup = || {
         let cx = Context {
-            clock: Some(clock.clock()),
+            clock: clock.clock(),
             ..Context::default()
         };
         (one_window(Counter::default()), cx, Waker::new(|| {}))

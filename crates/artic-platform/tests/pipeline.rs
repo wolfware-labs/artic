@@ -3,17 +3,21 @@
 
 mod common;
 
+use artic_core::testing::scripted;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_element::{ElementTypes, SizeToContent};
 use artic_layout::geometry::{Size, Transform};
-use artic_platform::{Axes, Frame, FrameServices, FrameStats, Pipeline};
-use artic_render::{Layer, SceneItem, SurfaceId};
+use artic_platform::{Axes, Clock, Frame, FrameServices, FrameStats, Pipeline, StageTimes};
+use artic_render::{
+    Layer, RenderError, Renderer, Scene, SceneItem, SurfaceId, SurfaceView, TargetKind,
+};
 use common::{
     Context, Counter, Label, Recorder, column, engine, id, ids, info, label, leaf, pixels, sent,
     target,
 };
 use pretty_assertions::assert_eq;
 use static_assertions::assert_impl_all;
+use std::time::Duration;
 
 assert_impl_all!(Frame: Send);
 
@@ -23,7 +27,8 @@ const SURFACE: SurfaceId = SurfaceId::new(1);
 fn read_frame(pipeline: &mut Pipeline, tree: &mut UiTree, root: NodeId, reader: &mut Context) {
     let types = ElementTypes::from_link_time();
     let mut text = engine();
-    let mut services = FrameServices::new(&types, &mut text);
+    let clock = Clock::frozen();
+    let mut services = FrameServices::new(&types, &mut text, &clock);
     services.accessibility = Some(reader);
     pipeline.prepare(
         tree,
@@ -57,7 +62,11 @@ fn layout_offset_applies_after_render_transform() {
         root,
         SURFACE,
         &info(64, 64, 1.0),
-        &mut FrameServices::new(&ElementTypes::from_link_time(), &mut engine()),
+        &mut FrameServices::new(
+            &ElementTypes::from_link_time(),
+            &mut engine(),
+            &Clock::frozen(),
+        ),
         Axes::NONE,
     );
 
@@ -82,7 +91,11 @@ fn render_cx_has_the_arranged_size() {
         root,
         SURFACE,
         &info(128, 128, 2.0),
-        &mut FrameServices::new(&ElementTypes::from_link_time(), &mut engine()),
+        &mut FrameServices::new(
+            &ElementTypes::from_link_time(),
+            &mut engine(),
+            &Clock::frozen(),
+        ),
         Axes::NONE,
     );
 
@@ -104,7 +117,11 @@ fn first_frame_does_all_the_work() {
         root,
         SURFACE,
         &info(64, 64, 1.0),
-        &mut FrameServices::new(&ElementTypes::from_link_time(), &mut engine()),
+        &mut FrameServices::new(
+            &ElementTypes::from_link_time(),
+            &mut engine(),
+            &Clock::frozen(),
+        ),
         Axes::NONE,
     );
     let stats = pipeline
@@ -117,9 +134,77 @@ fn first_frame_does_all_the_work() {
             measured: 2,
             arranged: 2,
             recorded: 2,
-            rendered: true
+            rendered: true,
+            times: StageTimes::default(),
         }
     );
+}
+
+/// Reports a fixed target wait once the renderer has drawn.
+struct Waiting {
+    counter: Counter,
+    wait: Duration,
+}
+
+impl Renderer for Waiting {
+    fn accepts(&self, kind: TargetKind) -> bool {
+        self.counter.accepts(kind)
+    }
+
+    fn render(&mut self, scene: &Scene, surface: SurfaceView<'_>) -> Result<(), RenderError> {
+        self.counter.render(scene, surface)
+    }
+
+    fn waited(&self) -> Duration {
+        assert_eq!(self.counter.rendered.get(), 1);
+        self.wait
+    }
+}
+
+// Only layout, composition and rendering are timed, and rendering excludes the target wait.
+#[test]
+fn stage_times_exclude_the_target_wait() {
+    let ms = Duration::from_millis;
+    for (wait, expected) in [(3, 4), (9, 0)] {
+        let mut tree = UiTree::new();
+        let root = leaf(&mut tree, 20.0).id;
+        let types = ElementTypes::from_link_time();
+        let mut text = engine();
+        let clock = scripted(&[0, 2, 10, 15, 20, 27]);
+        let mut services = FrameServices::new(&types, &mut text, &clock);
+        let mut pipeline = Pipeline::new();
+        let frame = pipeline.prepare(
+            &mut tree,
+            root,
+            SURFACE,
+            &info(64, 64, 1.0),
+            &mut services,
+            Axes::NONE,
+        );
+        assert_eq!(
+            frame.stats().times,
+            StageTimes {
+                layout: ms(2),
+                record: ms(5),
+                render: Duration::ZERO,
+            }
+        );
+        let mut renderer = Waiting {
+            counter: Counter::default(),
+            wait: ms(wait),
+        };
+        let stats = pipeline
+            .present(&mut renderer, frame, target(&mut pixels()))
+            .unwrap();
+        assert_eq!(
+            stats.times,
+            StageTimes {
+                layout: ms(2),
+                record: ms(5),
+                render: ms(expected),
+            }
+        );
+    }
 }
 
 // Redrawing presents the last scene again without layout or recording, and there's nothing to
@@ -146,7 +231,11 @@ fn redraw_presents_the_last_scene() {
         root,
         SURFACE,
         &info(64, 64, 1.0),
-        &mut FrameServices::new(&ElementTypes::from_link_time(), &mut engine()),
+        &mut FrameServices::new(
+            &ElementTypes::from_link_time(),
+            &mut engine(),
+            &Clock::frozen(),
+        ),
         Axes::NONE,
     );
     pipeline
@@ -187,7 +276,11 @@ fn failed_present_keeps_no_scene() {
         root,
         SURFACE,
         &info(64, 64, 1.0),
-        &mut FrameServices::new(&ElementTypes::from_link_time(), &mut engine()),
+        &mut FrameServices::new(
+            &ElementTypes::from_link_time(),
+            &mut engine(),
+            &Clock::frozen(),
+        ),
         Axes::NONE,
     );
 
@@ -218,7 +311,8 @@ fn measure_before_open_serves_the_first_frame() {
     let (root, _) = column(&mut tree, &[child.id]);
     let types = ElementTypes::from_link_time();
     let mut text = engine();
-    let mut services = FrameServices::new(&types, &mut text);
+    let clock = Clock::frozen();
+    let mut services = FrameServices::new(&types, &mut text, &clock);
     let mut pipeline = Pipeline::new();
 
     let desired = pipeline.measure(
@@ -273,7 +367,11 @@ fn nodes_not_laid_out_are_not_drawn() {
         root,
         SURFACE,
         &info(64, 64, 1.0),
-        &mut FrameServices::new(&ElementTypes::from_link_time(), &mut engine()),
+        &mut FrameServices::new(
+            &ElementTypes::from_link_time(),
+            &mut engine(),
+            &Clock::frozen(),
+        ),
         Axes::NONE,
     );
 
@@ -298,7 +396,7 @@ fn replaced_result_is_recorded_again() {
         root,
         SURFACE,
         &info(256, 64, 1.0),
-        &mut FrameServices::new(&types, &mut engine),
+        &mut FrameServices::new(&types, &mut engine, &Clock::frozen()),
         Axes::NONE,
     );
     tree.get_as::<Label>(node).unwrap().drawn.set(None);
@@ -310,7 +408,7 @@ fn replaced_result_is_recorded_again() {
             root,
             SURFACE,
             &info(256, 64, 1.0),
-            &mut FrameServices::new(&types, &mut engine),
+            &mut FrameServices::new(&types, &mut engine, &Clock::frozen()),
             Axes::NONE,
         )
         .stats();
@@ -409,7 +507,8 @@ fn services_debug_shows_the_connection() {
     let types = ElementTypes::from_link_time();
     let mut text = engine();
     let mut reader = reading(SURFACE);
-    let mut services = FrameServices::new(&types, &mut text);
+    let clock = Clock::frozen();
+    let mut services = FrameServices::new(&types, &mut text, &clock);
     let unlent = format!("{services:?}");
 
     services.accessibility = Some(&mut reader);

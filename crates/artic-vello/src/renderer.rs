@@ -2,10 +2,11 @@ use crate::Error;
 use crate::backend::{
     ADAPTER_NAME_VARIABLE, adapter_name, backends_for, is_warp, named, options, power_for,
 };
+use crate::timing::GpuTimer;
 use crate::translate::translate;
 use artic_render::{
-    PhysicalSize, PixelBuffer, PixelFormat, RawHandles, RenderError, Scene, SurfaceId, SurfaceView,
-    Target, TargetKind,
+    Clock, PhysicalSize, PixelBuffer, PixelFormat, RawHandles, RenderError, Scene, SurfaceId,
+    SurfaceView, Target, TargetKind,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, mpsc};
@@ -20,6 +21,22 @@ use vello::wgpu::{
 };
 use vello::{AaConfig, AaSupport, RenderParams, RendererOptions};
 
+/// Options chosen before opening the GPU device.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Settings {
+    /// Request GPU timestamps when the adapter supports them. Off by default.
+    pub gpu_timing: bool,
+}
+
+impl Settings {
+    /// Sets whether to request timestamp queries when opening the device.
+    #[must_use]
+    pub fn with_gpu_timing(mut self, enabled: bool) -> Self {
+        self.gpu_timing = enabled;
+        self
+    }
+}
+
 /// Draws artic scenes with `vello` on one GPU device.
 ///
 /// It accepts [`Target::Handles`], keeping a swapchain per surface until the host reports the
@@ -33,6 +50,12 @@ pub struct Renderer {
     device: Device,
     /// The device's queue, where draws and copies are submitted.
     queue: Queue,
+    /// Timestamp queries for draws on a device opened with GPU timing.
+    timer: Option<GpuTimer>,
+    /// The host's clock for measuring time spent acquiring the next surface texture.
+    clock: Clock,
+    /// How long the most recent render spent acquiring a surface texture.
+    waited: Duration,
     /// The longest side, in pixels, of a texture the device can make.
     max_side: u32,
     /// vello's pipelines, built once for the device.
@@ -67,6 +90,16 @@ impl Renderer {
     /// contains `WGPU_ADAPTER_NAME`, the one found is WARP, the device can't be opened, or vello's
     /// pipelines can't be built.
     pub fn new() -> Result<Renderer, Error> {
+        Self::with_settings(Settings::default())
+    }
+
+    /// Opens the GPU as in [`Self::new`], with the given settings.
+    /// An adapter without timestamp support still draws with GPU timing off.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Self::new`].
+    pub fn with_settings(settings: Settings) -> Result<Renderer, Error> {
         let backends = Backends::from_env().unwrap_or_else(|| backends_for(std::env::consts::OS));
         let instance = instance(backends);
         let wanted = adapter_name(std::env::var(ADAPTER_NAME_VARIABLE).ok());
@@ -77,6 +110,11 @@ impl Renderer {
             return Err(Error::UnsupportedAdapter(info.name));
         }
         let descriptor = DeviceDescriptor {
+            required_features: if settings.gpu_timing {
+                adapter.features() & wgpu::Features::TIMESTAMP_QUERY
+            } else {
+                wgpu::Features::empty()
+            },
             required_limits: device_limits(adapter.limits()),
             ..DeviceDescriptor::default()
         };
@@ -90,6 +128,9 @@ impl Renderer {
         Ok(Renderer {
             instance,
             adapter,
+            timer: GpuTimer::new(&device, &queue),
+            clock: Clock::frozen(),
+            waited: Duration::ZERO,
             device,
             queue,
             max_side,
@@ -98,6 +139,38 @@ impl Renderer {
             band: vello::Scene::new(),
             swapchains: HashMap::new(),
         })
+    }
+
+    /// Identifies the adapter and driver used to open this device.
+    #[must_use]
+    pub fn adapter_info(&self) -> wgpu::AdapterInfo {
+        self.adapter.get_info()
+    }
+
+    /// Whether this device is recording GPU timestamps for draws.
+    #[must_use]
+    pub fn gpu_timing(&self) -> bool {
+        self.timer.is_some()
+    }
+
+    /// Takes the newest completed GPU draw time since the last call, without waiting.
+    /// The timer covers vello's scene passes and stops before the renderer copies the result
+    /// into a window's swapchain image and presents it.
+    ///
+    /// Returns `None` if no new measurement is available. If several draws finish together,
+    /// only the newest measurement is returned. A draw with all query pairs busy leaves
+    /// any unread measurement available.
+    #[must_use]
+    pub fn take_gpu_time(&mut self) -> Option<Duration> {
+        self.timer.as_mut()?.take(&self.device)
+    }
+
+    /// Bytes reserved by the device allocator, when the backend reports them.
+    #[must_use]
+    pub fn gpu_memory(&self) -> Option<u64> {
+        self.device
+            .generate_allocator_report()
+            .map(|report| report.total_reserved_bytes)
     }
 
     /// Draws the translated scene into a fresh texture of `size`, which vello can write.
@@ -111,10 +184,23 @@ impl Renderer {
         Ok(texture)
     }
 
+    /// Times all passes of a draw together when a query pair is available.
+    fn draw(&mut self, target: &Texture, size: PhysicalSize) -> Result<(), RenderError> {
+        let slot = self
+            .timer
+            .as_mut()
+            .and_then(|timer| timer.begin(&self.device, &self.queue));
+        let result = self.draw_scene(target, size);
+        if let (Some(timer), Some(index)) = (&mut self.timer, slot) {
+            timer.finish(&self.device, &self.queue, index, result.is_ok());
+        }
+        result
+    }
+
     /// Draws the translated scene into `target`, of `size`. A frame with more tiles than one vello
     /// pass holds is drawn in bands of whole rows, each shifted up into a texture of its own and
     /// copied into place.
-    fn draw(&mut self, target: &Texture, size: PhysicalSize) -> Result<(), RenderError> {
+    fn draw_scene(&mut self, target: &Texture, size: PhysicalSize) -> Result<(), RenderError> {
         let rows = rows_per_pass(size.width);
         if rows >= size.height {
             let view = target.create_view(&wgpu::TextureViewDescriptor::default());
@@ -214,7 +300,11 @@ impl Renderer {
     ) -> Result<Option<wgpu::SurfaceTexture>, RenderError> {
         for retry in [false, true] {
             let swapchain = &self.swapchains[&id];
-            match acquired(swapchain.surface.get_current_texture(), retry) {
+            let (texture, spent) = self
+                .clock
+                .measure(|| swapchain.surface.get_current_texture());
+            self.waited += spent;
+            match acquired(texture, retry) {
                 Acquired::Frame(frame) => return Ok(Some(frame)),
                 Acquired::Skip => return Ok(None),
                 Acquired::Reconfigure => {
@@ -386,11 +476,20 @@ impl Renderer {
 }
 
 impl artic_render::Renderer for Renderer {
+    fn set_clock(&mut self, clock: Clock) {
+        self.clock = clock;
+    }
+
+    fn waited(&self) -> Duration {
+        self.waited
+    }
+
     fn accepts(&self, kind: TargetKind) -> bool {
         matches!(kind, TargetKind::Handles | TargetKind::Pixels)
     }
 
     fn render(&mut self, scene: &Scene, surface: SurfaceView<'_>) -> Result<(), RenderError> {
+        self.waited = Duration::ZERO;
         translate(scene, surface.scale, surface.size, &mut self.encoded);
         match surface.target {
             Target::Handles(handles) => self.render_to_window(surface.id, surface.size, handles),
@@ -406,7 +505,7 @@ impl artic_render::Renderer for Renderer {
 
 impl std::fmt::Debug for Renderer {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let info = self.adapter.get_info();
+        let info = self.adapter_info();
         formatter
             .debug_struct("Renderer")
             .field("adapter", &info.name)
@@ -598,6 +697,7 @@ async fn adapter(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use artic_core::error::Chain;
     use artic_test::require;
 
     /// An instance on the platform's GPU API, its backends, and the names of its adapters.
@@ -620,6 +720,28 @@ mod tests {
             require::no_gpu(reason);
         } else {
             test(&instance, backends, &names);
+        }
+    }
+
+    // A failed draw leaves no interval and all three query pairs available.
+    #[test]
+    fn failed_draw_releases_its_query_pair() {
+        let settings = Settings::default().with_gpu_timing(true);
+        let mut renderer = match Renderer::with_settings(settings) {
+            Err(error @ (Error::Adapter(_) | Error::UnsupportedAdapter(_))) => {
+                return require::no_gpu(Chain(&error));
+            }
+            result => result.unwrap(),
+        };
+        let Some(timer) = &mut renderer.timer else {
+            eprintln!("skipping GPU timing because the device has no timestamp queries");
+            return;
+        };
+        let index = timer.begin(&renderer.device, &renderer.queue).unwrap();
+        timer.finish(&renderer.device, &renderer.queue, index, false);
+        assert_eq!(timer.take(&renderer.device), None);
+        for _ in 0..3 {
+            assert!(timer.begin(&renderer.device, &renderer.queue).is_some());
         }
     }
 

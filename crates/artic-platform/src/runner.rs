@@ -7,6 +7,7 @@ use crate::{
 };
 use artic_core::dispatcher::{Dispatcher, WakeTaken};
 use artic_core::reactive::flush_effects;
+use artic_core::time::Clock;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_element::{Chrome, Desktop, ElementTypes, Surface};
 use artic_layout::geometry::Size;
@@ -38,15 +39,16 @@ pub struct Runner<R> {
     wake: Option<WakeClaim>,
 }
 
-/// What the runner lends every surface's pipeline: one element table and one text engine.
+/// The element table, text engine and host clock shared by the surface pipelines.
 struct Services {
+    clock: Clock,
     types: ElementTypes,
     text: Box<dyn TextEngine>,
 }
 
 impl Services {
     fn borrow(&mut self) -> FrameServices<'_> {
-        FrameServices::new(&self.types, &mut *self.text)
+        FrameServices::new(&self.types, &mut *self.text, &self.clock)
     }
 }
 
@@ -193,6 +195,7 @@ impl<R: Renderer> Runner<R> {
             tree,
             renderer,
             services: Services {
+                clock: Clock::frozen(),
                 types: ElementTypes::from_link_time(),
                 text,
             },
@@ -561,6 +564,8 @@ impl<R: Renderer> AppHandler for Runner<R> {
         match self.claim_wake().map(|claim| claim.connect(waker)) {
             Ok(()) => {
                 Dispatcher::set_clock(cx.clock());
+                self.services.clock = cx.clock();
+                self.renderer.set_clock(self.services.clock.clone());
                 self.settle(cx);
             }
             Err(taken) => {

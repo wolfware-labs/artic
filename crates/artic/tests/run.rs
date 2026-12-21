@@ -1,7 +1,7 @@
 // `artic::run` from a launcher's side: a scripted host and a pixel renderer, as adapter crates
 // write them against `artic_platform` and `artic::render`, run an app built with `artic::App`.
 
-use artic::core::testing::{frozen, wake_turn};
+use artic::core::testing::wake_turn;
 use artic::element::{Application, Surface};
 use artic::render::{
     PhysicalSize, PixelBuffer, PixelFormat, RenderError, Renderer, Scene, SurfaceId, SurfaceView,
@@ -42,7 +42,7 @@ impl HostContext for Context<'_> {
     fn exit(&mut self) {}
 
     fn clock(&self) -> Clock {
-        frozen()
+        Clock::frozen()
     }
 
     fn windows(&mut self) -> Option<&mut dyn Windows> {

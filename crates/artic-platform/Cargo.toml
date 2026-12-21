@@ -26,6 +26,10 @@ pretty_assertions.workspace = true
 static_assertions.workspace = true
 
 [[bench]]
+name = "pipeline"
+harness = false
+
+[[bench]]
 name = "settle"
 harness = false
 

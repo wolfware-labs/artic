@@ -2,6 +2,7 @@
 //! host.
 
 use crate::{AccessTree, Accessibility, Axes, SurfaceInfo};
+use artic_core::time::Clock;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_element::{ElementNodes, ElementTypes};
 use artic_layout::geometry::Size;
@@ -13,6 +14,18 @@ use artic_render::{
 };
 use std::collections::HashSet;
 use std::fmt::{self, Debug, Formatter};
+use std::time::Duration;
+
+/// Time spent in each stage. Redraws and frames with a frozen clock report zero.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StageTimes {
+    /// Time measuring and arranging the tree.
+    pub layout: Duration,
+    /// Time composing the scene, including recording changed nodes.
+    pub record: Duration,
+    /// CPU time in the renderer, excluding the wait for its target.
+    pub render: Duration,
+}
 
 /// What one frame did, for tests and the debug overlay.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -25,6 +38,8 @@ pub struct FrameStats {
     pub recorded: u32,
     /// Whether the frame reached the renderer.
     pub rendered: bool,
+    /// How long the stages took.
+    pub times: StageTimes,
 }
 
 /// A frame laid out and composed, waiting to be presented.
@@ -38,6 +53,7 @@ pub struct Frame {
     scale: f32,
     scene: Scene,
     stats: FrameStats,
+    clock: Clock,
 }
 
 impl Frame {
@@ -54,11 +70,13 @@ impl Frame {
     }
 }
 
-/// What a frame borrows from the runner: the table it finds a node's element in, the text engine
-/// layout shapes with, and the host's accessibility connection. Every surface's pipeline borrows
-/// the same ones, so elements resolve the same way and a font keeps one identity in every window.
+/// Each surface borrows the runner's element table and text engine, the host's clock and
+/// any accessibility connection. Elements resolve the same way and a font keeps one
+/// identity in every window.
 #[non_exhaustive]
 pub struct FrameServices<'a> {
+    /// The host's source of monotonic time for this frame.
+    pub clock: &'a Clock,
     /// The element table.
     pub types: &'a ElementTypes,
     /// The text engine.
@@ -69,12 +87,13 @@ pub struct FrameServices<'a> {
 }
 
 impl<'a> FrameServices<'a> {
-    /// The services of a frame with no accessibility connection.
+    /// The services of a frame without an accessibility connection.
     #[must_use]
-    pub fn new(types: &'a ElementTypes, text: &'a mut dyn TextEngine) -> Self {
+    pub fn new(types: &'a ElementTypes, text: &'a mut dyn TextEngine, clock: &'a Clock) -> Self {
         Self {
             types,
             text,
+            clock,
             accessibility: None,
         }
     }
@@ -87,6 +106,7 @@ impl Debug for FrameServices<'_> {
         formatter
             .debug_struct("FrameServices")
             .field("types", &self.types)
+            .field("clock", &self.clock)
             .field("accessibility", &self.accessibility.is_some())
             .finish_non_exhaustive()
     }
@@ -150,14 +170,16 @@ impl Pipeline {
             scale: info.scale,
             snap: true,
         };
-        let layout = self.layout.run(
-            tree,
-            services.types,
-            root,
-            available,
-            grid,
-            &mut *services.text,
-        );
+        let (layout, elapsed) = services.clock.measure(|| {
+            self.layout.run(
+                tree,
+                services.types,
+                root,
+                available,
+                grid,
+                &mut *services.text,
+            )
+        });
         self.stale.extend(layout.resized);
         self.stale.extend(layout.results);
         self.stale
@@ -178,13 +200,21 @@ impl Pipeline {
             elements,
             stale: &mut self.stale,
         };
-        let scene = self.compositor.compose(tree, root, &mut nodes);
+        let (scene, record) = services
+            .clock
+            .measure(|| self.compositor.compose(tree, root, &mut nodes));
         Frame {
             surface,
             size: info.size,
             scale: info.scale,
             scene,
+            clock: services.clock.clone(),
             stats: FrameStats {
+                times: StageTimes {
+                    layout: elapsed,
+                    record,
+                    render: Duration::ZERO,
+                },
                 measured: layout.measured,
                 arranged: layout.arranged,
                 recorded: self.compositor.recorded(),
@@ -231,16 +261,21 @@ impl Pipeline {
             scale,
             scene,
             mut stats,
+            clock,
         } = frame;
-        renderer.render(
-            &scene,
-            SurfaceView {
-                id: surface,
-                size,
-                scale,
-                target,
-            },
-        )?;
+        let (result, elapsed) = clock.measure(|| {
+            renderer.render(
+                &scene,
+                SurfaceView {
+                    id: surface,
+                    size,
+                    scale,
+                    target,
+                },
+            )
+        });
+        result?;
+        stats.times.render = elapsed.saturating_sub(renderer.waited());
         self.last = Some(scene);
         stats.rendered = true;
         Ok(stats)

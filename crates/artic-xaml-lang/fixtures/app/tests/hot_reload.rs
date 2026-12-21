@@ -20,7 +20,7 @@ use artic::UiType as _;
 use artic::controls::{StackPanel, TextBlock};
 use artic::core::property::Affects;
 use artic::core::reactive::live_counts;
-use artic::core::testing::{frozen, wake_turn};
+use artic::core::testing::wake_turn;
 use artic::core::tree::{Handle, LinkError, NodeId, TreeKind, UiTree};
 use artic::element::Application;
 use artic::render::{SurfaceId, TargetKind};
@@ -1959,7 +1959,7 @@ impl HostContext for Windowed {
     }
 
     fn clock(&self) -> Clock {
-        frozen()
+        Clock::frozen()
     }
 
     fn windows(&mut self) -> Option<&mut dyn Windows> {

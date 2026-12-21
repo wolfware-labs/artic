@@ -22,6 +22,21 @@ impl Clock {
         Self(Arc::new(read))
     }
 
+    /// A clock that always reads zero, for tests and for use before the host starts.
+    #[must_use]
+    pub fn frozen() -> Clock {
+        Clock::new(|| Duration::ZERO)
+    }
+
+    /// Reads the clock before and after running `run`. Returns its result and the time
+    /// between those two readings, saturating at zero.
+    #[must_use]
+    pub fn measure<T>(&self, run: impl FnOnce() -> T) -> (T, Duration) {
+        let start = self.now();
+        let result = run();
+        (result, self.now().saturating_sub(start))
+    }
+
     /// Reads the time elapsed since this clock's epoch.
     #[must_use]
     pub fn now(&self) -> Duration {
@@ -40,6 +55,26 @@ mod tests {
     use super::*;
 
     static_assertions::assert_impl_all!(Clock: Clone, Send, Sync);
+
+    // A frozen clock and its clones always read zero.
+    #[test]
+    fn frozen_reads_zero_every_time() {
+        let clock = Clock::frozen();
+        assert_eq!(clock.now(), Duration::ZERO);
+        assert_eq!(clock.now(), Duration::ZERO);
+        assert_eq!(clock.clone().now(), Duration::ZERO);
+    }
+
+    // Measuring runs the closure between exactly two readings and returns its value.
+    #[test]
+    fn measure_returns_the_value_and_elapsed_time() {
+        let clock = crate::testing::scripted(&[2, 9]);
+        let value = String::from("frame");
+        let (result, spent) = clock.measure(move || value);
+
+        assert_eq!(result, "frame");
+        assert_eq!(spent, Duration::from_millis(7));
+    }
 
     // A reading preserves the full duration the host supplies.
     #[test]

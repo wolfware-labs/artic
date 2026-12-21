@@ -39,7 +39,7 @@ pub use error::Error;
 pub use event::HostEvent;
 pub use hooks::Hooks;
 pub use host::{Accessibility, AppHandler, Host, HostContext, Windows};
-pub use pipeline::{Frame, FrameServices, FrameStats, Pipeline};
+pub use pipeline::{Frame, FrameServices, FrameStats, Pipeline, StageTimes};
 pub use run::run;
 pub use runner::Runner;
 pub use surface::{DisplayId, SurfaceInfo, SurfaceLoss};

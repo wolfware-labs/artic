@@ -2,10 +2,11 @@ mod error;
 
 pub use error::RenderError;
 
-use crate::Scene;
+use crate::{Clock, Scene};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::any::Any;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// Draws [`Scene`]s on the surfaces a host offers.
 ///
@@ -26,6 +27,18 @@ pub trait Renderer {
     /// [`RenderError::SurfaceTooLarge`] for a surface over its size limit, and
     /// [`RenderError::Backend`] for its library's own failures.
     fn render(&mut self, scene: &Scene, surface: SurfaceView<'_>) -> Result<(), RenderError>;
+
+    /// Sets the host clock at startup so the renderer can measure time waiting for a target.
+    /// The runner supplies it once. Until then a renderer reads zero. The default ignores it.
+    fn set_clock(&mut self, clock: Clock) {
+        let _ = clock;
+    }
+
+    /// Time the last [`render`](Self::render) spent waiting for its target, zero by default.
+    /// The frame pipeline subtracts this from the time it measures around that call.
+    fn waited(&self) -> Duration {
+        Duration::ZERO
+    }
 
     /// Releases what the renderer holds for `surface`, such as its swapchain, once the host reports
     /// the surface lost: a closed window, a suspended mobile app. The default does nothing.

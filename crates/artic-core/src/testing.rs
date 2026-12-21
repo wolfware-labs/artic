@@ -151,12 +151,6 @@ impl VisualLines for FixedLines {
     }
 }
 
-/// A clock that always reads zero, for a host in a test that has no time of its own.
-#[must_use]
-pub fn frozen() -> Clock {
-    Clock::new(|| Duration::ZERO)
-}
-
 /// A clock that starts at zero and advances only when a test asks it to.
 #[derive(Debug, Default)]
 pub struct ManualClock(Arc<Mutex<Duration>>);
@@ -205,15 +199,6 @@ pub fn scripted(millis: &[u64]) -> Clock {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    // A frozen clock and its clones always read zero.
-    #[test]
-    fn frozen_reads_zero_every_time() {
-        let clock = frozen();
-        assert_eq!(clock.now(), Duration::ZERO);
-        assert_eq!(clock.now(), Duration::ZERO);
-        assert_eq!(clock.clone().now(), Duration::ZERO);
-    }
 
     // A clock and its clones consume the same readings in order.
     #[test]

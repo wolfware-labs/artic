@@ -5,14 +5,14 @@ mod common;
 use artic_core::dispatcher::{Dispatcher, Priority};
 use artic_core::property::Property;
 use artic_core::reactive::{Signal, effect};
-use artic_core::testing::{ManualClock, wake_turn};
+use artic_core::testing::{ManualClock, scripted, wake_turn};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_element::{Desktop, SizeToContent};
 use artic_layout::geometry::Size;
 use artic_platform::{
     AppHandler, Axes, Chrome, Code, FrameStats, Key, KeyState, KeyValue, LogicalSize, Modifiers,
     PhysicalPoint, Pointer, PointerButtons, PointerId, PointerKind, PointerPhase, PointerWheel,
-    Runner, SurfaceInfo, TextInput, Waker, WheelDelta, WindowDesc,
+    Runner, StageTimes, SurfaceInfo, TextInput, Waker, WheelDelta, WindowDesc,
 };
 use artic_render::SurfaceId;
 use common::{
@@ -62,6 +62,11 @@ struct Fixture {
 
 impl Fixture {
     fn new(configure: impl FnOnce(&mut Runner<Counter>)) -> Fixture {
+        Self::start(Context::default(), configure)
+    }
+
+    /// Starts the window with the given host capabilities.
+    fn start(mut cx: Context, configure: impl FnOnce(&mut Runner<Counter>)) -> Fixture {
         let mut tree = UiTree::new();
         let top = leaf(&mut tree, 20.0);
         let bottom = leaf(&mut tree, 20.0);
@@ -75,7 +80,6 @@ impl Fixture {
         let mut runner = Runner::new(tree, renderer.clone(), Box::new(engine()), application);
         let stats = StatsLog::attach(&mut runner);
         configure(&mut runner);
-        let mut cx = Context::default();
         runner.started(&mut cx, Waker::new(|| {}));
         runner.surface_changed(&mut cx, FIRST, info(64, 64, 1.0));
         let mut fixture = Fixture {
@@ -105,6 +109,30 @@ impl Fixture {
     fn settle(&mut self) {
         self.runner.woken(&mut self.cx);
     }
+}
+
+// The renderer gets the host's clock at startup and a redraw consumes no stage readings.
+#[test]
+fn host_clock_reaches_the_pipeline_and_renderer() {
+    let _turn = wake_turn();
+    let cx = Context {
+        clock: scripted(&[0, 2, 10, 15, 20, 27, 31]),
+        ..Context::default()
+    };
+    let mut fixture = Fixture::start(cx, |_| {});
+    let first = fixture.stats.last(fixture.surface).expect("first frame");
+    assert_eq!(
+        first.times,
+        StageTimes {
+            layout: Duration::from_millis(2),
+            record: Duration::from_millis(5),
+            render: Duration::from_millis(7),
+        }
+    );
+    assert_eq!(fixture.frame().times, StageTimes::default());
+    let clocks = fixture.renderer.clocks.borrow();
+    assert_eq!(clocks.len(), 1);
+    assert_eq!(clocks[0].now(), Duration::from_millis(31));
 }
 
 // After a frame with nothing changed, an unrequested frame measures and records nothing, presents
@@ -153,10 +181,9 @@ fn render_only_change_skips_layout() {
     assert_eq!(
         stats,
         FrameStats {
-            measured: 0,
-            arranged: 0,
             recorded: 1,
-            rendered: true
+            rendered: true,
+            ..FrameStats::default()
         }
     );
 }
@@ -178,7 +205,8 @@ fn layout_change_remeasures_subtree() {
             measured: 3,
             arranged: 4,
             recorded: 1,
-            rendered: true
+            rendered: true,
+            times: StageTimes::default(),
         }
     );
 }
@@ -2156,7 +2184,7 @@ const DELAY: Duration = Duration::from_millis(50);
 fn timed_window() -> (Runner<Counter>, Context, ManualClock) {
     let clock = ManualClock::default();
     let mut cx = Context {
-        clock: Some(clock.clock()),
+        clock: clock.clock(),
         ..Context::default()
     };
     let mut runner = one_window(Counter::default());
@@ -2213,7 +2241,7 @@ fn idle_returns_the_next_timer_deadline() {
     let mut app = kept.borrow_mut().take().unwrap();
     let clock = ManualClock::default();
     let mut cx = Context {
-        clock: Some(clock.clock()),
+        clock: clock.clock(),
         ..Context::default()
     };
     app.started(&mut cx, Waker::new(|| {}));
