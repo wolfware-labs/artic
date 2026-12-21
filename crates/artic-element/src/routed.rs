@@ -121,10 +121,6 @@ enum Sees {
 type Callback<A> = dyn Fn(&mut RouteCx<'_>, &A) -> Handled;
 
 struct Handler<A> {
-    #[expect(
-        dead_code,
-        reason = "used when the walk starts skipping handled events"
-    )]
     sees: Sees,
     call: Box<Callback<A>>,
 }
@@ -216,6 +212,9 @@ impl<A> RoutedEvent<A> {
             let Some(handler) = saved.get() else {
                 continue;
             };
+            if handled == Handled::Yes && matches!(handler.sees, Sees::Unhandled) {
+                continue;
+            }
             let mut cx = RouteCx {
                 tree,
                 source,

@@ -228,3 +228,41 @@ fn a_handler_can_raise_another_event() {
     assert_eq!(*inner.borrow(), [root, panel]);
     assert_eq!(*outer.borrow(), [button, panel, root]);
 }
+
+// A handled event skips later normal handlers on the same node and on its ancestors.
+#[test]
+fn handled_stops_route() {
+    let (mut tree, nodes @ [_, panel, button]) = branch();
+    BUBBLE.subscribe(&mut tree, panel, |_, _| Handled::Yes);
+    let visits = record(&mut tree, &BUBBLE, &nodes);
+
+    assert_eq!(BUBBLE.raise(&mut tree, button, &button), Handled::Yes);
+    assert_eq!(*visits.borrow(), [button]);
+}
+
+// Including-handled subscriptions see the current state and cannot clear it by returning No.
+#[test]
+fn subscribe_all_sees_handled() {
+    let (mut tree, [root, panel, button]) = branch();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    BUBBLE.subscribe(&mut tree, panel, |_, _| Handled::Yes);
+    for node in [button, panel, root] {
+        let seen = Rc::clone(&seen);
+        BUBBLE.subscribe_including_handled(&mut tree, node, move |cx, _| {
+            seen.borrow_mut().push((cx.node(), cx.handled()));
+            Handled::No
+        });
+    }
+    let normal = record(&mut tree, &BUBBLE, &[root]);
+
+    assert_eq!(BUBBLE.raise(&mut tree, button, &button), Handled::Yes);
+    assert_eq!(
+        *seen.borrow(),
+        [
+            (button, Handled::No),
+            (panel, Handled::Yes),
+            (root, Handled::Yes)
+        ]
+    );
+    assert!(normal.borrow().is_empty());
+}
