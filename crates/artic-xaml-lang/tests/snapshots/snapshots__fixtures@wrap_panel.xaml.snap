@@ -47,12 +47,20 @@ pub fn build(tree: &mut UiTree) -> View {
         .item_height(-1.0_f32)
         .children([__e4.id()])
         .build(tree);
+    // wrap_panel.xaml:11:6
+    let __e6 = ::artic::controls::Border::new().build(tree);
+    // wrap_panel.xaml:10:4
+    let __e7 = ::artic::controls::WrapPanel::new()
+        .item_width(f32::NAN)
+        .item_height(f32::INFINITY)
+        .children([__e6.id()])
+        .build(tree);
     // wrap_panel.xaml:1:2
-    let __e6 = ::artic::controls::WrapPanel::new()
+    let __e8 = ::artic::controls::WrapPanel::new()
         .orientation(::artic::layout::Orientation::Horizontal)
         .item_width(100.0_f32)
         .item_height(60.0_f32)
-        .children([__e0.id(), __e3.id(), __e5.id()])
+        .children([__e0.id(), __e3.id(), __e5.id(), __e7.id()])
         .build(tree);
-    View { root: __e6 }
+    View { root: __e8 }
 }
