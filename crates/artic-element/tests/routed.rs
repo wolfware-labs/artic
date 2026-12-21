@@ -266,3 +266,87 @@ fn subscribe_all_sees_handled() {
     );
     assert!(normal.borrow().is_empty());
 }
+
+// A handled preview suppresses normal bubble handlers even at the source.
+#[test]
+fn preview_handled_suppresses_bubble() {
+    let (mut tree, [root, _, button]) = branch();
+    TUNNEL.subscribe(&mut tree, root, |_, _| Handled::Yes);
+    let visits = record(&mut tree, &BUBBLE, &[button, root]);
+
+    let result = BUBBLE.raise_with_preview(&TUNNEL, &mut tree, button, &button);
+
+    assert_eq!(result, Handled::Yes);
+    assert!(visits.borrow().is_empty());
+}
+
+// The second phase starts with the preview's handled state.
+#[test]
+fn including_handled_bubble_handlers_see_a_handled_preview() {
+    let (mut tree, [root, _, button]) = branch();
+    TUNNEL.subscribe(&mut tree, root, |_, _| Handled::Yes);
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let log = Rc::clone(&seen);
+    BUBBLE.subscribe_including_handled(&mut tree, button, move |cx, _| {
+        log.borrow_mut().push((cx.node(), cx.handled()));
+        Handled::No
+    });
+
+    let result = BUBBLE.raise_with_preview(&TUNNEL, &mut tree, button, &button);
+
+    assert_eq!(result, Handled::Yes);
+    assert_eq!(*seen.borrow(), [(button, Handled::Yes)]);
+}
+
+// Both phases follow the original route and subscriptions even if the preview changes them.
+#[test]
+fn an_unhandled_preview_lets_the_bubble_run() {
+    let (mut tree, nodes @ [root, panel, button]) = branch();
+    let visits = Rc::new(RefCell::new(Vec::new()));
+    for event in [&TUNNEL, &BUBBLE] {
+        for node in nodes {
+            let visits = Rc::clone(&visits);
+            event.subscribe(&mut tree, node, move |cx, _| {
+                visits.borrow_mut().push((event.strategy(), cx.node()));
+                Handled::No
+            });
+        }
+    }
+    TUNNEL.subscribe(&mut tree, root, move |cx, _| {
+        assert_eq!(cx.tree_mut().detach(TreeKind::Visual, panel), Some(root));
+        BUBBLE.subscribe(cx.tree_mut(), button, |_, _| Handled::Yes);
+        Handled::No
+    });
+
+    let result = BUBBLE.raise_with_preview(&TUNNEL, &mut tree, button, &button);
+
+    assert_eq!(result, Handled::No);
+    assert_eq!(
+        *visits.borrow(),
+        [
+            (RoutingStrategy::Tunnel, root),
+            (RoutingStrategy::Tunnel, panel),
+            (RoutingStrategy::Tunnel, button),
+            (RoutingStrategy::Bubble, button),
+            (RoutingStrategy::Bubble, panel),
+            (RoutingStrategy::Bubble, root),
+        ]
+    );
+    assert_eq!(BUBBLE.raise(&mut tree, button, &button), Handled::Yes);
+}
+
+// A direct phase visits only the source even when its pair needs the whole route.
+#[test]
+fn either_phase_can_be_direct() {
+    let (mut tree, nodes @ [root, panel, button]) = branch();
+    let direct = record(&mut tree, &DIRECT, &nodes);
+    let bubble = record(&mut tree, &BUBBLE, &nodes);
+
+    for (preview, event) in [(&DIRECT, &BUBBLE), (&BUBBLE, &DIRECT)] {
+        event.raise_with_preview(preview, &mut tree, button, &button);
+        assert_eq!(*direct.borrow(), [button]);
+        assert_eq!(*bubble.borrow(), [button, panel, root]);
+        direct.borrow_mut().clear();
+        bubble.borrow_mut().clear();
+    }
+}

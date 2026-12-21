@@ -2,7 +2,7 @@
 
 use crate::Handled;
 use artic_core::event::EventKey;
-use artic_core::tree::{NodeId, TreeKind, UiTree};
+use artic_core::tree::{HandlerRef, NodeId, TreeKind, UiTree};
 use std::fmt::{self, Debug, Formatter};
 use std::marker::PhantomData;
 use std::sync::atomic::AtomicBool;
@@ -192,22 +192,76 @@ impl<A> RoutedEvent<A> {
     /// New handlers run from the next raise. A handler whose node is freed or whose scope
     /// is disposed before its turn is skipped.
     pub fn raise(&'static self, tree: &mut UiTree, source: NodeId, args: &A) -> Handled {
+        self.dispatch(None, tree, source, args)
+    }
+
+    /// Raises `preview` and then this event, each with its own routing strategy.
+    ///
+    /// Both phases use the route and subscriptions from before the first handler runs.
+    /// If the preview was handled, only handlers registered with
+    /// [`subscribe_including_handled`](Self::subscribe_including_handled) run in the second phase.
+    /// Returns whether either phase handled the event.
+    pub fn raise_with_preview(
+        &'static self,
+        preview: &'static Self,
+        tree: &mut UiTree,
+        source: NodeId,
+        args: &A,
+    ) -> Handled {
+        self.dispatch(Some(preview), tree, source, args)
+    }
+
+    fn dispatch(
+        &'static self,
+        preview: Option<&'static Self>,
+        tree: &mut UiTree,
+        source: NodeId,
+        args: &A,
+    ) -> Handled {
         let mut route = vec![source];
-        if self.strategy != RoutingStrategy::Direct {
+        if self.strategy != RoutingStrategy::Direct
+            || preview.is_some_and(|event| event.strategy != RoutingStrategy::Direct)
+        {
             route.extend(tree.ancestors(TreeKind::Visual, source));
         }
-        if self.strategy == RoutingStrategy::Tunnel {
-            route.reverse();
-        }
 
+        let handlers = self.snapshot(tree, &route);
+        let handled = match preview {
+            Some(event) => {
+                let first = event.snapshot(tree, &route);
+                Self::walk(tree, source, args, first, Handled::No)
+            }
+            None => Handled::No,
+        };
+        Self::walk(tree, source, args, handlers, handled)
+    }
+
+    fn snapshot(
+        &'static self,
+        tree: &UiTree,
+        route: &[NodeId],
+    ) -> Vec<(NodeId, HandlerRef<Handler<A>>)> {
         let key = EventKey::of(self);
         let mut handlers = Vec::new();
-        for node in route {
+        let collect = |&node| {
             let subscriptions = tree.handlers::<Handler<A>>(node, key);
             handlers.extend(subscriptions.map(|saved| (node, saved)));
+        };
+        match self.strategy {
+            RoutingStrategy::Tunnel => route.iter().rev().for_each(collect),
+            RoutingStrategy::Bubble => route.iter().for_each(collect),
+            RoutingStrategy::Direct => route.iter().take(1).for_each(collect),
         }
+        handlers
+    }
 
-        let mut handled = Handled::No;
+    fn walk(
+        tree: &mut UiTree,
+        source: NodeId,
+        args: &A,
+        handlers: Vec<(NodeId, HandlerRef<Handler<A>>)>,
+        mut handled: Handled,
+    ) -> Handled {
         for (node, saved) in handlers {
             let Some(handler) = saved.get() else {
                 continue;
