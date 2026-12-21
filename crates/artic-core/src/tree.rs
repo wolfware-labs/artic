@@ -9,9 +9,9 @@
 //! work on links take a [`TreeKind`] to say which one, such as [`add_child`](UiTree::add_child) and
 //! [`descendants`](UiTree::descendants).
 //!
-//! Every node also has dirty flags saying which frame stages it needs redone. A new node starts
-//! with layout and rendering dirty, and a change to one of its properties adds the stages the
-//! property's key affects; see [`dirty`](UiTree::dirty).
+//! Every node also has [dirty flags](UiTree::dirty) saying which frame stages it needs redone.
+//! [Allocation](UiTree::alloc) sets the initial flags. A change to one of the node's properties
+//! adds the stages the property's key affects.
 //!
 //! # How this module is organized
 //!
@@ -261,8 +261,9 @@ impl UiTree {
     ///
     /// The most recently freed slot is reused if there is one; otherwise a new slot is appended.
     /// The new node has no parent or children in either tree and starts with layout and rendering
-    /// dirty. Each property it lists through [`Object::visit_properties`] is connected to its dirty
-    /// flags, so a later change to that property marks the node dirty.
+    /// dirty. If any property it lists through [`Object::visit_properties`] affects
+    /// [`Affects::TEMPLATE`], the node also starts queued for template application. Each listed
+    /// property marks the node dirty when its effective value changes.
     ///
     /// # Panics
     ///
@@ -302,12 +303,17 @@ impl UiTree {
         self.visual.insert(id);
         let dirty = self.dirty_flags.insert(id);
         let mut listed: Vec<SignalId> = Vec::new();
+        let mut needs_template = false;
         for_each_property(self.objects.object(id), |property| {
             if !listed.contains(&property.id()) {
-                marking(property, &dirty);
+                let affects = marking(property, &dirty);
+                needs_template |= affects.contains(Affects::TEMPLATE);
                 listed.push(property.id());
             }
         });
+        if needs_template {
+            dirty.mark(Affects::TEMPLATE);
+        }
         self.listed.insert(id.0, listed);
         id
     }
@@ -952,8 +958,9 @@ impl UiTree {
 
     /// Returns the frame stages `id` needs redone, or none if `id` is stale.
     ///
-    /// A new node starts with layout and rendering dirty. A change to the effective value of one of
-    /// its properties adds the stages its key [`affects`](crate::property::PropertyKey::affects).
+    /// A new node needs layout and rendering, plus template application if a listed property
+    /// affects [`Affects::TEMPLATE`]. A change to a property's effective value adds the stages
+    /// its key [`affects`](crate::property::PropertyKey::affects).
     #[must_use]
     pub fn dirty(&self, id: NodeId) -> Affects {
         self.dirty_flags.get(id)
@@ -1019,8 +1026,8 @@ impl UiTree {
     /// The tree queues a node when a mark adds `stage` to it, so this costs what was marked, not
     /// the size of the tree. A queued node every root asking for `stage` has found outside it
     /// leaves the queue, and comes back when the structure of a tree changes or a root asks for the
-    /// first time since it did. Each of [`Affects::LAYOUT`], [`Affects::PARENT_LAYOUT`] and
-    /// [`Affects::PARENT_ARRANGE`] has its own queue.
+    /// first time since it did. [`Affects::LAYOUT`], [`Affects::PARENT_LAYOUT`],
+    /// [`Affects::PARENT_ARRANGE`] and [`Affects::TEMPLATE`] each have their own queue.
     ///
     /// # Panics
     ///
@@ -1448,10 +1455,11 @@ impl UiTree {
 }
 
 /// Gives `property` a sink that adds its stages to the node's flags in `dirty` when its effective
-/// value changes.
-fn marking(property: AnyProperty<'_>, dirty: &DirtyHandle) {
+/// value changes. Returns the stages the sink marks.
+fn marking(property: AnyProperty<'_>, dirty: &DirtyHandle) -> Affects {
     let (dirty, affects) = (dirty.clone(), property.affects());
     property.sink(move || dirty.mark(affects));
+    affects
 }
 
 #[cfg(debug_assertions)]

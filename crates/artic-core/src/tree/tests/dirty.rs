@@ -92,6 +92,65 @@ fn new_node_starts_dirty() {
     assert_eq!(tree.dirty(id), Affects::LAYOUT | Affects::RENDER);
 }
 
+static SKIN: PropertyKey<i32> = PropertyKey::new("Skin", Affects::TEMPLATE, Inheritance::None);
+
+/// A node whose skin determines its template.
+#[derive(Debug)]
+struct Skinned {
+    skin: Property<i32>,
+}
+
+impl Object for Skinned {
+    fn visit_properties(&self, visitor: &mut PropertyVisitor<'_>) {
+        visitor.visit(&self.skin);
+    }
+}
+
+/// Allocates a node and returns its id and the property that affects its template.
+fn skinned(tree: &mut UiTree) -> (NodeId, Property<i32>) {
+    let skin = Property::new(&SKIN, 0);
+    (tree.alloc(Box::new(Skinned { skin })), skin)
+}
+
+/// The nodes queued for template application under `root`.
+fn take_templates(tree: &mut UiTree, root: NodeId) -> Vec<NodeId> {
+    tree.take_dirty(Affects::TEMPLATE, TreeKind::Visual, root)
+}
+
+// The first template pass takes a new templated node exactly once.
+#[test]
+fn a_new_templated_node_is_queued_for_templates() {
+    let mut tree = UiTree::new();
+    let (id, _) = skinned(&mut tree);
+
+    assert!(!tree.dirty(id).contains(Affects::PARENT_ARRANGE));
+    assert_eq!(take_templates(&mut tree, id), [id]);
+    assert_eq!(take_templates(&mut tree, id), []);
+    assert_eq!(tree.dirty(id), Affects::LAYOUT | Affects::RENDER);
+}
+
+// A node with only layout and rendering properties has no template work.
+#[test]
+fn a_new_plain_node_is_not_queued_for_templates() {
+    let mut tree = UiTree::new();
+    let (id, _, _) = clean_label(&mut tree);
+
+    assert_eq!(take_templates(&mut tree, id), []);
+}
+
+// Only an effective change queues the node for another template pass.
+#[test]
+fn a_template_write_queues_its_node_again() {
+    let mut tree = UiTree::new();
+    let (id, skin) = skinned(&mut tree);
+    take_templates(&mut tree, id);
+
+    skin.set(1);
+    assert_eq!(take_templates(&mut tree, id), [id]);
+    skin.set(1);
+    assert_eq!(take_templates(&mut tree, id), []);
+}
+
 // Changing a property whose key affects layout marks its node layout-dirty.
 #[test]
 fn layout_affecting_change_sets_measure_dirty() {

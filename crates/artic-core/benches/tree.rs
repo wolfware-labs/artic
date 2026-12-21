@@ -20,6 +20,8 @@
 // by one, tree/add_handler/pruning/{1,32,256} replaces disposed cells with one live handler,
 // tree/handlers/32 reads all 32 saved handlers, and tree/free_with_handlers/8 empties the tree
 // and invalidates all eight saved handlers.
+// The template benches allocate and free nodes whose enabled flag selects a template, then time
+// marking and taking the template queue separately. Both check the nodes before timing.
 
 use artic_core::Object;
 use artic_core::event::EventKey;
@@ -42,7 +44,10 @@ static ROW: AttachedKey<usize> = AttachedKey::new("Row", Affects::LAYOUT, Inheri
 static SIZE: AttachedKey<usize> =
     AttachedKey::new("Size", Affects::LAYOUT, Inheritance::Replace, || 14);
 
-/// A node whose enabled flag combines with its ancestors', as an element's does.
+static TEMPLATE_ENABLED: PropertyKey<bool> =
+    PropertyKey::new("Enabled", Affects::TEMPLATE, Inheritance::None);
+
+/// A node with an enabled flag that either inherits or selects a template.
 #[derive(Debug)]
 struct Toggle {
     enabled: Property<bool>,
@@ -75,9 +80,9 @@ fn build(tree: &mut UiTree, count: usize) -> (Property<bool>, Vec<NodeId>) {
     (enabled, nodes)
 }
 
-// Mark every child and drain the given parent queue under a single root.
-fn parent_queue(c: &mut Criterion, group: &str, stage: Affects) {
-    let mut group = c.benchmark_group(group);
+// Mark every child and drain the given stage's queue under a single root.
+fn stage_queue(c: &mut Criterion, name: &str, stage: Affects) {
+    let mut group = c.benchmark_group(name);
     for count in [100, 1000] {
         let mut tree = UiTree::new();
         let (_, nodes) = build(&mut tree, count);
@@ -92,16 +97,53 @@ fn parent_queue(c: &mut Criterion, group: &str, stage: Affects) {
             }
             tree.take_dirty(stage, TreeKind::Visual, root)
         };
-        assert_eq!(pass().len(), count);
+        let taken = pass();
+        assert_eq!(taken.len(), count);
+        assert!(children.iter().all(|child| taken.contains(child)));
         group.bench_function(BenchmarkId::from_parameter(count), |b| b.iter(&mut pass));
     }
     group.finish();
 }
 
-// Compare the two parent queues on the same tree shape.
-fn parent_queues(c: &mut Criterion) {
-    parent_queue(c, "tree/parent_layout_queue", Affects::PARENT_LAYOUT);
-    parent_queue(c, "tree/parent_arrange_queue", Affects::PARENT_ARRANGE);
+// Compare three stage queues on the same tree shape.
+fn stage_queues(c: &mut Criterion) {
+    stage_queue(c, "tree/parent_layout_queue", Affects::PARENT_LAYOUT);
+    stage_queue(c, "tree/parent_arrange_queue", Affects::PARENT_ARRANGE);
+    stage_queue(c, "tree/template_queue", Affects::TEMPLATE);
+}
+
+// Allocate and free nodes whose enabled flag selects their template.
+fn alloc_templated(c: &mut Criterion) {
+    let mut group = c.benchmark_group("tree/alloc_templated");
+    for count in [100, 1000] {
+        let allocate = || {
+            let mut tree = UiTree::new();
+            let nodes: Vec<_> = (0..count)
+                .map(|_| {
+                    tree.alloc(Box::new(Toggle {
+                        enabled: Property::new(&TEMPLATE_ENABLED, true),
+                    }))
+                })
+                .collect();
+            (tree, nodes)
+        };
+        let (tree, nodes) = allocate();
+        assert_eq!(tree.len(), count);
+        assert!(
+            nodes
+                .iter()
+                .all(|&node| tree.dirty(node).contains(Affects::TEMPLATE))
+        );
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter(|| {
+                let (mut tree, nodes) = allocate();
+                for node in nodes {
+                    tree.free(node);
+                }
+            });
+        });
+    }
+    group.finish();
 }
 
 // A write to the root's flag, which every node inherits: each is marked render-dirty.
@@ -519,7 +561,8 @@ fn read_default(c: &mut Criterion) {
 criterion_group!(
     tree,
     root_write,
-    parent_queues,
+    stage_queues,
+    alloc_templated,
     build_tree,
     handle,
     visit_properties,
