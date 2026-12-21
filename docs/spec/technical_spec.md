@@ -489,7 +489,7 @@ Before collecting layout work, the manager drains `Affects::PARENT_LAYOUT` and m
 | Panel | Semantics |
 | --- | --- |
 | `StackPanel` | `Orientation`, `Spacing` |
-| `DockPanel` | `Dock` attached; `LastChildFill` |
+| [`DockPanel`](../design/panels.md#7-dockpanel) | Children dock in order to `Left` (default), `Top`, `Right` or `Bottom` through `DockPanel.Dock`. Each measures in the space left and takes a strip capped at that space. `LastChildFill` defaults to `true`, so the last child in layout fills the rest. With `false` it takes a strip too. |
 | [`Grid`](../design/panels.md#6-grid) | `RowDefinitions` and `ColumnDefinitions` accept fixed lengths, `Auto` and weighted stars, as in `ColumnDefinitions="Auto,*,2*"`. Text lists accept up to 1,024 tracks per axis. Stars measure as Auto at infinity. Spans grow only Auto tracks. `Grid.Row` and `Grid.Column` start at zero. `Grid.RowSpan` and `Grid.ColumnSpan` start at one. All clamp to the final track. |
 | `WrapPanel` | `Orientation`, `ItemWidth/ItemHeight` |
 | `Canvas` | `Canvas.Left/Top/Right/Bottom` |

@@ -1,0 +1,69 @@
+---
+source: crates/artic-xaml-lang/tests/snapshots.rs
+expression: rust
+input_file: crates/artic-xaml-lang/tests/fixtures/dock_panel.xaml
+---
+// Generated from dock_panel.xaml.
+
+use ::artic::core::tree::{Handle, UiTree};
+use ::artic::element::LayoutMethods as _;
+use ::artic::controls as _;
+use ::artic::core as _;
+use ::artic::element as _;
+use ::artic::layout as _;
+use ::artic::render as _;
+/// The type the view's code is, which takes the root's place, as the view names it.
+#[allow(dead_code, reason = "only a code type's macro reads it")]
+pub const CODE_TYPE: Option<&str> = None;
+/// The nodes of `dock_panel.xaml`: its root and one handle per named element.
+#[derive(Clone, Copy, Debug)]
+pub struct View {
+    /// The view's root.
+    pub root: Handle<::artic::controls::DockPanel>,
+}
+/// Builds `dock_panel.xaml` in `tree` and returns its nodes.
+pub fn build(tree: &mut UiTree) -> View {
+    // dock_panel.xaml:3:4
+    let __e0 = ::artic::controls::Border::new().height(30.0_f32).build(tree);
+    ::artic::controls::DockPanel::set_dock(
+        tree,
+        __e0.id(),
+        ::artic::controls::Dock::Top,
+    );
+    // dock_panel.xaml:4:4
+    let __e1 = ::artic::controls::Border::new().height(15.0_f32).build(tree);
+    ::artic::controls::DockPanel::set_dock(
+        tree,
+        __e1.id(),
+        ::artic::controls::Dock::Bottom,
+    );
+    // dock_panel.xaml:8:6
+    let __e2 = ::artic::controls::TextBlock::new()
+        .text(::std::string::String::from("Sidebar"))
+        .build(tree);
+    ::artic::controls::DockPanel::set_dock(
+        tree,
+        __e2.id(),
+        ::artic::controls::Dock::Right,
+    );
+    // dock_panel.xaml:7:4
+    let __e3 = ::artic::controls::DockPanel::new()
+        .width(80.0_f32)
+        .last_child_fill(false)
+        .children([__e2.id()])
+        .build(tree);
+    ::artic::controls::DockPanel::set_dock(
+        tree,
+        __e3.id(),
+        ::artic::controls::Dock::Left,
+    );
+    // dock_panel.xaml:10:4
+    let __e4 = ::artic::controls::TextBlock::new()
+        .text(::std::string::String::from("Content"))
+        .build(tree);
+    // dock_panel.xaml:2:2
+    let __e5 = ::artic::controls::DockPanel::new()
+        .children([__e0.id(), __e1.id(), __e3.id(), __e4.id()])
+        .build(tree);
+    View { root: __e5 }
+}

@@ -1,0 +1,8 @@
+---
+source: crates/artic-xaml-lang/tests/snapshots.rs
+expression: output
+input_file: crates/artic-xaml/tests/fixtures/valid/attached/outside_dock_panel.xaml
+---
+valid/attached/outside_dock_panel.xaml:2:11: error: `DockPanel.Dock` can only be set on a child of a `DockPanel`
+2 |   <Border DockPanel.Dock="Left"/>
+  |           ^^^^^^^^^^^^^^ not inside one

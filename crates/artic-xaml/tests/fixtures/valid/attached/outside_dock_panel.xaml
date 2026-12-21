@@ -1,0 +1,3 @@
+<StackPanel xmlns="https://artic.rs/ui">
+  <Border DockPanel.Dock="Left"/>
+</StackPanel>

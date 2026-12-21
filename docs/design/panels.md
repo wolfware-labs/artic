@@ -317,11 +317,70 @@ child can move even if its desired size stays the same.
 - A span over Auto and star tracks measures as Auto, where WPF measures it as star. This lets
   the Auto tracks absorb unmet demand without increasing a star minimum on a finite axis.
 
-## 7. Accessibility
+## 7. DockPanel
+
+`DockPanel` gives each child a strip along one edge of the space left by earlier children.
+Order decides which child gets a corner. Here the status bar spans the whole width because it
+comes before the sidebar. Move the sidebar above the status bar in the markup and the sidebar
+reaches the bottom of the panel.
+
+```xml
+<DockPanel xmlns="https://artic.rs/ui">
+  <TextBlock DockPanel.Dock="Top" Text="Toolbar" />
+  <TextBlock DockPanel.Dock="Bottom" Text="Status bar" />
+  <TextBlock DockPanel.Dock="Left" Text="Sidebar" />
+  <TextBlock Text="Content" />
+</DockPanel>
+```
+
+Only direct children of a `DockPanel` may set `DockPanel.Dock` in a view. The edge defaults
+to `Left`. The other choices are `Top`, `Right` and `Bottom`. The names ignore ASCII case.
+A nested panel can dock to its parent and give its own children different edges.
+
+### Measuring strips
+
+Measure walks the children in order, skipping collapsed children. Offer each child the
+available width minus the widths of earlier left and right strips, and the available height
+minus the heights of earlier top and bottom strips. Each offer stops at zero on a finite
+axis. An infinite axis stays infinite.
+
+For each child, add its requested width and height to the width and height already used.
+A left or right strip uses the new width. Its height contributes to the panel's desired
+height without reducing the height left for the next child. A top or bottom strip uses the
+new height and contributes to the desired width in the same way. On each axis the panel
+asks for the larger of the total used and the largest contribution from the other strips.
+An empty panel asks for zero. Finite sums saturate at `f32::MAX`.
+
+For example, a left strip asking for 40×100 followed by a top strip asking for 200×30
+needs a panel of 240×100. The top strip needs 200 beside the 40 already used. Both strips
+fit within the first child's height of 100.
+
+### Arranging strips
+
+Arrange starts with the whole panel. Each child gets its requested thickness up to the
+space left, and spans the rest of that edge. The next child gets a smaller rectangle to
+dock in. Once an axis runs out of room, its length stays at zero.
+
+`LastChildFill` defaults to `true`. The last child that takes part in layout gets the whole
+remaining rectangle regardless of its edge. With `LastChildFill="false"` it takes a strip
+like any other child and any space left stays empty. Both modes measure the same way.
+
+Changing `Dock` queues `Affects::PARENT_LAYOUT` on the child so the panel remeasures even
+when the child still requests the same size. Changing `LastChildFill` also remeasures the
+panel. Children with unchanged constraints can reuse their measurements.
+
+### Differences from WPF
+
+- [WPF](https://github.com/dotnet/wpf/blob/5adc1d24c67851370b165724574466a46c93b4f5/src/Microsoft.DotNet.Wpf/src/PresentationFramework/System/Windows/Controls/DockPanel.cs#L261-L315) reserves the fill position for the final child in the list.
+  In artic, if that child is collapsed, the preceding child still in layout fills the space.
+- WPF gives a strip its requested thickness even when less room remains. Like
+  [Avalonia](https://github.com/AvaloniaUI/Avalonia/blob/3c811ab374f668bdd9621caf5e938443c605ef88/src/Avalonia.Controls/DockPanel.cs#L215-L274), artic caps the strip at the width or height left.
+
+## 8. Accessibility
 
 Elements return their own node; the tree of nodes is built by #54's walk, which takes children from the visual tree in order and skips nodes that layout didn't place. Child order is that walk's job for every element, so `StackPanel` only checks its role here, and #54's `stack_panel_children_in_visual_order` checks its children's order, with collapsed children left out.
 
-## 8. Documents that change
+## 9. Documents that change
 
 | Document | Change |
 | --- | --- |
@@ -334,16 +393,16 @@ Elements return their own node; the tree of nodes is built by #54's walk, which 
 | Spec §7 element composition | the group types are `Layout`, `Appearance`, `Interaction` and `Identity`; a control changes a group's default through `override_defaults`, not `ElementImpl::defaults`; `Collapsed` takes no part in layout and has no rectangle |
 | Spec §7 Panels | `Panel` is a property group with `Background`; each panel has its own `Children` |
 
-## 9. What waits
+## 10. What waits
 
 | Feature | How it fits | Tracked in |
 | --- | --- | --- |
-| `DockPanel`, `WrapPanel`, `UniformGrid`, `Canvas` | each flattens `Panel`, declares `Children` and writes measure and arrange | #68 to #70 |
-| Child order in the accesskit tree | the walk in section 7 | #54 |
+| `WrapPanel`, `UniformGrid`, `Canvas` | each flattens `Panel`, declares `Children` and writes measure and arrange | #69 to #70 |
+| Child order in the accesskit tree | the walk in section 8 | #54 |
 | Filling `Children` from a UI language | the loader calls `UiCollection::add_child` | the XAML runtime and compiler |
 | Virtualization | a different panel over the same `Children` | #131 |
 
-## 10. Testing
+## 11. Testing
 
 | Crate | Tests |
 | --- | --- |
@@ -352,17 +411,25 @@ Elements return their own node; the tree of nodes is built by #54's walk, which 
 | `artic-render` | `nodes_not_laid_out_are_not_drawn` (with a child under the node, which isn't drawn either) |
 | `artic-element` | `panel_children_update_tree_links` (add, insert and remove, in both trees), `push_child_refuses_nodes_not_in_the_tree`, `add_checks_both_trees_before_linking`, `child_set_replaces_in_both_trees`, `child_set_leaves_a_mislinked_child_alone`, `second_child_is_refused`, `build_refuses_a_repeated_child`, `remove_leaves_another_parents_child_alone`, `knob_overrides_group_defaults` |
 | `artic-controls` | `stack_vertical_measure`, `stack_horizontal_measure`, `stack_spacing_skips_collapsed`, `stack_arrange_positions_children` (both orientations), `stack_spacing_ignores_invalid_values`, `empty_stack_is_zero`, `stack_children_are_its_content`, `stack_panel_accesskit_node` (the role; child order is checked by #54's `stack_panel_children_in_visual_order`), and the property test `stack_invariants_hold` over random children in both orientations |
+| `artic-controls` | `tests/dock_panel.rs` covers the four edges, child order, fill, collapsed children, finite and infinite constraints, changes to either property, the background and the accesskit node. `dock_invariants_hold` checks containment over random strips and scales. |
+| `artic` | `dock_panel_children_in_visual_order` checks screen reader order when the first child docks below the second. |
+| `artic-xaml-conformance` | `dock_panel.xaml` builds the same tree from both forms of `DockPanel.Dock`. Both back ends reject `outside_dock_panel.xaml` at the same attribute. |
+| `artic-vello` | `dock_panel_docks_four_borders` shows four edge strips, a fill child and the panel background. |
 | `artic-vello` | the golden `stack_panel_background`: a panel with a background and three fixed-size children |
 
-The `artic-controls` tests use `artic_test::layout::Headless`, which lays out every registered element, so the panel is a real element and its children are `Fixed` leaves; `artic-controls` takes `artic-test` as a dev-dependency. The golden follows #38's rule that goldens belong to each renderer: it lives in `artic-vello/tests/goldens.rs` and builds its tree there, and `artic-vello` takes `artic-controls` as a dev-dependency, which the adapter rule in `architecture.md` is updated to allow for tests (section 8).
+The `artic-controls` tests use `artic_test::layout::Headless` to lay out real panels with
+`Fixed` leaves. The dock panel tests also use a probe to record the size each child was
+offered. The goldens build their trees in `artic-vello/tests/goldens.rs`, following #38's
+rule that goldens belong to each renderer. For these tests, `artic-controls` depends on
+`artic-test` and `artic-vello` depends on `artic-controls` (section 9).
 
-## 11. Pull requests
+## 12. Pull requests
 
 | PR | Contents | Done when |
 | --- | --- | --- |
 | A | this document | approved |
 | B | section 1: `#[element]` adding `derive(UiType)`, `override_defaults`, `#[ui(content)]` on fields, the group renames, with no change in behavior | the macro tests pass and every existing test passes after the renames |
 | C | sections 2 and 3: `UiEnum` from `artic-core`, `Orientation`, the derived alignment parsers, `collapsed()`, the manager's filter, composition and hit testing skipping nodes not laid out, the saturating geometry, and the `architecture.md` and `element.md` changes | the layout and render tests pass |
-| D | sections 4 and 5: `Children`, `UiCollection` on the tree, `Panel`, `StackPanel`, the controls tests and the golden; closes #44 | the tests in section 10 pass |
+| D | sections 4 and 5: `Children`, `UiCollection` on the tree, `Panel`, `StackPanel`, the controls tests and the golden; closes #44 | the tests in section 11 pass |
 
 B and C are independent; D needs both.

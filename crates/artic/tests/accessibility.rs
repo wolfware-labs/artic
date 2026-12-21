@@ -4,7 +4,7 @@
 
 use accesskit::{Node, Role, TreeUpdate};
 use accesskit_consumer::{NodeRef, TreeChangeHandler};
-use artic::controls::{Border, Grid, RowDefinitions, StackPanel, TextBlock};
+use artic::controls::{Border, Dock, DockPanel, Grid, RowDefinitions, StackPanel, TextBlock};
 use artic::core::testing::wake_turn;
 use artic::element::{Application, Surface, Visibility};
 use artic::prelude::*;
@@ -306,6 +306,28 @@ fn stack_panel_children_in_visual_order() {
         [id(first.id()), id(last.id())]
     );
     assert!(!sent(&update).contains(&id(hidden.id())));
+}
+
+// Docking the first child below the second keeps the screen reader's order.
+#[test]
+fn dock_panel_children_in_visual_order() {
+    let mut tree = UiTree::new();
+    let (first, _) = text_block(&mut tree, "bottom");
+    let (last, _) = text_block(&mut tree, "top");
+    let panel = DockPanel::new()
+        .last_child_fill(false)
+        .children([first, last])
+        .build(&mut tree);
+    DockPanel::set_dock(&mut tree, first, Dock::Bottom);
+    DockPanel::set_dock(&mut tree, last, Dock::Top);
+    let mut screen = Screen::new(tree, panel);
+
+    let update = screen.frame().expect("the whole tree");
+
+    assert_eq!(
+        node(&update, panel.id()).children(),
+        [id(first.id()), id(last.id())]
+    );
 }
 
 // A Grid exposes children in visual order even when their row positions are reversed.

@@ -273,4 +273,4 @@ The checker finds the property among the owner's `attached_properties` and check
 
 The owner's setter is called on the element once it is built, as the [builder API](builder-api.md) designed: `Owner::set_name(tree, element.id(), value)`, right after the element's `let`. The setter's name is `artic_ident::attached_setter(name)`, the function the derive names it with. The value comes from `AttachedPropertyInfo::literal`, which writes `Some(v)` for an `Option<V>` property, since its setter takes the whole option. A code type at the root, built as `build`'s value, becomes a `let` too when attached properties are set on it.
 
-`Grid` declares four attached properties for its children. The fixture app keeps a test-only `Dock` in `artic-xaml-compiler-fixture-docking` so `Dock.Slot` tests an attached property owned by an app-defined type.
+`Grid` declares four attached properties for its children, including `Grid.Row`. `DockPanel` declares `DockPanel.Dock` for its children. The fixture app keeps a test-only `Dock` in `artic-xaml-compiler-fixture-docking` so `Dock.Slot` tests an attached property owned by an app-defined type.

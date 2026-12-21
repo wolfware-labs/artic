@@ -1,0 +1,11 @@
+<!-- The sidebar docks in the outer panel and docks its own child without filling. -->
+<DockPanel xmlns="https://artic.rs/ui">
+  <Border DockPanel.Dock="Top" Height="30"/>
+  <Border Height="15">
+    <DockPanel.Dock>Bottom</DockPanel.Dock>
+  </Border>
+  <DockPanel DockPanel.Dock="Left" Width="80" LastChildFill="false">
+    <TextBlock DockPanel.Dock="Right" Text="Sidebar"/>
+  </DockPanel>
+  <TextBlock Text="Content"/>
+</DockPanel>
