@@ -28,6 +28,7 @@ const fn points(takes: fn() -> Option<&'static [&'static TypeInfo]>) -> TypeInfo
         .with_content(ContentInfo::Collection {
             field: "items",
             method: None,
+            max: None,
             takes,
             convert_items: false,
             text_wrapper: || None,

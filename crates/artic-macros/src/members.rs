@@ -140,6 +140,7 @@ pub enum Content<'a> {
         vis: &'a Visibility,
         ty: &'a Type,
         method: Option<ContentMethod>,
+        max: Option<Box<Expr>>,
     },
 }
 
@@ -203,7 +204,7 @@ impl<'a> Members<'a> {
         let mut collections = Vec::new();
         for field in fields {
             let ident = field.ident.as_ref().expect("named fields have names");
-            let Some(attributes) = parse_field_attributes(field)? else {
+            let Some(mut attributes) = parse_field_attributes(field)? else {
                 reject_unmarked_member(field, kind)?;
                 members.unmarked.push(ident);
                 continue;
@@ -226,7 +227,20 @@ impl<'a> Members<'a> {
                 continue;
             }
             let content = attributes.content;
+            let max = attributes.max.take();
             let member = classify(field, ident, attributes)?;
+            let method = match member {
+                Member::Collection => collection_method(kind, &field.ty),
+                _ => None,
+            };
+            if let Some(max) = &max
+                && (!matches!(member, Member::Collection) || method.is_some())
+            {
+                return Err(Error::new_spanned(
+                    max,
+                    "`max` applies only to a collection of values",
+                ));
+            }
             if kind == Kind::Group && !matches!(member, Member::Property(_)) {
                 return Err(Error::new_spanned(
                     &field.ty,
@@ -260,7 +274,8 @@ impl<'a> Members<'a> {
                         ident,
                         vis: &field.vis,
                         ty: &field.ty,
-                        method: collection_method(kind, &field.ty),
+                        method,
+                        max,
                     }))
                 }
             };
@@ -662,6 +677,57 @@ mod tests {
         assert_eq!(members.unmarked, ["layout"]);
     }
 
+    // The derive keeps the cap as an expression for the generated descriptor.
+    #[test]
+    fn content_max_keeps_the_expression() {
+        let input: DeriveInput = parse_quote! {
+            struct Rack { #[ui(content(max = 4))] items: Vec<Stop> }
+        };
+
+        let members = Members::analyze(&input, Kind::Type).expect("valid struct");
+        let Some(Content::Collection { max: Some(max), .. }) = members.content else {
+            panic!("a capped collection");
+        };
+
+        assert_eq!(max.to_token_stream().to_string(), "4");
+    }
+
+    // A property takes one value and cannot use a collection cap.
+    #[test]
+    fn content_max_refuses_a_property() {
+        let input: DeriveInput = parse_quote! {
+            struct Label { #[ui(content(max = 2))] text: Property<String> }
+        };
+
+        assert_eq!(
+            error(&input, Kind::Type),
+            "`max` applies only to a collection of values"
+        );
+    }
+
+    // A typo in the cap cannot silently leave the list unlimited.
+    #[test]
+    fn content_max_refuses_an_unknown_key() {
+        let input: DeriveInput = parse_quote! {
+            struct Rack { #[ui(content(limit = 4))] items: Vec<Stop> }
+        };
+
+        assert_eq!(
+            error(&input, Kind::Type),
+            "unknown `ui` key `limit`; expected `max`"
+        );
+    }
+
+    // Only one cap can govern a collection.
+    #[test]
+    fn content_max_refuses_a_second_cap() {
+        let input: DeriveInput = parse_quote! {
+            struct Rack { #[ui(content(max = 4, max = 5))] items: Vec<Stop> }
+        };
+
+        assert_eq!(error(&input, Kind::Type), "duplicate `max`");
+    }
+
     // A shared slice on a node takes values just as a vector does.
     #[test]
     fn a_node_arc_of_a_slice_holds_values() {
@@ -673,7 +739,11 @@ mod tests {
 
         assert!(matches!(
             members.content,
-            Some(Content::Collection { method: None, .. })
+            Some(Content::Collection {
+                method: None,
+                max: None,
+                ..
+            })
         ));
     }
 

@@ -199,19 +199,34 @@ fn descriptors(ident: &Ident, members: &Members, attached: &[Attached]) -> Token
     }
 }
 
+/// Checks a capped field before the collection takes any of the staged values.
+fn capacity_check(adding: TokenStream) -> TokenStream {
+    quote! {
+        if let ::core::option::Option::Some(items) = __content_field(tree, owner) {
+            __artic::check_capacity(__MAX_ITEMS, items.len(), #adding)?;
+        }
+    }
+}
+
 /// The collection field accessor and the operation for adding one child. A value's collection
 /// must be a `ValueCollection`. Both operations on its `ContentInfo` use the same accessor.
 fn content_functions(ident: &Ident, members: &Members, is_value: bool) -> Option<TokenStream> {
     let Some(Content::Collection {
         ident: field_ident,
         ty,
+        max,
         ..
     }) = &members.content
     else {
         return None;
     };
+    let limit = max
+        .as_ref()
+        .map(|max| quote!(const __MAX_ITEMS: usize = #max;));
+    let check = max.as_ref().map(|_| capacity_check(quote!(1)));
     let value_check = is_value.then(|| quote!(const _: () = __artic::value_collection::<#ty>();));
     Some(quote! {
+        #limit
         fn __content_field<'a>(
             tree: &'a mut __artic::UiTree,
             owner: __artic::NodeId,
@@ -225,6 +240,7 @@ fn content_functions(ident: &Ident, members: &Members, is_value: bool) -> Option
             child: __artic::NodeId,
         ) -> ::core::result::Result<(), __artic::ValueError> {
             #value_check
+            #check
             <#ty as __artic::UiCollection>::add_child(tree, owner, child, __content_field)
         }
     })
@@ -242,9 +258,18 @@ fn content_info(members: &Members) -> TokenStream {
             })))
         }
         Some(Content::Collection {
-            ident, ty, method, ..
+            ident,
+            ty,
+            method,
+            max,
+            ..
         }) => {
             let name = ident.to_string();
+            let check = max.as_ref().map(|_| capacity_check(quote!(children.len())));
+            let max = match max {
+                Some(_) => quote!(::core::option::Option::Some(__MAX_ITEMS)),
+                None => quote!(::core::option::Option::None),
+            };
             let method = match method {
                 Some(method) => {
                     let variant = method.variant();
@@ -255,11 +280,13 @@ fn content_info(members: &Members) -> TokenStream {
             quote!(::core::option::Option::Some(__artic::ContentInfo::Collection {
                 field: #name,
                 method: #method,
+                max: #max,
                 takes: <#ty as __artic::UiCollection>::takes,
                 convert_items: <#ty as __artic::UiCollection>::CONVERT_ITEMS,
                 text_wrapper: <#ty as __artic::UiCollection>::text_wrapper,
                 add_child: __add_child,
                 add_children: |tree, owner, children| {
+                    #check
                     <#ty as __artic::UiCollection>::add_children(
                         tree, owner, children, __content_field,
                     )

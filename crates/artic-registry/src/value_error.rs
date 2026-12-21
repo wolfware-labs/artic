@@ -44,6 +44,13 @@ pub enum ValueError {
     /// linked in either tree. Only a detached leaf is taken as a value.
     #[error("the object isn't a staged value")]
     NotStaged(NodeId),
+    /// The collection would exceed its item limit. The tree is untouched, so the caller
+    /// frees the values it staged.
+    #[error("more than {max} items")]
+    TooManyItems {
+        /// The most items the collection accepts.
+        max: usize,
+    },
     /// A second child for an element that takes one.
     #[error("this element takes a single child")]
     OneChildOnly,

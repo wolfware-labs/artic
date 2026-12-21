@@ -1,0 +1,5 @@
+error: `max` applies only to a collection of values
+ --> tests/ui/max_on_children.rs:6:24
+  |
+6 |     #[ui(content(max = 2))]
+  |                        ^

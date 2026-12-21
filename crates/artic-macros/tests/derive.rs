@@ -1437,6 +1437,83 @@ fn a_value_collection_takes_staged_values_in_order() {
     );
 }
 
+/// A collection that accepts at most two stops from markup.
+#[derive(Debug, Clone, Default, UiType)]
+#[ui(value)]
+struct Pair {
+    #[ui(content(max = 2))]
+    stops: Vec<Stop>,
+}
+
+// A refused batch leaves the owner empty and every item staged.
+#[test]
+fn capped_collection_refuses_a_batch_before_taking_any_items() {
+    let mut tree = UiTree::new();
+    let owner = stage(&mut tree, Pair::TYPE_INFO);
+    let items = [(); 3].map(|()| stage(&mut tree, Stop::TYPE_INFO));
+    let Some(ContentInfo::Collection {
+        add_children, max, ..
+    }) = Pair::TYPE_INFO.content
+    else {
+        panic!("a collection");
+    };
+    assert_eq!(max, Some(2));
+
+    let result = add_children(&mut tree, owner, &items);
+
+    assert_eq!(result, Err(ValueError::TooManyItems { max: 2 }));
+    assert!(items.iter().all(|&item| tree.contains(item)));
+    assert!(tree.get_as::<Pair>(owner).unwrap().stops.is_empty());
+}
+
+// A batch at the cap moves both values into the collection.
+#[test]
+fn capped_collection_fills_to_the_limit() {
+    let mut tree = UiTree::new();
+    let owner = stage(&mut tree, Pair::TYPE_INFO);
+    let items = [(); 2].map(|()| stage(&mut tree, Stop::TYPE_INFO));
+    let Some(ContentInfo::Collection { add_children, .. }) = Pair::TYPE_INFO.content else {
+        panic!("a collection");
+    };
+
+    add_children(&mut tree, owner, &items).expect("both stops fit");
+
+    assert_eq!(tree.get_as::<Pair>(owner).unwrap().stops.len(), 2);
+    assert!(items.iter().all(|&item| !tree.contains(item)));
+}
+
+// Adding a stop to a full list leaves the stop staged and the list intact.
+#[test]
+fn capped_collection_refuses_a_single_item_when_full() {
+    let mut tree = UiTree::new();
+    let owner = stage(&mut tree, Pair::TYPE_INFO);
+    let add = add_child_of(Pair::TYPE_INFO);
+    for _ in 0..2 {
+        let stop = stage(&mut tree, Stop::TYPE_INFO);
+        add(&mut tree, owner, stop).expect("a stop fits");
+    }
+    let extra = stage(&mut tree, Stop::TYPE_INFO);
+
+    assert_eq!(
+        add(&mut tree, owner, extra),
+        Err(ValueError::TooManyItems { max: 2 })
+    );
+    assert!(tree.contains(extra));
+    assert_eq!(tree.get_as::<Pair>(owner).unwrap().stops.len(), 2);
+}
+
+// A missing field leaves the wrong owner refusal to the collection.
+#[test]
+fn capped_collection_keeps_the_wrong_owner_error() {
+    let mut tree = UiTree::new();
+    let owner = stage(&mut tree, Gradient::TYPE_INFO);
+    let item = stage(&mut tree, Stop::TYPE_INFO);
+    let add = add_child_of(Pair::TYPE_INFO);
+
+    assert_eq!(add(&mut tree, owner, item), Err(ValueError::WrongNode));
+    assert!(!tree.contains(item));
+}
+
 // A staged value moves into a property that holds its type, and leaves the tree.
 #[test]
 fn set_object_moves_a_staged_value_into_the_property() {

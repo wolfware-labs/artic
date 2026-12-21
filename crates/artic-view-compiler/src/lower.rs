@@ -590,6 +590,7 @@ mod tests {
         ContentInfo::Collection {
             field: "items",
             method: None,
+            max: None,
             takes: || Some(SOLIDS),
             convert_items,
             text_wrapper: || None,

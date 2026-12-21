@@ -125,6 +125,7 @@ pub static PANEL: TypeInfo = info("Panel", "test_ui::panel::Panel")
     .with_content(ContentInfo::Collection {
         field: "children",
         method: Some(ContentMethod::Children),
+        max: None,
         takes: || None,
         convert_items: false,
         text_wrapper: || None,
@@ -157,6 +158,7 @@ pub static HOST: TypeInfo = info("Host", "test_ui::host::Host")
     .with_content(ContentInfo::Collection {
         field: "child",
         method: Some(ContentMethod::Child),
+        max: None,
         takes: || None,
         convert_items: false,
         text_wrapper: || None,

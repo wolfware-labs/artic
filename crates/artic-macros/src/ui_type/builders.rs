@@ -72,6 +72,7 @@ fn content_builder(analysis: &TypeAnalysis) -> Option<TokenStream> {
         vis,
         ty,
         method,
+        ..
     }) = analysis.members.content
     else {
         return None;

@@ -21,6 +21,7 @@ pub static FRAME: TypeInfo =
     info("Frame", "test_ui::Frame").with_content(ContentInfo::Collection {
         field: "child",
         method: Some(ContentMethod::Child),
+        max: None,
         takes: || None,
         convert_items: false,
         text_wrapper: || None,
@@ -42,6 +43,7 @@ pub static PARAGRAPH: TypeInfo = info("Paragraph", "test_ui::Paragraph")
     .with_content(ContentInfo::Collection {
         field: "inlines",
         method: Some(ContentMethod::Children),
+        max: None,
         takes: || None,
         convert_items: false,
         text_wrapper: || Some(&CODE),
@@ -56,6 +58,7 @@ pub static SHELF: TypeInfo = info("Shelf", "test_ui::Shelf")
     .with_content(ContentInfo::Collection {
         field: "items",
         method: Some(ContentMethod::Children),
+        max: None,
         takes: || None,
         convert_items: false,
         text_wrapper: || Some(&IMAGE),
@@ -77,6 +80,7 @@ pub static PINBOARD: TypeInfo =
     info("Pinboard", "test_ui::Pinboard").with_content(ContentInfo::Collection {
         field: "notes",
         method: Some(ContentMethod::Children),
+        max: None,
         takes: || None,
         convert_items: false,
         text_wrapper: || Some(&DRAFT),
@@ -91,6 +95,7 @@ pub static GALLERY: TypeInfo =
     info("Gallery", "test_ui::Gallery").with_content(ContentInfo::Collection {
         field: "images",
         method: Some(ContentMethod::Children),
+        max: None,
         takes: || Some(&GALLERY_TAKES),
         convert_items: false,
         text_wrapper: || Some(&LABEL),
@@ -109,6 +114,7 @@ pub static RACK: TypeInfo = info("Rack", "test_ui::Rack")
     .with_content(ContentInfo::Collection {
         field: "slots",
         method: Some(ContentMethod::Children),
+        max: None,
         takes: || None,
         convert_items: false,
         text_wrapper: || None,
@@ -131,6 +137,7 @@ pub static BAG: TypeInfo = info("Bag", "test_ui::Bag")
     .with_content(ContentInfo::Collection {
         field: "items",
         method: None,
+        max: None,
         takes: || None,
         convert_items: false,
         text_wrapper: || None,
@@ -158,6 +165,7 @@ pub static STOPS: TypeInfo =
     info("Stops", "test_ui::Stops").with_content(ContentInfo::Collection {
         field: "stops",
         method: None,
+        max: None,
         takes: || None,
         convert_items: false,
         text_wrapper: || None,

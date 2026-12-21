@@ -438,6 +438,9 @@ pub enum ContentInfo {
         /// How the builder links children, or `None` for a collection of values.
         /// A node takes its values through a setter named after the field.
         method: Option<ContentMethod>,
+        /// The item limit, read only when `method` is `None`. A fill past the limit leaves the
+        /// tree untouched and returns [`ValueError::TooManyItems`].
+        max: Option<usize>,
         /// The types of child the collection takes, or `None` for any: `UiCollection::takes`.
         takes: fn() -> Option<&'static [&'static TypeInfo]>,
         /// Whether the concrete collection converts its items: `UiCollection::CONVERT_ITEMS`.
