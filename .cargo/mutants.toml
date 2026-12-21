@@ -77,4 +77,8 @@ exclude_re = [
     'artic-diagnostics/src/source\.rs:\d+:\d+: replace < with <= in SourceFile::line_col$',
     # At one stride, trimming the line ending leaves the same text as the indexed slice.
     'artic-diagnostics/src/source\.rs:\d+:\d+: replace < with <= in SourceFile::line_text$',
+    # Each entry has its own sequence, so two keys never tie and `<=` orders them as `<` does.
+    'artic-diagnostics/src/capped\.rs:\d+:\d+: replace < with <= in CappedDiagnostics::displace$',
+    # An entry is dropped only once, so its key never equals the one already recorded.
+    'artic-diagnostics/src/capped\.rs:\d+:\d+: replace < with <= in CappedDiagnostics::record_dropped$',
 ]

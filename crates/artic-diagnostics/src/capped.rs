@@ -67,7 +67,7 @@ impl CappedDiagnostics {
     /// Adds a problem, displacing the latest kept problem if this one comes earlier.
     pub fn push(&mut self, diagnostic: Diagnostic) {
         self.any_error |= diagnostic.severity == Severity::Error;
-        let mut entry = Entry {
+        let entry = Entry {
             diagnostic,
             sequence: self.next,
         };
@@ -76,11 +76,23 @@ impl CappedDiagnostics {
             self.kept.push(entry);
             return;
         }
+        let dropped = self.displace(entry);
+        self.record_dropped(&dropped);
+    }
+
+    /// Returns the entry to drop, keeping the incoming one if it precedes the latest kept entry.
+    /// Each entry's sequence makes its key unique even when two problems start at the same byte.
+    fn displace(&mut self, mut entry: Entry) -> Entry {
         if let Some(mut last) = self.kept.peek_mut()
             && entry < *last
         {
             std::mem::swap(&mut *last, &mut entry);
         }
+        entry
+    }
+
+    /// Counts an omitted problem and remembers the earliest omitted key and span.
+    fn record_dropped(&mut self, entry: &Entry) {
         self.dropped += 1;
         if self.first_dropped.is_none_or(|(key, _)| entry.key() < key) {
             self.first_dropped = Some((entry.key(), entry.diagnostic.span));
