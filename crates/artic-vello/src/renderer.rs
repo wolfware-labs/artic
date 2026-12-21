@@ -154,6 +154,8 @@ impl Renderer {
     }
 
     /// Takes the newest completed GPU draw time since the last call, without waiting.
+    /// The timer covers vello's scene passes and stops before the renderer copies the result
+    /// into a window's swapchain image and presents it.
     ///
     /// Returns `None` if no new measurement is available. If several draws finish together,
     /// only the newest measurement is returned. A draw with all query pairs busy leaves

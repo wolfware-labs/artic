@@ -75,7 +75,9 @@ to 5, excluding the priming run. If the harness exits, the child quits at the ne
 presentation or finishes its idle phase.
 
 Frame times include display pacing. Render times exclude the wait for the next swapchain
-image. GPU percentiles count only completed timings. Compare `gpu_samples` with `frames`.
+image. GPU percentiles count only completed timings. GPU times cover the scene draw and
+exclude the copy into the swapchain image and its presentation.
+Compare `gpu_samples` with `frames`.
 CPU use is a percentage of one logical CPU. The memory rows show bytes at first presentation,
 after warm-up and after the busy phase. PSS divides shared pages among their users. GPU
 memory is the space the allocator reserves when the backend reports it.
