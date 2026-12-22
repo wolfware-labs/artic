@@ -665,6 +665,47 @@ fn run_restores_scope_when_action_panics() {
     assert_eq!(after, Some(outer.id()));
 }
 
+// A reachable scope frees its nodes and children exactly once.
+#[test]
+fn scope_dispose_if_reachable_frees_like_dispose() {
+    let before = live_counts();
+    let scope = Scope::new_root();
+    scope.child();
+    scope.run(|| {
+        let count = Signal::new(1);
+        effect(move || {
+            count.get();
+        });
+    });
+
+    scope.dispose_if_reachable();
+    assert_no_reactive_leaks(before);
+    scope.dispose_if_reachable();
+    assert_no_reactive_leaks(before);
+}
+
+/// Owns a scope that may outlive access to the thread's runtime.
+struct ScopeOwner(Scope);
+
+impl Drop for ScopeOwner {
+    fn drop(&mut self) {
+        self.0.dispose_if_reachable();
+    }
+}
+
+// The runtime drops the effect and its captured scope owner during thread teardown.
+#[test]
+fn scope_drops_during_runtime_teardown() {
+    std::thread::spawn(|| {
+        let owner = ScopeOwner(Scope::new_root());
+        effect(move || {
+            let _ = &owner;
+        });
+    })
+    .join()
+    .unwrap();
+}
+
 // Dispose
 
 /// Returns a run counter and an effect body that bumps it and reads `source`.

@@ -1,7 +1,8 @@
 // The reactive runtime's hot paths, through the public API: reads and writes, a write that reaches
 // many effects directly or through a memo, memo chains read after a change and without one, a memo
 // whose value doesn't change, a diamond, a memo with many sources, a batch, a scope's whole
-// life, and reading many properties once each, beside the same number of plain cells.
+// life with dispose or dispose_if_reachable, and reading many properties once each, beside
+// the same number of plain cells.
 //
 // To compare a change, save a baseline on main and compare the branch against it on the same
 // machine:
@@ -324,12 +325,13 @@ fn batched(c: &mut Criterion) {
 // A child scope's whole life: 10 signals, a memo over them, and an effect that reads the memo and
 // makes a signal of its own on each run, made, written once (so the effect runs twice), and
 // disposed.
-fn scope(c: &mut Criterion) {
+fn scope_lifetime(c: &mut Criterion, name: &str, dispose: impl Fn(&Scope)) {
     let before = live_counts();
     let parent = Scope::new_root();
     let runs = counter();
     let mut scopes = 0;
-    c.bench_function("scope/create_dispose", |b| {
+    let parent_only = live_counts();
+    c.bench_function(name, |b| {
         b.iter(|| {
             scopes += 1;
             let scope = parent.child();
@@ -345,9 +347,10 @@ fn scope(c: &mut Criterion) {
                 first
             });
             write(&first, 1);
-            scope.dispose();
+            dispose(&scope);
         });
     });
+    assert_no_leak(parent_only);
     parent.dispose();
     assert_eq!(
         runs.get(),
@@ -355,6 +358,18 @@ fn scope(c: &mut Criterion) {
         "the effect didn't run again after the write"
     );
     assert_no_leak(before);
+}
+
+fn scope(c: &mut Criterion) {
+    scope_lifetime(c, "scope/create_dispose", Scope::dispose);
+}
+
+fn scope_if_reachable(c: &mut Criterion) {
+    scope_lifetime(
+        c,
+        "scope/create_dispose_if_reachable",
+        Scope::dispose_if_reachable,
+    );
 }
 
 static WIDTH: PropertyKey<u32> = PropertyKey::new("Width", Affects::LAYOUT, Inheritance::None);
@@ -422,6 +437,7 @@ criterion_group!(
     tracked_reads,
     batched,
     scope,
+    scope_if_reachable,
     property_reads
 );
 criterion_main!(reactive);
