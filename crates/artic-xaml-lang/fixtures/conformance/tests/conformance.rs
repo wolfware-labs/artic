@@ -1,6 +1,8 @@
-use artic::UiTree;
+use artic::controls::Grid;
+use artic::layout::GridLength;
 use artic::view::{Diagnostics, LoadedView, SourceMap};
 use artic::xaml::Loader;
+use artic::{NodeId, UiTree};
 use artic_registry::Registry;
 use artic_test::serialize_tree;
 use artic_xaml_compiler_fixture_app::views::{
@@ -10,7 +12,7 @@ use artic_xaml_compiler_fixture_app::views::{
 use artic_xaml_compiler_fixture_app::{email, namespaces};
 use artic_xaml_conformance::{APP_VIEWS, Built, CASES, Case, Compiled};
 use similar::TextDiff;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// Pairs a fixture app view's source with its compiled builder.
 macro_rules! app_view {
@@ -101,6 +103,7 @@ const RESOLVES: &[&str] = &[
     "artic-xaml-lang/tests/fixtures/canvas.xaml",
     "artic-xaml-lang/tests/fixtures/dock_panel.xaml",
     "artic-xaml-lang/tests/fixtures/grid.xaml",
+    "artic-xaml-lang/tests/fixtures/grid_forms.xaml",
     "artic-xaml-lang/tests/fixtures/loader_values.xaml",
     "artic-xaml-lang/tests/fixtures/names.xaml",
     "artic-xaml-lang/tests/fixtures/stack_panel.xaml",
@@ -349,12 +352,17 @@ fn fixtures_fail_the_same_way_both_ways() {
     assert_matches(diagnostic_problems(&loader(), CASES, SKIPS));
 }
 
-/// Loads an app fixture and prints its tree with each property's effective source.
-fn render_app_view(path: &str) -> String {
-    let case = APP
+/// Looks up a fixture by the last part of its path.
+fn fixture<'a>(cases: &'a [Case], path: &str) -> &'a Case {
+    cases
         .iter()
         .find(|case| case.path.ends_with(path))
-        .expect(path);
+        .expect(path)
+}
+
+/// Loads an app fixture and prints its tree with each property's effective source.
+fn render_app_view(path: &str) -> String {
+    let case = fixture(APP, path);
     let mut tree = UiTree::new();
     let (_, loaded) = load(&loader(), case, &mut tree);
     let view = loaded.expect(path);
@@ -397,6 +405,66 @@ fn fixtures_build_the_same_tree_both_ways() {
     let mut problems = tree_problems(&loader, CASES);
     problems.extend(tree_problems(&loader, APP));
     assert_matches(problems);
+}
+
+/// Finds the two distinct grids by name regardless of the order the back end returns them.
+fn grid_ids<'a>(names: impl IntoIterator<Item = (&'a str, NodeId)>) -> [NodeId; 2] {
+    let names: HashMap<_, _> = names.into_iter().collect();
+    let ids = [names["text"], names["elements"]];
+    assert_ne!(ids[0], ids[1]);
+    ids
+}
+
+/// Runs the same check on the compiled and loaded grids.
+fn check_grid_forms(check: impl Fn(&UiTree, [NodeId; 2])) {
+    let case = fixture(CASES, "/grid_forms.xaml");
+    let Compiled::Built(build) = case.compiled else {
+        panic!("{} did not build", case.path);
+    };
+    let mut compiled_tree = UiTree::new();
+    let built = build(&mut compiled_tree);
+    check(&compiled_tree, grid_ids(built.names));
+
+    let mut loaded_tree = UiTree::new();
+    let (_, loaded) = load(&loader(), case, &mut loaded_tree);
+    let view = loaded.expect(case.path);
+    check(&loaded_tree, grid_ids(view.names.iter()));
+}
+
+/// Reads both controls in the same order as their ids.
+fn grids(tree: &UiTree, ids: [NodeId; 2]) -> [&Grid; 2] {
+    ids.map(|id| tree.get_as::<Grid>(id).expect("a named grid"))
+}
+
+/// Compares the two grids without their names and checks both lists of tracks.
+fn assert_grid_forms(tree: &UiTree, [text, elements]: [NodeId; 2]) {
+    assert_eq!(
+        serialize_tree(tree, text, []),
+        serialize_tree(tree, elements, [])
+    );
+
+    let [text, elements] = grids(tree, [text, elements]);
+    let rows = text.row_definitions.get();
+    let columns = text.column_definitions.get();
+    assert_eq!(rows.items.len(), 3);
+    assert_eq!(columns.items.len(), 2);
+    assert_eq!(rows, elements.row_definitions.get());
+    assert_eq!(columns, elements.column_definitions.get());
+}
+
+// In each back end, row and column elements produce the same tracks as the short syntax.
+#[test]
+fn grid_forms_serialize_the_same() {
+    check_grid_forms(assert_grid_forms);
+}
+
+// The bare column defaults to the same one-star width as the explicit star in the text.
+#[test]
+fn different_rust_builds_equal_one_star_columns() {
+    check_grid_forms(|tree, ids| {
+        let widths = grids(tree, ids).map(|grid| grid.column_definitions.get().items[1].width);
+        assert_eq!(widths, [GridLength::Star(1.0); 2]);
+    });
 }
 
 // The lists cover the app's views, name each exception once, and pin which fixtures must build.
