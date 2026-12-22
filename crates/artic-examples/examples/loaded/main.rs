@@ -118,11 +118,10 @@ mod tests {
     }
 
     /// A failed load leaves only the fallback window and its message.
-    fn assert_fallback(name: &str, expected: &str) {
+    fn assert_fallback(name: &str) -> String {
         let mut tree = UiTree::new();
         let (surface, problem) = surface(&mut tree, PathBuf::from(VIEWS).join(name));
         let problem = problem.expect("a diagnostic");
-        assert!(problem.contains(expected), "{problem}");
         assert!(tree.get_as::<Surface>(surface).is_some());
         let [border] = children(&tree, surface)[..] else {
             panic!("one background for the message");
@@ -139,20 +138,35 @@ mod tests {
         let block = tree.get_as::<TextBlock>(message).expect("a text block");
         assert_eq!(block.text.get(), "The view did not load.");
         assert_eq!(tree.len(), 4);
+        problem
     }
 
     // A missing file reports the read error and shows the fallback.
     #[test]
     fn missing_view_shows_the_fallback() {
-        assert_fallback(
-            "missing.xaml",
-            "missing.xaml:1:1: error: the view can't be read:",
+        let problem = assert_fallback("missing.xaml");
+        assert!(
+            problem.contains("missing.xaml:1:1: error: the view can't be read:"),
+            "{problem}"
         );
     }
 
     // An unknown element reports the type error and shows the fallback.
     #[test]
     fn unknown_element_shows_the_fallback() {
-        assert_fallback("unknown.xaml", "unknown.xaml:3:6: error: no type `Gizmo`");
+        let problem = assert_fallback("unknown.xaml");
+        assert!(
+            problem.contains("unknown.xaml:3:6: error: no type `Gizmo`"),
+            "{problem}"
+        );
+    }
+
+    // A valid view with the wrong root leaves only the fallback window.
+    #[test]
+    fn wrong_root_shows_the_fallback() {
+        assert_eq!(
+            assert_fallback("wrong_root.xaml"),
+            "The root of the view must be an Application."
+        );
     }
 }
