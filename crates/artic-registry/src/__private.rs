@@ -255,12 +255,24 @@ impl<V> PlainRoute<V> for AsObject where AsObject: Route<V> {}
 /// struct Gauge;
 /// ```
 pub trait ObjectRoute<V> {
+    /// Whether a concrete field needs an object conversion.
+    const CONVERT: bool = false;
+
+    /// The object types the checker can accept as a value of this type.
+    fn objects() -> &'static [&'static TypeInfo];
+
     /// Gives the conversion that takes the staged object out of the tree as the value of the
     /// owner's property, or refuses it.
     fn object_ops() -> ObjectOps<V>;
 }
 
 impl<V: FromUiObject> ObjectRoute<V> for TakesObject {
+    const CONVERT: bool = V::CONVERT;
+
+    fn objects() -> &'static [&'static TypeInfo] {
+        V::objects()
+    }
+
     fn object_ops() -> ObjectOps<V> {
         ObjectOps {
             take: |tree, owner, object, _| {
@@ -273,6 +285,10 @@ impl<V: FromUiObject> ObjectRoute<V> for TakesObject {
 
 /// The staged object is taken out, so none is left behind, and refused.
 impl<V> ObjectRoute<V> for RefusesObject {
+    fn objects() -> &'static [&'static TypeInfo] {
+        &[]
+    }
+
     fn object_ops() -> ObjectOps<V> {
         ObjectOps {
             take: |tree, owner, object, expected| {
@@ -719,6 +735,23 @@ pub const fn one_content(candidates: &[Option<ContentInfo>]) -> Option<ContentIn
     found
 }
 
+/// Checks the space left in a collection before taking any staged values.
+///
+/// # Errors
+///
+/// Returns [`ValueError::TooManyItems`] if the new items do not fit.
+pub fn check_capacity(
+    max: usize,
+    len: usize,
+    adding: usize,
+) -> std::result::Result<(), ValueError> {
+    if adding > max.saturating_sub(len) {
+        Err(ValueError::TooManyItems { max })
+    } else {
+        Ok(())
+    }
+}
+
 /// A collection a value's content may be: values taken from staged objects, never child nodes,
 /// which taking the value out of the tree would free.
 #[diagnostic::on_unimplemented(
@@ -759,6 +792,39 @@ pub fn default_beside<K: TakesDefault + ?Sized, T>(key: &K, value: T) -> T {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A batch may use all remaining slots.
+    #[test]
+    fn capacity_accepts_an_exact_fit() {
+        assert_eq!(check_capacity(4, 1, 3), Ok(()));
+    }
+
+    // A batch cannot take even one slot beyond the cap.
+    #[test]
+    fn capacity_refuses_one_past_the_limit() {
+        let error = check_capacity(4, 1, 4).expect_err("one too many");
+
+        assert_eq!(error, ValueError::TooManyItems { max: 4 });
+        assert_eq!(error.to_string(), "more than 4 items");
+    }
+
+    // A full list refuses another item even at the largest representable length.
+    #[test]
+    fn capacity_refuses_an_item_when_full() {
+        assert_eq!(
+            check_capacity(usize::MAX, usize::MAX, 1),
+            Err(ValueError::TooManyItems { max: usize::MAX })
+        );
+    }
+
+    // A list filled directly in Rust may already exceed the cap.
+    #[test]
+    fn capacity_refuses_an_item_when_already_over_the_limit() {
+        assert_eq!(
+            check_capacity(4, 5, 1),
+            Err(ValueError::TooManyItems { max: 4 })
+        );
+    }
 
     /// A group property whose field is written `field`.
     fn property(field: &'static str) -> PropertyInfo {

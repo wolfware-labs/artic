@@ -1,10 +1,11 @@
 // What an app pays to load a XAML view at run time through `artic::xaml::Loader`: the XAML parsed,
 // read into a view with each type looked up in the registry, checked, then built into a tree, each
-// property set from its text through the registry's property access.
+// property set from text or a staged object through the registry's property access.
 //
 // artic-controls' `load` group times the neutral loader on views built by hand; this one adds
 // reading XAML at run time, the parse and the lookups, over the compiler's own fixtures: a card (a
-// border with four values around a text block), a stack panel and a view with a local null. The
+// border with four values around a text block), a stack panel, a local null and brushes. The
+// largest gradient alone raises the element limit for its stops, border, property and brush. Each
 // loader and its registry are built once, outside the timed loop, as an app keeps them, and each
 // run loads into a tree of its own. `xaml_load/new_loader` times building that loader: the
 // registry of every linked type and the XAML language over artic's namespaces.
@@ -25,13 +26,16 @@
 
 use artic::controls::{Border, StackPanel};
 use artic::core::property::Precedence;
-use artic::core::tree::{TreeKind, UiTree};
+use artic::core::tree::{NodeId, TreeKind, UiTree};
 use artic::layout::geometry::Thickness;
-use artic::view::SourceMap;
+use artic::render::Brush;
+use artic::view::{SourceId, SourceMap};
 use artic::xaml::{Limits, Loader, namespaces};
 use artic_diagnostics::{Diagnostic, Diagnostics};
 use criterion::measurement::WallTime;
-use criterion::{BatchSize, BenchmarkGroup, Criterion, criterion_group, criterion_main};
+use criterion::{
+    BatchSize, BenchmarkGroup, BenchmarkId, Criterion, criterion_group, criterion_main,
+};
 use std::fmt::Write as _;
 use std::hint::black_box;
 
@@ -42,6 +46,8 @@ use element_limit::{DEEP, FLAT, mixed_node_count, mixed_text, siblings};
 const BORDER: &str = include_str!("../../artic-xaml-lang/tests/fixtures/border.xaml");
 const STACK_PANEL: &str = include_str!("../../artic-xaml-lang/tests/fixtures/stack_panel.xaml");
 const LOADER_VALUES: &str = include_str!("../../artic-xaml-lang/tests/fixtures/loader_values.xaml");
+const VALUE_OBJECTS: &str =
+    include_str!("../../artic-xaml-lang/tests/fixtures/values_objects.xaml");
 
 const PROVIDER_AS_ELEMENT: &str = r#"
 <Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup">
@@ -65,6 +71,38 @@ const PREFIXED_VIEW: &str = r#"<Border xmlns="https://artic.rs/ui" xmlns:ui="htt
         <ui:TextBlock Text="One"/><ui:TextBlock Text="Two"/><ui:TextBlock Text="Three"/>
     </ui:StackPanel></ui:Border>
 </Border>"#;
+
+/// The brush a view wrote on its border.
+fn background(tree: &UiTree, id: NodeId) -> Brush {
+    tree.get_as::<Border>(id)
+        .expect("a border")
+        .background
+        .get()
+        .expect("a brush")
+}
+
+/// Builds and checks the input once, outside the benchmark loop.
+fn large_collection(loader: &Loader, sources: &mut SourceMap, count: usize) -> SourceId {
+    let text = format!(
+        concat!(
+            r#"<Border xmlns="https://artic.rs/ui"><Border.Background>"#,
+            "<LinearGradientBrush>{}</LinearGradientBrush></Border.Background></Border>"
+        ),
+        "<GradientStop/>".repeat(count),
+    );
+    assert!(text.len() < Limits::default().max_size());
+    let file = sources.add(format!("stops_{count}.xaml"), text);
+    let mut tree = UiTree::new();
+    let view = loader
+        .load(&mut tree, sources, file)
+        .expect("the gradient loads");
+    let Brush::Linear(gradient) = background(&tree, view.root) else {
+        panic!("a linear gradient")
+    };
+    assert_eq!(gradient.stops.len(), count);
+    assert_eq!(tree.len(), 1);
+    file
+}
 
 /// Loads each view into a fresh tree.
 fn xaml_load(c: &mut Criterion) {
@@ -120,6 +158,31 @@ fn xaml_load(c: &mut Criterion) {
     assert_eq!(tool_tip.effective_source(), Precedence::Local);
     assert_eq!(tool_tip.get(), None);
 
+    let objects = sources.add("values_objects.xaml", VALUE_OBJECTS);
+    let mut tree = UiTree::new();
+    let view = loader
+        .load(&mut tree, &sources, objects)
+        .expect("the brushes load");
+    let brush = |name| background(&tree, view.names.get(name).expect("a named border"));
+    assert!(matches!(brush("solid"), Brush::Solid(_)));
+    assert!(matches!(brush("linear"), Brush::Linear(gradient) if gradient.stops.len() == 2));
+    assert!(matches!(brush("radial"), Brush::Radial(gradient) if gradient.opacity == 0.5));
+    assert_eq!(tree.len(), 4);
+
+    const LARGE_STOPS: usize = 65_536;
+    let large_loader = Loader::new(namespaces())
+        .expect("no duplicate types")
+        .with_limits(Limits::default().with_max_elements(LARGE_STOPS + 3));
+    let large = [(1_024, &loader), (LARGE_STOPS, &large_loader)].map(|(count, loader)| {
+        let file = large_collection(loader, &mut sources, count);
+        (
+            BenchmarkId::new("large_collection", count),
+            file,
+            BatchSize::LargeInput,
+            loader,
+        )
+    });
+
     let provider = sources.add("provider_as_element.xaml", PROVIDER_AS_ELEMENT);
     let errors = loader
         .load(&mut UiTree::new(), &sources, provider)
@@ -172,13 +235,25 @@ fn xaml_load(c: &mut Criterion) {
     );
 
     let mut group = c.benchmark_group("xaml_load");
-    for (name, file) in [
+    for (name, file, batch, loader) in [
         ("border", border),
         ("stack_panel", stack_panel),
         ("loader_values", loader_values),
         ("property_elements", properties),
         ("inherited_prefix", prefixed),
-    ] {
+        ("value_objects", objects),
+    ]
+    .into_iter()
+    .map(|(name, file)| {
+        (
+            BenchmarkId::from_parameter(name),
+            file,
+            BatchSize::SmallInput,
+            &loader,
+        )
+    })
+    .chain(large)
+    {
         group.bench_function(name, |b| {
             b.iter_batched(
                 UiTree::new,
@@ -187,7 +262,7 @@ fn xaml_load(c: &mut Criterion) {
                         .expect("the view loads");
                     tree
                 },
-                BatchSize::SmallInput,
+                batch,
             );
         });
     }

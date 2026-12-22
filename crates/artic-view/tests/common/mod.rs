@@ -6,7 +6,7 @@ use artic_registry::{
     TypeKind, Whitespace,
 };
 use artic_view::document::{Content, Element, Member, Problem};
-use artic_view::testing::{LABEL, TEXT, add_child, from_view, info, no_object, span};
+use artic_view::testing::{LABEL, TEXT, add_child, add_children, from_view, info, no_object, span};
 use artic_view::{CheckedView, Document};
 
 /// Checks a document and returns all its problems in source order.
@@ -21,9 +21,12 @@ pub static FRAME: TypeInfo =
     info("Frame", "test_ui::Frame").with_content(ContentInfo::Collection {
         field: "child",
         method: Some(ContentMethod::Child),
+        max: None,
         takes: || None,
+        convert_items: false,
         text_wrapper: || None,
         add_child,
+        add_children,
     });
 
 /// Its content sets `Text`; its whitespace is significant.
@@ -40,9 +43,12 @@ pub static PARAGRAPH: TypeInfo = info("Paragraph", "test_ui::Paragraph")
     .with_content(ContentInfo::Collection {
         field: "inlines",
         method: Some(ContentMethod::Children),
+        max: None,
         takes: || None,
+        convert_items: false,
         text_wrapper: || Some(&CODE),
         add_child,
+        add_children,
     })
     .with_whitespace(Whitespace::Significant);
 
@@ -52,9 +58,12 @@ pub static SHELF: TypeInfo = info("Shelf", "test_ui::Shelf")
     .with_content(ContentInfo::Collection {
         field: "items",
         method: Some(ContentMethod::Children),
+        max: None,
         takes: || None,
+        convert_items: false,
         text_wrapper: || Some(&IMAGE),
         add_child,
+        add_children,
     })
     .with_whitespace(Whitespace::Significant);
 
@@ -71,9 +80,12 @@ pub static PINBOARD: TypeInfo =
     info("Pinboard", "test_ui::Pinboard").with_content(ContentInfo::Collection {
         field: "notes",
         method: Some(ContentMethod::Children),
+        max: None,
         takes: || None,
+        convert_items: false,
         text_wrapper: || Some(&DRAFT),
         add_child,
+        add_children,
     });
 
 static GALLERY_TAKES: [&TypeInfo; 1] = [&IMAGE];
@@ -83,9 +95,12 @@ pub static GALLERY: TypeInfo =
     info("Gallery", "test_ui::Gallery").with_content(ContentInfo::Collection {
         field: "images",
         method: Some(ContentMethod::Children),
+        max: None,
         takes: || Some(&GALLERY_TAKES),
+        convert_items: false,
         text_wrapper: || Some(&LABEL),
         add_child,
+        add_children,
     });
 
 static RACK_ATTACHED: [AttachedPropertyInfo; 2] = [
@@ -99,9 +114,12 @@ pub static RACK: TypeInfo = info("Rack", "test_ui::Rack")
     .with_content(ContentInfo::Collection {
         field: "slots",
         method: Some(ContentMethod::Children),
+        max: None,
         takes: || None,
+        convert_items: false,
         text_wrapper: || None,
         add_child,
+        add_children,
     })
     .with_attached_properties(&RACK_ATTACHED);
 
@@ -114,15 +132,17 @@ pub static CAPTION: TypeInfo = info("Caption", "test_ui::Caption")
     .with_properties(&TEXT)
     .with_code_type_root(true);
 
-/// A collection of values, which no builder method fills; a view's code type can take its place
-/// at the root.
+/// A node marked as a code type root even though its collection takes values.
 pub static BAG: TypeInfo = info("Bag", "test_ui::Bag")
     .with_content(ContentInfo::Collection {
         field: "items",
         method: None,
+        max: None,
         takes: || None,
+        convert_items: false,
         text_wrapper: || None,
         add_child,
+        add_children,
     })
     .with_code_type_root(true);
 
@@ -140,14 +160,17 @@ pub static TINT: TypeInfo = info("Tint", "test_ui::Tint").with_kind(TypeKind::Va
 /// Takes no content.
 pub static IMAGE: TypeInfo = info("Image", "test_ui::Image");
 
-/// A collection of values, which no builder method fills.
+/// A node whose collection accepts any value type.
 pub static STOPS: TypeInfo =
     info("Stops", "test_ui::Stops").with_content(ContentInfo::Collection {
         field: "stops",
         method: None,
+        max: None,
         takes: || None,
+        convert_items: false,
         text_wrapper: || None,
         add_child,
+        add_children,
     });
 
 /// An element at `at` in an undeclared namespace, a problem reported once per view.

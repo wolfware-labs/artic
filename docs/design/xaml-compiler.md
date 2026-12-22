@@ -115,9 +115,11 @@ pub fn build(tree: &mut UiTree) -> View {
 
 - The sample compiles spec §4's example view, whose root element is a `UserControl`; the compiler adds no wrapper, and `View::root` is typed by whatever the document's root element is, such as `Handle<StackPanel>` for a view rooted in a panel.
 - `TextBox` and `Button` aren't built yet; the sample shows the shape once they are.
-- One `let` per element, in post-order, named `__e0`, `__e1`, … in that order, so no name in the view can shadow `tree` or another local.
+- Local variables `__e0`, `__e1`, … follow node order, children before parents. Value elements
+  start from [their defaults](value-objects.md#compiled-output) inside the builder call.
+  Each block uses its own `__value`. Only nodes get handles.
 - A property becomes its builder method, named after the field (`PropertyInfo::field`). A group's property uses the same name through the group's methods trait. `PropertyGroupInfo` gains `methods: &'static str`, the trait's defining path from `PropertyGroup::METHODS`. The compiler never writes that path, which may name a private module: it takes the crate (first segment) and the trait's name (last segment), and since the trait sits at its crate's root, imports it once per file as `use <crate path>::<Trait> as _;` with the crate's path from `CratePaths`, such as `use ::artic::element::LayoutMethods as _;`.
-- Content comes last, after the property methods, because `.child` and `.children` return a `WithChildren` that has only `build`. `ContentInfo::Collection` gains `method: Option<ContentMethod>`, the method the derive generated (`ContentMethod::Child` or `ContentMethod::Children`) or `None` for a collection of values; a `ContentInfo::Property` content is that property's method, given text or a literal. Text content takes the node's `text`. Text inside a collection with a text wrapper (#47) becomes an element of that type, and for a type marked `whitespace = "significant"` blank text between two elements becomes one space.
+- Content comes last, after the property methods, because `.child` and `.children` return a `WithChildren` that has only `build`. `ContentInfo::Collection` has a `method` of `Some(ContentMethod::Child)` or `Some(ContentMethod::Children)` for child nodes and `None` for a collection of values. For a node that holds values, the compiler passes the items as one array to the builder method the derive names after the field. For `ContentInfo::Property`, it passes text or a literal to the property's method. Text content takes the node's `text`. Text inside a collection with a text wrapper (#47) becomes an element of that type, and for a type marked `whitespace = "significant"` blank text between two elements becomes one space.
 - `x:Name` adds a field to `View`, typed by the element, named by the name in snake_case, each run of underscores inside it written as one: `SubmitButton` gives `submit_button`, `URLField` gives `url_field`, `first__name` gives `first_name`. The name is taken as written and its field must be a Rust identifier; a field that is a keyword becomes a raw identifier (`r#type`), and a field `self`, `crate`, `super` or `root` is rejected. Two names with one field, such as `Email` and `email`, are a duplicate, and the error points to both names and its help names the shared field.
 - `CODE_TYPE` is `None` for a view without `x:Class`, as here. With one, it is `Some` of the path as written, such as `Some("app::views::login::LoginView")`, which `#[ui_class]` (#52) checks against its struct. A view with a code type also gets `Root` and `Members` ([facade design](facade.md#3-a-code-type-on-an-application)), and `View::from_nodes(tree, lookup)`, which fills `View` from nodes found by raw field name, for the runtime loader ([code type design](ui-class.md#building-it)).
 - `x:Class` on the root makes the code type the root ([code type design](ui-class.md)): `build` constructs it at `crate`, from the `View` of the named nodes, which then has no `root`. `x:FieldModifier` sets a named node's field visibility: `pub` or `pub(crate)`, and by default `pub(super)` in a view with a code type, so the code type's module sees it, and `pub` in one without. The compiler accepts `x:DataType` and ignores it until #94; `x:Uid` is accepted and ignored until localization (#168).
@@ -146,12 +148,15 @@ The block above is a view without a code type. The builder design's sample is a 
 | A primitive written as a markup extension, such as `{x:Int32 3}` | "a primitive is written as an element, `<x:Int32>3</x:Int32>`" |
 | `<x:Int32>3.5</x:Int32>` | The Rust integer parser's "invalid digit found in string" at `3.5`, labeled "for `x:Int32`" |
 | A provider inside a property element, such as `<Border.ToolTip><x:Null/></Border.ToolTip>` | "`x:Null` is a value provider, not an element" at `x:Null` |
-| An object value for a property, such as `<Border.Background><SolidColorBrush/></Border.Background>` | "value objects come with #438" |
+| An object supplied to a text-only property | The property takes text. The checker points at the first element. |
+| A property containing elements mixed with text | "write the value as text or as elements, not both" at the first nonblank text |
+| A value with `x:Name`, `x:Key`, `x:Class`, `x:FieldModifier`, `x:Uid` or `x:DataType` | The [directive error](value-objects.md#checking-a-property-element) at the attribute |
 | `x:Key` outside a resource dictionary | "resources come with #111" |
 | Text inside a type with no content, or text in a collection of elements | the type takes no text content |
 | A second child for a `Child` content | the type takes one child |
 | A child of a type its collection doesn't list, such as a `Border` in a `TextBlock` | the type takes only the listed types, naming them |
-| A collection content of values, such as gradient stops | "value collections come with #438" |
+| An item of the wrong type in a value collection | The expected types and the offending type at that item |
+| `<LinearGradientBrush.Stops>` | Write the stops directly inside `LinearGradientBrush`. |
 | A value provider at the root or in element content, such as `<x:Null/>` | the type is a value provider, not an element |
 | A value type written as an element outside a property's value, the root included, such as a `GradientStop` in a `StackPanel` | the type is a value, not an element of the tree, with help to set it as a property's value |
 | An element inside a type with no content | the type takes no child elements |
@@ -159,7 +164,11 @@ The block above is a view without a code type. The builder design's sample is a 
 | A namespace URI the map doesn't declare | no namespace, once per URI, with help to declare it |
 | An `x:Name` whose field isn't an identifier or is `self`, `crate`, `super` or `root`, or that gives the same field as another name | invalid or duplicate name; for two spellings of one field, help naming both |
 
-An element in a value position (a property element, a content property, a value collection) is a value, which #438 resolves; until then it's reported as such and its type isn't looked up. Diagnostics are reported in source order.
+The default UI namespace includes `artic_render`, so a property element such as
+`<Border.Background>` can hold a `SolidColorBrush`, `LinearGradientBrush` or
+`RadialGradientBrush`. The checker applies the
+[object and implicit collection rules](value-objects.md#checking-a-property-element).
+A content property still takes text. Diagnostics appear in source order.
 
 Rendering them as `file:line:col` lines in `cargo build` output is #51. Here `compile_dir` stops on the first file with errors and returns them; its error's `Display` renders them plainly.
 

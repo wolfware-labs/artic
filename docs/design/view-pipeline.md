@@ -36,9 +36,13 @@ The moved code keeps its behavior; its own tests and docs, which use XAML file n
 
 ## The document
 
-A front end turns its syntax into a `Document`: plain data, the type of every element it holds looked up, every member still as written, in the language's member order. A type that isn't found becomes a `Problem` the checker reports only if it reaches that element, so an element inside a collection of values reports nothing, as today, and an element written as a property's value isn't held at all until #438. It's what a test builds by hand.
+A front end turns its syntax into a `Document`. It looks up each element's type and keeps
+members in the language's order. An ordinary or attached property carries a scalar or a list
+of elements in `PropertyValue`. An unknown type becomes a `Problem` on that element.
 
-Today's compiler reports a problem only where it looks: a property's value is read only once the type and the property are found, and an element where its parent takes a value, such as inside a `TextBlock`, is never looked up at all ([what the compiler reports](xaml-compiler.md#what-the-compiler-reports)). A front end can't know those rules without copying them, so it records each problem where it occurs, as a `Problem`, and the checker reports the problems it reaches, in the order it reaches them. A problem it doesn't reach is dropped, as today.
+The checker reports a problem when it reaches the member or element. For example, it resolves
+the property before checking its value, so an unknown property gets one diagnostic even when
+an element inside it also names an unknown type. Tests can build the same document by hand.
 
 ```rust,ignore
 /// A view as its language wrote it: types looked up, members not yet checked.
@@ -76,13 +80,13 @@ pub struct TypeUse {
 #[derive(Debug, Clone)]
 pub enum Member {
     /// A property with its name, span and either a value or a problem.
-    Property { name: String, span: Span, value: Result<Value, Problem> },
+    Property { name: String, span: Span, value: Result<PropertyValue, Problem> },
     /// An attached property also names the type that owns it.
     Attached {
         owner: Result<TypeUse, Problem>,
         name: String,
         span: Span,
-        value: Result<Value, Problem>,
+        value: Result<PropertyValue, Problem>,
     },
     /// The name the view's code reaches the element by.
     Name(Result<Text, Problem>),
@@ -109,7 +113,14 @@ pub enum Content {
     Unsupported(Problem),
 }
 
-/// The value of an ordinary or attached property.
+/// What the front end read in a property member.
+#[derive(Debug, Clone)]
+pub enum PropertyValue {
+    Value(Value),
+    Elements { elements: Vec<Element>, span: Span },
+}
+
+/// A scalar property value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
     Text(Text),
@@ -137,7 +148,9 @@ pub struct Problem {
 - `Content::span` runs from the first node to the last, the span a content property's text is set at.
 - `module` keeps the module a document named, as XAML's `using:` does, so generated code names the type there. Without one, the type is reached at its crate's root, the [convention](xaml-compiler.md#naming-types-in-generated-code) every artic crate follows.
 - `Content::Text` carries both forms because blank text written between two elements of a type whose whitespace is significant (`Whitespace::Significant`) counts as one space, which `raw` tells apart from no text at all; the rules that make `text` are the language's own.
-- The front end records a problem for object values (#438), unsupported value providers (#94, #112, #113, #85, #62) and resource keys (#111). It stores each property value's problem on its member so the checker can resolve the property first.
+- The front end keeps the elements of a property member in written order. It records a problem
+  for unsupported value providers (#94, #112, #113, #85, #62) and resource keys (#111) where the
+  checker can reach it.
 - The types are `artic_view::document::Element` and the like; code that also uses `artic_element::Element` names the module.
 
 ## A language
@@ -175,15 +188,30 @@ pub fn check(document: &Document) -> (CheckedView, Diagnostics);
 pub fn field_name(name: &str) -> Result<String, &'static str>;
 ```
 
-The checker is `lower.rs`'s member half, unchanged in behavior, and needs no registry: each `TypeInfo` it holds answers for its own properties. It walks the document in member order, children where their content member is, and, for each element it reaches:
+Each `TypeInfo` answers for its own properties, so the checker needs no registry. It walks
+the document in member order and performs these checks for each element.
 
-1. reports the type's problem and goes on: properties are checked only when the type was found; names, code types, field visibilities and `Unsupported` members always; the elements in the content always when the type wasn't found, and as step 5 says when it was;
-2. looks up the property by name. An unknown property ends the check for that member. An event name gives "event handlers come with #82". For an attached property the checker also verifies the owner and target. It then checks the value for a problem, a duplicate assignment and a null the property cannot take, in that order. It reports the first error.
-3. for a name, reports its problem, then a name `field_name` refuses, with the reason as help, then two elements with one name, so a name that's invalid twice is reported twice; a name on the root of a view with a code type is reported and gives no field;
-4. for a code type, reports its problem, then a code type below the root or named a second time; a root whose type's `code_type_root` is false is reported when the view has a code type, and so is a root whose content isn't `Child` or `Children` ([facade design](facade.md#3-a-code-type-on-an-application)); for a field visibility, reports its problem, then any text but `pub` or `pub(crate)`, then a visibility on an element without a name;
-5. for content, applies the type's rule: text for a content property, where the first element or `Unsupported` node is reported and ends the content; the text sets the property as a `Property` member would, so a property set by both is reported as set twice; children for a `Child` field or another collection of elements, where text is reported with the help "put the text in an element, such as a `TextBlock`", every child element but a value counts toward "takes one child" whether its type was found or not, and the child taken is the only found one; nothing for a type that takes none, where text and elements are reported and the elements still checked; and, for a collection of values, "value collections come with #438" when it holds anything but blank text, the elements inside it never reached;
-6. reports each `Unsupported` member;
-7. reports an element whose type is a value (`TypeKind::Value`), the root included, with the help "set it as a property's value instead"; its members and content are still checked, its container reports nothing more about it and leaves it out of its count, and it gets no element in the view.
+1. Report a problem on the type. If the type is unknown, skip its properties and keep
+   checking names, code types, field visibility, unsupported members and child elements.
+2. Look up the property by name. An unknown property or event ends the check for that member.
+   Check the owner and target of an attached property, which can only take a scalar. Report a
+   problem on the value before checking for a duplicate assignment. Then check that the
+   property accepts the null, object or implicit collection it received. The
+   [value rules](value-objects.md#checking-a-property-element) apply here.
+3. Report problems with a name, including a name that `field_name` refuses and duplicate
+   names. A root with a code type cannot have a name.
+4. Check that only the root declares a code type, at most once. The root must allow a
+   [code type](facade.md#3-a-code-type-on-an-application). If it takes content, that content
+   must be `Child` or `Children`. A field visibility requires a name and must be `pub` or
+   `pub(crate)`.
+5. Check content against its descriptor. A content property takes text. A collection of child
+   nodes wraps text only if it declares a text wrapper. A `Child` field takes at most one
+   child. A node's `Vec<T>` or `Arc<[T]>` content is a value collection. Like a value's own
+   collection, it accepts only the values its `takes` rule permits. A type without content
+   rejects nonblank text and child elements.
+6. Report each `Unsupported` member.
+7. Report a value (`TypeKind::Value`) placed at the root or among child nodes. Check
+   the value's members but leave the value out of the child count and the view.
 
 An element whose type isn't found still has its name checked and the elements in its content checked, so an unknown type doesn't hide the problems below it. `field_name` is `names.rs`'s rule without `syn`, built on `artic-ident`: an identifier by Unicode's XID rules, not `_`, a keyword written as a raw identifier by `rust_identifier`, and `self`, `Self`, `crate`, `super`, `root` and a leading `r#` refused with today's three reasons. It converts the name to snake_case first (a word starts at a capital after a lowercase letter or a digit, and at the last capital of an acronym, and a run of underscores inside the name becomes one), and checks the field, so `Root` is refused and `Type` gives `r#type`; two names with one field are two elements with one name, with labels at both names and help naming the shared field. It takes the name as written, so `" email "` is refused where `syn` skipped the spaces. Its keyword list is checked in its tests against `syn`, except `gen`, reserved since Rust 2024, which `syn` still takes as an identifier: `gen` becomes `r#gen`, so the field compiles on any edition, where the `syn` rule gave `gen`. Emission takes each field from it.
 
@@ -227,12 +255,19 @@ pub enum FieldVisibility {
     Public,
 }
 
+/// A scalar or the index of a value in the checked view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CheckedValue {
+    Value(Value),
+    Object(usize),
+}
+
 /// An element ready to build: its type, its properties and its children.
 #[derive(Debug, Clone)]
 pub struct CheckedElement {
     pub ty: TypeUse,
     /// Each property with its value, in member order.
-    pub properties: Vec<(PropertyRef, Value)>,
+    pub properties: Vec<(PropertyRef, CheckedValue)>,
     pub attached: Vec<CheckedAttached>,
     pub content: CheckedContent,
 }
@@ -254,7 +289,16 @@ pub enum CheckedContent {
 }
 ```
 
-The checker keeps text as `Value::Text`. The compiler converts it to Rust at build time. The loader converts it through the property's text setter when the view loads. Each back end reports any conversion error. The checker rejects a null if the property cannot take one. Otherwise `Value::Null` reaches both back ends with its source span. `CheckedView` still holds no expression and `artic-view` needs no `syn`.
+A `CheckedValue::Value` carries a scalar. The compiler parses text at build time, while the
+loader uses the property's text setter. Each reports any conversion error. An accepted
+`Value::Null` keeps its source span. `CheckedAttached` holds the scalar directly.
+
+A `CheckedValue::Object` points to an earlier entry in `CheckedView.elements`. The entry
+holds its own properties and any collection items. The loader stages the value when setting
+its owner. The compiler [builds the value from its default](value-objects.md#compiled-output)
+inside the builder call. It numbers only nodes, translating child indices, names and the
+root to match.
+`CheckedView` holds no Rust expression and `artic-view` needs no `syn`.
 
 ## Writing Rust
 
@@ -335,18 +379,30 @@ pub fn compile_into(
 `artic-xaml-lang` holds `Xaml`, which implements `Language` and names its files' extension in `Xaml::EXTENSION`, `xaml`. Its `read` parses the file and builds the `Document` from the infoset, member for member:
 
 - For an object element, it looks up the type in the URI's crates or the `using:` module. It reports each undeclared URI once per view, suggests linking the app crate for a missing app type, and suggests a `using:` namespace for an ambiguous type. A misplaced primitive gives "`x:Int32` is a value: write it as a property's value". A value provider written as an element also gives an error.
-- An attribute or property element supplies `Member::Property` or `Member::Attached`. An attribute whose whole value is `{x:Null}` supplies `Value::Null`. The front end checks the spelling of a primitive that fills a property element and keeps its text as `Value::Text`. A provider written as an element gets the same error here as at the root. Other object values come with #438.
-- `x:Name` as `Member::Name`, or the problem "`x:Name` takes a name written as text"; `x:Key` (#111) as `Unsupported`; `Owner.Name` as `Member::Attached`, or as `Member::Property` on an element of the owner's own type that has a property by that name (#50); `x:Class` and `x:FieldModifier` as `Member::CodeType` and `Member::FieldVisibility` (#52); `x:DataType` as nothing until #94 reads it into the document's data type; `x:Uid` as nothing until localization (#168);
-- content as `Member::Content`, its text with its MS-XAML form and its raw form. XAML's parser writes markup extensions only in attribute values, so XAML's content has no `Unsupported` node; the variant is for a language whose content can hold one.
+- An attribute or property element supplies `Member::Property` or `Member::Attached`. The reader
+  wraps text, primitive text and an attribute's `{x:Null}` in `PropertyValue::Value`. It keeps
+  elements in `PropertyValue::Elements`, ignoring blank text around them. Mixing elements
+  with nonblank text is an error at the first such text. A markup extension or a provider
+  written as an element keeps its own diagnostic.
+- On nodes, `x:Name`, `x:Class` and `x:FieldModifier` supply a name, code type and visibility.
+  `x:Key` is unsupported (#111). Nodes ignore `x:DataType` and `x:Uid`. Values reject all
+  six directives at the attribute. The reader uses `Member::Unsupported` for the
+  language-specific messages and keeps the code type and visibility for the checker.
+- `Owner.Name` supplies `Member::Attached` unless the member is an ordinary property of the
+  element's own type (#50).
+- `Member::Content` keeps both the raw text and its MS-XAML form. XAML markup extensions
+  occur only in attributes. Other languages can use `Content::Unsupported` to defer a
+  problem in the content.
 
-Every message keeps its text and its span, and the checker reaches each problem where `lower.rs` reported it, so the snapshots don't change. The XAML compiler crate becomes `artic-xaml-lang` because the loader will use the front end too; a crate named "compiler" would be wrong for it. The crate's fixture packages keep their names, so the generated `use … as _;` lines in their views don't change.
+The compiler and loader share the XAML front end in `artic-xaml-lang` and the checker
+in `artic-view`.
 
 ## What changes for an app
 
 | Name | Feature | What it is |
 | --- | --- | --- |
 | `artic::xaml::compile_dir(dir, &namespaces)` | `xaml-compiler` | `artic::view::compile_dir(dir, Extension::new(Xaml::EXTENSION), &Xaml::new(namespaces.clone()).with_app_crate(name), &artic::view::crate_paths())`, with `name` read from `CARGO_PKG_NAME`: unchanged for an app that sets no crate paths of its own; one that does uses the long form below |
-| `artic::xaml::namespaces()` | `xaml` | artic's URI only: `https://artic.rs/ui` → `artic_element`, `artic_controls` |
+| `artic::xaml::namespaces()` | `xaml` | `https://artic.rs/ui` maps to `artic_element`, `artic_controls` and `artic_render`. |
 | `artic::xaml::Xaml` | `xaml-compiler` | the language, for the long form below; `Xaml::with_app_crate(name)` names the crate whose build script runs, for the build-dependency help |
 | `artic::view::crate_paths()` | `view-compiler` | artic's crate paths: `artic_controls` → `::artic::controls` and the others, `artic_core` → `::artic::core` included, which generated code reaches `Handle` and `UiTree` by |
 | `artic::view::compile_dir`, `artic::view::CompileError` | `view-compiler` | the generic driver and its error |
@@ -384,7 +440,7 @@ Beside the move, a name gives its field in snake_case, with each run of undersco
 | Where | Tests |
 | --- | --- |
 | `artic-diagnostics` | the tests and the render snapshot that move from `artic-xaml`, with neutral file names in the examples |
-| `artic-view` | `check` on hand-built documents: an unknown property, an event, a property set twice, a value's problem reported only once its property is found, each content rule, an element in a value collection never reached, a name invalid twice, two elements with one name, an element whose type isn't found with a checked child, a `once` problem reported once; `keywords_match_syn` |
+| `artic-view` | `check` on hand-built documents: an unknown property, an event, a property set twice, a value's problem reported only once its property is found, each content rule, each item of a value collection checked as a value, a name invalid twice, two elements with one name, an element whose type isn't found with a checked child, a `once` problem reported once; `keywords_match_syn` |
 | `artic-view-compiler` | `hand_built_view_compiles`: a test language whose `read` returns a document built in code compiles to Rust that `syn` parses and names the types through `CratePaths`; `CratePaths`' tests, moved from `artic-xaml`; `diagnostics_are_sorted_across_stages`; the `dir.rs` tests, run with the test language |
 | `artic-xaml-lang` | every snapshot, the #28 fixture run and the fixture app, moved from the XAML compiler crate with no change below any `.snap` header other than PR 4's three lines; the headers name the moved test and fixture paths; the test helper sets paths on a `CratePaths` instead of the namespace map |
 | `artic` | the facade's map tests split: `namespaces()` holds the URI, `crate_paths()` the paths; `defining_crates_have_facade_paths` moves to `tests/view.rs` and reads `crate_paths()` under `view-compiler` |

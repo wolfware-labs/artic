@@ -9,15 +9,15 @@ use artic::element::Surface;
 use artic::layout::Thickness;
 use artic::prelude::UiTree;
 use artic::view::{SourceMap, TypeInfo};
-use artic::xaml::{Loader, namespaces};
+use artic::xaml::Loader;
 use artic_core::property::Precedence;
 use artic_core::tree::{NodeId, TreeKind};
 use artic_registry::{Registry, ViewError};
-use artic_xaml_compiler_fixture_app::email;
 use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
 use artic_xaml_compiler_fixture_app::views::login::{LoginView, login_view};
-use artic_xaml_compiler_fixture_app::views::{card, docking};
-use artic_xaml_compiler_fixture_docking::Dock;
+use artic_xaml_compiler_fixture_app::views::{card, docking, presets, swatches};
+use artic_xaml_compiler_fixture_app::{email, namespaces};
+use artic_xaml_compiler_fixture_docking::{Dock, Swatches};
 use std::cell::Cell;
 use std::path::Path;
 
@@ -458,4 +458,108 @@ fn attached_properties_are_set_on_their_nodes() {
     assert_eq!(Dock::slot(&tree, view.rest), 2);
     assert_eq!(TextElement::font_size(&tree, view.root), 16.0);
     assert_eq!(view.top.get(&tree).format.font_size.get(), 16.0);
+}
+
+// The compiled node keeps both brushes and the gradient's own stop in written order.
+#[test]
+fn node_values_are_built_in_order() {
+    use artic::render::{Brush, Color, GradientStop, LinearGradientBrush};
+
+    let mut tree = UiTree::new();
+    let view = swatches::build(&mut tree);
+
+    let gradient = LinearGradientBrush {
+        stops: [GradientStop::new(0.25, Color::rgb(255, 0, 0))].into(),
+        ..LinearGradientBrush::default()
+    };
+    assert_eq!(
+        view.root.get(&tree).brushes,
+        [Brush::from(Color::rgb(0, 0, 255)), Brush::from(gradient)]
+    );
+}
+
+// The loader fills the node and its nested gradient just as the compiled builder does.
+#[test]
+fn loaded_node_values_match_the_compiled_ones() {
+    let loader = Loader::new(namespaces()).expect("no duplicate types");
+    let mut sources = SourceMap::new();
+    let file = sources.add("swatches.xaml", include_str!("../src/views/swatches.xaml"));
+    let mut tree = UiTree::new();
+    let compiled = swatches::build(&mut tree);
+
+    let loaded = loader
+        .load(&mut tree, &sources, file)
+        .unwrap_or_else(|diagnostics| {
+            panic!("swatches.xaml loads:\n{}", diagnostics.render(&sources))
+        });
+
+    let node = tree.get_as::<Swatches>(loaded.root).expect("swatches");
+    assert_eq!(node.brushes, compiled.root.get(&tree).brushes);
+}
+
+// Both back ends replace the default brush, and only the checker reports a third brush.
+#[test]
+fn markup_replaces_the_default_brush() {
+    use artic::render::{Brush, Color};
+
+    let loader = Loader::new(namespaces()).expect("no duplicate types");
+    let source = include_str!("../src/views/presets.xaml");
+    let mut sources = SourceMap::new();
+    let file = sources.add("presets.xaml", source);
+    let mut tree = UiTree::new();
+    let compiled = presets::build(&mut tree);
+    let expected = compiled.root.get(&tree).preset.get().brushes;
+    assert_eq!(
+        expected,
+        [
+            Brush::from(Color::rgb(255, 0, 0)),
+            Brush::from(Color::rgb(0, 0, 255))
+        ]
+    );
+
+    let loaded = loader
+        .load(&mut tree, &sources, file)
+        .unwrap_or_else(|errors| panic!("presets.xaml loads:\n{}", errors.render(&sources)));
+    let node = tree.get_as::<Swatches>(loaded.root).expect("swatches");
+    assert_eq!(node.preset.get().brushes, expected);
+
+    let extra = source.replace(
+        "</Shades>",
+        r##"<ui:SolidColorBrush Color="#FFFFFF"/></Shades>"##,
+    );
+    let file = sources.add("extra.xaml", extra);
+    let errors = loader
+        .load(&mut tree, &sources, file)
+        .expect_err("one brush too many");
+    assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors.iter().next().unwrap().message,
+        "`Shades` holds more than 2 items"
+    );
+}
+
+// The compiler writes optional fields and converts each brush to the collection's item type.
+#[test]
+fn palette_fields_and_brush_items_are_concrete() {
+    use artic::render::{Brush, Color, GradientStop};
+
+    let mut tree = UiTree::new();
+    let view = docking::build(&mut tree);
+    let palette = view.root.get(&tree).palette.get();
+    assert_eq!(palette.revision(), 0);
+    assert_eq!(palette.weight, Some(0.75));
+    assert_eq!(palette.tint, None);
+    assert_eq!(palette.accent, Some(Brush::from(Color::rgb(255, 0, 0))));
+    let [solid, radial, Brush::Linear(linear)] = &palette.items[..] else {
+        panic!("three brushes ending in a linear gradient")
+    };
+    assert_eq!(*solid, Brush::from(Color::rgb(0, 0, 255)));
+    assert!(matches!(radial, Brush::Radial(brush) if brush.opacity == 0.5));
+    assert_eq!(
+        &*linear.stops,
+        &[
+            GradientStop::new(0.25, Color::rgb(255, 0, 0)),
+            GradientStop::new(0.75, Color::rgb(0, 0, 255)),
+        ]
+    );
 }

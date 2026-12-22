@@ -5,9 +5,11 @@ use crate::primitive;
 use crate::resolve::resolve;
 use crate::unsupported;
 use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap};
-use artic_registry::Registry;
+use artic_registry::{Registry, TypeKind};
 use artic_view::Language;
-use artic_view::document::{Content, Document, Element, Member, Problem, Text, TypeUse, Value};
+use artic_view::document::{
+    Content, Document, Element, Member, Problem, PropertyValue, Text, TypeUse, Value,
+};
 use artic_xaml::Limits;
 use artic_xaml::infoset::{
     Directive, MarkupType, Member as XamlMember, MemberKey, TypeRef, XamlNode,
@@ -109,8 +111,7 @@ impl Reader<'_> {
         }
     }
 
-    /// Reads one member of an element written as `written` and resolved to `ty`, skipping a
-    /// directive the document doesn't hold yet: `x:DataType` (#94) and `x:Uid` (#168). A dotted
+    /// Reads one member of an element written as `written` and resolved to `ty`. A dotted
     /// member is the element's own when its owner is the element's type, compared as resolved, or
     /// as written when either isn't found.
     fn member(
@@ -120,8 +121,37 @@ impl Reader<'_> {
         ty: &Result<TypeUse, Problem>,
         read: &mut Vec<Member>,
     ) {
+        let value_type = ty
+            .as_ref()
+            .ok()
+            .filter(|ty| ty.info.kind == TypeKind::Value);
+        if let Some(value) = value_type
+            && let MemberKey::Directive(
+                directive @ (Directive::Name | Directive::DataType | Directive::Uid),
+            ) = member.key
+        {
+            let ty = value.info.name;
+            let message = match directive {
+                Directive::Name => format!("x:Name names an element; `{ty}` is a value"),
+                _ => format!(
+                    "`{ty}` is a value: `x:{}` applies to an element",
+                    directive.name()
+                ),
+            };
+            read.push(Member::Unsupported(
+                Diagnostic::error(member.span, message).into(),
+            ));
+            return;
+        }
+        let directive_text = |problem| {
+            let mut text = text(member, problem)?;
+            if value_type.is_some() {
+                text.span = member.span;
+            }
+            Ok(text)
+        };
         let found = match &member.key {
-            MemberKey::Property(name) => Some(property(name, member)),
+            MemberKey::Property(name) => Some(self.property(name, member)),
             MemberKey::Attached { owner, name } => {
                 let resolved = resolve(owner, self.registry, self.namespaces, self.app_crate);
                 let own_type = match (&resolved, ty) {
@@ -129,28 +159,25 @@ impl Reader<'_> {
                     _ => owner.is_same_type(written),
                 };
                 Some(if own_type && !is_attached(ty, name) {
-                    property(name, member)
+                    self.property(name, member)
                 } else {
                     Member::Attached {
                         owner: resolved,
                         name: name.clone(),
                         span: member.span,
-                        value: value(member),
+                        value: self.value(member),
                     }
                 })
             }
-            MemberKey::Directive(Directive::Name) => Some(Member::Name(text(
-                member,
+            MemberKey::Directive(Directive::Name) => Some(Member::Name(directive_text(
                 "`x:Name` takes a name written as text",
             ))),
-            MemberKey::Directive(Directive::Class) => Some(Member::CodeType(text(
-                member,
+            MemberKey::Directive(Directive::Class) => Some(Member::CodeType(directive_text(
                 "`x:Class` takes a type's path written as text",
             ))),
-            MemberKey::Directive(Directive::FieldModifier) => Some(Member::FieldVisibility(text(
-                member,
-                "`x:FieldModifier` takes a visibility written as text",
-            ))),
+            MemberKey::Directive(Directive::FieldModifier) => Some(Member::FieldVisibility(
+                directive_text("`x:FieldModifier` takes a visibility written as text"),
+            )),
             MemberKey::Directive(Directive::Key) => Some(Member::Unsupported(
                 unsupported::resource_key(member.span).into(),
             )),
@@ -189,53 +216,77 @@ impl Reader<'_> {
             }
         }
     }
-}
 
-/// The value a property member holds, or the problem with its first node that isn't text. The
-/// span is the only node's, or the member's for several nodes or none.
-fn value(member: &XamlMember) -> Result<Value, Problem> {
-    if let [
-        XamlNode::MarkupExtension {
-            ty,
-            positional,
-            named,
-            span,
-        },
-    ] = member.value.as_slice()
-        && ty.markup_type() == Some(MarkupType::Null)
-    {
-        if positional.is_empty() && named.is_empty() {
-            return Ok(Value::Null { span: *span });
-        }
-        return Err(Diagnostic::error(*span, format!("`{ty}` takes no arguments")).into());
-    }
-    if let Some(literal) = primitive::literal(&member.value) {
-        return literal.map(Value::Text);
-    }
-    let mut text = String::new();
-    for node in &member.value {
-        match node {
-            XamlNode::Value { text: value, .. } => text.push_str(value),
-            XamlNode::MarkupExtension { ty, span, .. } => {
-                return Err(unsupported::markup_extension(ty, *span).into());
-            }
-            XamlNode::Object { ty, .. }
-                if ty
-                    .markup_type()
-                    .is_some_and(MarkupType::is_markup_extension) =>
-            {
-                return Err(unsupported::provider_as_element(ty).into());
-            }
-            XamlNode::Object { span, .. } => {
-                return Err(artic_view::unsupported::value_object(*span).into());
-            }
+    /// The property `name` of the element `member` is written on, set to what `member` holds.
+    fn property(&self, name: &str, member: &XamlMember) -> Member {
+        Member::Property {
+            name: name.to_owned(),
+            span: member.span,
+            value: self.value(member),
         }
     }
-    let span = match member.value.as_slice() {
-        [only] => only.span(),
-        _ => member.span,
-    };
-    Ok(Value::Text(Text { text, span }))
+
+    /// Reads scalar text, null or one or more elements. A provider keeps its own diagnostic
+    /// even when it follows an element.
+    fn value(&self, member: &XamlMember) -> Result<PropertyValue, Problem> {
+        if let [
+            XamlNode::MarkupExtension {
+                ty,
+                positional,
+                named,
+                span,
+            },
+        ] = member.value.as_slice()
+            && ty.markup_type() == Some(MarkupType::Null)
+        {
+            if positional.is_empty() && named.is_empty() {
+                return Ok(PropertyValue::Value(Value::Null { span: *span }));
+            }
+            return Err(Diagnostic::error(*span, format!("`{ty}` takes no arguments")).into());
+        }
+        if let Some(literal) = primitive::literal(&member.value) {
+            return literal.map(Value::Text).map(PropertyValue::Value);
+        }
+        let mut text = String::new();
+        let mut first_text = None;
+        let mut elements = Vec::new();
+        for node in &member.value {
+            match node {
+                XamlNode::Value {
+                    text: value,
+                    trimmed,
+                    ..
+                } => {
+                    if !trimmed.is_empty() {
+                        first_text.get_or_insert(*trimmed);
+                    }
+                    text.push_str(value);
+                }
+                XamlNode::MarkupExtension { ty, span, .. } => {
+                    return Err(unsupported::markup_extension(ty, *span).into());
+                }
+                XamlNode::Object { ty, .. }
+                    if ty
+                        .markup_type()
+                        .is_some_and(MarkupType::is_markup_extension) =>
+                {
+                    return Err(unsupported::provider_as_element(ty).into());
+                }
+                XamlNode::Object { .. } => elements.push(self.element(node)),
+            }
+        }
+        let span = match member.value.as_slice() {
+            [only] => only.span(),
+            _ => member.span,
+        };
+        if elements.is_empty() {
+            Ok(PropertyValue::Value(Value::Text(Text { text, span })))
+        } else if let Some(span) = first_text {
+            Err(Diagnostic::error(span, "write the value as text or as elements, not both").into())
+        } else {
+            Ok(PropertyValue::Elements { elements, span })
+        }
+    }
 }
 
 /// The text a directive holds, or `problem` when it isn't written as text.
@@ -249,15 +300,6 @@ fn text(member: &XamlMember, problem: &str) -> Result<Text, Problem> {
     }
 }
 
-/// The property `name` of the element `member` is written on, set to what `member` holds.
-fn property(name: &str, member: &XamlMember) -> Member {
-    Member::Property {
-        name: name.to_owned(),
-        span: member.span,
-        value: value(member),
-    }
-}
-
 /// Whether `ty`, when found, has an attached property `name` and no property of its own by that
 /// name: `Owner.Name` on an element of the owner's own type sets that attached property, as a grid
 /// in a grid sets its `Grid.Row`, and the element's own property otherwise.
@@ -265,4 +307,36 @@ fn is_attached(ty: &Result<TypeUse, Problem>, name: &str) -> bool {
     ty.as_ref().is_ok_and(|ty| {
         ty.info.property(name).is_none() && ty.info.attached_property(name).is_some()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A provider after an object keeps its own diagnostic in a mixed infoset.
+    #[test]
+    fn extension_among_elements_keeps_its_problem() {
+        let mut sources = SourceMap::new();
+        let file = sources.add(
+            "view.xaml",
+            r#"<A xmlns="https://artic.rs/ui" P="{Binding}"><A.Q><B/></A.Q></A>"#,
+        );
+        let root = artic_xaml::parse(&sources, file).expect("a view").root;
+        let mut mixed = None;
+        if let XamlNode::Object { members, .. } = root {
+            let [provider, mut property]: [_; 2] = members
+                .try_into()
+                .expect("one attribute and one property element");
+            property.value.extend(provider.value);
+            mixed = Some(property);
+        }
+        let property = mixed.expect("an object at the root");
+        let reader = Reader {
+            registry: &Registry::from_link_time().unwrap(),
+            namespaces: &NamespaceMap::new(),
+            app_crate: None,
+        };
+        let problem = reader.value(&property).unwrap_err();
+        assert_eq!(problem.diagnostic.message, "`{Binding}` comes with #94");
+    }
 }

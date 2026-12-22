@@ -48,7 +48,7 @@ pub enum Member {
         /// Where the member is named: an unknown property is reported here.
         span: Span,
         /// The value, or what the checker reports once it finds the property.
-        value: Result<Value, Problem>,
+        value: Result<PropertyValue, Problem>,
     },
     /// An attached property set to a value, such as `Grid.Row`.
     Attached {
@@ -59,7 +59,7 @@ pub enum Member {
         /// Where the member is named: an unknown or misplaced property is reported here.
         span: Span,
         /// The value, or what the checker reports once it finds the property.
-        value: Result<Value, Problem>,
+        value: Result<PropertyValue, Problem>,
     },
     /// The name the view's code reaches the element by.
     Name(Result<Text, Problem>),
@@ -99,7 +99,32 @@ pub enum Content {
     Unsupported(Problem),
 }
 
-/// A value assigned to an ordinary or attached property.
+/// What a language read as the value of a property.
+#[derive(Debug, Clone)]
+pub enum PropertyValue {
+    /// A scalar the back end can set directly.
+    Value(Value),
+    /// One or more elements written in a property member.
+    Elements {
+        /// The elements in written order.
+        elements: Vec<Element>,
+        /// Where the value is written.
+        span: Span,
+    },
+}
+
+impl PropertyValue {
+    /// Where the value is written.
+    #[must_use]
+    pub fn span(&self) -> Span {
+        match self {
+            Self::Value(value) => value.span(),
+            Self::Elements { span, .. } => *span,
+        }
+    }
+}
+
+/// A scalar assigned to an ordinary or attached property.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
     /// Text that the property's declared type converts.

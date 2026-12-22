@@ -218,7 +218,7 @@ The parser's rejection table (`UNSUPPORTED` in `artic-xaml`) holds each construc
 
 ### Namespaces
 
-- `https://artic.rs/ui`: the default vocabulary (`xmlns="…"`), the crates `artic_element` and `artic_controls`, mapped by `artic::xaml::namespaces()`.
+- `https://artic.rs/ui`: the default vocabulary (`xmlns="…"`), the crates `artic_element`, `artic_controls` and `artic_render`, mapped by `artic::xaml::namespaces()`.
 - `https://artic.rs/markup`: the `x:` language namespace (D19). The directives follow MS-XAML, but the URI is artic's own. The Microsoft URI (`http://schemas.microsoft.com/winfx/2006/xaml`) is rejected with a hint showing the replacement. Editor support comes from the generated XSD and the language server.
 - `using:my_crate::views`: maps a Rust module path to a prefix; resolved through the registry's recorded Rust paths. The path starts with the crate name (never `crate::`) and is checked as Rust path syntax by the parser. The back end joins the module and the name into a Rust path and calls `Registry::type_by_rust_path`.
 - Any other URI names crates an app or library maps with `NamespaceMap::alias`, such as a control library's own URI. The parser accepts it; a back end reports a URI the namespace map doesn't know.
@@ -501,7 +501,7 @@ as zero instead of panicking.
 | --- | --- |
 | `StackPanel` | `Orientation`, `Spacing` |
 | [`DockPanel`](../design/panels.md#7-dockpanel) | Children dock in order to `Left` (default), `Top`, `Right` or `Bottom` through `DockPanel.Dock`. Each measures in the space left and takes a strip capped at that space. `LastChildFill` defaults to `true`, so the last child in layout fills the rest. With `false` it takes a strip too. |
-| [`Grid`](../design/panels.md#6-grid) | `RowDefinitions` and `ColumnDefinitions` accept fixed lengths, `Auto` and weighted stars, as in `ColumnDefinitions="Auto,*,2*"`. Text lists accept up to 1,024 tracks per axis. Stars measure as Auto at infinity. Spans grow only Auto tracks. `Grid.Row` and `Grid.Column` start at zero. `Grid.RowSpan` and `Grid.ColumnSpan` start at one. All clamp to the final track. |
+| [`Grid`](../design/panels.md#6-grid) | `RowDefinitions` and `ColumnDefinitions` accept fixed lengths, `Auto` and weighted stars, as in `ColumnDefinitions="Auto,*,2*"`. Definition lists written as text or as elements accept up to 1,024 tracks per axis. Stars measure as Auto at infinity. Spans grow only Auto tracks. `Grid.Row` and `Grid.Column` start at zero. `Grid.RowSpan` and `Grid.ColumnSpan` start at one. All clamp to the final track. |
 | [`WrapPanel`](../design/panels.md#9-wrappanel) | Children flow in rows by default or in columns with `Orientation="Vertical"`. `ItemWidth` and `ItemHeight` fix slot dimensions independently. An infinite extent along the flow keeps all children on one line. |
 | [`Canvas`](../design/panels.md#8-canvas) | Measures children without constraints and asks for zero space. Children keep their natural size and may extend past the edges. `Canvas.Left` wins over `Canvas.Right` and `Canvas.Top` over `Canvas.Bottom`. Non-finite offsets count as unset. With neither edge set on an axis, the child starts at zero. Offset changes only require the parent to arrange again. |
 | [`UniformGrid`](../design/panels.md#10-uniformgrid) | Equal cells fill by row. `Rows` and `Columns` must be positive when set. With both unset, round the square root of the child count up for the columns and use enough rows to fit. A child past the final cell gets no layout. |

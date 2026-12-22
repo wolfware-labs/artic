@@ -21,10 +21,15 @@ use artic_core::tree::{NodeId, UiTree};
     note = "to make this field a property, declare it as `Property<{Self}>`"
 )]
 pub trait UiCollection: Sized {
+    /// Whether a compiled view must convert each value object into the collection's item type.
+    /// Collections of nodes and collections of a concrete value use their items directly.
+    const CONVERT_ITEMS: bool = false;
+
     /// The types of child the collection takes, or `None` for any. A UI language reports a child of
-    /// another type where it's written, and `add_child` and `WithChildren::build` refuse it with
-    /// [`ValueError::UnexpectedChild`] before changing anything. It's a function rather than a
-    /// constant so a type can list itself, as an inline that holds inlines does.
+    /// another type where it's written. A collection of nodes rejects it with
+    /// [`ValueError::UnexpectedChild`] before changing anything. A value collection takes the
+    /// staged object and reports [`ValueError::WrongType`]. The function lets a type list itself,
+    /// as an inline that holds inlines does.
     #[must_use]
     fn takes() -> Option<&'static [&'static TypeInfo]> {
         None
@@ -83,6 +88,26 @@ pub trait UiCollection: Sized {
         field(tree, owner).ok_or(ValueError::WrongNode)?;
         check_child(Self::takes(), tree, child)?;
         Self::push_child(tree, owner, child, field)
+    }
+
+    /// Adds `children` in order. By default this calls [`add_child`](Self::add_child) until the
+    /// first error. A shared slice checks every id first, then takes all the staged values and
+    /// builds one new slice.
+    ///
+    /// # Errors
+    ///
+    /// As [`add_child`](Self::add_child). On error the caller must free any remaining staged
+    /// values.
+    fn add_children(
+        tree: &mut UiTree,
+        owner: NodeId,
+        children: &[NodeId],
+        field: for<'a> fn(&'a mut UiTree, NodeId) -> Option<&'a mut Self>,
+    ) -> Result<(), ValueError> {
+        for &child in children {
+            Self::add_child(tree, owner, child, field)?;
+        }
+        Ok(())
     }
 }
 

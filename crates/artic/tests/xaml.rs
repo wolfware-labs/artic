@@ -17,6 +17,7 @@ fn artic_uri_crates_are_linked() {
         let probe = match name.as_str() {
             "artic_controls" => "Border",
             "artic_element" => "Surface",
+            "artic_render" => "SolidColorBrush",
             other => panic!("no probe type for {other}"),
         };
         assert!(

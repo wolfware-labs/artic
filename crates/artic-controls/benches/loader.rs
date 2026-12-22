@@ -34,9 +34,12 @@
 //
 // Each bench checks once, before it's timed, that both ways write the value they say they do.
 
+#[path = "../tests/common/grid_rows.rs"]
+mod grid_rows;
+
 use artic_controls::{
-    Border, Canvas, ColumnDefinitions, Dock, DockPanel, Grid, StackPanel, TextBlock, TextElement,
-    UniformGrid, UserControl, WrapPanel,
+    Border, Canvas, ColumnDefinitions, Dock, DockPanel, Grid, RowDefinition, RowDefinitions,
+    StackPanel, TextBlock, TextElement, UniformGrid, UserControl, WrapPanel,
 };
 use artic_core::Written;
 use artic_core::property::{Precedence, Property};
@@ -50,14 +53,13 @@ use artic_registry::{
     ContentInfo, FromUiObject, PropertyAccess, Registry, TypeInfo, UiType as _, ValueError,
 };
 use artic_render::{Brush, Color, GradientStop, LinearGradientBrush, SolidColorBrush};
-use artic_view::document::Document;
-use artic_view::document::Member;
+use artic_view::document::{Document, Member, PropertyValue};
 use artic_view::testing::{
     Built, Ticket, Unreadable, at, attached, children, code_type, content, element, name, property,
-    reported, text,
+    property_elements, reported, span, text, unknown,
 };
 use artic_view_loader::{Checked, check, load};
-use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
+use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 use std::num::NonZeroUsize;
 
@@ -78,6 +80,13 @@ const CHILDREN: [&str; 2] = ["first", "second"];
 struct Ramp {
     #[ui(content)]
     stops: Vec<GradientStop>,
+}
+
+/// A node whose ramp accepts an implicit collection of stops.
+#[derive(Debug, UiType)]
+struct Strip {
+    #[ui]
+    ramp: Property<Ramp>,
 }
 
 /// A node type with a property that holds a node, which no control has: a UI language sets it
@@ -267,6 +276,55 @@ fn grid_definitions(c: &mut Criterion) {
         loaded,
         typed,
     );
+}
+
+/// Loads both forms of a row list at the limit and one row past it.
+fn grid_rows_elements(c: &mut Criterion) {
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.ui", "");
+    let registry = Registry::from_link_time().expect("registered controls");
+    let mut group = c.benchmark_group("loader/grid_rows_elements");
+    for (name, form) in [
+        ("implicit", grid_rows::Form::Implicit),
+        ("explicit", grid_rows::Form::Explicit),
+    ] {
+        for (case, count) in [
+            ("at_limit", Grid::MAX_TRACKS),
+            ("refused", Grid::MAX_TRACKS + 1),
+        ] {
+            let language = Built(|file| grid_rows::document(file, form, count));
+            let run = |mut tree: UiTree| {
+                let result = load(
+                    &mut tree,
+                    &sources,
+                    file,
+                    black_box(&language),
+                    &registry,
+                    None,
+                    usize::MAX,
+                );
+                (tree, result)
+            };
+            let (tree, result) = run(UiTree::new());
+            if count == Grid::MAX_TRACKS {
+                let root = result.expect("rows at the limit").root;
+                let grid = tree.get_as::<Grid>(root).expect("a grid");
+                assert_eq!(grid.row_definitions.get().items.len(), count);
+                assert_eq!(tree.len(), 1);
+            } else {
+                let errors = result.expect_err("one row too many");
+                assert_eq!(errors.len(), 1);
+                let error = errors.iter().next().expect("a diagnostic");
+                assert_eq!(error.span.start, grid_rows::row_start(Grid::MAX_TRACKS));
+                assert_eq!(error.message, "`RowDefinitions` holds more than 1024 items");
+                assert!(tree.is_empty());
+            }
+            group.bench_function(BenchmarkId::new(name, case), |b| {
+                b.iter_batched(UiTree::new, run, BatchSize::LargeInput);
+            });
+        }
+    }
+    group.finish();
 }
 
 /// `Border.Padding`, a property of the type itself.
@@ -529,6 +587,177 @@ fn value_collection(c: &mut Criterion) {
             black_box(typed(text));
         },
     );
+}
+
+/// Refuses a batch over the cap or restores the existing row after a stale id.
+fn add_children_refused(c: &mut Criterion) {
+    let Some(ContentInfo::Collection { add_children, .. }) = RowDefinitions::TYPE_INFO.content
+    else {
+        panic!("the collection holds rows");
+    };
+    let (mut tree, owner) = one(RowDefinitions::TYPE_INFO);
+    let rows = (0..=Grid::MAX_TRACKS)
+        .map(|_| tree.alloc(Box::new(RowDefinition::default())))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        add_children(&mut tree, owner, &rows),
+        Err(ValueError::TooManyItems {
+            max: Grid::MAX_TRACKS
+        })
+    );
+    assert!(rows.iter().all(|&row| tree.contains(row)));
+    assert!(
+        tree.get_as::<RowDefinitions>(owner)
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    c.bench_function("loader/add_children_refused", |b| {
+        b.iter(|| add_children(black_box(&mut tree), owner, black_box(&rows)));
+    });
+
+    let mut tree = UiTree::new();
+    let existing: RowDefinitions = "Auto".parse().expect("one auto row");
+    let owner = tree.alloc(Box::new(existing.clone()));
+    let rows = [(); 2].map(|()| tree.alloc(Box::new(RowDefinition::default())));
+    tree.free(rows[1]);
+    assert_eq!(
+        add_children(&mut tree, owner, &rows),
+        Err(ValueError::NotStaged(rows[1]))
+    );
+    assert_eq!(tree.get_as::<RowDefinitions>(owner), Some(&existing));
+    assert!(tree.contains(rows[0]));
+    c.bench_function("loader/add_children_stale", |b| {
+        b.iter(|| add_children(black_box(&mut tree), owner, black_box(&rows)));
+    });
+}
+
+/// Fills a vector from a batch of staged stops, including the move out of the tree.
+fn vec_add_children(c: &mut Criterion) {
+    let Some(ContentInfo::Collection { add_children, .. }) = Ramp::TYPE_INFO.content else {
+        panic!("the ramp holds stops");
+    };
+    let mut group = c.benchmark_group("loader");
+    for count in [1_024, 65_536] {
+        let offset = |index: usize| index as f32 / count as f32;
+        let stage = || {
+            let (mut tree, ramp) = one(Ramp::TYPE_INFO);
+            let stops = (0..count)
+                .map(|index| {
+                    let stop = GradientStop {
+                        offset: offset(index),
+                        ..GradientStop::default()
+                    };
+                    tree.alloc(Box::new(stop))
+                })
+                .collect::<Vec<_>>();
+            (tree, ramp, stops)
+        };
+        let fill = |(mut tree, ramp, stops): (UiTree, NodeId, Vec<NodeId>)| {
+            add_children(&mut tree, ramp, &stops).expect("a batch of stops");
+            let value = Ramp::from_object(&mut tree, ramp).expect("a ramp");
+            (tree, value, stops)
+        };
+        let (tree, ramp, _) = fill(stage());
+        assert!(tree.is_empty());
+        assert_eq!(ramp.stops.len(), count);
+        for (index, stop) in ramp.stops.iter().enumerate() {
+            assert_eq!(stop.offset, offset(index));
+        }
+        group.bench_function(BenchmarkId::new("vec_add_children", count), |b| {
+            b.iter_batched(stage, fill, BatchSize::LargeInput);
+        });
+    }
+    group.finish();
+}
+
+/// Loads an implicit ramp or reports the one element that prevents loading the strip.
+fn value_elements(c: &mut Criterion) {
+    let mut sources = SourceMap::new();
+    let file = sources.add("strip.view", "");
+    let registry = Registry::from_types(&[]).expect("no types, no duplicates");
+    let stop = |at, offset| {
+        element(
+            file,
+            GradientStop::TYPE_INFO,
+            at,
+            vec![property(file, "Offset", at + 2, offset)],
+        )
+    };
+    let ramp = |at| element(file, Ramp::TYPE_INFO, at, vec![]);
+    let values = |items| property_elements(file, "Ramp", 10, items);
+    let mut font_size = attached(file, TextElement::TYPE_INFO, "FontSize", 10, "16");
+    let Member::Attached { value, .. } = &mut font_size else {
+        panic!("an attached property")
+    };
+    *value = Ok(PropertyValue::Elements {
+        elements: vec![stop(20, "0.25")],
+        span: span(file, 11, 12),
+    });
+
+    let mut group = c.benchmark_group("loader");
+    for (case, member, error) in [
+        (
+            "implicit",
+            values(vec![stop(20, "0.25"), stop(30, "0.75")]),
+            None,
+        ),
+        (
+            "mixed",
+            values(vec![stop(20, "0.25"), ramp(30)]),
+            Some("`Ramp` takes `GradientStop`, not `Ramp`"),
+        ),
+        (
+            "unresolved_after_value",
+            values(vec![ramp(20), unknown(file, 30, vec![])]),
+            Some("no type `Gauge`"),
+        ),
+        (
+            "attached_elements",
+            font_size,
+            Some("`TextElement.FontSize` is set from text, not an element"),
+        ),
+    ] {
+        let language = Built(|file| Document {
+            root: element(file, Strip::TYPE_INFO, 0, vec![member.clone()]),
+        });
+        let mut tree = UiTree::new();
+        let result = load(
+            &mut tree,
+            &sources,
+            file,
+            &language,
+            &registry,
+            None,
+            usize::MAX,
+        );
+        if let Some(expected) = error {
+            let errors = result.expect_err(case);
+            let messages: Vec<_> = errors.iter().map(|error| error.message.as_str()).collect();
+            assert_eq!(messages, [expected], "{case}");
+            assert!(tree.is_empty());
+        } else {
+            let root = result.expect(case).root;
+            let ramp = tree.get_as::<Strip>(root).expect("a strip").ramp.get();
+            let offsets: Vec<_> = ramp.stops.iter().map(|stop| stop.offset).collect();
+            assert_eq!(offsets, [0.25, 0.75]);
+            assert_eq!(tree.len(), 1);
+        }
+        group.bench_function(BenchmarkId::new("value_elements", case), |b| {
+            b.iter(|| {
+                load(
+                    &mut UiTree::new(),
+                    &sources,
+                    file,
+                    black_box(&language),
+                    &registry,
+                    None,
+                    usize::MAX,
+                )
+            });
+        });
+    }
+    group.finish();
 }
 
 /// A gradient's `Opacity` set from text and cleared again on the staged gradient: clearing a
@@ -1003,10 +1232,14 @@ criterion_group!(
     bool_property,
     bool_refused,
     grid_definitions,
+    grid_rows_elements,
     group_property,
     object_property,
     gradient_property,
     value_collection,
+    vec_add_children,
+    add_children_refused,
+    value_elements,
     value_field_clear,
     node_property,
     refused_object,

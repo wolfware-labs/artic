@@ -4,7 +4,8 @@ use artic::xaml::Loader;
 use artic_registry::Registry;
 use artic_test::serialize_tree;
 use artic_xaml_compiler_fixture_app::views::{
-    app::FixtureApp, card, docking, login::LoginView, null_root::NullRootView, values,
+    app::FixtureApp, card, docking, login::LoginView, null_root::NullRootView, presets, swatches,
+    values,
 };
 use artic_xaml_compiler_fixture_app::{email, namespaces};
 use artic_xaml_conformance::{APP_VIEWS, Built, CASES, Case, Compiled};
@@ -68,6 +69,14 @@ const APP: &[Case] = &[
             names: vec![],
         }
     }),
+    app_view!("presets.xaml", |tree| Built {
+        root: presets::build(tree).root.id(),
+        names: vec![],
+    }),
+    app_view!("swatches.xaml", |tree| Built {
+        root: swatches::build(tree).root.id(),
+        names: vec![],
+    }),
     app_view!("values.xaml", |tree| {
         let view = values::build(tree);
         Built {
@@ -96,6 +105,7 @@ const RESOLVES: &[&str] = &[
     "artic-xaml-lang/tests/fixtures/names.xaml",
     "artic-xaml-lang/tests/fixtures/stack_panel.xaml",
     "artic-xaml-lang/tests/fixtures/uniform_grid.xaml",
+    "artic-xaml-lang/tests/fixtures/values_objects.xaml",
     "artic-xaml-lang/tests/fixtures/wrap_panel.xaml",
 ];
 

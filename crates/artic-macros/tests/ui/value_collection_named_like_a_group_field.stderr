@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: the content field `stops` has the name of a field of a group this type flattens; its method would hide the group's
+  --> tests/ui/value_collection_named_like_a_group_field.rs:17:17
+   |
+17 | #[derive(Debug, UiType)]
+   |                 ^^^^^^ evaluation of `_::_` failed here

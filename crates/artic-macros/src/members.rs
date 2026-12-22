@@ -134,12 +134,13 @@ pub struct GroupField<'a> {
 pub enum Content<'a> {
     /// The property at this index in `Members::properties`.
     Property(usize),
-    /// A collection field, which holds the type's children.
+    /// A collection field, which holds child nodes or values.
     Collection {
         ident: &'a Ident,
         vis: &'a Visibility,
         ty: &'a Type,
         method: Option<ContentMethod>,
+        max: Option<Box<Expr>>,
     },
 }
 
@@ -203,7 +204,7 @@ impl<'a> Members<'a> {
         let mut collections = Vec::new();
         for field in fields {
             let ident = field.ident.as_ref().expect("named fields have names");
-            let Some(attributes) = parse_field_attributes(field)? else {
+            let Some(mut attributes) = parse_field_attributes(field)? else {
                 reject_unmarked_member(field, kind)?;
                 members.unmarked.push(ident);
                 continue;
@@ -226,7 +227,20 @@ impl<'a> Members<'a> {
                 continue;
             }
             let content = attributes.content;
+            let max = attributes.max.take();
             let member = classify(field, ident, attributes)?;
+            let method = match member {
+                Member::Collection => collection_method(kind, &field.ty),
+                _ => None,
+            };
+            if let Some(max) = &max
+                && (!matches!(member, Member::Collection) || method.is_some())
+            {
+                return Err(Error::new_spanned(
+                    max,
+                    "`max` applies only to a collection of values",
+                ));
+            }
             if kind == Kind::Group && !matches!(member, Member::Property(_)) {
                 return Err(Error::new_spanned(
                     &field.ty,
@@ -260,7 +274,8 @@ impl<'a> Members<'a> {
                         ident,
                         vis: &field.vis,
                         ty: &field.ty,
-                        method: collection_method(kind, &field.ty),
+                        method,
+                        max,
                     }))
                 }
             };
@@ -290,11 +305,8 @@ impl Members<'_> {
             .into_iter()
             .map(|item| (item.to_owned(), format!("`PropertyGroup::{item}`")))
             .collect();
-        if let Some(Content::Collection {
-            ident,
-            method: Some(_),
-            ..
-        }) = &self.content
+        if self.kind == Kind::Type
+            && let Some(Content::Collection { ident, .. }) = &self.content
         {
             take(
                 &mut taken,
@@ -547,8 +559,8 @@ fn reject_unmarked_member(field: &Field, kind: Kind) -> syn::Result<()> {
     Ok(())
 }
 
-/// A value has no builder. On a node, `Child` takes one child, `Vec` holds values and any
-/// other collection takes any number of children.
+/// A value has no builder. On a node, `Child` takes one child, `Vec<T>` and `Arc<[T]>` hold
+/// values and any other collection takes any number of children.
 fn collection_method(kind: Kind, ty: &Type) -> Option<ContentMethod> {
     if kind == Kind::Value {
         return None;
@@ -556,6 +568,7 @@ fn collection_method(kind: Kind, ty: &Type) -> Option<ContentMethod> {
     match named_collection(ty) {
         Some(method) => Some(method),
         None if generic_argument(ty, "Vec").is_some() => None,
+        None if matches!(generic_argument(ty, "Arc"), Some(Type::Slice(_))) => None,
         None => Some(ContentMethod::Children),
     }
 }
@@ -662,6 +675,111 @@ mod tests {
             matches!(members.content, Some(Content::Collection { ident, method: None, .. }) if ident == "items")
         );
         assert_eq!(members.unmarked, ["layout"]);
+    }
+
+    // The derive keeps the cap as an expression for the generated descriptor.
+    #[test]
+    fn content_max_keeps_the_expression() {
+        let input: DeriveInput = parse_quote! {
+            struct Rack { #[ui(content(max = 4))] items: Vec<Stop> }
+        };
+
+        let members = Members::analyze(&input, Kind::Type).expect("valid struct");
+
+        assert!(matches!(
+            members.content,
+            Some(Content::Collection { max: Some(max), .. })
+                if max.to_token_stream().to_string() == "4"
+        ));
+    }
+
+    // A property takes one value and cannot use a collection cap.
+    #[test]
+    fn content_max_refuses_a_property() {
+        let input: DeriveInput = parse_quote! {
+            struct Label { #[ui(content(max = 2))] text: Property<String> }
+        };
+
+        assert_eq!(
+            error(&input, Kind::Type),
+            "`max` applies only to a collection of values"
+        );
+    }
+
+    // A typo in the cap cannot silently leave the list unlimited.
+    #[test]
+    fn content_max_refuses_an_unknown_key() {
+        let input: DeriveInput = parse_quote! {
+            struct Rack { #[ui(content(limit = 4))] items: Vec<Stop> }
+        };
+
+        assert_eq!(
+            error(&input, Kind::Type),
+            "unknown `ui` key `limit`; expected `max`"
+        );
+    }
+
+    // Only one cap can govern a collection.
+    #[test]
+    fn content_max_refuses_a_second_cap() {
+        let input: DeriveInput = parse_quote! {
+            struct Rack { #[ui(content(max = 4, max = 5))] items: Vec<Stop> }
+        };
+
+        assert_eq!(error(&input, Kind::Type), "duplicate `max`");
+    }
+
+    // A shared slice on a node takes values just as a vector does.
+    #[test]
+    fn a_node_arc_of_a_slice_holds_values() {
+        let input: DeriveInput = parse_quote! {
+            struct Rack { #[ui(content)] stops: Arc<[Stop]> }
+        };
+
+        let members = Members::analyze(&input, Kind::Type).expect("valid struct");
+
+        assert!(matches!(
+            members.content,
+            Some(Content::Collection {
+                method: None,
+                max: None,
+                ..
+            })
+        ));
+    }
+
+    // An Arc around any other type still takes children.
+    #[test]
+    fn a_node_arc_of_a_non_slice_keeps_its_children_method() {
+        let input: DeriveInput = parse_quote! {
+            struct Rack { #[ui(content)] items: Arc<Other> }
+        };
+
+        let members = Members::analyze(&input, Kind::Type).expect("valid struct");
+
+        assert!(matches!(
+            members.content,
+            Some(Content::Collection {
+                method: Some(ContentMethod::Children),
+                ..
+            })
+        ));
+    }
+
+    // A node's value setter cannot take the name of the builder's finish.
+    #[test]
+    fn a_node_collection_cannot_use_the_build_method_name() {
+        let input: DeriveInput = parse_quote! {
+            struct Rack { #[ui(content)] build: Vec<Stop> }
+        };
+        let members = Members::analyze(&input, Kind::Type).expect("valid fields");
+
+        let error = members.check_names([]).expect_err("a reserved name");
+
+        assert_eq!(
+            error.to_string(),
+            "`build` would be both the builder's finish and the content method of `build`; rename one"
+        );
     }
 
     // `#[ui(flatten)]` makes a field a group, whatever its type looks like.

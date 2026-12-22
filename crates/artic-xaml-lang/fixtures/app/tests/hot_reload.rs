@@ -23,19 +23,21 @@ use artic::core::reactive::live_counts;
 use artic::core::testing::wake_turn;
 use artic::core::tree::{Handle, LinkError, NodeId, TreeKind, UiTree};
 use artic::element::Application;
-use artic::render::{SurfaceId, TargetKind};
+use artic::render::{Brush, Color, SurfaceId, TargetKind};
 use artic::xaml::testing::{
     DEADLINE, Debounce, QUIET, capture_logs, changed_views, logged, recorded, reload_due,
     report_due, reported_path, save, watched_folder, write_in_place, write_rapidly,
 };
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use artic::xaml::testing::{make_unseen_subfolder, report_rescan};
-use artic::xaml::{HotReload, Reload, namespaces};
+use artic::xaml::{HotReload, Reload};
 use artic_diagnostics::escape_for_display;
 use artic_platform::{AppHandler, Clock, Host, HostContext, Waker, WindowDesc, Windows};
 use artic_test::doubles::{Blank, Idle, WakeDriven, WakeLoop};
+use artic_xaml_compiler_fixture_app::namespaces;
 use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
 use artic_xaml_compiler_fixture_app::views::login::LoginView;
+use artic_xaml_compiler_fixture_docking::Swatches;
 use common::{COMPILED, login_status, status};
 use log::Level;
 use notify::event::{Event, EventKind, Flag};
@@ -52,6 +54,37 @@ const APP: &str = include_str!("../src/views/app.xaml");
 /// The login view with a status line that says `status`, so a view built from it shows it.
 fn login(status: &str) -> String {
     LOGIN.replace(COMPILED, status)
+}
+
+/// The login view with a swatch preset after its text blocks.
+fn login_with_preset(colors: &[&str]) -> String {
+    let mut preset = String::from("<d:Swatches><d:Swatches.Preset>");
+    if colors.is_empty() {
+        preset.push_str("<d:Shades/>");
+    } else {
+        preset.push_str("<d:Shades>");
+        for color in colors {
+            write!(preset, r#"<SolidColorBrush Color="{color}"/>"#).unwrap();
+        }
+        preset.push_str("</d:Shades>");
+    }
+    preset.push_str("</d:Swatches.Preset></d:Swatches></StackPanel>");
+    LOGIN
+        .replace(
+            "<UserControl ",
+            r#"<UserControl xmlns:d="https://fixture.example/docking" "#,
+        )
+        .replace("</StackPanel>", &preset)
+}
+
+/// The brushes in the live login view's only swatch preset.
+fn preset_brushes(tree: &UiTree, view: Handle<LoginView>) -> Vec<Brush> {
+    let mut swatches = tree
+        .descendants(TreeKind::Logical, view.id())
+        .filter_map(|id| tree.get_as::<Swatches>(id));
+    let node = swatches.next().expect("a swatch preset");
+    assert!(swatches.next().is_none());
+    node.preset.get().brushes
 }
 
 /// The app's view with a greeting that says `greeting`.
@@ -921,6 +954,41 @@ fn swap_updates_named_handles() {
     assert!(!tree.contains(old.id()));
     assert!(tree.take_pending());
     assert!(tree.dirty(view.id()).contains(Affects::LAYOUT));
+}
+
+// A reload replaces the preset's brushes and keeps the last good preset on a failed save.
+#[test]
+fn a_reload_replaces_a_value_collection_and_keeps_the_last_good_one() {
+    let (_root, views) = folder(&[("signin.xaml", login_with_preset(&["#FF0000"]))]);
+    let heard = start_noting(&views, problems);
+    let mut tree = UiTree::new();
+    let view = LoginView::create(&mut tree);
+    let red_and_blue = [
+        Brush::from(Color::rgb(255, 0, 0)),
+        Brush::from(Color::rgb(0, 0, 255)),
+    ];
+    assert_eq!(preset_brushes(&tree, view), red_and_blue[..1]);
+
+    let mut reload_preset = |colors: &[&str], errors: Vec<String>| {
+        std::fs::write(views.join("signin.xaml"), login_with_preset(colors)).expect("a view file");
+        reload(&mut tree, &views, "signin.xaml");
+        assert_eq!(heard.take(), [("signin.xaml".to_owned(), errors)]);
+        preset_brushes(&tree, view)
+    };
+
+    assert_eq!(reload_preset(&["#FF0000", "#0000FF"], vec![]), red_and_blue);
+    assert_eq!(
+        reload_preset(
+            &["#FF0000", "#0000FF", "#FFFFFF"],
+            vec!["`Shades` holds more than 2 items".to_owned()],
+        ),
+        red_and_blue
+    );
+    assert_eq!(reload_preset(&["#0000FF"], vec![]), red_and_blue[1..]);
+    assert_eq!(
+        reload_preset(&[], vec![]),
+        [Brush::from(Color::rgb(0, 255, 0))]
+    );
 }
 
 // A swap leaves as many nodes and reactive nodes as there were: the old content is freed with

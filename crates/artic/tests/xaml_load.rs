@@ -154,6 +154,23 @@ fn stack_panel_loads_its_children_in_order() {
     );
 }
 
+// The default namespace resolves each brush and its stops. Only the four nodes remain.
+#[test]
+fn brushes_resolve_in_the_default_namespace() {
+    use artic::render::Brush;
+
+    let mut tree = UiTree::new();
+    let view = loaded(&mut tree, "values_objects.xaml");
+    assert_eq!(tree.len(), 4);
+    let [solid, linear, radial] = children(&tree, view.root)[..] else {
+        panic!("three borders")
+    };
+    let background = |id| node::<Border>(&tree, id).background.get().unwrap();
+    assert!(matches!(background(solid), Brush::Solid(_)));
+    assert!(matches!(background(linear), Brush::Linear(brush) if brush.stops.len() == 2));
+    assert!(matches!(background(radial), Brush::Radial(brush) if brush.opacity == 0.5));
+}
+
 // Each value source loads: a property element, an attached property, and text content wrapped in
 // runs beside the written ones.
 #[test]

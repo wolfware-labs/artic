@@ -64,28 +64,36 @@ fn new(analysis: &TypeAnalysis) -> TokenStream {
     }
 }
 
-/// The method that takes the children of a type whose content is a collection of them, named
-/// after the field, or `None`. It returns a `WithChildren`, whose `build` links them once the node
-/// exists.
+/// Returns `None` for content other than a collection, or a method that sets values directly
+/// or returns a `WithChildren` that links nodes when the owner is built.
 fn content_builder(analysis: &TypeAnalysis) -> Option<TokenStream> {
     let Some(Content::Collection {
         ident,
         vis,
-        method: Some(method),
+        ty,
+        method,
         ..
     }) = analysis.members.content
     else {
         return None;
     };
     Some(match method {
-        ContentMethod::Child => quote! {
+        None => quote! {
+            /// Sets the values the element holds as its content, in order.
+            #[must_use]
+            #vis fn #ident(mut self, items: impl ::core::convert::Into<#ty>) -> Self {
+                self.#ident = ::core::convert::Into::into(items);
+                self
+            }
+        },
+        Some(ContentMethod::Child) => quote! {
             /// Sets the child, linked when the node is built.
             #[must_use]
             #vis fn #ident(self, child: impl ::core::convert::Into<__artic::NodeId>) -> __artic::WithChildren<Self, ::core::option::Option<__artic::NodeId>> {
                 __artic::WithChildren::new(self, ::core::option::Option::Some(::core::convert::Into::into(child)))
             }
         },
-        ContentMethod::Children => quote! {
+        Some(ContentMethod::Children) => quote! {
             /// Sets the children, linked in order when the node is built.
             #[must_use]
             #vis fn #ident<I>(self, children: I) -> __artic::WithChildren<Self, I>
@@ -210,19 +218,24 @@ mod tests {
         insta::assert_snapshot!(expand(&input));
     }
 
-    // A `Vec` content holds values, such as gradient stops, and gets no content method: its values
-    // aren't child elements, so they don't go through `WithChildren`.
+    // A node takes its values through a field setter without linking them as children.
     #[test]
-    fn value_collection_gets_no_content_method() {
+    fn a_node_collection_of_values_gets_a_method_named_after_its_field() {
         let input: DeriveInput = parse_quote! {
-            pub struct LinearGradientBrush {
+            pub struct Ramp {
                 #[ui(content)] pub gradient_stops: Vec<GradientStop>,
             }
         };
+        let analysis = analyze(&input).expect("valid struct");
 
-        let expanded = expand(&input);
+        let method = content_builder(&analysis)
+            .expect("a content method")
+            .to_string();
 
-        assert!(!expanded.contains("fn gradient_stops"));
+        assert!(method.contains("pub fn gradient_stops"));
+        assert!(method.contains("impl :: core :: convert :: Into < Vec < GradientStop > >"));
+        assert!(method.contains("-> Self"));
+        assert!(!method.contains("WithChildren"));
     }
 
     // Any other collection holds child elements, and its method is named after its field.

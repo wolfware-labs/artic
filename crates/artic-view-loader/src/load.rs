@@ -6,11 +6,13 @@ use artic_core::error::Chain;
 use artic_core::property::Precedence;
 use artic_core::tree::{NodeId, UiTree};
 use artic_diagnostics::{CappedDiagnostics, Diagnostic, Diagnostics, SourceId, SourceMap, Span};
-use artic_registry::{ContentInfo, FromView, PropertyAccess, Registry, TypeInfo, ViewError};
+use artic_registry::{
+    ContentInfo, FromView, PropertyAccess, Registry, TypeInfo, TypeKind, ViewError,
+};
 use artic_view::document::{Text, Value};
 use artic_view::{
-    CheckedContent, CheckedElement, CheckedName, CheckedView, Language, conversion_error,
-    null_error,
+    CheckedContent, CheckedElement, CheckedName, CheckedValue, CheckedView, Language,
+    conversion_error, null_error,
 };
 use std::collections::HashSet;
 
@@ -20,7 +22,8 @@ use std::collections::HashSet;
 /// before looking up the code type or building any node.
 ///
 /// After the same checks the compiler runs, the loader creates each node before its parent.
-/// It sets the node's properties and then its attached properties at `Precedence::Local`.
+/// It sets the node's properties from text or objects, then its attached properties, all at
+/// `Precedence::Local`.
 /// For a view with a code type, `registry` finds the type by its Rust path. Its descriptor's
 /// [`from_view`](TypeInfo::from_view) creates the root from the named nodes.
 /// The loader then links each parent's children in document order, starting at the root and
@@ -296,10 +299,10 @@ impl CheckedDocument<'_> {
         };
         let code_type_root = view.root.filter(|_| view.code_type.is_some());
         for (index, element) in view.elements.iter().enumerate() {
-            let node = if code_type_root == Some(index) {
+            let node = if code_type_root == Some(index) || element.ty.info.kind == TypeKind::Value {
                 None
             } else {
-                build.element(element)
+                build.element(&view, element)
             };
             build.nodes.push(node);
         }
@@ -334,11 +337,7 @@ impl CheckedDocument<'_> {
                 ))
             }
             _ => {
-                for node in nodes.into_iter().rev().flatten() {
-                    if tree.contains(node) {
-                        tree.free(node);
-                    }
-                }
+                free_remaining(tree, nodes.into_iter().rev().flatten());
                 Err(diagnostics.finish())
             }
         }
@@ -414,7 +413,7 @@ fn swap_into(
         check_passed: true,
         diagnostics,
     };
-    build.values(&view.elements[root], into);
+    build.values(&view, &view.elements[root], into);
     assert!(
         !build.diagnostics.has_errors(),
         "the root's values were set on the fresh node of the same type"
@@ -537,10 +536,25 @@ fn view_type(
     Ok((info, from_view))
 }
 
+/// Frees the nodes a failed build or a collection left behind.
+fn free_remaining(tree: &mut UiTree, nodes: impl IntoIterator<Item = NodeId>) {
+    for node in nodes {
+        if tree.contains(node) {
+            tree.free(node);
+        }
+    }
+}
+
+/// Reports a descriptor that cannot write a value at run time.
+fn missing_access(name: &str, span: Span) -> Diagnostic {
+    Diagnostic::error(span, format!("`{name}` can't be set at run time"))
+        .with_help("its type was registered without property access")
+}
+
 /// The build's state.
 struct Build<'a> {
     tree: &'a mut UiTree,
-    /// Each element's node, by its index in the view, or `None` for one markup can't create.
+    /// Each element's node, by its index in the view, or `None` for a value or an unbuilt node.
     nodes: Vec<Option<NodeId>>,
     /// Whether the language and the checker found no error, so a child the content refuses is a
     /// problem of its own.
@@ -550,11 +564,42 @@ struct Build<'a> {
 
 impl Build<'_> {
     /// Creates a node and sets its values, or returns `None` for a type markup can't create.
-    fn element(&mut self, element: &CheckedElement) -> Option<NodeId> {
+    fn element(&mut self, view: &CheckedView, element: &CheckedElement) -> Option<NodeId> {
         let new = element.ty.info.new?;
         let node = new(self.tree);
-        self.values(element, node);
+        self.values(view, element, node);
+        if matches!(
+            element.ty.info.content,
+            Some(ContentInfo::Collection { method: None, .. })
+        ) {
+            self.fill_values(view, element, node);
+        }
         Some(node)
+    }
+
+    /// Stages a fresh value for each write because its owner takes it out of the tree.
+    fn object(&mut self, view: &CheckedView, index: usize) -> Option<NodeId> {
+        self.element(view, &view.elements[index])
+    }
+
+    /// Stages the collection's values and hands them to their owner in one batch.
+    fn fill_values(&mut self, view: &CheckedView, element: &CheckedElement, node: NodeId) {
+        let items = children(element);
+        if !items.is_empty()
+            && let Some(ContentInfo::Collection { add_children, .. }) = element.ty.info.content
+        {
+            let staged: Vec<_> = items
+                .iter()
+                .filter_map(|&item| self.object(view, item))
+                .collect();
+            if let Err(error) = add_children(self.tree, node, &staged) {
+                free_remaining(self.tree, staged);
+                self.diagnostics.push(Diagnostic::error(
+                    element.ty.span,
+                    Chain(&error).to_string(),
+                ));
+            }
+        }
     }
 
     /// Sets the values of the view's root on a node of the root's own type, reporting what it
@@ -565,7 +610,7 @@ impl Build<'_> {
         let Some(root) = view.root else {
             return;
         };
-        if let Some(stand_in) = self.element(&view.elements[root]) {
+        if let Some(stand_in) = self.element(view, &view.elements[root]) {
             self.tree.free(stand_in);
         }
     }
@@ -593,7 +638,7 @@ impl Build<'_> {
         match from_view(self.tree, &lookup) {
             Ok(node) => {
                 self.nodes[root] = Some(node);
-                self.values(&view.elements[root], node);
+                self.values(view, &view.elements[root], node);
                 Some(info)
             }
             Err(errors) => {
@@ -631,9 +676,31 @@ impl Build<'_> {
     }
 
     /// Sets the node's ordinary properties followed by its attached properties.
-    fn values(&mut self, element: &CheckedElement, node: NodeId) {
+    fn values(&mut self, view: &CheckedView, element: &CheckedElement, node: NodeId) {
         for (property, value) in &element.properties {
-            self.set_value(node, property.info.name, property.info.access, value);
+            match value {
+                CheckedValue::Value(value) => {
+                    self.set_value(node, property.info.name, property.info.access, value)
+                }
+                CheckedValue::Object(index) => {
+                    let span = view.elements[*index].ty.span;
+                    let Some(access) = property.info.access else {
+                        self.diagnostics
+                            .push(missing_access(property.info.name, span));
+                        continue;
+                    };
+                    if let Some(object) = self.object(view, *index)
+                        && let Err(error) =
+                            (access.set_object)(self.tree, node, object, Precedence::Local)
+                    {
+                        free_remaining(self.tree, [object]);
+                        self.diagnostics.push(
+                            Diagnostic::error(span, error.to_string())
+                                .with_label(format!("for `{}`", property.info.name)),
+                        );
+                    }
+                }
+            }
         }
         for attached in &element.attached {
             self.set_value(
@@ -655,10 +722,7 @@ impl Build<'_> {
         value: &Value,
     ) {
         let Some(access) = access else {
-            self.diagnostics.push(
-                Diagnostic::error(value.span(), format!("`{name}` can't be set at run time"))
-                    .with_help("its type was registered without property access"),
-            );
+            self.diagnostics.push(missing_access(name, value.span()));
             return;
         };
         let result = match value {

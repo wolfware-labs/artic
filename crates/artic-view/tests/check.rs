@@ -3,11 +3,19 @@
 mod common;
 
 use artic_diagnostics::Diagnostic;
-use artic_view::document::{Content, Document, Member, Text, TypeUse, Value};
+use artic_view::document::{Content, Document, Member, PropertyValue, Text, TypeUse, Value};
 use artic_view::testing::*;
-use artic_view::{CheckedContent, FieldVisibility};
+use artic_view::{CheckedContent, CheckedValue, FieldVisibility};
 use common::*;
 use pretty_assertions::assert_eq;
+
+/// The scalar a property holds.
+fn scalar(value: &CheckedValue) -> &Value {
+    match value {
+        CheckedValue::Value(value) => value,
+        CheckedValue::Object(_) => panic!("expected a scalar"),
+    }
+}
 
 /// The text held by a checked property value.
 fn written(value: &Value) -> &str {
@@ -27,8 +35,8 @@ fn an_optional_property_keeps_its_null() {
 
     assert!(diagnostics.is_empty(), "{diagnostics}");
     assert_eq!(
-        view.elements[0].properties[0].1,
-        Value::Null {
+        scalar(&view.elements[0].properties[0].1),
+        &Value::Null {
             span: span(file, 11, 12)
         }
     );
@@ -92,7 +100,7 @@ fn unknown_property_is_reported_at_its_name() {
                 file(),
                 "Height",
                 10,
-                "value objects come with #438",
+                "a bad property value",
             )],
         ),
     };
@@ -285,7 +293,7 @@ fn property_set_twice_points_at_both() {
     let diagnostic = diagnostics.iter().next().expect("one diagnostic");
     assert_eq!(diagnostic.labels[0].span, span(file(), 11, 12));
     assert_eq!(view.elements[0].properties.len(), 1);
-    assert_eq!(written(&view.elements[0].properties[0].1), "1");
+    assert_eq!(written(scalar(&view.elements[0].properties[0].1)), "1");
 }
 
 // A value's problem is reported once its property is found, and the property isn't set.
@@ -332,7 +340,7 @@ fn content_text_sets_the_content_property() {
     let (property, value) = &view.elements[0].properties[0];
     assert_eq!(property.info.name, "Text");
     assert_eq!(
-        (written(value), value.span()),
+        (written(scalar(value)), scalar(value).span()),
         ("Hello", span(file(), 20, 21))
     );
 }
@@ -352,7 +360,7 @@ fn content_text_reads_the_ruled_text() {
 
     let (view, _) = check(&document);
 
-    assert_eq!(written(&view.elements[0].properties[0].1), "a b");
+    assert_eq!(written(scalar(&view.elements[0].properties[0].1)), "a b");
 }
 
 // Content text sets the content property as an attribute does, so setting both is "set twice".
@@ -373,7 +381,7 @@ fn content_text_and_its_attribute_are_set_twice() {
     let (view, diagnostics) = check(&document);
 
     assert_eq!(reported(&diagnostics), [at("`Text` is set twice", 20)]);
-    assert_eq!(written(&view.elements[0].properties[0].1), "Hi");
+    assert_eq!(written(scalar(&view.elements[0].properties[0].1)), "Hi");
 }
 
 // An element in a content property's text is reported and ends the content: the element is
@@ -393,7 +401,7 @@ fn element_in_content_text_ends_the_content() {
 
     assert_eq!(
         reported(&diagnostics),
-        [at("value objects come with #438", 22)]
+        [at("`Text` is set from text, not an element", 22)]
     );
     assert!(view.elements[0].properties.is_empty());
 }
@@ -526,10 +534,9 @@ fn no_content_ignores_blank_text() {
     );
 }
 
-// A collection of values reports anything but blank text, and the elements inside are never
-// reached; blank text alone reports nothing.
+// A node's value collection reports an unknown item at its type name and ignores blank text.
 #[test]
-fn value_collection_never_reaches_its_elements() {
+fn node_value_collection_checks_its_elements() {
     let filled = Document {
         root: element(
             file(),
@@ -554,11 +561,21 @@ fn value_collection_never_reaches_its_elements() {
     let (_, filled) = check(&filled);
     let (_, blank_only) = check(&blank_only);
 
-    assert_eq!(
-        reported(&filled),
-        [at("value collections come with #438", 20)]
-    );
+    assert_eq!(reported(&filled), [at("no type `Gauge`", 22)]);
     assert!(blank_only.is_empty(), "{blank_only}");
+}
+
+// A node whose collection takes any value type still refuses nonblank text.
+#[test]
+fn node_collection_of_any_value_type_refuses_text() {
+    let nodes = vec![text(file(), "text", 21)];
+    let (_, diagnostics) = check(&Document {
+        root: element(file(), &STOPS, 0, vec![content(file(), 20, nodes)]),
+    });
+    assert_eq!(
+        reported(&diagnostics),
+        [at("`Stops` takes no text content", 21)]
+    );
 }
 
 // A name that isn't a field is reported, with the reason as help, each time it's written.
@@ -768,16 +785,13 @@ fn once_problem_is_reported_once() {
 // A `once` problem the walk never reaches doesn't spend its key: the next reached use reports it.
 #[test]
 fn once_key_is_spent_only_where_reached() {
-    let stops = element(
+    let panel = element(
         file(),
-        &STOPS,
-        20,
-        vec![content(
-            file(),
-            21,
-            vec![Content::Element(undeclared(file(), 22))],
-        )],
+        &PANEL,
+        22,
+        vec![children(file(), 23, vec![undeclared(file(), 24)])],
     );
+    let stops = element(file(), &STOPS, 20, vec![children(file(), 21, vec![panel])]);
     let nodes = vec![
         Content::Element(stops),
         Content::Element(undeclared(file(), 40)),
@@ -791,7 +805,7 @@ fn once_key_is_spent_only_where_reached() {
     assert_eq!(
         reported(&diagnostics),
         [
-            at("value collections come with #438", 21),
+            at("`Stops` takes values, not `Panel`", 22),
             at("no namespace `https://example.com/ui`", 41),
         ]
     );
@@ -934,8 +948,7 @@ fn code_type_named_twice_points_at_both() {
     );
 }
 
-// A code type takes its root's content as a `Child` or `Children` field, so a root whose content
-// is a property, or a collection no builder method fills, is reported at the root, with that help.
+// A code type rejects a root whose content is a property or a collection of values.
 #[test]
 fn code_type_root_content_is_a_child_or_children() {
     for (root, name) in [(&CAPTION, "Caption"), (&BAG, "Bag")] {
@@ -1248,7 +1261,12 @@ fn text_becomes_wrapper_elements() {
     let pieces: Vec<Option<&str>> = view
         .elements
         .iter()
-        .map(|element| element.properties.first().map(|(_, value)| written(value)))
+        .map(|element| {
+            element
+                .properties
+                .first()
+                .map(|(_, value)| written(scalar(value)))
+        })
         .collect();
     assert_eq!(pieces, [Some("Hello "), None, Some(" "), None, None]);
     assert_eq!(view.elements[0].ty.info.name, "Code");
@@ -1377,7 +1395,7 @@ fn blank_text_at_the_edges_adds_nothing() {
         view.elements[3].content,
         CheckedContent::Children(vec![0, 1, 2])
     );
-    assert_eq!(written(&view.elements[1].properties[0].1), "x");
+    assert_eq!(written(scalar(&view.elements[1].properties[0].1)), "x");
 }
 
 // Blank text between two elements of a significant type with no usable wrapper adds nothing and
@@ -1491,10 +1509,10 @@ fn attached_problems_are_reported() {
         owner: Err(Diagnostic::error(span(file(), 20, 21), "no type `Dock`").into()),
         name: "Side".to_owned(),
         span: span(file(), 20, 21),
-        value: Ok(Value::Text(Text {
+        value: Ok(PropertyValue::Value(Value::Text(Text {
             text: "Left".to_owned(),
             span: span(file(), 21, 22),
-        })),
+        }))),
     };
     let bad_value = Member::Attached {
         owner: Ok(TypeUse {
@@ -1504,7 +1522,7 @@ fn attached_problems_are_reported() {
         }),
         name: "Tag".to_owned(),
         span: span(file(), 30, 31),
-        value: Err(Diagnostic::error(span(file(), 31, 32), "value objects come with #438").into()),
+        value: Err(Diagnostic::error(span(file(), 31, 32), "a bad attached value").into()),
     };
     let document = Document {
         root: element(
@@ -1528,7 +1546,7 @@ fn attached_problems_are_reported() {
         [
             at("`Rack` has no attached property `Bogus`", 10),
             at("no type `Dock`", 20),
-            at("value objects come with #438", 31),
+            at("a bad attached value", 31),
             at("`Rack.Tag` is set twice", 51),
         ]
     );

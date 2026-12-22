@@ -281,6 +281,10 @@ pub struct PropertyInfo {
     pub affects: Affects,
     /// Whether the property takes its value from a logical ancestor when it has none of its own.
     pub inherits: bool,
+    /// The staged object types the property takes. Empty for a text or node property.
+    pub objects: fn() -> &'static [&'static TypeInfo],
+    /// Whether a concrete field needs an `Into` conversion for an object it accepts.
+    pub convert_object: bool,
     /// Parses text for the property and writes the Rust expression that builds the value, or
     /// returns why the text doesn't parse. For a `Property<Option<V>>` it writes a `V`, which is
     /// what the builder method takes. `Some` only when this crate's `literals` feature is on, which
@@ -305,6 +309,8 @@ impl PropertyInfo {
             nullable: false,
             affects: Affects::NONE,
             inherits: false,
+            objects: || &[],
+            convert_object: false,
             literal: None,
             access: None,
         }
@@ -314,6 +320,20 @@ impl PropertyInfo {
     #[must_use]
     pub const fn with_nullable(mut self) -> Self {
         self.nullable = true;
+        self
+    }
+
+    /// The property, accepting the staged types listed by `objects`.
+    #[must_use]
+    pub const fn with_objects(mut self, objects: fn() -> &'static [&'static TypeInfo]) -> Self {
+        self.objects = objects;
+        self
+    }
+
+    /// The property, converting a staged member to its family in a concrete field.
+    #[must_use]
+    pub const fn with_object_conversion(mut self) -> Self {
+        self.convert_object = true;
         self
     }
 
@@ -406,27 +426,37 @@ pub struct PropertyGroupInfo {
     pub methods: &'static str,
 }
 
-/// What a type takes as content: a property, or a collection field of child elements.
+/// A type takes content through a property or a collection of child nodes or values.
 #[derive(Debug, Clone, Copy)]
 pub enum ContentInfo {
     /// A property that takes the content as its value, set through its property access.
     Property(PropertyRef),
-    /// A collection field that takes child elements.
+    /// A collection field that takes child nodes or values.
     Collection {
         /// The collection field.
         field: &'static str,
-        /// What the builder method named after the field takes, or `None` for a collection of
-        /// values, which has no builder method, so only `add_child` fills it.
+        /// How the builder links children, or `None` for a collection of values.
+        /// A node takes its values through a setter named after the field.
         method: Option<ContentMethod>,
+        /// The limit on items in one markup batch, read only when `method` is `None`. Exceeding
+        /// the limit leaves the tree untouched and returns [`ValueError::TooManyItems`].
+        max: Option<usize>,
         /// The types of child the collection takes, or `None` for any: `UiCollection::takes`.
         takes: fn() -> Option<&'static [&'static TypeInfo]>,
+        /// Whether the concrete collection converts its items: `UiCollection::CONVERT_ITEMS`.
+        convert_items: bool,
         /// The type text written inside the collection becomes, or `None` when it takes no text:
         /// `UiCollection::text_wrapper`.
         text_wrapper: fn() -> Option<&'static TypeInfo>,
-        /// Adds one child element as content, calling the field's `UiCollection::add_child` with
-        /// an accessor to the field. See [`UiCollection`](crate::UiCollection) for what the
-        /// callback may read and change.
+        /// Appends one item through `UiCollection::add_child`, counting the existing items
+        /// toward `max` when set. See
+        /// [`UiCollection`](crate::UiCollection) for what the callback may read and change.
         add_child: fn(&mut UiTree, NodeId, NodeId) -> Result<(), ValueError>,
+        /// For a collection of values, checks the batch alone against `max` when set, then
+        /// replaces the field's items with the batch. A refused batch leaves the field's
+        /// items as they were. A collection of child nodes receives the batch through
+        /// `UiCollection::add_children` without a reset.
+        add_children: fn(&mut UiTree, NodeId, &[NodeId]) -> Result<(), ValueError>,
     },
 }
 

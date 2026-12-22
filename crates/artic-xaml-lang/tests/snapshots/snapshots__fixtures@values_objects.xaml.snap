@@ -1,0 +1,112 @@
+---
+source: crates/artic-xaml-lang/tests/snapshots.rs
+expression: rust
+input_file: crates/artic-xaml-lang/tests/fixtures/values_objects.xaml
+---
+// Generated from values_objects.xaml.
+
+use ::artic::core::tree::{Handle, UiTree};
+use ::artic::controls as _;
+use ::artic::core as _;
+use ::artic::element as _;
+use ::artic::layout as _;
+use ::artic::render as _;
+/// The type the view's code is, which takes the root's place, as the view names it.
+#[allow(dead_code, reason = "only a code type's macro reads it")]
+pub const CODE_TYPE: Option<&str> = None;
+/// The nodes of `values_objects.xaml`: its root and one handle per named element.
+#[derive(Clone, Copy, Debug)]
+pub struct View {
+    /// The view's root.
+    pub root: Handle<::artic::controls::StackPanel>,
+    /// The element named `solid`.
+    pub solid: Handle<::artic::controls::Border>,
+    /// The element named `linear`.
+    pub linear: Handle<::artic::controls::Border>,
+    /// The element named `radial`.
+    pub radial: Handle<::artic::controls::Border>,
+}
+/// Builds `values_objects.xaml` in `tree` and returns its nodes.
+pub fn build(tree: &mut UiTree) -> View {
+    // values_objects.xaml:3:4
+    let __e0 = ::artic::controls::Border::new()
+        .background(
+            #[allow(
+                clippy::field_reassign_with_default,
+                reason = "markup sets only the fields it writes"
+            )]
+            {
+                let mut __value: ::artic::render::SolidColorBrush = ::core::default::Default::default();
+                __value.color = ::artic::render::Color::rgba(
+                    59_u8,
+                    130_u8,
+                    246_u8,
+                    255_u8,
+                );
+                __value
+            },
+        )
+        .build(tree);
+    // values_objects.xaml:8:4
+    let __e1 = ::artic::controls::Border::new()
+        .background(
+            #[allow(
+                clippy::field_reassign_with_default,
+                reason = "markup sets only the fields it writes"
+            )]
+            {
+                let mut __value: ::artic::render::LinearGradientBrush = ::core::default::Default::default();
+                __value.stops = [
+                    {
+                        let mut __value: ::artic::render::GradientStop = ::core::default::Default::default();
+                        __value.offset = 0.25_f32;
+                        __value.color = ::artic::render::Color::rgba(
+                            255_u8,
+                            0_u8,
+                            0_u8,
+                            255_u8,
+                        );
+                        __value
+                    },
+                    {
+                        let mut __value: ::artic::render::GradientStop = ::core::default::Default::default();
+                        __value.offset = 0.75_f32;
+                        __value.color = ::artic::render::Color::rgba(
+                            0_u8,
+                            0_u8,
+                            255_u8,
+                            255_u8,
+                        );
+                        __value
+                    },
+                ]
+                    .into();
+                __value
+            },
+        )
+        .build(tree);
+    // values_objects.xaml:16:4
+    let __e2 = ::artic::controls::Border::new()
+        .background(
+            #[allow(
+                clippy::field_reassign_with_default,
+                reason = "markup sets only the fields it writes"
+            )]
+            {
+                let mut __value: ::artic::render::RadialGradientBrush = ::core::default::Default::default();
+                __value.opacity = 0.5_f32;
+                __value
+            },
+        )
+        .build(tree);
+    // values_objects.xaml:2:2
+    let __e3 = ::artic::controls::StackPanel::new()
+        .children([__e0.id(), __e1.id(), __e2.id()])
+        .build(tree);
+    View {
+        root: __e3,
+        solid: __e0,
+        linear: __e1,
+        radial: __e2,
+    }
+}

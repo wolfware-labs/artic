@@ -22,6 +22,7 @@ pub struct FieldAttributes {
     pub name: Option<LitStr>,
     pub flatten: Option<Span>,
     pub content: Option<Span>,
+    pub max: Option<Box<Expr>>,
     pub required: Option<Span>,
 }
 
@@ -106,6 +107,18 @@ pub fn parse_field_attributes(field: &Field) -> syn::Result<Option<FieldAttribut
                 attributes.flatten = Some(key_span(&meta));
             } else if meta.path.is_ident("content") {
                 attributes.content = Some(key_span(&meta));
+                if meta.input.peek(syn::token::Paren) {
+                    meta.parse_nested_meta(|setting| {
+                        if !setting.path.is_ident("max") {
+                            return Err(unknown_key(&setting, "`max`"));
+                        }
+                        if attributes.max.is_some() {
+                            return Err(setting.error("duplicate `max`"));
+                        }
+                        attributes.max = Some(setting.value()?.parse()?);
+                        Ok(())
+                    })?;
+                }
             } else if meta.path.is_ident("required") {
                 attributes.required = Some(key_span(&meta));
             } else {

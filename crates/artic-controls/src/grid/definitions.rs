@@ -32,7 +32,7 @@ macro_rules! definitions {
         #[ui(value, text)]
         pub struct $list {
             /// One definition per track.
-            #[ui(content)]
+            #[ui(content(max = Grid::MAX_TRACKS))]
             pub items: Arc<[$track]>,
         }
 

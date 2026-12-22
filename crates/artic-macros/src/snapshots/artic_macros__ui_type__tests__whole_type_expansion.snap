@@ -93,6 +93,12 @@ const _: () = {
             nullable: false,
             affects: (&__KEY_WIDTH).affects(),
             inherits: (&__KEY_WIDTH).inherits(),
+            objects: <<f32 as __artic::Written>::FromObject as __artic::ObjectRoute<
+                f32,
+            >>::objects,
+            convert_object: <<f32 as __artic::Written>::FromObject as __artic::ObjectRoute<
+                f32,
+            >>::CONVERT,
             literal: __artic::literal!(f32),
             access: __artic::access!(
                 &__artic::PropertyAccess {
@@ -136,6 +142,12 @@ const _: () = {
             nullable: false,
             affects: (&__KEY_ENABLED).affects(),
             inherits: (&__KEY_ENABLED).inherits(),
+            objects: <<bool as __artic::Written>::FromObject as __artic::ObjectRoute<
+                bool,
+            >>::objects,
+            convert_object: <<bool as __artic::Written>::FromObject as __artic::ObjectRoute<
+                bool,
+            >>::CONVERT,
             literal: __artic::literal!(bool),
             access: __artic::access!(
                 &__artic::PropertyAccess {
@@ -179,6 +191,12 @@ const _: () = {
             nullable: false,
             affects: SHARED.key().affects(),
             inherits: SHARED.key().inherits(),
+            objects: <<i32 as __artic::Written>::FromObject as __artic::ObjectRoute<
+                i32,
+            >>::objects,
+            convert_object: <<i32 as __artic::Written>::FromObject as __artic::ObjectRoute<
+                i32,
+            >>::CONVERT,
             literal: __artic::literal!(i32),
             access: __artic::access!(
                 &__artic::PropertyAccess {
@@ -222,6 +240,12 @@ const _: () = {
             nullable: true,
             affects: (&__KEY_TEXT).affects(),
             inherits: (&__KEY_TEXT).inherits(),
+            objects: <<String as __artic::Written>::FromObject as __artic::ObjectRoute<
+                String,
+            >>::objects,
+            convert_object: <<String as __artic::Written>::FromObject as __artic::ObjectRoute<
+                String,
+            >>::CONVERT,
             literal: __artic::literal!(String),
             access: __artic::access!(
                 &__artic::PropertyAccess {
@@ -552,9 +576,19 @@ const _: () = {
                     method: ::core::option::Option::Some(
                         __artic::ContentMethod::Children,
                     ),
+                    max: ::core::option::Option::None,
                     takes: <Children as __artic::UiCollection>::takes,
+                    convert_items: <Children as __artic::UiCollection>::CONVERT_ITEMS,
                     text_wrapper: <Children as __artic::UiCollection>::text_wrapper,
                     add_child: __add_child,
+                    add_children: |tree, owner, children| {
+                        <Children as __artic::UiCollection>::add_children(
+                            tree,
+                            owner,
+                            children,
+                            __content_field,
+                        )
+                    },
                 }),
                 __artic::group_content(
                     "layout",

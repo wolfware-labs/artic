@@ -54,7 +54,10 @@ fn output_is_deterministic() {
         reversed.path(krate, path);
     }
     let mut namespaces = artic::xaml::NamespaceMap::new();
-    namespaces.alias(artic::xaml::ARTIC_UI, &["artic_controls", "artic_element"]);
+    namespaces.alias(
+        artic::xaml::ARTIC_UI,
+        &["artic_render", "artic_controls", "artic_element"],
+    );
     let first = compile(&sources, file, &artic::view::crate_paths()).expect("a valid view");
     let second = compile(&sources, file, &artic::view::crate_paths()).expect("a valid view");
     let third = compile_with(&sources, file, namespaces, &reversed).expect("a valid view");
@@ -66,8 +69,8 @@ fn output_is_deterministic() {
 const REGISTRY_NAMES: [&str; 4] = ["Registry", "TypeInfo", "artic_registry", "registry"];
 
 /// The names of a runtime loader's way in: a property's access, its thunks, a collection's
-/// `add_child` and the error they return.
-const LOADER_NAMES: [&str; 8] = [
+/// `add_child` and `add_children`, and the error they return.
+const LOADER_NAMES: [&str; 9] = [
     "PropertyAccess",
     "access",
     "set_text",
@@ -75,6 +78,7 @@ const LOADER_NAMES: [&str; 8] = [
     "set_object",
     "set_null",
     "add_child",
+    "add_children",
     "ValueError",
 ];
 
@@ -117,7 +121,7 @@ fn compiled_output_has_no_loader_values() {
 #[test]
 fn guards_see_names_in_code_only() {
     let loader = "fn f(t: T) { let _: PropertyAccess = t.access; ::m::set_text(); t.set_node(1); \
-    t.set_object(); t.set_null(); t.add_child(); let _: ValueError = e; }";
+    t.set_object(); t.set_null(); t.add_child(); t.add_children(); let _: ValueError = e; }";
     let registry = "fn f(t: T) { ::m::Registry::new(); let _: TypeInfo = t.x; ::artic_registry::f(); t.registry; }";
     let in_macro = "fn f() { m!(f(x.set_text())); m![{ y.access }]; }";
     let quoted = "// set_text\nfn f() { let _ = \"set_text access\"; m!(\"set_text\"); }";
@@ -132,6 +136,7 @@ fn guards_see_names_in_code_only() {
             "set_object",
             "set_null",
             "add_child",
+            "add_children",
             "ValueError"
         ]
     );

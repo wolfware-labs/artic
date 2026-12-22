@@ -14,9 +14,11 @@ publish = false
 ignored = ["artic-registry"]
 
 [dependencies]
+artic-core.workspace = true
 artic-element.workspace = true
 artic-macros.workspace = true
 artic-registry.workspace = true
+artic-render.workspace = true
 
 [lints]
 workspace = true

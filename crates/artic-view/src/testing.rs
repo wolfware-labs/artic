@@ -2,7 +2,7 @@
 //! node backs, and members written at given byte offsets of a file.
 
 use crate::Language;
-use crate::document::{Content, Document, Element, Member, Text, TypeUse, Value};
+use crate::document::{Content, Document, Element, Member, PropertyValue, Text, TypeUse, Value};
 use artic_core::Object;
 use artic_core::tree::{NodeId, UiTree};
 use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap, Span};
@@ -72,6 +72,15 @@ pub fn add_child(_tree: &mut UiTree, _parent: NodeId, _child: NodeId) -> Result<
     unreachable!("these tests never add a child")
 }
 
+/// Adds no children because these tests never build a tree.
+pub fn add_children(
+    _tree: &mut UiTree,
+    _parent: NodeId,
+    _children: &[NodeId],
+) -> Result<(), ValueError> {
+    unreachable!("these tests never add children")
+}
+
 /// A node type named `name` at `rust_path` with no content, properties, groups or events, which
 /// markup can create.
 pub const fn info(name: &'static str, rust_path: &'static str) -> TypeInfo {
@@ -116,9 +125,12 @@ pub static PANEL: TypeInfo = info("Panel", "test_ui::panel::Panel")
     .with_content(ContentInfo::Collection {
         field: "children",
         method: Some(ContentMethod::Children),
+        max: None,
         takes: || None,
+        convert_items: false,
         text_wrapper: || None,
         add_child,
+        add_children,
     })
     .with_properties(&WIDTH)
     .with_groups(&LAYOUT)
@@ -146,9 +158,12 @@ pub static HOST: TypeInfo = info("Host", "test_ui::host::Host")
     .with_content(ContentInfo::Collection {
         field: "child",
         method: Some(ContentMethod::Child),
+        max: None,
         takes: || None,
+        convert_items: false,
         text_wrapper: || None,
         add_child,
+        add_children,
     })
     .with_groups(&LAYOUT)
     .with_code_type_root(true);
@@ -203,6 +218,18 @@ pub fn property(file: SourceId, name: &str, at: usize, value: &str) -> Member {
     assignment(file, None, name, at, Some(value))
 }
 
+/// A property at `at` that holds elements in written order.
+pub fn property_elements(file: SourceId, name: &str, at: usize, elements: Vec<Element>) -> Member {
+    Member::Property {
+        name: name.to_owned(),
+        span: span(file, at, at + 1),
+        value: Ok(PropertyValue::Elements {
+            elements,
+            span: span(file, at + 1, at + 2),
+        }),
+    }
+}
+
 /// The name `text` at `at`.
 pub fn name(file: SourceId, text: &str, at: usize) -> Member {
     Member::Name(Ok(Text {
@@ -253,13 +280,13 @@ fn assignment(
 ) -> Member {
     let name = name.to_owned();
     let value_span = span(file, at + 1, at + 2);
-    let value = Ok(match text {
+    let value = Ok(PropertyValue::Value(match text {
         Some(text) => Value::Text(Text {
             text: text.to_owned(),
             span: value_span,
         }),
         None => Value::Null { span: value_span },
-    });
+    }));
     let span = span(file, at, at + 1);
     match owner {
         Some(info) => Member::Attached {
@@ -467,6 +494,16 @@ mod tests {
         let _ = add_child(&mut tree, parent, child);
     }
 
+    // The stub that adds children panics: a test that reaches it built a tree it says it doesn't.
+    #[test]
+    #[should_panic(expected = "these tests never add children")]
+    fn add_children_panics() {
+        let mut tree = UiTree::new();
+        let parent = tree.alloc(Box::new(Bare));
+        let children = [tree.alloc(Box::new(Bare)), tree.alloc(Box::new(Bare))];
+        let _ = add_children(&mut tree, parent, &children);
+    }
+
     static BARE: TypeInfo = info("Bare", "test_ui::bare::Bare");
 
     // `info` called at run time gives the descriptor a static built with it holds: a creatable node
@@ -525,13 +562,27 @@ mod tests {
 
         assert_eq!(name, "Width");
         assert_eq!(span, Span::new(file, 10, 11));
-        assert_eq!(
-            value.expect("a value"),
-            Value::Text(Text {
-                text: "4".to_owned(),
-                span: Span::new(file, 11, 12),
-            })
-        );
+        let expected = Value::Text(Text {
+            text: "4".to_owned(),
+            span: Span::new(file, 11, 12),
+        });
+        assert!(matches!(value, Ok(PropertyValue::Value(text)) if text == expected));
+    }
+
+    // A property of elements named at 10 spans byte 10, and its elements byte 11.
+    #[test]
+    fn property_elements_span_their_name_and_their_elements_after_it() {
+        let file = file();
+        let built = property_elements(file, "Items", 10, vec![]);
+
+        assert!(matches!(
+            built,
+            Member::Property {
+                span,
+                value: Ok(PropertyValue::Elements { span: inner, .. }),
+                ..
+            } if span == Span::new(file, 10, 11) && inner == Span::new(file, 11, 12)
+        ));
     }
 
     // An attached property named at 10 spans byte 10 with its owner, and its value byte 11.

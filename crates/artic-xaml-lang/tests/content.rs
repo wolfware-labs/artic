@@ -212,12 +212,15 @@ fn own_collection_takes_children_by_its_field_name() {
     );
 }
 
-// An object inside a content property comes with #438.
+// A text content property rejects an element at the child.
 #[test]
 fn object_in_content_property_reports_error() {
     let errors = compile(&format!(r#"<Label xmlns="{TEST_UI}"><Label/></Label>"#))
         .expect_err("a value object");
-    assert!(errors.contains("value objects come with #438"), "{errors}");
+    assert!(
+        errors.contains("`Text` is set from text, not an element"),
+        "{errors}"
+    );
 }
 
 // Elements inside a type with no content are still checked.

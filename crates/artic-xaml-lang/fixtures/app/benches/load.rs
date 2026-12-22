@@ -38,8 +38,10 @@ use artic::controls::{Border, TextBlock};
 use artic::core::property::Precedence;
 use artic::core::tree::UiTree;
 use artic::view::{Diagnostics, LoadedView, SourceMap};
-use artic::xaml::{Loader, namespaces};
-use artic_xaml_compiler_fixture_app::views::{login::LoginView, values};
+use artic::xaml::Loader;
+use artic_xaml_compiler_fixture_app::namespaces;
+use artic_xaml_compiler_fixture_app::views::{login::LoginView, swatches, values};
+use artic_xaml_compiler_fixture_docking::Swatches;
 use criterion::measurement::WallTime;
 use criterion::{BatchSize, Bencher, BenchmarkGroup, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
@@ -185,5 +187,27 @@ fn create(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, load, create);
+/// Loads and builds a node that holds two brushes, including a gradient with its own stop.
+fn node_values(c: &mut Criterion) {
+    let loader = Loader::new(namespaces()).expect("no duplicate types");
+    let mut sources = SourceMap::new();
+    let file = sources.add("swatches.xaml", include_str!("../src/views/swatches.xaml"));
+    let load = |tree: &mut UiTree| {
+        loader
+            .load(tree, &sources, black_box(file))
+            .expect("the swatches view loads")
+    };
+    let mut tree = UiTree::new();
+    let compiled = swatches::build(&mut tree);
+    let loaded = load(&mut tree);
+    let brushes = &compiled.root.get(&tree).brushes;
+    assert_eq!(brushes.len(), 2);
+    let node = tree.get_as::<Swatches>(loaded.root).expect("swatches");
+    assert_eq!(&node.brushes, brushes);
+
+    c.bench_function("load/node_values", |b| bench_build(b, load));
+    c.bench_function("create/node_values", |b| bench_build(b, swatches::build));
+}
+
+criterion_group!(benches, load, create, node_values);
 criterion_main!(benches);

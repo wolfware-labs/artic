@@ -53,7 +53,10 @@ fn xaml_that_does_not_parse_gives_no_document() {
 fn xaml_crates_are_its_uris_only() {
     let xaml = Xaml::new(artic::xaml::namespaces());
 
-    assert_eq!(xaml.crates(), ["artic_controls", "artic_element"]);
+    assert_eq!(
+        xaml.crates(),
+        ["artic_controls", "artic_element", "artic_render"]
+    );
 }
 
 // XAML's extension is one a compiler accepts: the constant above compiles only for a valid name.

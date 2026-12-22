@@ -100,7 +100,7 @@ impl Tracks {
 }
 
 impl Grid {
-    /// The maximum number of tracks per axis in a row or column definition string.
+    /// The track limit per axis for row or column definitions written as text or as elements.
     /// For these definitions, each span query or growth step walks at most 1,024 tracks per child.
     pub const MAX_TRACKS: usize = 1_024;
 

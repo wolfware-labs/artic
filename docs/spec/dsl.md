@@ -228,7 +228,7 @@ Each construct [spec §4](technical_spec.md#supported) supports, and the section
 | `x:Uid`, `x:FieldModifier` | [9](#9-language-features), field visibility |
 | XML comments, CDATA, `xml:space` | [6](#6-content-and-children) for whitespace; the rest is XAML syntax with nothing to map |
 
-XAML spells namespaces as URIs. `NamespaceMap` in `artic-xaml` says which crates a URI stands for: `artic::xaml::namespaces()` maps `https://artic.rs/ui` to `artic_element` and `artic_controls`, and an app adds its own URIs with `NamespaceMap::alias`. The map holds only URIs. The path generated code reaches each crate by is set on a `CratePaths` in `artic-view-compiler`, for every UI language: `artic::view::crate_paths()` maps the facade's crates to `::artic::controls` and the like. `using:my_crate::views` joins the module and the name into a Rust path, `my_crate::views::Gauge`, for `Registry::type_by_rust_path`. `https://artic.rs/markup` holds XAML's own `x:` directives.
+XAML spells namespaces as URIs. `NamespaceMap` in `artic-xaml` says which crates a URI stands for: `artic::xaml::namespaces()` maps `https://artic.rs/ui` to `artic_element`, `artic_controls` and `artic_render`, and an app adds its own URIs with `NamespaceMap::alias`. The map holds only URIs. The path generated code reaches each crate by is set on a `CratePaths` in `artic-view-compiler`, for every UI language: `artic::view::crate_paths()` maps the facade's crates to `::artic::controls` and the like. `using:my_crate::views` joins the module and the name into a Rust path, `my_crate::views::Gauge`, for `Registry::type_by_rust_path`. `https://artic.rs/markup` holds XAML's own `x:` directives.
 
 ## 12. What artic gives a language
 
