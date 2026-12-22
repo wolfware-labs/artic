@@ -45,7 +45,7 @@ fn a_lower_round_limit_stops_earlier() {
     assert_no_reactive_leaks(baseline);
 }
 
-// A root and its child both request the same factory in the next round.
+/// A root and its child both request the same factory in the next round.
 fn doubling(round: usize, attempts: Rc<Cell<(usize, usize)>>) -> ControlTemplate {
     ControlTemplate::new::<Chip>(move |tree, _| {
         let count = attempts.get().1 + 2;
@@ -65,6 +65,7 @@ fn doubling(round: usize, attempts: Rc<Cell<(usize, usize)>>) -> ControlTemplate
     })
 }
 
+/// Checks the round, attempted allocations, retained nodes and cleanup after refusal.
 fn assert_doubling_stops(limits: TemplateLimits, round: usize, kept: usize, attempted: usize) {
     let baseline = live_counts();
     let attempts = Rc::new(Cell::new((0, 0)));
@@ -100,6 +101,7 @@ fn a_lower_node_budget_refuses_earlier() {
     assert_doubling_stops(TemplateLimits::default().with_max_nodes(6), 3, 6, 8);
 }
 
+/// Builds one instance with a named root and enough children to reach `count` nodes.
 fn wide_template(count: usize) -> ControlTemplate {
     ControlTemplate::new::<Chip>(move |tree, control| {
         let instance = body(tree, control);

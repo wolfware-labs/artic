@@ -8,10 +8,12 @@ mod controls;
 #[path = "common/template_limits.rs"]
 mod limits;
 
-use artic_core::property::Affects;
+use artic_core::property::{Affects, Property};
 use artic_core::reactive::{assert_no_reactive_leaks, effect, live_counts};
-use artic_core::tree::{TreeKind, UiTree};
-use artic_element::{ControlTemplate, ElementTypes, TemplateLimits, Templated, apply_templates};
+use artic_core::tree::{Names, TreeKind, UiTree};
+use artic_element::{
+    ControlTemplate, ElementTypes, TemplateInstance, TemplateLimits, Templated, apply_templates,
+};
 use controls::*;
 use pretty_assertions::assert_eq;
 
@@ -93,6 +95,101 @@ fn clearing_the_template_removes_the_instance() {
     assert_eq!(chip.get(&tree).calls.get(), 1);
     assert_eq!(live_counts().effects, baseline.effects);
     tree.free(chip.id());
+    assert_no_reactive_leaks(baseline);
+}
+
+// Clearing after an external free must still dispose the old scope and permit a fresh instance.
+#[test]
+fn a_freed_instance_can_be_cleared_and_replaced() {
+    let baseline = live_counts();
+    let types = ElementTypes::from_link_time();
+    let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
+    let old = chip.get(&tree).optional.get().unwrap().id();
+    tree.free(old);
+
+    chip.get(&tree).template().set(None);
+    apply_templates(&mut tree, &types, chip.id(), TemplateLimits::default());
+    assert_eq!(tree.len(), 1);
+    assert_eq!(live_counts().effects, baseline.effects);
+
+    chip.get(&tree)
+        .template()
+        .set(Some(ControlTemplate::new::<Chip>(body)));
+    apply_templates(&mut tree, &types, chip.id(), TemplateLimits::default());
+
+    let new = chip.get(&tree).optional.get().unwrap().id();
+    assert!(!tree.contains(old));
+    assert_eq!(tree.parent(TreeKind::Visual, new), Some(chip.id()));
+    assert_eq!(chip.get(&tree).calls.get(), 2);
+    tree.free(chip.id());
+    assert_no_reactive_leaks(baseline);
+}
+
+// An element can queue template work without supplying template state.
+#[test]
+fn a_template_property_without_state_clears_its_stage() {
+    #[artic_macros::element]
+    #[derive(Debug)]
+    struct QueuedWithoutState {
+        #[ui(affects = template)]
+        active: Property<bool>,
+    }
+
+    impl artic_element::ElementImpl for QueuedWithoutState {}
+
+    let baseline = live_counts();
+    let mut tree = UiTree::new();
+    let root = tree.alloc_typed(QueuedWithoutState::default()).id();
+    assert!(tree.dirty(root).contains(Affects::TEMPLATE));
+
+    apply_templates(
+        &mut tree,
+        &ElementTypes::from_link_time(),
+        root,
+        TemplateLimits::default(),
+    );
+
+    assert!(!tree.dirty(root).contains(Affects::TEMPLATE));
+    assert_eq!(tree.len(), 1);
+    tree.free(root);
+    assert_no_reactive_leaks(baseline);
+}
+
+// Replacing the outer instance must also dispose the nested chip's applied instance.
+#[test]
+fn replacing_an_outer_template_disposes_nested_instances() {
+    let baseline = live_counts();
+    let template = ControlTemplate::new::<Chip>(|tree, _| TemplateInstance {
+        root: tree.alloc_typed(Chip::default()).id(),
+        names: Names::default(),
+    });
+    let (mut tree, outer) = apply(template, false);
+    let inner = tree.children(TreeKind::Visual, outer.id()).next().unwrap();
+    let leaf = tree
+        .get_as::<Chip>(inner)
+        .unwrap()
+        .optional
+        .get()
+        .unwrap()
+        .id();
+    assert_eq!(tree.parent(TreeKind::Visual, leaf), Some(inner));
+    assert_eq!(live_counts().effects, baseline.effects + 2);
+
+    outer
+        .get(&tree)
+        .template()
+        .set(Some(ControlTemplate::new::<Chip>(body)));
+    apply_templates(
+        &mut tree,
+        &ElementTypes::from_link_time(),
+        outer.id(),
+        TemplateLimits::default(),
+    );
+
+    assert!(!tree.contains(inner));
+    assert!(!tree.contains(leaf));
+    assert_eq!(live_counts().effects, baseline.effects + 1);
+    tree.free(outer.id());
     assert_no_reactive_leaks(baseline);
 }
 

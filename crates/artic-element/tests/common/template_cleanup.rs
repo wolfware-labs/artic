@@ -9,6 +9,7 @@ use artic_element::{
 };
 use pretty_assertions::assert_eq;
 
+/// Checks that a failed link leaves the earlier instance and its scope in place.
 fn reject_link(tree: &mut UiTree, chip: Handle<Chip>, template: ControlTemplate) {
     let before = live_counts();
     let count = tree.len();
@@ -57,6 +58,7 @@ fn a_refusal_keeps_another_controls_live_root() {
     assert_no_reactive_leaks(baseline);
 }
 
+/// Moves a live part under a new root that the pass must refuse.
 fn moves_under_linked_root(part: NodeId) -> ControlTemplate {
     ControlTemplate::new::<Chip>(move |tree, control| {
         let instance = body(tree, control);
@@ -66,6 +68,7 @@ fn moves_under_linked_root(part: NodeId) -> ControlTemplate {
     })
 }
 
+/// Checks that a borrowed node survives without a parent in either tree.
 fn assert_detached(tree: &UiTree, part: NodeId) {
     assert!(tree.contains(part));
     for kind in TreeKind::ALL {

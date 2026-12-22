@@ -144,6 +144,7 @@ pub fn nested(tree: &mut UiTree, _: NodeId) -> TemplateInstance {
     }
 }
 
+/// Builds a chip with its first request still queued.
 fn queued(template: ControlTemplate, required: bool) -> (UiTree, Handle<Chip>) {
     let chip = Chip {
         require_body: required,
