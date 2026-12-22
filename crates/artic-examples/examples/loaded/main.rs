@@ -32,12 +32,7 @@ fn main() -> Result<(), Report> {
         }
         root
     });
-    artic::run(
-        artic_winit::Host::new()?,
-        artic_vello::Renderer::new()?,
-        app,
-    )?;
-    Ok(())
+    artic_launch::run(app)
 }
 
 /// Reads the file now and returns the function that builds the app when its tree is ready.
