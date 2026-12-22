@@ -2,7 +2,7 @@ use super::compare::{rects_match, sizes_match};
 use super::{Fixed, TOLERANCE};
 use artic_core::Object;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
-use artic_element::{ElementNodes, ElementTypes, HitTarget};
+use artic_element::{ElementNodes, ElementTypes, HitTarget, TemplateLimits};
 use artic_layout::geometry::{Point, Rect, Size};
 use artic_layout::{LayoutManager, LayoutStats, PixelGrid};
 use artic_render::{Command, Compositor, Layers, Nodes, SceneBuilder, SceneItem};
@@ -115,7 +115,12 @@ impl Headless {
             scale,
             snap: self.snap,
         };
-        artic_element::apply_templates(&mut self.tree, &self.types, root);
+        artic_element::apply_templates(
+            &mut self.tree,
+            &self.types,
+            root,
+            TemplateLimits::default(),
+        );
         self.manager.run(
             &mut self.tree,
             &self.types,

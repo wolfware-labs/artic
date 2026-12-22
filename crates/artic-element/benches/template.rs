@@ -11,8 +11,8 @@ mod common;
 use artic_core::property::Affects;
 use artic_core::tree::{Names, TreeKind, UiTree};
 use artic_element::{
-    ControlTemplate, ElementImpl, ElementTypes, TemplateCx, TemplateInstance, TemplateState,
-    Templated, apply_templates,
+    ControlTemplate, ElementImpl, ElementTypes, TemplateCx, TemplateInstance, TemplateLimits,
+    TemplateState, Templated, apply_templates,
 };
 use artic_macros::element;
 use common::Board;
@@ -75,7 +75,7 @@ fn apply(c: &mut Criterion) {
             };
             panel.template().set(Some(template.clone()));
             let control = tree.alloc_typed(panel);
-            apply_templates(tree, &types, control.id());
+            apply_templates(tree, &types, control.id(), TemplateLimits::default());
             control
         };
         let mut tree = UiTree::new();
@@ -104,7 +104,7 @@ fn replace(c: &mut Criterion) {
     let mut swap = |tree: &mut UiTree| {
         templates.swap(0, 1);
         panel.get(tree).template().set(Some(templates[0].clone()));
-        apply_templates(tree, &types, panel.id());
+        apply_templates(tree, &types, panel.id(), TemplateLimits::default());
     };
     swap(&mut tree);
     let first = tree.children(TreeKind::Visual, panel.id()).next().unwrap();
@@ -129,11 +129,18 @@ fn idle(c: &mut Criterion) {
         tree.take_dirty(Affects::TEMPLATE, TreeKind::Visual, root)
             .is_empty()
     );
-    apply_templates(&mut tree, &types, root);
+    apply_templates(&mut tree, &types, root, TemplateLimits::default());
     assert_eq!(tree.len(), 1000);
 
     c.bench_function("template/pass_idle", |b| {
-        b.iter(|| apply_templates(&mut tree, &types, black_box(root)));
+        b.iter(|| {
+            apply_templates(
+                &mut tree,
+                &types,
+                black_box(root),
+                TemplateLimits::default(),
+            )
+        });
     });
 }
 

@@ -5,7 +5,7 @@ use artic_core::reactive::{assert_no_reactive_leaks, effect, live_counts};
 use artic_core::tree::{Handle, Names, NodeId, TreeKind, UiTree};
 use artic_element::{
     ControlTemplate, ElementImpl, ElementTypes, OverrideDefaults, TemplateCx, TemplateError,
-    TemplateInstance, TemplateState, Templated, apply_templates,
+    TemplateInstance, TemplateLimits, TemplateState, Templated, apply_templates,
 };
 use artic_macros::element;
 use pretty_assertions::assert_eq;
@@ -178,7 +178,12 @@ pub fn assert_unapplied(template: ControlTemplate, expected: &str) {
     let baseline = live_counts();
     let (mut tree, chip) = queued(template, false);
     assert_refused(expected, || {
-        apply_templates(&mut tree, &ElementTypes::from_link_time(), chip.id());
+        apply_templates(
+            &mut tree,
+            &ElementTypes::from_link_time(),
+            chip.id(),
+            TemplateLimits::default(),
+        );
     });
 
     assert_eq!(tree.len(), 1);
@@ -194,7 +199,12 @@ pub fn assert_freed_control_refused() {
     let baseline = live_counts();
     let (mut tree, chip) = queued(ControlTemplate::new::<Chip>(frees_control), false);
     assert_refused("factory freed its control", || {
-        apply_templates(&mut tree, &ElementTypes::from_link_time(), chip.id());
+        apply_templates(
+            &mut tree,
+            &ElementTypes::from_link_time(),
+            chip.id(),
+            TemplateLimits::default(),
+        );
     });
 
     assert!(tree.is_empty());
@@ -204,7 +214,12 @@ pub fn assert_freed_control_refused() {
 /// Allocates a control with the requested template and applies it.
 pub fn apply(template: ControlTemplate, required: bool) -> (UiTree, Handle<Chip>) {
     let (mut tree, control) = queued(template, required);
-    apply_templates(&mut tree, &ElementTypes::from_link_time(), control.id());
+    apply_templates(
+        &mut tree,
+        &ElementTypes::from_link_time(),
+        control.id(),
+        TemplateLimits::default(),
+    );
     (tree, control)
 }
 
@@ -215,6 +230,11 @@ pub fn resetting() -> (UiTree, Handle<Chip>) {
         reset: true,
         ..Chip::default()
     });
-    apply_templates(&mut tree, &ElementTypes::from_link_time(), control.id());
+    apply_templates(
+        &mut tree,
+        &ElementTypes::from_link_time(),
+        control.id(),
+        TemplateLimits::default(),
+    );
     (tree, control)
 }

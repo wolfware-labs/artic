@@ -9,7 +9,7 @@ use artic_core::dispatcher::{Dispatcher, WakeTaken};
 use artic_core::reactive::flush_effects;
 use artic_core::time::Clock;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
-use artic_element::{Chrome, Desktop, ElementTypes, Surface};
+use artic_element::{Chrome, Desktop, ElementTypes, Surface, TemplateLimits};
 use artic_layout::geometry::Size;
 use artic_layout::text::TextEngine;
 use artic_render::{RenderError, Renderer, SurfaceId, Target, TargetKind};
@@ -382,7 +382,12 @@ impl<R: Renderer> Runner<R> {
         for hook in &mut self.hooks.before_layout {
             hook(&mut self.tree, root, info, time);
         }
-        artic_element::apply_templates(&mut self.tree, &self.services.types, root);
+        artic_element::apply_templates(
+            &mut self.tree,
+            &self.services.types,
+            root,
+            TemplateLimits::default(),
+        );
         Self::drain();
         if self.tree.take_pending() {
             self.mark_all(cx, Some(surface));

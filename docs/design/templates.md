@@ -11,6 +11,7 @@ A control can change its appearance without changing the code that handles input
 | `ControlTemplate` | `artic-registry` | Pairs a target type with a factory for one instance |
 | `TemplateInstance` | `artic-registry` | Gives the factory's caller a root and the instance's own `Names` |
 | `TemplateError` | `artic-registry` | Reports why a fallible factory could not build an instance |
+| `TemplateLimits` | `artic-element` | Sets the round limit and the node budget for each origin control |
 | `TemplateState` | `artic-element` | Holds the template property and the instance in use |
 | `Templated` | `artic-element` | Gives the control its `template()` accessor |
 | `TemplateCx` | `artic-element` | Finds the instance's named parts while the control's hook runs |
@@ -23,11 +24,17 @@ The property holds an `Option<ControlTemplate>`. A built-in template uses a Rust
 
 The template property affects `Affects::TEMPLATE`. The tree queues a node with that property when it allocates the node, so even a built-in template runs on the first frame. A later write queues it when the effective value changes. Plain nodes skip this stage.
 
-`Runner` calls `apply_templates` after the surface's `before_layout` hooks and before the second drain. `Headless::run` calls it before layout too. Both read the template outside an observer. The style and template passes can feed each other. A style can set a template, and the new nodes can match a selector. Issue #110 covers how the two passes settle.
+`Runner` calls `apply_templates` after the surface's `before_layout` hooks and before the second drain. `Headless::run` calls it before layout too. Both pass `TemplateLimits::default()` and read the template outside an observer. A stale root applies nothing. The style and template passes can feed each other. A style can set a template, and the new nodes can match a selector. Issue #110 covers how the two passes settle.
 
 Each round takes the queued nodes under the visual root. A node outside the subtree stays queued until a pass reaches it. A node without an element or template state skips the rest of the round. Each control that the pass creates or queues gets its turn in the next round.
 
-A hundred nested controls already in the tree can all apply in one round. A factory that keeps building another copy of its control adds a round per level. A hook that keeps setting a fresh template on its control does the same. After `MAX_TEMPLATE_DEPTH` (64) rounds, the pass takes any remaining requests under the root and stops. Debug builds panic if work remains. Release builds discard those requests and keep the instances already applied.
+A hundred nested controls already in the tree can all apply in one round. A factory that keeps building another copy of its control adds a round per level. A hook that keeps setting a fresh template on its control does the same. The pass takes any remaining requests under the root and stops after `max_rounds()` rounds (64 by default). Debug builds panic if work remains. Release builds discard those requests and keep the instances already applied.
+
+Each control queued from outside the pass starts its own node budget. That control is the origin for every node its factory creates. A new control that builds another instance shares its origin's budget, even when it runs in a later round. Adding independent controls to the app does not use up another control's budget.
+
+The default `max_nodes()` allows 65,536 allocations per origin. Each factory call counts every node it allocates, even one it frees or takes before returning. The pass checks the count after the factory returns, so the limit cannot stop a single call from allocating more. An exact fit succeeds. If the next instance would exceed the limit, the pass refuses it. Debug builds panic with the origin's type and the limit. Release builds skip the remaining requests for that origin and continue with other origins.
+
+Call `with_max_rounds` or `with_max_nodes` on `TemplateLimits` to change either limit for a pass.
 
 A node drawn by its parent forwards its marks to that parent. Such a node cannot have its own template. Inline runs use this arrangement.
 
@@ -38,9 +45,13 @@ A node drawn by its parent forwards its marks to that parent. Such a node cannot
 3. Check that the control and root are still live and the root has no parent in either tree. Link the new root as a visual child of the control. It has no logical parent.
 4. Store the new instance. Free the previous root if it still exists, then dispose its scope. Call `on_apply_template` in the new scope.
 
-The factory receives the tree and the control's ID. It builds a fresh subtree with its own names and leaves the root unlinked. It must not free, link or modify the control or the earlier instance. A factory that returns an error must clean up any nodes it allocated before returning. The pass has no root to free in that case.
+The factory receives the tree and the control's ID. It builds a fresh subtree with its own names and leaves the root unlinked. It must not free, link or modify the control or the earlier instance. The pass uses `UiTree::record_allocations` to track the nodes the factory creates.
 
-A wrong target, a factory error, a freed control, a freed or linked root, or a link that would create a cycle stops that application. On a link failure the pass frees the returned subtree only if it contains neither the control nor any part of the previous instance. It disposes the new scope on a factory error or a link failure. Debug builds panic with the types or the reason. Release builds consume the request. A first refusal leaves the control without an instance. A refused replacement keeps the earlier instance and its scope. The pass cannot restore a control the factory itself freed.
+A wrong target stops the application before the factory runs. The pass also refuses an instance if the factory returns an error, frees the control, returns a freed or linked root, creates a cycle or exceeds the node budget.
+
+On refusal, the pass first detaches any pre-existing child from a parent the factory created, in each tree where they are linked. The child keeps its subtree and its owner. The pass then frees the recorded nodes in allocation order, skipping any that the factory or an earlier free already removed. Finally it disposes the new scope.
+
+Debug builds panic after cleanup with the types or the reason. Release builds consume the request. A first refusal leaves the control without an instance. A refused replacement keeps the earlier instance and its scope. The pass cannot restore a control the factory itself freed.
 
 The instance's scope owns the reactive nodes created by the factory and the hook, including the properties of the subtree. Explicit removal follows the same order as replacement, freeing the root before disposing the scope. Dropping the control disposes the scope if the reactive runtime is still reachable.
 

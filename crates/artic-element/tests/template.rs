@@ -1,13 +1,17 @@
 // A template owns a visual subtree and a scope. Its hook sees just that instance's parts.
 // The pass limits successive rounds of work, regardless of the original tree's depth.
 
+#[path = "common/template_cleanup.rs"]
+mod cleanup;
 #[path = "common/template.rs"]
 mod controls;
+#[path = "common/template_limits.rs"]
+mod limits;
 
 use artic_core::property::Affects;
 use artic_core::reactive::{assert_no_reactive_leaks, effect, live_counts};
 use artic_core::tree::{TreeKind, UiTree};
-use artic_element::{ControlTemplate, ElementTypes, Templated, apply_templates};
+use artic_element::{ControlTemplate, ElementTypes, TemplateLimits, Templated, apply_templates};
 use controls::*;
 use pretty_assertions::assert_eq;
 
@@ -18,7 +22,12 @@ fn on_apply_template_reaches_the_control() {
     let (mut tree, chip) = apply(template.clone(), false);
     chip.get(&tree).template().set(Some(template));
     tree.mark_dirty(chip.id(), Affects::TEMPLATE);
-    apply_templates(&mut tree, &ElementTypes::from_link_time(), chip.id());
+    apply_templates(
+        &mut tree,
+        &ElementTypes::from_link_time(),
+        chip.id(),
+        TemplateLimits::default(),
+    );
 
     assert_eq!(chip.get(&tree).calls.get(), 1);
     let part = chip.get(&tree).optional.get().unwrap();
@@ -51,7 +60,12 @@ fn template_replace_disposes_old_scope() {
     chip.get(&tree)
         .template()
         .set(Some(ControlTemplate::new::<Chip>(body)));
-    apply_templates(&mut tree, &ElementTypes::from_link_time(), chip.id());
+    apply_templates(
+        &mut tree,
+        &ElementTypes::from_link_time(),
+        chip.id(),
+        TemplateLimits::default(),
+    );
 
     assert!(!tree.contains(old));
     assert_eq!(chip.get(&tree).calls.get(), 2);
@@ -68,7 +82,12 @@ fn clearing_the_template_removes_the_instance() {
     let old = chip.get(&tree).optional.get().unwrap().id();
 
     chip.get(&tree).template().set(None);
-    apply_templates(&mut tree, &ElementTypes::from_link_time(), chip.id());
+    apply_templates(
+        &mut tree,
+        &ElementTypes::from_link_time(),
+        chip.id(),
+        TemplateLimits::default(),
+    );
 
     assert!(!tree.contains(old));
     assert_eq!(chip.get(&tree).calls.get(), 1);
@@ -153,7 +172,12 @@ fn local_control_name() {
     assert_refused(
         "template::local_control_name::Local's template failed",
         || {
-            apply_templates(&mut tree, &ElementTypes::from_link_time(), id);
+            apply_templates(
+                &mut tree,
+                &ElementTypes::from_link_time(),
+                id,
+                TemplateLimits::default(),
+            );
         },
     );
 
@@ -212,7 +236,12 @@ fn a_stale_root_applies_nothing() {
     let root = tree.alloc_typed(Chip::default()).id();
     tree.free(root);
 
-    apply_templates(&mut tree, &ElementTypes::from_link_time(), root);
+    apply_templates(
+        &mut tree,
+        &ElementTypes::from_link_time(),
+        root,
+        TemplateLimits::default(),
+    );
 
     assert!(tree.is_empty());
     assert_no_reactive_leaks(baseline);
@@ -234,7 +263,12 @@ fn a_rejected_link_keeps_the_previous_parts() {
         .set(Some(ControlTemplate::new::<Chip>(move |_, _| part.clone())));
 
     assert_refused("factory returned a linked root", || {
-        apply_templates(&mut tree, &ElementTypes::from_link_time(), chip.id());
+        apply_templates(
+            &mut tree,
+            &ElementTypes::from_link_time(),
+            chip.id(),
+            TemplateLimits::default(),
+        );
     });
 
     assert_eq!(tree.len(), 3);
@@ -257,7 +291,12 @@ fn nested_templated_controls_all_apply() {
         tree.link_both(pair[0].id(), None, pair[1].id()).unwrap();
     }
 
-    apply_templates(&mut tree, &ElementTypes::from_link_time(), chips[0].id());
+    apply_templates(
+        &mut tree,
+        &ElementTypes::from_link_time(),
+        chips[0].id(),
+        TemplateLimits::default(),
+    );
 
     for chip in chips {
         let part = chip.get(&tree).optional.get().unwrap();
@@ -309,13 +348,13 @@ fn built_in_template_applies_when_unset() {
     let mut tree = UiTree::new();
     let chip = tree.alloc_typed(Chip::default());
     let types = ElementTypes::from_link_time();
-    apply_templates(&mut tree, &types, chip.id());
+    apply_templates(&mut tree, &types, chip.id(), TemplateLimits::default());
     let built_in = chip.get(&tree).optional.get().unwrap();
 
     chip.get(&tree)
         .template()
         .set(Some(ControlTemplate::new::<Chip>(unnamed)));
-    apply_templates(&mut tree, &types, chip.id());
+    apply_templates(&mut tree, &types, chip.id(), TemplateLimits::default());
 
     assert!(!tree.contains(built_in.id()));
     assert_eq!(chip.get(&tree).calls.get(), 2);

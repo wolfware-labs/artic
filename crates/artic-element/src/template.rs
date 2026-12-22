@@ -8,6 +8,7 @@ use artic_core::reactive::Scope;
 use artic_core::tree::{Handle, Names, NodeId, TreeKind, TypedNode, UiTree};
 use artic_macros::UiProperties;
 use std::any::type_name;
+use std::collections::{HashMap, HashSet};
 
 /// A control's template property and current instance.
 ///
@@ -115,24 +116,81 @@ impl<'a> TemplateCx<'a> {
     }
 }
 
-/// Maximum rounds of template work in one pass. All controls already queued share a round.
-pub const MAX_TEMPLATE_DEPTH: usize = 64;
+/// Inclusive limits for one template pass. By default the pass runs up to 64 rounds and
+/// each origin control can create up to 65,536 nodes across all its instances.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TemplateLimits {
+    max_rounds: usize,
+    max_nodes: usize,
+}
+
+impl Default for TemplateLimits {
+    fn default() -> Self {
+        Self {
+            max_rounds: 64,
+            max_nodes: 65_536,
+        }
+    }
+}
+
+impl TemplateLimits {
+    /// The maximum number of rounds. All controls queued at the start of a round share it.
+    #[must_use]
+    pub const fn max_rounds(&self) -> usize {
+        self.max_rounds
+    }
+
+    /// Sets how many rounds of requests the pass can apply.
+    #[must_use]
+    pub const fn with_max_rounds(mut self, max: usize) -> Self {
+        self.max_rounds = max;
+        self
+    }
+
+    /// The maximum number of nodes allocated by factories for one origin control.
+    /// Controls created by those factories share that origin's budget. Allocations count
+    /// even if the factory frees the nodes. The pass checks the count after the factory returns.
+    #[must_use]
+    pub const fn max_nodes(&self) -> usize {
+        self.max_nodes
+    }
+
+    /// Sets how many nodes one origin can create across all rounds of the pass.
+    #[must_use]
+    pub const fn with_max_nodes(mut self, max: usize) -> Self {
+        self.max_nodes = max;
+        self
+    }
+}
 
 /// Applies queued templates under the visual `root`, including those queued by the pass itself.
 ///
 /// A stale root applies nothing. Run this outside any observer so reading the template property
-/// creates no subscriptions.
-/// A new instance links only in the visual tree. It replaces the old one once its factory and
-/// link succeed. In release builds a refusal leaves any earlier instance in place and the pass
-/// skips work beyond [`MAX_TEMPLATE_DEPTH`] rounds.
+/// creates no subscriptions. A new instance links only in the visual tree. It replaces the old
+/// one once its factory and link succeed. A refusal frees only nodes the factory created.
+///
+/// Each control created outside the pass starts a separate node budget. In release builds a
+/// refusal leaves any earlier instance in place. Exceeding the node limit stops work for that
+/// origin alone. Exceeding the round limit stops the whole pass.
 ///
 /// # Panics
 ///
 /// In debug builds, if a template targets another type, its factory fails, frees the control,
-/// returns a freed or linked root or creates a cycle, or the pass exceeds its round limit.
+/// returns a freed or linked root or creates a cycle, or the pass exceeds either limit.
 /// A control's hook can also panic on a missing required part or a part of the wrong type.
-pub fn apply_templates(tree: &mut UiTree, types: &ElementTypes, root: NodeId) {
-    for round in 0..=MAX_TEMPLATE_DEPTH {
+pub fn apply_templates(
+    tree: &mut UiTree,
+    types: &ElementTypes,
+    root: NodeId,
+    limits: TemplateLimits,
+) {
+    let mut pass = Pass {
+        types,
+        limits,
+        origins: HashMap::new(),
+        budgets: Vec::new(),
+    };
+    for round in 0..=limits.max_rounds() {
         if !tree.contains(root) {
             return;
         }
@@ -140,18 +198,32 @@ pub fn apply_templates(tree: &mut UiTree, types: &ElementTypes, root: NodeId) {
         if queued.is_empty() {
             return;
         }
-        if round == MAX_TEMPLATE_DEPTH {
+        if round == limits.max_rounds() {
             debug_assert!(
                 false,
-                "{} exceeded {MAX_TEMPLATE_DEPTH} template rounds",
+                "{} exceeded {} template rounds",
                 control_name(tree, types, queued[0]),
+                limits.max_rounds(),
             );
             return;
         }
         for node in queued {
-            apply_one(tree, types, node);
+            pass.apply_one(tree, node);
         }
     }
+}
+
+/// A node and every node its factory creates share one entry in `budgets`.
+struct Pass<'a> {
+    types: &'a ElementTypes,
+    limits: TemplateLimits,
+    origins: HashMap<NodeId, usize>,
+    budgets: Vec<Budget>,
+}
+
+struct Budget {
+    control: &'static str,
+    remaining: Option<usize>,
 }
 
 fn control_name(tree: &UiTree, types: &ElementTypes, node: NodeId) -> &'static str {
@@ -168,58 +240,131 @@ fn element_mut<'a>(
     types.element_mut(tree.get_mut(node)?)
 }
 
-fn apply_one(tree: &mut UiTree, types: &ElementTypes, node: NodeId) {
-    let Some(element) = element_mut(tree, types, node) else {
-        return;
-    };
-    let Some(state) = state_mut::<TemplateState>(element) else {
-        return;
-    };
-    let requested = state.template.get();
-    if requested.as_ref() == state.applied.as_ref().map(|old| &old.template) {
-        return;
-    }
-    let Some(template) = requested else {
-        if let Some(old) = state.applied.take() {
-            old.remove(tree);
-        }
-        return;
-    };
-    let old_root = state.applied.as_ref().map(|old| old.root);
-    let control = control_name(tree, types, node);
-    if !(template.target().is)(tree.get(node).expect("the control is still in the tree")) {
-        debug_assert!(
-            false,
-            "{control} cannot apply a template for {}",
-            template.target().rust_path
-        );
-        return;
-    }
-    let scope = Scope::new_root();
-    let instance = match scope.run(|| template.instantiate(tree, node)) {
-        Ok(instance) => instance,
-        Err(error) => {
-            scope.dispose();
-            debug_assert!(false, "{control}'s template failed: {}", Chain(&error));
+impl Pass<'_> {
+    fn apply_one(&mut self, tree: &mut UiTree, node: NodeId) {
+        let origin = self.origins.get(&node).copied();
+        if origin.is_some_and(|index| self.budgets[index].remaining.is_none()) {
             return;
         }
-    };
-    let applied = Applied {
-        template,
-        root: instance.root,
-        scope,
-    };
-    if !applied.link(tree, node, control, old_root) {
-        return;
+        let Some(element) = element_mut(tree, self.types, node) else {
+            return;
+        };
+        let Some(state) = state_mut::<TemplateState>(element) else {
+            return;
+        };
+        let requested = state.template.get();
+        if requested.as_ref() == state.applied.as_ref().map(|old| &old.template) {
+            return;
+        }
+        let Some(template) = requested else {
+            if let Some(old) = state.applied.take() {
+                old.remove(tree);
+            }
+            return;
+        };
+        let control = control_name(tree, self.types, node);
+        if !(template.target().is)(tree.get(node).expect("the control is still in the tree")) {
+            debug_assert!(
+                false,
+                "{control} cannot apply a template for {}",
+                template.target().rust_path
+            );
+            return;
+        }
+        let origin = origin.unwrap_or_else(|| {
+            let index = self.budgets.len();
+            self.budgets.push(Budget {
+                control,
+                remaining: Some(self.limits.max_nodes()),
+            });
+            self.origins.insert(node, index);
+            index
+        });
+        let Some((applied, names)) = self.build(tree, node, control, origin, template) else {
+            return;
+        };
+        let scope = applied.scope;
+        let element =
+            element_mut(tree, self.types, node).expect("the control is still in the tree");
+        let state = state_mut::<TemplateState>(element).expect("the control has template state");
+        if let Some(old) = state.applied.replace(applied) {
+            old.remove(tree);
+        }
+        let mut cx = TemplateCx::new(control, &names, self.types, tree);
+        let element =
+            element_mut(tree, self.types, node).expect("the control is still in the tree");
+        scope.run(|| element.on_apply_template(&mut cx));
     }
-    let element = element_mut(tree, types, node).expect("the control is still in the tree");
-    let state = state_mut::<TemplateState>(element).expect("the control has template state");
-    if let Some(old) = state.applied.replace(applied) {
-        old.remove(tree);
+
+    fn build(
+        &mut self,
+        tree: &mut UiTree,
+        node: NodeId,
+        control: &'static str,
+        origin: usize,
+        template: ControlTemplate,
+    ) -> Option<(Applied, Names)> {
+        let scope = Scope::new_root();
+        let (result, created) =
+            tree.record_allocations(|tree| scope.run(|| template.instantiate(tree, node)));
+        let budget = &mut self.budgets[origin];
+        budget.remaining = budget
+            .remaining
+            .and_then(|left| left.checked_sub(created.len()));
+        if budget.remaining.is_none() {
+            discard(tree, created, scope);
+            debug_assert!(
+                false,
+                "{} exceeded {} template nodes",
+                budget.control,
+                self.limits.max_nodes(),
+            );
+            return None;
+        }
+        let instance = match result {
+            Ok(instance) => instance,
+            Err(error) => {
+                discard(tree, created, scope);
+                debug_assert!(false, "{control}'s template failed: {}", Chain(&error));
+                return None;
+            }
+        };
+        let applied = Applied {
+            template,
+            root: instance.root,
+            scope,
+        };
+        if let Err(reason) = applied.link(tree, node) {
+            discard(tree, created, scope);
+            debug_assert!(false, "{control}'s template {reason}");
+            return None;
+        }
+        self.origins
+            .extend(created.into_iter().map(|id| (id, origin)));
+        Some((applied, instance.names))
     }
-    let mut cx = TemplateCx::new(control, &instance.names, types, tree);
-    let element = element_mut(tree, types, node).expect("the control is still in the tree");
-    scope.run(|| element.on_apply_template(&mut cx));
+}
+
+/// Detach every edge from a new parent to an existing child before freeing any subtree.
+fn discard(tree: &mut UiTree, created: Vec<NodeId>, scope: Scope) {
+    let owned: HashSet<_> = created.iter().copied().collect();
+    for &parent in &created {
+        for kind in TreeKind::ALL {
+            let borrowed: Vec<_> = tree
+                .children(kind, parent)
+                .filter(|child| !owned.contains(child))
+                .collect();
+            for child in borrowed {
+                tree.detach(kind, child);
+            }
+        }
+    }
+    for node in created {
+        if tree.contains(node) {
+            tree.free(node);
+        }
+    }
+    scope.dispose();
 }
 
 impl Applied {
@@ -230,35 +375,20 @@ impl Applied {
         self.scope.dispose();
     }
 
-    fn link(
-        &self,
-        tree: &mut UiTree,
-        node: NodeId,
-        control: &str,
-        old_root: Option<NodeId>,
-    ) -> bool {
-        let root = self.root;
-        let reason = if !tree.contains(node) {
-            "factory freed its control"
-        } else if !tree.contains(root) {
-            "factory returned a freed root"
-        } else if TreeKind::ALL
-            .into_iter()
-            .any(|kind| tree.parent(kind, root).is_some())
-        {
-            "factory returned a linked root"
-        } else if tree.link(TreeKind::Visual, node, None, root).is_err() {
-            "factory returned a root that would create a cycle"
-        } else {
-            return true;
-        };
-        let subtree = tree.subtree(root);
-        let overlaps = old_root.is_some_and(|id| !tree.subtree(id).is_disjoint(&subtree));
-        if !subtree.is_empty() && !subtree.contains(&node) && !overlaps {
-            tree.free(root);
+    fn link(&self, tree: &mut UiTree, node: NodeId) -> Result<(), &'static str> {
+        if !tree.contains(node) {
+            return Err("factory freed its control");
         }
-        self.scope.dispose();
-        debug_assert!(false, "{control}'s template {reason}");
-        false
+        if !tree.contains(self.root) {
+            return Err("factory returned a freed root");
+        }
+        if TreeKind::ALL
+            .into_iter()
+            .any(|kind| tree.parent(kind, self.root).is_some())
+        {
+            return Err("factory returned a linked root");
+        }
+        tree.link(TreeKind::Visual, node, None, self.root)
+            .map_err(|_| "factory returned a root that would create a cycle")
     }
 }

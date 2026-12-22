@@ -3,15 +3,17 @@
 
 #![cfg(not(debug_assertions))]
 
+#[path = "common/template_cleanup.rs"]
+mod cleanup;
 #[path = "common/template.rs"]
 mod controls;
+#[path = "common/template_limits.rs"]
+mod limits;
 
 use artic_core::property::Affects;
 use artic_core::reactive::{assert_no_reactive_leaks, live_counts};
 use artic_core::tree::TreeKind;
-use artic_element::{
-    ControlTemplate, ElementTypes, MAX_TEMPLATE_DEPTH, Templated, apply_templates,
-};
+use artic_element::{ControlTemplate, ElementTypes, TemplateLimits, Templated, apply_templates};
 use controls::*;
 use pretty_assertions::assert_eq;
 
@@ -64,7 +66,7 @@ fn a_refused_replacement_keeps_the_earlier_instance() {
     chip.get(&tree)
         .template()
         .set(Some(ControlTemplate::fallible::<Chip>(failing)));
-    apply_templates(&mut tree, &types, chip.id());
+    apply_templates(&mut tree, &types, chip.id(), TemplateLimits::default());
 
     assert_eq!(tree.parent(TreeKind::Visual, old), Some(chip.id()));
     assert_eq!(chip.get(&tree).calls.get(), 1);
@@ -74,7 +76,7 @@ fn a_refused_replacement_keeps_the_earlier_instance() {
     chip.get(&tree)
         .template()
         .set(Some(ControlTemplate::new::<Chip>(unnamed)));
-    apply_templates(&mut tree, &types, chip.id());
+    apply_templates(&mut tree, &types, chip.id(), TemplateLimits::default());
 
     assert!(!tree.contains(old));
     assert_eq!(chip.get(&tree).calls.get(), 2);
@@ -114,13 +116,13 @@ fn a_factory_returning_the_control_is_left_unapplied() {
 #[test]
 fn self_instantiating_template_stops_quietly() {
     let (tree, mut chip) = apply(ControlTemplate::new::<Chip>(nested), false);
-    for _ in 0..MAX_TEMPLATE_DEPTH {
+    for _ in 0..TemplateLimits::default().max_rounds() {
         assert_eq!(chip.get(&tree).calls.get(), 1);
         let child = tree.children(TreeKind::Visual, chip.id()).next().unwrap();
         chip = tree.handle::<Chip>(child).unwrap();
     }
 
-    assert_eq!(tree.len(), MAX_TEMPLATE_DEPTH + 1);
+    assert_eq!(tree.len(), TemplateLimits::default().max_rounds() + 1);
     assert_eq!(chip.get(&tree).calls.get(), 0);
     assert!(!tree.dirty(chip.id()).contains(Affects::TEMPLATE));
 }
@@ -130,7 +132,10 @@ fn self_instantiating_template_stops_quietly() {
 fn hook_resetting_its_own_template_ends_quietly() {
     let (tree, chip) = resetting();
 
-    assert_eq!(chip.get(&tree).calls.get(), MAX_TEMPLATE_DEPTH);
+    assert_eq!(
+        chip.get(&tree).calls.get(),
+        TemplateLimits::default().max_rounds()
+    );
     assert_eq!(tree.len(), 2);
     assert!(!tree.dirty(chip.id()).contains(Affects::TEMPLATE));
 }
