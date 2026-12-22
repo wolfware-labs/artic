@@ -107,27 +107,30 @@ To reproduce a published measurement, use the commit and toolchain it names. Eve
 Run these commands from the workspace root on Linux with GNU `strip` and `stat`. Build one example at a time so the features of other packages stay out of the measurement. Save each binary before the next build can replace it.
 
 ```sh
+bash -e <<'EOF'
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}"
 bin="$CARGO_TARGET_DIR/release/examples"
-out=$(mktemp -d) || exit 1
+out="$CARGO_TARGET_DIR/size"
+mkdir -p "$out"
 
-cargo build --locked --release -p artic-examples --example hello &&
-    cp "$bin/hello" "$out/hello-off" || exit 1
-cargo build --locked --release -p artic-examples --features xaml-runtime --example hello &&
-    cp "$bin/hello" "$out/hello-on" || exit 1
-cargo build --locked --release -p artic-examples --features xaml-runtime --example loaded &&
-    cp "$bin/loaded" "$out/loaded" || exit 1
+cargo build --locked --release -p artic-examples --example hello
+cp "$bin/hello" "$out/hello-off"
+cargo build --locked --release -p artic-examples --features xaml-runtime --example hello
+cp "$bin/hello" "$out/hello-on"
+cargo build --locked --release -p artic-examples --features xaml-runtime --example loaded
+cp "$bin/loaded" "$out/loaded"
 
 for name in hello-off hello-on loaded; do
-    strip -o "$out/$name-stripped" "$out/$name" || exit 1
+    strip -o "$out/$name-stripped" "$out/$name"
 done
 for suffix in "" "-stripped"; do
-    base=$(stat -c %s "$out/hello-off$suffix") || exit 1
+    base=$(stat -c %s "$out/hello-off$suffix")
     for name in hello-on loaded; do
-        size=$(stat -c %s "$out/$name$suffix") || exit 1
+        size=$(stat -c %s "$out/$name$suffix")
         printf '%s%s added %d bytes\n' "$name" "$suffix" "$((size - base))"
     done
 done
+EOF
 ```
 
 Record the commit, Rust version, target, profile and both differences before and after stripping in the facade's feature docs.
