@@ -24,12 +24,7 @@ fn on_apply_template_reaches_the_control() {
     let (mut tree, chip) = apply(template.clone(), false);
     chip.get(&tree).template().set(Some(template));
     tree.mark_dirty(chip.id(), Affects::TEMPLATE);
-    apply_templates(
-        &mut tree,
-        &ElementTypes::from_link_time(),
-        chip.id(),
-        TemplateLimits::default(),
-    );
+    run_pass(&mut tree, chip.id());
 
     assert_eq!(chip.get(&tree).calls.get(), 1);
     let part = chip.get(&tree).optional.get().unwrap();
@@ -62,12 +57,7 @@ fn template_replace_disposes_old_scope() {
     chip.get(&tree)
         .template()
         .set(Some(ControlTemplate::new::<Chip>(body)));
-    apply_templates(
-        &mut tree,
-        &ElementTypes::from_link_time(),
-        chip.id(),
-        TemplateLimits::default(),
-    );
+    run_pass(&mut tree, chip.id());
 
     assert!(!tree.contains(old));
     assert_eq!(chip.get(&tree).calls.get(), 2);
@@ -84,12 +74,7 @@ fn clearing_the_template_removes_the_instance() {
     let old = chip.get(&tree).optional.get().unwrap().id();
 
     chip.get(&tree).template().set(None);
-    apply_templates(
-        &mut tree,
-        &ElementTypes::from_link_time(),
-        chip.id(),
-        TemplateLimits::default(),
-    );
+    run_pass(&mut tree, chip.id());
 
     assert!(!tree.contains(old));
     assert_eq!(chip.get(&tree).calls.get(), 1);
@@ -142,12 +127,7 @@ fn a_template_property_without_state_clears_its_stage() {
     let root = tree.alloc_typed(QueuedWithoutState::default()).id();
     assert!(tree.dirty(root).contains(Affects::TEMPLATE));
 
-    apply_templates(
-        &mut tree,
-        &ElementTypes::from_link_time(),
-        root,
-        TemplateLimits::default(),
-    );
+    run_pass(&mut tree, root);
 
     assert!(!tree.dirty(root).contains(Affects::TEMPLATE));
     assert_eq!(tree.len(), 1);
@@ -179,12 +159,7 @@ fn replacing_an_outer_template_disposes_nested_instances() {
         .get(&tree)
         .template()
         .set(Some(ControlTemplate::new::<Chip>(body)));
-    apply_templates(
-        &mut tree,
-        &ElementTypes::from_link_time(),
-        outer.id(),
-        TemplateLimits::default(),
-    );
+    run_pass(&mut tree, outer.id());
 
     assert!(!tree.contains(inner));
     assert!(!tree.contains(leaf));
@@ -269,12 +244,7 @@ fn local_control_name() {
     assert_refused(
         "template::local_control_name::Local's template failed",
         || {
-            apply_templates(
-                &mut tree,
-                &ElementTypes::from_link_time(),
-                id,
-                TemplateLimits::default(),
-            );
+            run_pass(&mut tree, id);
         },
     );
 
@@ -333,12 +303,7 @@ fn a_stale_root_applies_nothing() {
     let root = tree.alloc_typed(Chip::default()).id();
     tree.free(root);
 
-    apply_templates(
-        &mut tree,
-        &ElementTypes::from_link_time(),
-        root,
-        TemplateLimits::default(),
-    );
+    run_pass(&mut tree, root);
 
     assert!(tree.is_empty());
     assert_no_reactive_leaks(baseline);
@@ -360,12 +325,7 @@ fn a_rejected_link_keeps_the_previous_parts() {
         .set(Some(ControlTemplate::new::<Chip>(move |_, _| part.clone())));
 
     assert_refused("factory returned a linked root", || {
-        apply_templates(
-            &mut tree,
-            &ElementTypes::from_link_time(),
-            chip.id(),
-            TemplateLimits::default(),
-        );
+        run_pass(&mut tree, chip.id());
     });
 
     assert_eq!(tree.len(), 3);
@@ -388,12 +348,7 @@ fn nested_templated_controls_all_apply() {
         tree.link_both(pair[0].id(), None, pair[1].id()).unwrap();
     }
 
-    apply_templates(
-        &mut tree,
-        &ElementTypes::from_link_time(),
-        chips[0].id(),
-        TemplateLimits::default(),
-    );
+    run_pass(&mut tree, chips[0].id());
 
     for chip in chips {
         let part = chip.get(&tree).optional.get().unwrap();

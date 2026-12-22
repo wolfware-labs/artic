@@ -16,12 +16,7 @@ fn reject_link(tree: &mut UiTree, chip: Handle<Chip>, template: ControlTemplate)
     let root = chip.get(tree).optional.get().unwrap().id();
     chip.get(tree).template().set(Some(template));
     assert_refused("factory returned a linked root", || {
-        apply_templates(
-            tree,
-            &ElementTypes::from_link_time(),
-            chip.id(),
-            TemplateLimits::default(),
-        );
+        run_pass(tree, chip.id());
     });
 
     assert_eq!(tree.len(), count);

@@ -156,6 +156,16 @@ fn queued(template: ControlTemplate, required: bool) -> (UiTree, Handle<Chip>) {
     (tree, control)
 }
 
+/// Runs the template pass with the linked element types and default limits.
+pub fn run_pass(tree: &mut UiTree, root: NodeId) {
+    apply_templates(
+        tree,
+        &ElementTypes::from_link_time(),
+        root,
+        TemplateLimits::default(),
+    );
+}
+
 /// A refusal reports its reason in debug builds and returns quietly in release builds.
 pub fn assert_refused(expected: &str, pass: impl FnOnce()) {
     if cfg!(debug_assertions) {
@@ -179,12 +189,7 @@ pub fn assert_unapplied(template: ControlTemplate, expected: &str) {
     let baseline = live_counts();
     let (mut tree, chip) = queued(template, false);
     assert_refused(expected, || {
-        apply_templates(
-            &mut tree,
-            &ElementTypes::from_link_time(),
-            chip.id(),
-            TemplateLimits::default(),
-        );
+        run_pass(&mut tree, chip.id());
     });
 
     assert_eq!(tree.len(), 1);
@@ -200,12 +205,7 @@ pub fn assert_freed_control_refused() {
     let baseline = live_counts();
     let (mut tree, chip) = queued(ControlTemplate::new::<Chip>(frees_control), false);
     assert_refused("factory freed its control", || {
-        apply_templates(
-            &mut tree,
-            &ElementTypes::from_link_time(),
-            chip.id(),
-            TemplateLimits::default(),
-        );
+        run_pass(&mut tree, chip.id());
     });
 
     assert!(tree.is_empty());
@@ -215,12 +215,7 @@ pub fn assert_freed_control_refused() {
 /// Allocates a control with the requested template and applies it.
 pub fn apply(template: ControlTemplate, required: bool) -> (UiTree, Handle<Chip>) {
     let (mut tree, control) = queued(template, required);
-    apply_templates(
-        &mut tree,
-        &ElementTypes::from_link_time(),
-        control.id(),
-        TemplateLimits::default(),
-    );
+    run_pass(&mut tree, control.id());
     (tree, control)
 }
 
@@ -231,11 +226,6 @@ pub fn resetting() -> (UiTree, Handle<Chip>) {
         reset: true,
         ..Chip::default()
     });
-    apply_templates(
-        &mut tree,
-        &ElementTypes::from_link_time(),
-        control.id(),
-        TemplateLimits::default(),
-    );
+    run_pass(&mut tree, control.id());
     (tree, control)
 }

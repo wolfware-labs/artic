@@ -181,12 +181,7 @@ fn a_wide_app_is_never_refused() {
         chip
     });
 
-    apply_templates(
-        &mut tree,
-        &ElementTypes::from_link_time(),
-        root,
-        TemplateLimits::default(),
-    );
+    run_pass(&mut tree, root);
 
     assert_eq!(tree.len(), 1 + 257 + 65_792);
     for chip in controls {
