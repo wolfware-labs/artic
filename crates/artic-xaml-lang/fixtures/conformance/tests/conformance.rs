@@ -360,12 +360,17 @@ fn fixture<'a>(cases: &'a [Case], path: &str) -> &'a Case {
         .expect(path)
 }
 
+/// Loads a view into the tree and reports the fixture path on failure.
+fn load_view(case: &Case, tree: &mut UiTree) -> LoadedView {
+    let (_, loaded) = load(&loader(), case, tree);
+    loaded.expect(case.path)
+}
+
 /// Loads an app fixture and prints its tree with each property's effective source.
 fn render_app_view(path: &str) -> String {
     let case = fixture(APP, path);
     let mut tree = UiTree::new();
-    let (_, loaded) = load(&loader(), case, &mut tree);
-    let view = loaded.expect(path);
+    let view = load_view(case, &mut tree);
     serialize_tree(&tree, view.root, view.names.iter())
 }
 
@@ -426,8 +431,7 @@ fn check_grid_forms(check: impl Fn(&UiTree, [NodeId; 2])) {
     check(&compiled_tree, grid_ids(built.names));
 
     let mut loaded_tree = UiTree::new();
-    let (_, loaded) = load(&loader(), case, &mut loaded_tree);
-    let view = loaded.expect(case.path);
+    let view = load_view(case, &mut loaded_tree);
     check(&loaded_tree, grid_ids(view.names.iter()));
 }
 
