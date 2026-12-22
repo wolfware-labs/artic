@@ -30,10 +30,11 @@ mod nodes;
 mod properties;
 mod routed;
 mod surface;
+mod template;
 mod types;
 mod visibility;
 
-pub use artic_registry::OverrideDefaults;
+pub use artic_registry::{ControlTemplate, OverrideDefaults, TemplateInstance};
 pub use children::{Child, Children};
 pub use classes::Classes;
 pub use context::{AccessCx, EventCx, Handled, HitTestCx, HitTestResult, RenderCx};
@@ -46,6 +47,7 @@ pub use properties::{
 };
 pub use routed::{RouteCx, RoutedEvent, RoutingStrategy};
 pub use surface::{Application, Chrome, Desktop, SizeToContent, Surface};
+pub use template::{MAX_TEMPLATE_DEPTH, TemplateCx, TemplateState, Templated, apply_templates};
 pub use types::{ELEMENT_TYPES, ElementType, ElementTypes};
 pub use visibility::{Cursor, Visibility};
 
@@ -57,7 +59,7 @@ pub mod __private {
     pub use crate::{
         AccessCx, Appearance, Child, ELEMENT_TYPES, Element, ElementImpl, ElementKind, ElementType,
         EventCx, Handled, HasState, HitTestCx, HitTestResult, Identity, Interaction, Layout,
-        RenderCx, Visibility, element_type,
+        RenderCx, TemplateCx, Visibility, element_type,
     };
     pub use accesskit;
     pub use artic_core::input::InputEvent;

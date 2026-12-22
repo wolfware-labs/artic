@@ -2,6 +2,7 @@
 //! control author, [`ElementKind`] for which element type it is, and [`HasState`] for the state
 //! structs a control embeds.
 
+use crate::TemplateCx;
 use crate::context::{AccessCx, EventCx, Handled, HitTestCx, HitTestResult, RenderCx};
 use artic_core::Object;
 use artic_core::input::InputEvent;
@@ -35,6 +36,11 @@ pub trait Element: Object + Layoutable {
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent) -> Handled {
         let _ = (cx, event);
         Handled::No
+    }
+
+    /// Called after the template pass links a new instance, inside that instance's scope.
+    fn on_apply_template(&mut self, cx: &mut TemplateCx<'_>) {
+        let _ = cx;
     }
 
     /// The element's accessibility node: its role, name, value, state, bounds and actions.
@@ -103,6 +109,11 @@ pub trait ElementImpl {
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent) -> Handled {
         let _ = (cx, event);
         Handled::No
+    }
+
+    /// Called after the template pass links a new instance, inside that instance's scope.
+    fn on_apply_template(&mut self, cx: &mut TemplateCx<'_>) {
+        let _ = cx;
     }
 
     /// Adds the control's role, name, value and actions to the default node built from the property

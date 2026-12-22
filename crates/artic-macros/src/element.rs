@@ -154,6 +154,10 @@ pub fn expand_struct(mut item: ItemStruct, kind: Option<TokenStream>) -> syn::Re
                     <Self as __artic::ElementImpl>::on_event(self, cx, event)
                 }
 
+                fn on_apply_template(&mut self, cx: &mut __artic::TemplateCx<'_>) {
+                    <Self as __artic::ElementImpl>::on_apply_template(self, cx)
+                }
+
                 fn accessibility(&self, cx: &__artic::AccessCx<'_>) -> __artic::accesskit::Node {
                     let mut node = self.interaction.accessibility(cx);
                     <Self as __artic::ElementImpl>::accessibility(self, cx, &mut node);

@@ -244,6 +244,7 @@ pub fn derive_ui_enum(input: TokenStream) -> TokenStream {
 ///   bounds. There is no hook.
 /// - `on_event`: `Handled::No` without calling `ElementImpl::on_event` while `IsEnabled` is false,
 ///   locally or through a logical ancestor.
+/// - `on_apply_template`: calls `ElementImpl::on_apply_template` inside the instance's scope.
 /// - `accessibility`: the default node, which `ElementImpl::accessibility` adds to.
 /// - `layers`: the appearance group's layers, with `ElementImpl::clip` as the clip.
 /// - `state_dyn_mut` borrows the state field with the requested type or returns `None`.
