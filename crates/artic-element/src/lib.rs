@@ -16,6 +16,8 @@
 //! - [`Application`] and its [`Surface`]s are the roots a host presents; [`Desktop`] holds the
 //!   desktop settings, attached to them.
 //!
+//! The `testing` feature adds a templated control for tests only, outside the stable API.
+//!
 //! The design is `docs/design/element.md`.
 
 extern crate self as artic_element;
@@ -31,6 +33,9 @@ mod properties;
 mod routed;
 mod surface;
 mod template;
+#[cfg(feature = "testing")]
+#[doc(hidden)]
+pub mod testing;
 mod types;
 mod visibility;
 

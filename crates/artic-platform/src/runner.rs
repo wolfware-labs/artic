@@ -382,6 +382,7 @@ impl<R: Renderer> Runner<R> {
         for hook in &mut self.hooks.before_layout {
             hook(&mut self.tree, root, info, time);
         }
+        artic_element::apply_templates(&mut self.tree, &self.services.types, root);
         Self::drain();
         if self.tree.take_pending() {
             self.mark_all(cx, Some(surface));

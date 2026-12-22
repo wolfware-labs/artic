@@ -7,6 +7,7 @@ use artic_core::property::Property;
 use artic_core::reactive::{Signal, effect};
 use artic_core::testing::{ManualClock, scripted, wake_turn};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
+use artic_element::testing::TemplateHost;
 use artic_element::{Desktop, SizeToContent};
 use artic_layout::geometry::Size;
 use artic_platform::{
@@ -165,6 +166,36 @@ fn os_redraw_presents_the_last_scene() {
     fixture.frame();
 
     assert_eq!(fixture.renderer.rendered.get(), before + 1);
+}
+
+// The first frame lays out and draws the template's visual child.
+#[test]
+fn a_template_is_applied_before_the_first_layout() {
+    let _turn = wake_turn();
+    let mut tree = UiTree::new();
+    let control = tree
+        .alloc_typed(TemplateHost::new(|tree| leaf(tree, 20.0).id))
+        .id();
+    let (application, _) = application(&mut tree, &[("main", control)]);
+    let mut runner = Runner::new(tree, Counter::default(), Box::new(engine()), application);
+    let seen = Rc::new(Cell::new(None));
+    let hook_seen = Rc::clone(&seen);
+    runner.hooks().after_present(move |tree, _, _| {
+        let child = tree
+            .children(TreeKind::Visual, control)
+            .next()
+            .expect("the control has a visual child");
+        assert_eq!(tree.parent(TreeKind::Logical, child), None);
+        hook_seen.set(tree.get_as::<Leaf>(child).unwrap().seen.get());
+    });
+    let mut cx = Context::default();
+    let mut buffer = pixels();
+    runner.started(&mut cx, Waker::new(|| {}));
+    runner.surface_changed(&mut cx, FIRST, info(64, 64, 1.0));
+
+    runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+
+    assert_eq!(seen.get(), Some(Size::new(64.0, 64.0)));
 }
 
 // A render-only change asks for a frame, which records the one node and lays out nothing.
