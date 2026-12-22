@@ -327,52 +327,136 @@ fn invalid_attributes(count: usize) -> String {
     format!("<Border xmlns=\"https://artic.rs/ui\"{attributes}/>")
 }
 
-/// Returns the overlay lines followed by the diagnostic headlines delivered to the callback.
-fn failure_lines_for(count: usize) -> (Vec<String>, Vec<String>) {
-    let (_root, views) = folder(&[("bad.xaml", invalid_attributes(count))]);
+/// Leaves the root open after one error per child so a test can choose how parsing stops.
+fn invalid_spaces(count: usize) -> String {
+    let children = r#"<Border xml:space="x"/>"#.repeat(count);
+    format!(r#"<Border xmlns="https://artic.rs/ui">{children}"#)
+}
+
+/// Checks that a single failing file shows the callback's report in full.
+fn failure_lines_for(source: String) -> Vec<String> {
+    let (_root, views) = folder(&[("bad.xaml", source)]);
     let reports = start_noting(&views, headlines);
     reload(&mut UiTree::new(), &views, "bad.xaml");
-    (failing(), reports.borrow()[0].clone())
+    let lines = failing();
+    assert_eq!(lines, reports.borrow()[0]);
+    lines
 }
 
-// All twenty headlines fit without a count line.
+// All twenty headlines fit without a summary.
 #[test]
 fn failing_lines_at_the_cap_show_every_headline() {
-    let (shown, reported) = failure_lines_for(20);
-    assert_eq!(reported.len(), 20);
-    assert_eq!(shown, reported);
+    let lines = failure_lines_for(invalid_attributes(20));
+    assert_eq!(lines.len(), 20);
+    assert!(lines[19].ends_with("`Border` has no property `Unknown19`"));
 }
 
-// The next problem gets a singular count after the twenty visible headlines.
+// The loader writes a singular summary for the first excess attribute.
 #[test]
-fn failing_lines_above_the_cap_count_one_more_problem() {
-    let (shown, reported) = failure_lines_for(21);
-    assert_eq!(reported.len(), 21);
-    assert_eq!(shown[..20], reported[..20]);
-    assert_eq!(shown[20..], ["and 1 more problem"]);
+fn failing_lines_keep_the_singular_summary() {
+    let lines = failure_lines_for(invalid_attributes(21));
+    assert_eq!(lines.len(), 21);
+    assert!(lines[20].ends_with("1 more problem not shown"));
 }
 
-// The cap counts all hidden problems across files and keeps the first headlines in path order.
+// The callback and the overlay get the same twenty problems and the loader's summary.
 #[test]
-fn failing_lines_are_bounded_and_count_every_problem() {
+fn failing_lines_keep_the_loader_summary() {
+    let lines = failure_lines_for(invalid_attributes(150));
+    assert_eq!(lines.len(), 21);
+    assert!(lines[20].ends_with("130 more problems not shown"));
+}
+
+// The parser's stop explains why it did not read the rest of the file.
+#[test]
+fn failing_lines_keep_the_recoverable_stop() {
+    let lines = failure_lines_for(invalid_spaces(21) + "</Border>");
+    assert_eq!(lines.len(), 21);
+    assert!(lines[20].ends_with("too many errors; parsing stopped after 20"));
+}
+
+// A displaced error gets its summary before the fatal error.
+#[test]
+fn failing_lines_keep_the_fatal_stop_last() {
+    let lines = failure_lines_for(invalid_spaces(20));
+    assert_eq!(lines.len(), 21);
+    for line in &lines[..19] {
+        assert!(line.ends_with("`xml:space` must be `default` or `preserve`"));
+    }
+    assert!(lines[19].ends_with("at least 1 more problem not shown"));
+    assert!(lines[20].ends_with("`<Border>` is never closed"));
+}
+
+// Saving the same failure again brings that file back into full view.
+#[test]
+fn failing_lines_show_the_last_save_in_full() {
     let (_root, views) = folder(&[
-        ("b.xaml", invalid_attributes(23)),
         ("a.xaml", invalid_attributes(4)),
+        ("b.xaml", invalid_attributes(150)),
     ]);
     let reports = start_noting(&views, headlines);
     let mut tree = UiTree::new();
+    reload(&mut tree, &views, "a.xaml");
     reload(&mut tree, &views, "b.xaml");
-    assert_eq!(reports.borrow()[0].len(), 23);
-    assert_eq!(failing()[..20], reports.borrow()[0][..20]);
-    assert_eq!(failing()[20..], ["and 3 more problems"]);
+
+    let lines = failing();
+    assert_eq!(lines.len(), 22);
+    assert_eq!(lines[..21], reports.borrow()[1]);
+    assert_eq!(lines[21], reports.borrow()[0][0]);
 
     reload(&mut tree, &views, "a.xaml");
-    let reports = reports.borrow();
-    assert_eq!(reports[1].len(), 4);
+
     let lines = failing();
-    assert_eq!(lines[..4], reports[1]);
-    assert_eq!(lines[4..20], reports[0][..16]);
-    assert_eq!(lines[20..], ["and 7 more problems"]);
+    assert_eq!(lines.len(), 5);
+    assert_eq!(lines[..4], reports.borrow()[0]);
+    assert_eq!(lines[4], reports.borrow()[1][0]);
+}
+
+// Four earlier files get one headline each, then the number of files still out of view.
+#[test]
+fn failing_lines_limit_other_files_in_path_order() {
+    let names = [
+        "f1.xaml", "f2.xaml", "f3.xaml", "f4.xaml", "f5.xaml", "f6.xaml", "f7.xaml",
+    ];
+    let (_root, views) = folder(&names.map(|name| (name, invalid_attributes(2))));
+    let reports = start_noting(&views, headlines);
+    let mut tree = UiTree::new();
+    for name in &names[..6] {
+        reload(&mut tree, &views, name);
+    }
+    assert_eq!(failing().last().unwrap(), "and 1 more file with problems");
+
+    reload(&mut tree, &views, names[6]);
+
+    let lines = failing();
+    let reports = reports.borrow();
+    assert_eq!(lines.len(), 7);
+    assert_eq!(lines[..2], reports[6]);
+    for i in 0..4 {
+        assert_eq!(lines[i + 2], reports[i][0]);
+    }
+    assert_eq!(lines[6], "and 2 more files with problems");
+}
+
+// Fixing the most recent failure promotes the previous one.
+#[test]
+fn failing_lines_promote_the_next_most_recent_failure() {
+    let names = ["a.xaml", "b.xaml", "c.xaml"];
+    let (_root, views) = folder(&names.map(|name| (name, invalid_attributes(2))));
+    let reports = start_noting(&views, headlines);
+    let mut tree = UiTree::new();
+    for name in names {
+        reload(&mut tree, &views, name);
+    }
+    assert_eq!(failing()[..2], reports.borrow()[2]);
+
+    std::fs::write(views.join("c.xaml"), plain()).unwrap();
+    reload(&mut tree, &views, "c.xaml");
+
+    let lines = failing();
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[..2], reports.borrow()[1]);
+    assert_eq!(lines[2], reports.borrow()[0][0]);
 }
 
 // A code type builds from the file that names it, whatever the file is called: the service maps the
@@ -1311,16 +1395,16 @@ fn with_many_problems() -> String {
 
 /// Checks every retained property and the summary, before any live view's own problem.
 fn assert_capped(messages: &[String]) {
-    for (i, message) in messages[..100].iter().enumerate() {
+    for (i, message) in messages[..20].iter().enumerate() {
         assert_eq!(
             message,
             &format!("`UserControl` has no property `Unknown{i}`")
         );
     }
-    assert_eq!(messages[100], "50 more problems not shown");
+    assert_eq!(messages[20], "130 more problems not shown");
 }
 
-// Even without a live view the file's problems share the default cap.
+// Even without a live view the file's problems share the hot reload cap.
 #[test]
 fn a_reload_without_a_live_view_caps_the_file_problems() {
     let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
@@ -1333,7 +1417,7 @@ fn a_reload_without_a_live_view_caps_the_file_problems() {
     let heard = heard.borrow();
     assert_eq!(heard.len(), 1);
     let messages = &heard[0].1;
-    assert_eq!(messages.len(), 101);
+    assert_eq!(messages.len(), 21);
     assert_capped(messages);
     assert!(tree.is_empty());
 }
@@ -1379,10 +1463,10 @@ fn a_second_live_view_that_refuses_changes_neither_view() {
 #[test]
 fn a_reload_appends_the_view_problem_after_the_capped_file_problems() {
     let messages = reload_with_bad_view(with_many_problems());
-    assert_eq!(messages.len(), 102);
+    assert_eq!(messages.len(), 22);
     assert_capped(&messages);
     assert_eq!(
-        messages[101],
+        messages[21],
         "the node to build the view into holds different logical and visual children"
     );
 }

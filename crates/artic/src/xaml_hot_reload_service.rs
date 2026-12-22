@@ -32,7 +32,7 @@ mod overlay;
 
 use super::Reload;
 use crate::view::{Diagnostics, LoadedView, RegistryError, SourceId, SourceMap, TypeInfo};
-use crate::xaml::{Loader, NamespaceMap};
+use crate::xaml::{Limits, Loader, NamespaceMap};
 use artic_core::dispatcher::Dispatcher;
 use artic_core::error::Chain;
 use artic_core::tree::{Handle, NodeId, UiTree};
@@ -282,14 +282,17 @@ impl Inbox {
     }
 }
 
-/// The most diagnostic headlines shown at once, across all files.
+/// The loader's error limit and the overlay's budget for problems in one report.
 const MAX_LINES: usize = 20;
 
-/// One file's first headlines and the total number of diagnostics in its last failed load.
-#[derive(Debug, PartialEq, Eq)]
+/// How many other failing files get a headline below the latest report.
+const MAX_OTHER_FILES: usize = 4;
+
+/// One file's full report and the service revision at which it failed.
+#[derive(Debug)]
 struct Failure {
     headlines: Vec<String>,
-    count: usize,
+    seq: u64,
 }
 
 /// The UI thread's hot reload: its id, the watched folder, its loader, the view file of each code
@@ -323,7 +326,8 @@ impl Service {
         on_reload: OnReload,
     ) -> Result<Service, StartError> {
         let dir = canonical(dir);
-        let loader = Loader::new(namespaces)?;
+        let loader =
+            Loader::new(namespaces)?.with_limits(Limits::default().with_max_errors(MAX_LINES));
         let (sender, events) = mpsc::channel();
         let mut watcher =
             RecommendedWatcher::new(sender, Config::default().with_follow_symlinks(false))?;
@@ -372,19 +376,15 @@ impl Service {
             self.clear(file);
             return;
         };
+        self.revision += 1;
         let failure = Failure {
             headlines: problems
                 .iter()
-                .take(MAX_LINES)
                 .map(|diagnostic| diagnostic.headline(sources))
                 .collect(),
-            count: problems.len(),
+            seq: self.revision,
         };
-        let file = canonical(file);
-        if self.failures.get(&file) != Some(&failure) {
-            self.failures.insert(file, failure);
-            self.revision += 1;
-        }
+        self.failures.insert(canonical(file), failure);
     }
 
     fn clear(&mut self, file: &Path) {
@@ -393,20 +393,23 @@ impl Service {
         }
     }
 
-    /// The shown headlines, in file order, followed by the count of any that did not fit.
+    /// Shows the latest failure in full, then one headline per other file in path order.
     fn overlay_lines(&self) -> Vec<String> {
-        let mut lines: Vec<_> = self
-            .failures
-            .values()
-            .flat_map(|failure| failure.headlines.iter())
-            .take(MAX_LINES)
-            .cloned()
-            .collect();
-        let count: usize = self.failures.values().map(|failure| failure.count).sum();
-        match count - lines.len() {
+        let Some(latest) = self.failures.values().max_by_key(|failure| failure.seq) else {
+            return Vec::new();
+        };
+        let mut lines = latest.headlines.clone();
+        lines.extend(
+            self.failures
+                .values()
+                .filter(|failure| failure.seq != latest.seq)
+                .take(MAX_OTHER_FILES)
+                .filter_map(|failure| failure.headlines.first().cloned()),
+        );
+        match self.failures.len().saturating_sub(1 + MAX_OTHER_FILES) {
             0 => {}
-            1 => lines.push("and 1 more problem".to_owned()),
-            more => lines.push(format!("and {more} more problems")),
+            1 => lines.push("and 1 more file with problems".to_owned()),
+            more => lines.push(format!("and {more} more files with problems")),
         }
         lines
     }
