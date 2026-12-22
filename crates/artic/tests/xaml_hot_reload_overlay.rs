@@ -5,7 +5,7 @@
 use artic::controls::{Border, TextBlock};
 use artic::core::tree::{NodeId, TreeKind};
 use artic::element::{Application, Child, ElementNodes, ElementTypes, Surface};
-use artic::layout::geometry::Size;
+use artic::layout::geometry::{Point, Size};
 use artic::layout::{LayoutManager, PixelGrid};
 use artic::prelude::*;
 use artic::render::{Brush, Color, Command, Compositor, SceneItem};
@@ -103,6 +103,31 @@ fn alert_shows_its_text_above_the_content_without_taking_input() {
         .collect();
     assert_eq!(fills.len(), 2);
     assert_eq!(fills.first(), Some(&Brush::from(color)));
+}
+
+// A point inside the alert reaches the content unless the alert accepts pointer input.
+#[test]
+fn hit_test_passes_through_the_alert_to_the_content() {
+    let mut tree = UiTree::new();
+    let content = Border::new()
+        .background(Color::rgb(0, 100, 0))
+        .build(&mut tree);
+    let surface = Surface::new().child(content).build(&mut tree).id();
+    let root = show_overlay(&mut tree, surface, LINES);
+    let types = ElementTypes::from_link_time();
+    let layout = layout_surface(&mut tree, surface, &types);
+    let nodes = ElementNodes {
+        types: &types,
+        layout: &layout,
+    };
+    let point = Point::new(12.0, 12.0);
+    let hit = || nodes.hit_test(&tree, surface, point).unwrap().node;
+
+    assert_eq!(hit(), content.id());
+
+    let key = content.get(&tree).interaction.is_hit_test_visible.key();
+    tree.property(root, key).unwrap().set(true);
+    assert!(tree.subtree(root).contains(&hit()));
 }
 
 // A new revision updates the existing nodes; a repeated revision leaves their text alone.
