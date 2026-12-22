@@ -78,6 +78,7 @@ use std::collections::HashSet;
 use std::fmt::Debug;
 #[cfg(debug_assertions)]
 use std::hash::{BuildHasherDefault, DefaultHasher};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 /// The UI tree: owns every node, links them into the logical and visual trees, and tracks what each
 /// node needs redone.
@@ -114,6 +115,8 @@ use std::hash::{BuildHasherDefault, DefaultHasher};
 #[derive(Debug, Default)]
 pub struct UiTree {
     objects: Objects,
+    allocation_log: Vec<NodeId>,
+    record_starts: Vec<usize>,
     logical: Tree,
     visual: Tree,
     walk_marks: Vec<u32>,
@@ -241,6 +244,8 @@ impl UiTree {
     pub const fn new() -> Self {
         Self {
             objects: Objects::new(),
+            allocation_log: Vec::new(),
+            record_starts: Vec::new(),
             logical: Tree::new(),
             visual: Tree::new(),
             walk_marks: Vec::new(),
@@ -317,7 +322,37 @@ impl UiTree {
             dirty.mark(Affects::TEMPLATE);
         }
         self.listed.insert(id.0, listed);
+        if !self.record_starts.is_empty() {
+            self.allocation_log.push(id);
+        }
         id
+    }
+
+    /// Returns the result of `f` and the ids of all nodes it allocated, in allocation order.
+    ///
+    /// Nested calls share one log. Each call records its starting index, so an outer call also
+    /// sees every allocation in an inner call. The outermost call takes the log when it ends.
+    /// Outside a call, allocation checks only whether a record is open and grows neither vector.
+    ///
+    /// An id can already be stale if `f` freed or took the node. Check [`contains`](Self::contains)
+    /// before using it.
+    ///
+    /// # Panics
+    ///
+    /// If `f` panics, the record closes before the panic resumes.
+    pub fn record_allocations<R>(&mut self, f: impl FnOnce(&mut UiTree) -> R) -> (R, Vec<NodeId>) {
+        self.record_starts.push(self.allocation_log.len());
+        let result = catch_unwind(AssertUnwindSafe(|| f(self)));
+        let start = self.record_starts.pop().expect("the record is open");
+        let nodes = if self.record_starts.is_empty() {
+            std::mem::take(&mut self.allocation_log)
+        } else {
+            self.allocation_log[start..].to_vec()
+        };
+        match result {
+            Ok(value) => (value, nodes),
+            Err(panic) => resume_unwind(panic),
+        }
     }
 
     /// Adds `node` to the tree, as [`alloc`](UiTree::alloc) does, and returns a handle that knows

@@ -1,3 +1,4 @@
+mod allocations;
 mod attached;
 mod both;
 mod dirty;

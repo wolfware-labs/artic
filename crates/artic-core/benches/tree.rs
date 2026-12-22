@@ -24,6 +24,7 @@
 // typed node, respectively.
 // The template benches allocate and free nodes whose enabled flag selects a template, then time
 // marking and taking the template queue separately. Both check the nodes before timing.
+// tree/record_allocations checks the number of ids recorded before timing each batch.
 
 use artic_core::Object;
 use artic_core::event::EventKey;
@@ -144,6 +145,25 @@ fn alloc_templated(c: &mut Criterion) {
                 }
             });
         });
+    }
+    group.finish();
+}
+
+// Record the nodes a factory allocates in one call.
+fn record_allocations(c: &mut Criterion) {
+    let mut group = c.benchmark_group("tree/record_allocations");
+    for count in [100, 1000] {
+        let allocate = || {
+            let mut tree = UiTree::new();
+            let ((), nodes) = tree.record_allocations(|tree| {
+                for _ in 0..count {
+                    let _ = tree.alloc(Box::new(Part));
+                }
+            });
+            nodes
+        };
+        assert_eq!(allocate().len(), count);
+        group.bench_function(BenchmarkId::from_parameter(count), |b| b.iter(allocate));
     }
     group.finish();
 }
@@ -576,6 +596,7 @@ criterion_group!(
     root_write,
     stage_queues,
     alloc_templated,
+    record_allocations,
     build_tree,
     handle,
     typed,
