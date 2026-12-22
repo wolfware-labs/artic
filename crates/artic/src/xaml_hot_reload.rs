@@ -18,8 +18,7 @@ pub use service::testing;
 pub(crate) use service::{BuildGuard, create_view, register};
 
 /// The result of reloading a file, or a load failure when `create` builds a new view.
-/// The app's `on_reload` callback receives the loader's capped report, including entries
-/// beyond the overlay's headline limit.
+/// The app's `on_reload` callback receives the loader's capped report for this file.
 #[derive(Debug)]
 pub struct Reload {
     /// The file's path under the watched folder, where the watcher or the start scan found it: a
@@ -28,10 +27,10 @@ pub struct Reload {
     /// The file's source, which the diagnostics render against.
     pub sources: SourceMap,
     /// The roots of the views the file was swapped into, in the order `create` built them. An error
-    /// holds up to `max_errors` problems with the file, then a summary of any others. If a live
-    /// view fails its check, the reason follows the file's report, including any summary, for at
-    /// most `max_errors + 2` entries. On error no view changed and the tree holds no node the
-    /// load made.
+    /// holds up to 20 problems with the file and a summary of any others. If a fatal error
+    /// displaces earlier errors, their summary comes just before the fatal error. If a live
+    /// view fails its check, the reason follows the file's report, for at most 22 entries.
+    /// On error no view changed and the tree holds no node the load made.
     /// Each root is a live view of the code type the file names, which kept its node while its
     /// content was built from the file again ([`HotReload`] says what a swap keeps), so these are
     /// the app's hook to set again what its code set inside them. A file that names no code type,
@@ -51,15 +50,18 @@ pub struct Reload {
 /// file names, or two files do, and a view whose file fails to load, builds through its compiled
 /// `build`.
 ///
-/// Hot reload reads files with the default [`Limits`](crate::xaml::Limits), even if the
-/// compiler used higher limits. An over-limit file found during the initial scan leaves the
-/// view on its compiled `build`. If a load or a save exceeds a limit, `on_reload` receives the
-/// problem. A new view uses its compiled `build` and live views stay unchanged.
+/// Hot reload uses the default [`Limits`](crate::xaml::Limits) except for `max_errors`, which
+/// is 20, the alert's budget for one file. This applies even if the compiler used higher
+/// limits. An over-limit file found during the initial scan leaves the view on its compiled
+/// `build`. If a load or a save exceeds a limit, `on_reload` receives the problem. A new view
+/// uses its compiled `build` and live views stay unchanged.
 ///
 /// After processing reloads and their callbacks, the runner updates the alert in each window
-/// from the current service. The alert lists up to 20 diagnostic headlines across files, then
-/// the number of remaining problems. A headline can wrap. The alert takes no focus or pointer
-/// input. Its accessible name is the displayed text.
+/// from the current service. The alert shows all headlines from the most recent failure in
+/// report order, including any summary. It then shows the first headline from each of up to
+/// four other failing files in path order and counts any files left out. When the first file
+/// loads successfully, the most recent remaining failure takes its place. A headline can wrap.
+/// The alert takes no focus or pointer input. Its accessible name is the displayed text.
 ///
 /// The service groups and sorts failures by resolved path, using the reported path if resolution
 /// fails. A successful load clears that file's entry. Removing a file alone schedules no load.

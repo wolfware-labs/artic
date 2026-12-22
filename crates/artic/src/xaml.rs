@@ -348,8 +348,8 @@ macro_rules! __hot_reload {
 /// path of the machine it was built on.
 ///
 /// The service swaps each live view of a saved file in place before `on_reload` hears of it, and
-/// owns every node it built: `on_reload` gets the views swapped, or every problem the file has, as
-/// `Reload::result` says, and frees nothing. The example only shows the problems.
+/// owns every node it built. The `on_reload` callback gets the views swapped or the loader's
+/// capped report, as `Reload::result` says, and frees nothing. The example only shows the problems.
 ///
 /// Without the `xaml-hot-reload` feature it evaluates `namespaces` and does nothing else, so an
 /// app builds with the feature off and every view compiled. `on_reload` isn't compiled then, since
