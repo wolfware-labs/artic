@@ -39,7 +39,7 @@ pub mod testing;
 mod types;
 mod visibility;
 
-pub use artic_registry::{ControlTemplate, OverrideDefaults, TemplateInstance};
+pub use artic_registry::{ControlTemplate, OverrideDefaults, TemplateError, TemplateInstance};
 pub use children::{Child, Children};
 pub use classes::Classes;
 pub use context::{AccessCx, EventCx, Handled, HitTestCx, HitTestResult, RenderCx};

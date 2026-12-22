@@ -10,11 +10,12 @@ A control can change its appearance without changing the code that handles input
 | --- | --- | --- |
 | `ControlTemplate` | `artic-registry` | Pairs a target type with a factory for one instance |
 | `TemplateInstance` | `artic-registry` | Gives the factory's caller a root and the instance's own `Names` |
+| `TemplateError` | `artic-registry` | Reports why a fallible factory could not build an instance |
 | `TemplateState` | `artic-element` | Holds the template property and the instance in use |
 | `Templated` | `artic-element` | Gives the control its `template()` accessor |
 | `TemplateCx` | `artic-element` | Finds the instance's named parts while the control's hook runs |
 
-`artic-element` re-exports both registry types. A control declares a `TemplateState` field with `#[element(state)]` and `#[ui(flatten)]`. The first attribute lets the pass reach the state through `Element` and gives the control `HasState<TemplateState>`, hence `Templated`. The second registers the property and lets the tree visit it.
+`artic-element` re-exports `ControlTemplate`, `TemplateInstance` and `TemplateError`. A control declares a `TemplateState` field with `#[element(state)]` and `#[ui(flatten)]`. The first attribute lets the pass reach the state through `Element` and gives the control `HasState<TemplateState>`, hence `Templated`. The second registers the property and lets the tree visit it.
 
 The property holds an `Option<ControlTemplate>`. A built-in template uses a Rust factory function in the control's crate. The factory uses the builder API to create the subtree. Mark the control with `#[ui(override_defaults)]` and call `self.template().set_default(Some(template))` in `OverrideDefaults::override_defaults`. A local value takes precedence over that default. The first built-in controls to use templates follow in #87. Styles (#109) and the theme (#117) can then supply templates at higher levels.
 

@@ -3,11 +3,10 @@
 use artic_core::reactive::effect;
 use artic_core::tree::{Handle, Names, NodeId, TreeKind, UiTree};
 use artic_element::{
-    ControlTemplate, ElementImpl, ElementTypes, OverrideDefaults, TemplateCx, TemplateInstance,
-    TemplateState, Templated, apply_templates,
+    ControlTemplate, ElementImpl, ElementTypes, OverrideDefaults, TemplateCx, TemplateError,
+    TemplateInstance, TemplateState, Templated, apply_templates,
 };
 use artic_macros::element;
-use artic_registry::TemplateError;
 use std::cell::Cell;
 
 /// A control that records the parts it finds when a template is applied.
