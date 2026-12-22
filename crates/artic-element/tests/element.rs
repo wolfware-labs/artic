@@ -17,6 +17,7 @@ use artic_registry::UiType;
 use artic_render::{SceneBuilder, Shape};
 use artic_text::Engine;
 use pretty_assertions::assert_eq;
+use std::any::TypeId;
 use std::cell::Cell;
 
 /// A control with fixed content that counts its measures, draws and input, records the size it
@@ -65,6 +66,25 @@ fn send(tree: &mut UiTree, node: NodeId) -> Handled {
         .element_mut(tree.get_mut(node).unwrap())
         .expect("Tile is registered");
     element.on_event(&mut EventCx::new(node), &InputEvent::default())
+}
+
+// The cast table knows the concrete name of a registered control.
+#[test]
+fn element_types_name_each_registered_type() {
+    let types = ElementTypes::from_link_time();
+
+    assert_eq!(
+        types.type_name(TypeId::of::<Tile>()),
+        Some(std::any::type_name::<Tile>())
+    );
+}
+
+// An unregistered type has no name in the cast table.
+#[test]
+fn an_unregistered_type_has_no_name() {
+    let types = ElementTypes::from_link_time();
+
+    assert_eq!(types.type_name(TypeId::of::<String>()), None);
 }
 
 // The Tile is found through the cast table and laid out with its margin around its
