@@ -1,0 +1,5 @@
+<Application xmlns="https://artic.rs/ui">
+  <Surface Title="Unknown element">
+    <Gizmo/>
+  </Surface>
+</Application>

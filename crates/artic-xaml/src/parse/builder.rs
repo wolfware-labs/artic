@@ -4,11 +4,11 @@ use super::namespace::Scopes;
 use super::text::{Decoded, Kind, decode, normalize_line_endings};
 use super::whitespace::{self, Space};
 use super::{Errors, Fatal, FirstSet, markup, namespace, unresolved, unsupported};
-use crate::Limits;
 use crate::infoset::{
     Directive, Member, MemberKey, NamespaceDecl, TypeRef, XamlDocument, XamlNamespace, XamlNode,
 };
 use crate::namespaces::ARTIC_UI;
+use crate::{Limits, size_error};
 use artic_diagnostics::{Diagnostic, Diagnostics, LineCol, SourceFile, SourceId, Span};
 use std::collections::{HashMap, HashSet};
 use xmlparser::{ElementEnd, StrSpan, Token, Tokenizer};
@@ -104,18 +104,10 @@ impl<'a> Builder<'a> {
     /// Reads the whole file into its infoset, or returns every problem found.
     pub(super) fn run(mut self) -> Result<XamlDocument, Diagnostics> {
         let text: &'a str = self.source.text();
-        let max = self.limits.max_size();
-        if text.len() > max {
-            let _ = self.diagnostics.fatal(
-                Diagnostic::error(
-                    self.span(0, 0),
-                    format!(
-                        "the file is {} bytes, more than the limit of {max}",
-                        text.len()
-                    ),
-                )
-                .with_help("a caller that trusts the file raises `Limits::max_size`"),
-            );
+        if text.len() > self.limits.max_size() {
+            let _ = self
+                .diagnostics
+                .fatal(size_error(&self.limits, self.span(0, 0)));
             return Err(self.diagnostics.finish());
         }
         for token in Tokenizer::from(text) {

@@ -2,7 +2,18 @@ use artic_diagnostics::SourceMap;
 use artic_registry::Registry;
 use artic_view::Language;
 use artic_xaml::Limits;
+use artic_xaml::namespaces::NamespaceMap;
 use artic_xaml_lang::Xaml;
+
+// The language exposes its defaults and the limits selected by its caller.
+#[test]
+fn the_language_reports_its_limits() {
+    let xaml = Xaml::new(NamespaceMap::new());
+    assert_eq!(xaml.limits(), &Limits::default());
+
+    let limits = Limits::default().with_max_size(27).with_max_errors(3);
+    assert_eq!(xaml.with_limits(limits).limits(), &limits);
+}
 
 // A view accepted at the default depth fails at the depth the caller sets.
 #[test]

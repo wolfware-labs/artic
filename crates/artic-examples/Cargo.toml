@@ -9,6 +9,9 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+xaml-runtime = ["artic/xaml-runtime"]
+
 [dependencies]
 artic.workspace = true
 artic-core.workspace = true
@@ -43,6 +46,12 @@ test = true
 
 [[example]]
 name = "input"
+test = true
+
+[[example]]
+name = "loaded"
+path = "examples/loaded/main.rs"
+required-features = ["xaml-runtime"]
 test = true
 
 [[example]]

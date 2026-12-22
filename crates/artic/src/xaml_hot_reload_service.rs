@@ -33,7 +33,7 @@ use crate::xaml::{Loader, NamespaceMap};
 use artic_core::dispatcher::Dispatcher;
 use artic_core::error::Chain;
 use artic_core::tree::{Handle, NodeId, UiTree};
-use artic_diagnostics::{Diagnostic, Span, escape_for_display};
+use artic_diagnostics::escape_for_display;
 use artic_element::ElementKind;
 use artic_platform::Runner;
 use artic_registry::UiType;
@@ -50,7 +50,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryIter};
 use std::time::{Duration, Instant};
-use std::{fs, io, thread};
+use std::{fs, thread};
 
 /// Whether a rescan watches the folder again: on Linux and Android, whose watcher (inotify) watches
 /// each folder on its own and adds a subfolder only when it reports it made, so one made while it
@@ -317,7 +317,7 @@ impl Service {
         let mut code_types = CodeTypes::default();
         for file in find_views(&dir) {
             let mut sources = SourceMap::new();
-            if let Ok(source) = read(&mut sources, &file) {
+            if let Ok(source) = loader.read_file(&mut sources, &file) {
                 code_types.map(&file, loader.check(&sources, source).code_type());
             }
         }
@@ -341,11 +341,14 @@ impl Service {
     fn load(&mut self, tree: &mut UiTree, file: PathBuf, expected: &'static TypeInfo) -> Loaded {
         let started = Instant::now();
         let mut sources = SourceMap::new();
-        let result = read_view(&mut sources, &file).and_then(|source| {
-            let checked = self.loader.check(&sources, source);
-            self.code_types.map(&file, checked.code_type());
-            checked.build(tree, Some(expected))
-        });
+        let result = self
+            .loader
+            .read_file(&mut sources, &file)
+            .and_then(|source| {
+                let checked = self.loader.check(&sources, source);
+                self.code_types.map(&file, checked.code_type());
+                checked.build(tree, Some(expected))
+            });
         log_load(&file, result.as_ref().map(|_| ()), started);
         match result {
             Ok(view) => Loaded::View(view),
@@ -369,7 +372,9 @@ impl Service {
     fn swap(&mut self, tree: &mut UiTree, file: PathBuf) -> Reload {
         let started = Instant::now();
         let mut sources = SourceMap::new();
-        let result = read_view(&mut sources, &file)
+        let result = self
+            .loader
+            .read_file(&mut sources, &file)
             .and_then(|source| self.swap_views(tree, &sources, source, &file));
         log_load(&file, result.as_ref(), started);
         Reload {
@@ -615,20 +620,6 @@ fn canonical(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Reads `file` into `sources`, returning its id.
-fn read(sources: &mut SourceMap, file: &Path) -> io::Result<SourceId> {
-    fs::read_to_string(file).map(|text| sources.add(file, text))
-}
-
-/// Reads the view `file` into `sources`, returning its id, or the one problem that it can't be
-/// read, at the start of an empty source for the file.
-fn read_view(sources: &mut SourceMap, file: &Path) -> Result<SourceId, Diagnostics> {
-    read(sources, file).map_err(|error| {
-        let source = sources.add(file, "");
-        problem(source, format!("the view can't be read: {error}"))
-    })
-}
-
 /// Whether `file` is a view: a `.xaml` file.
 fn is_view(file: &Path) -> bool {
     file.extension()
@@ -661,11 +652,6 @@ fn find_views(dir: &Path) -> Vec<PathBuf> {
         }
     }
     views
-}
-
-/// One error at the start of `source`.
-fn problem(source: SourceId, message: impl Into<String>) -> Diagnostics {
-    Diagnostic::error(Span::new(source, 0, 0), message).into()
 }
 
 /// Builds the view of the code type `T` in `tree`: from the file that names `T` when the current

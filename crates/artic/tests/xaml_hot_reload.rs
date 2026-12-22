@@ -22,7 +22,7 @@ use artic::xaml::testing::{
     self, DEADLINE, QUIET, capture_logs, logged, reload_due, report_due, reported_path, save,
     watched_folder, write_rapidly,
 };
-use artic::xaml::{HotReload, Reload, namespaces};
+use artic::xaml::{HotReload, Limits, Reload, namespaces};
 use artic_diagnostics::escape_for_display;
 use artic_platform::Runner;
 use artic_test::doubles::{Blank, WakeDriven, WakeLoop};
@@ -447,6 +447,35 @@ fn a_failed_reload_reports_and_frees_its_nodes() {
             );
         },
     );
+}
+
+// A save over the size limit reports the problem without keeping the oversized text.
+#[test]
+fn an_oversized_save_leaves_an_empty_source() {
+    let (_root, views) = folder(&[("views/card.xaml", &card(8))]);
+    let file = reported_path(&views, "card.xaml");
+    let seen = Rc::new(Cell::new(None));
+    let reported = Rc::clone(&seen);
+    HotReload::start(namespaces(), Some(&views), move |_, reload| {
+        reported.set(Some(reload));
+    });
+
+    let max = Limits::default().max_size();
+    save(&file, &"x".repeat(max + 1));
+    report_due(file.clone());
+    reload_due(&mut UiTree::new());
+
+    let reload = seen.take().expect("a reload");
+    let errors = reload.result.expect_err("over the limit");
+    assert_eq!(errors.len(), 1);
+    let error = errors.iter().next().expect("one error");
+    assert_eq!(
+        error.message,
+        format!("the file is more than the limit of {max} bytes")
+    );
+    let source = reload.sources.get(error.span.source);
+    assert_eq!(source.path(), file);
+    assert!(source.text().is_empty());
 }
 
 /// Whether `text` is a duration as `Debug` prints one, such as `1.25ms` or `830ns`.

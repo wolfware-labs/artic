@@ -30,12 +30,12 @@ fn zero_and_unlimited_limits() {
     let mut sources = SourceMap::new();
     let file = sources.add("view.xaml", source);
     let defaults = Limits::default();
-    let size_error = format!(
-        "the file is {} bytes, more than the limit of 0",
-        source.len()
-    );
     let cases: [(Setter, usize, &str); 6] = [
-        (Limits::with_max_size, source.len(), &size_error),
+        (
+            Limits::with_max_size,
+            source.len(),
+            "the file is more than the limit of 0 bytes",
+        ),
         (
             Limits::with_max_depth,
             1,
@@ -83,6 +83,21 @@ fn zero_and_unlimited_limits() {
     parse_with(&sources, plain, &defaults.with_max_markup_depth(0)).expect("no extensions");
 }
 
+// The shared size error uses the chosen limit and the caller's span.
+#[test]
+fn size_error_keeps_the_span_and_explains_the_limit() {
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.xaml", "<LongRoot/>");
+    let span = Span::new(file, 1, 9);
+    let error = artic_xaml::size_error(&Limits::default().with_max_size(10), span);
+    assert_eq!(error.span, span);
+    assert_eq!(error.message, "the file is more than the limit of 10 bytes");
+    assert_eq!(
+        error.help.as_deref(),
+        Some("a caller that trusts the file raises `Limits::max_size`")
+    );
+}
+
 // One byte over the default size returns one diagnostic at the start of the file.
 #[test]
 fn a_file_over_the_size_limit_is_refused() {
@@ -94,7 +109,7 @@ fn a_file_over_the_size_limit_is_refused() {
     assert_eq!(error.span, Span::new(file, 0, 0));
     assert_eq!(
         error.message,
-        "the file is 1048577 bytes, more than the limit of 1048576"
+        "the file is more than the limit of 1048576 bytes"
     );
     assert_eq!(
         error.help.as_deref(),
@@ -120,7 +135,7 @@ fn with_max_size_sets_the_limit() {
     assert_eq!(errors.len(), 1);
     assert_eq!(
         errors.iter().next().unwrap().message,
-        "the file is 11 bytes, more than the limit of 10"
+        "the file is more than the limit of 10 bytes"
     );
 }
 
@@ -505,7 +520,7 @@ fn the_size_limit_fires_before_tokenizing() {
     assert_eq!(errors.len(), 1);
     assert_eq!(
         errors.iter().next().unwrap().message,
-        "the file is 11 bytes, more than the limit of 10"
+        "the file is more than the limit of 10 bytes"
     );
 }
 

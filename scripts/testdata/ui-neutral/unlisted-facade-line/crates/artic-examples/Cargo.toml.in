@@ -1,2 +1,6 @@
 [build-dependencies]
 artic = { workspace = true, features = ["xaml-compiler"] } # and more
+[features]
+xaml-runtime = ["artic/xaml-runtime"] # and more
+[[example]]
+required-features = ["xaml-runtime"] # and more

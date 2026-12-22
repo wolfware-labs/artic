@@ -10,7 +10,11 @@ pub use artic_xaml::namespaces::NamespaceMap;
 use {
     crate::view::{Diagnostics, LoadedView, RegistryError, SourceId, SourceMap},
     artic_core::tree::UiTree,
+    artic_diagnostics::{Diagnostic, Span},
     artic_registry::{Registry, TypeInfo, UiType},
+    std::fs::File,
+    std::io::{self, Read},
+    std::path::Path,
 };
 
 /// XAML as a UI language, which [`compile_dir`] compiles with.
@@ -85,9 +89,9 @@ pub fn compile_dir(
 /// (including any `using:` prefix). A failed load shows up to 100 diagnostics before a summary.
 /// Set different bounds with [`Loader::with_limits`].
 ///
-/// [`SourceMap`] already holds the text when the loader checks its size. When reading an
-/// untrusted file, read at most `max_size + 1` bytes, for example with [`std::io::Read::take`],
-/// and reject it if the extra byte exists before adding the text to the source map.
+/// Use [`Loader::read_file`] to bound the read before adding a file to the [`SourceMap`].
+/// If you read untrusted text another way, read at most `max_size + 1` bytes, for example
+/// with [`std::io::Read::take`], and reject the file if the extra byte exists.
 ///
 /// ```
 /// use artic::UiTree;
@@ -117,7 +121,6 @@ pub fn compile_dir(
 #[derive(Debug)]
 pub struct Loader {
     registry: Registry,
-    max_errors: usize,
     xaml: artic_xaml_lang::Xaml,
 }
 
@@ -133,7 +136,6 @@ impl Loader {
     pub fn new(namespaces: NamespaceMap) -> Result<Loader, RegistryError> {
         Ok(Loader {
             registry: Registry::from_link_time()?,
-            max_errors: Limits::default().max_errors(),
             xaml: artic_xaml_lang::Xaml::new(namespaces),
         })
     }
@@ -142,8 +144,67 @@ impl Loader {
     #[must_use]
     pub fn with_limits(mut self, limits: Limits) -> Loader {
         self.xaml = self.xaml.with_limits(limits);
-        self.max_errors = limits.max_errors();
         self
+    }
+
+    /// Reads a UTF-8 view into `sources` for [`Loader::load`] or [`Loader::load_as`].
+    /// The caller chooses the path. Relative paths start in the current directory and the
+    /// source map keeps the path as given. The loader reads at most one byte beyond
+    /// [`Limits::max_size`] to detect a file over the limit.
+    ///
+    /// ```
+    /// use artic::view::SourceMap;
+    /// use artic::xaml::{Loader, namespaces};
+    ///
+    /// let loader = Loader::new(namespaces())?;
+    /// let mut sources = SourceMap::new();
+    /// let dir = tempfile::tempdir()?;
+    /// let path = dir.path().join("card.xaml");
+    /// std::fs::write(&path, r#"<Border xmlns="https://artic.rs/ui"/>"#)?;
+    /// let file = loader.read_file(&mut sources, &path)
+    ///     .map_err(|errors| errors.render(&sources))?;
+    /// let mut tree = artic::UiTree::new();
+    /// let view = loader.load(&mut tree, &sources, file)
+    ///     .map_err(|errors| errors.render(&sources))?;
+    /// # assert!(tree.contains(view.root));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// If the file can't be read, exceeds the size limit or contains invalid UTF-8, returns
+    /// one diagnostic at the start of an empty source named by `path` in `sources`.
+    ///
+    /// # Panics
+    ///
+    /// As [`SourceMap::add`] if the map runs out of source ids.
+    pub fn read_file(
+        &self,
+        sources: &mut SourceMap,
+        path: impl AsRef<Path>,
+    ) -> Result<SourceId, Diagnostics> {
+        let path = path.as_ref();
+        let limits = self.xaml.limits();
+        let max = limits.max_size();
+        let mut read_error = |error: io::Error| {
+            problem(
+                sources.add(path, ""),
+                format!("the view can't be read: {error}"),
+            )
+        };
+        let file = File::open(path).map_err(&mut read_error)?;
+        let hint = file.metadata().ok().map(|metadata| metadata.len());
+        let Some(bytes) = read_bounded(file, max, hint).map_err(&mut read_error)? else {
+            let span = Span::new(sources.add(path, ""), 0, 0);
+            return Err(artic_xaml::size_error(limits, span).into());
+        };
+        let text = String::from_utf8(bytes).map_err(|_| {
+            read_error(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "stream did not contain valid UTF-8",
+            ))
+        })?;
+        Ok(sources.add(path, text))
     }
 
     /// Loads a XAML view without a code type. Returns its root and its named nodes.
@@ -201,8 +262,37 @@ impl Loader {
         sources: &SourceMap,
         file: SourceId,
     ) -> artic_view_loader::Checked<'_> {
-        artic_view_loader::check(sources, file, &self.xaml, &self.registry, self.max_errors)
+        artic_view_loader::check(
+            sources,
+            file,
+            &self.xaml,
+            &self.registry,
+            self.xaml.limits().max_errors(),
+        )
     }
+}
+
+/// Reads through the first byte past `max`, returning `None` if that byte exists.
+/// The length hint sizes the buffer without deciding whether the input fits.
+#[cfg(feature = "xaml-runtime")]
+fn read_bounded(reader: impl Read, max: usize, hint: Option<u64>) -> io::Result<Option<Vec<u8>>> {
+    let bound = u64::try_from(max).unwrap_or(u64::MAX).saturating_add(1);
+    let mut bytes = Vec::new();
+    if let Some(len) = hint {
+        let capacity = usize::try_from(len.min(bound)).map_err(io::Error::other)?;
+        bytes.try_reserve_exact(capacity)?;
+    }
+    reader.take(bound).read_to_end(&mut bytes)?;
+    if bytes.len() > max {
+        return Ok(None);
+    }
+    Ok(Some(bytes))
+}
+
+/// One error at the start of `source`.
+#[cfg(feature = "xaml-runtime")]
+fn problem(source: SourceId, message: impl Into<String>) -> Diagnostics {
+    Diagnostic::error(Span::new(source, 0, 0), message).into()
 }
 
 #[cfg(feature = "xaml-hot-reload")]
@@ -306,6 +396,75 @@ pub fn namespaces() -> NamespaceMap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "xaml-runtime")]
+    mod bounded_read {
+        use super::*;
+
+        /// Supplies bytes up to the probe byte and fails if the reader asks for more.
+        #[derive(Default)]
+        struct Endless {
+            pulled: usize,
+        }
+
+        impl Read for Endless {
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                if self.pulled == 17 && !buffer.is_empty() {
+                    return Err(io::Error::other("read past the probe byte"));
+                }
+                let count = buffer.len().min(17 - self.pulled);
+                buffer[..count].fill(b'x');
+                self.pulled += count;
+                Ok(count)
+            }
+        }
+
+        // A growing input stops at the first byte beyond the limit.
+        #[test]
+        fn reads_only_one_extra_byte() {
+            let mut reader = Endless::default();
+            let result = read_bounded(&mut reader, 16, None).unwrap();
+            assert!(result.is_none());
+            assert_eq!(reader.pulled, 17);
+        }
+
+        // A file exactly at the limit fits in full.
+        #[test]
+        fn accepts_the_last_byte_at_the_limit() {
+            let source = b"0123456789abcdef";
+            let bytes = read_bounded(&source[..], 16, Some(16)).unwrap().unwrap();
+            assert_eq!(bytes, source[..]);
+        }
+
+        // An accurate length hint keeps the source buffer at the size of the file.
+        #[test]
+        fn reserves_only_the_file_length() {
+            let source = io::repeat(b'x').take(100_000);
+            let bytes = read_bounded(source, 100_000, Some(100_000))
+                .unwrap()
+                .unwrap();
+            assert_eq!(bytes.len(), 100_000);
+            assert_eq!(bytes.capacity(), bytes.len());
+        }
+
+        // A stale hint cannot make a small read reserve the whole reported size.
+        #[test]
+        fn caps_the_reservation_at_the_probe_byte() {
+            let bytes = read_bounded(io::empty(), 16, Some(u64::MAX))
+                .unwrap()
+                .unwrap();
+            assert!(bytes.is_empty());
+            assert_eq!(bytes.capacity(), 17);
+        }
+
+        // An impossible reservation fails before the first read.
+        #[test]
+        fn reports_a_failed_reservation() {
+            let mut reader = Endless::default();
+            assert!(read_bounded(&mut reader, usize::MAX, Some(u64::MAX)).is_err());
+            assert_eq!(reader.pulled, 0);
+        }
+    }
 
     // Each crate artic's URI names is the namespace of a real UI type, so renaming or splitting a
     // crate can't leave the map pointing at nothing.

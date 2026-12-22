@@ -32,6 +32,8 @@ CI runs these on every pull request. Run them locally before pushing:
 | Hot reload off | `cargo test -p artic-xaml-compiler-fixture-app --no-default-features` and `cargo clippy -p artic-xaml-compiler-fixture-app --all-targets --no-default-features -- -D warnings` (the fixture app's default `hot-reload` feature turns the facade's `xaml-hot-reload` on in the workspace runs; without it the app builds the facade with hot reload off, as an app does by default) | Test (Ubuntu), Lint |
 | Hot reload on a code type (a code type's `create` builds from the file that names it; the fixture app's tests and bench sit behind its default `hot-reload` feature, so the workspace runs include them) | `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, the bench with `cargo bench -p artic-xaml-compiler-fixture-app --bench hot_reload -- --test` | Test (Windows, macOS, Ubuntu), Lint, Benches |
 | Hot reload in release (hot reload runs only in debug builds: a release test binary with the feature on holds no views path, a direct `HotReload::start` starts no watcher, and the benches' `testing::start` does) | `cargo test --release -p artic -p artic-xaml-compiler-fixture-app --test release --test xaml_hot_reload_release`, then the same test command with `--profile release-o0` in place of `--release` (the optimizer deletes a dead string at opt-level 3, so only the second run fails when a gate is gone), and the same with `cargo clippy --release` and `-- -D warnings` (no debug run builds them) | Test (Ubuntu), Lint |
+| Loaded example | `cargo test -p artic-examples --features xaml-runtime --example loaded` and the same with `--release`. Test this package alone so the facade's tests cannot enable extra features. | Test (Ubuntu) |
+| Example lints with the runtime loader | `cargo clippy -p artic-examples --features xaml-runtime --all-targets -- -D warnings` | Lint |
 | Host examples | `cargo run -p artic-examples --example smoke` (with `ARTIC_SMOKE_FRAMES=60`), `--example frames` and `--example hello` (with `ARTIC_HELLO_SECONDS=3`) | Test (Windows, macOS, Ubuntu: under X11 and Wayland) |
 | Layering | `cargo test -p docs-check --test layers` and `cargo deny check bans` | Docs, Test, Deny |
 | UI-language neutral | `scripts/check-ui-neutral.sh` and its self-test, `scripts/test-check-ui-neutral.sh` | Lint |
@@ -95,6 +97,51 @@ GPU percentiles, busy CPU and warm startup by 1.5. Multiply cold startup by 1.5 
 run alone. Keep idle CPU at 1% and PSS growth since warm-up at 5%. Write the results to
 `budgets` and the factors or fixed limits to `margins`. The harness prints the margins and
 compares against the stored budgets directly.
+
+## Binary size
+
+To measure the cost of enabling `xaml-runtime`, build `hello` with and without it. Both builds compile the view ahead of time. To measure an app that uses the loader, compare `loaded` with the default build of `hello`. Both examples show the same greeting. The second comparison includes differences in the example code, such as the fallback window.
+
+The facade's feature docs round stripped differences to the nearest 10 KB and unstripped differences to the nearest 50 KB (1 KB = 1,000 bytes). A restack needs a new measurement only if it would change a rounded figure.
+
+Pull request #548 measured these release builds with rustc 1.99.1 on `x86_64-unknown-linux-gnu`. Each difference uses the default build of `hello` as its baseline.
+
+| Example | Unstripped bytes | Added bytes | Stripped bytes | Added bytes after stripping |
+| --- | ---: | ---: | ---: | ---: |
+| `hello` (default) | 29,339,600 | 0 | 22,131,872 | 0 |
+| `hello` with `xaml-runtime` | 30,085,176 | 745,576 | 22,533,792 | 401,920 |
+| `loaded` with `xaml-runtime` | 30,540,568 | 1,200,968 | 22,903,552 | 771,680 |
+
+Run these commands from the workspace root on Linux with GNU `strip` and `stat`. Start with an empty target directory because `x11-dl` embeds the host library path it gets from `pkg-config`, so reusing a build from before a system change can shift the result by about 128 bytes. Build one example at a time so the features of other packages stay out of the measurement. Save each binary before the next build can replace it.
+
+```sh
+bash -e <<'EOF'
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}"
+bin="$CARGO_TARGET_DIR/release/examples"
+out="$CARGO_TARGET_DIR/size"
+mkdir -p "$out"
+
+cargo build --locked --release -p artic-examples --example hello
+cp "$bin/hello" "$out/hello-off"
+cargo build --locked --release -p artic-examples --features xaml-runtime --example hello
+cp "$bin/hello" "$out/hello-on"
+cargo build --locked --release -p artic-examples --features xaml-runtime --example loaded
+cp "$bin/loaded" "$out/loaded"
+
+for name in hello-off hello-on loaded; do
+    strip -o "$out/$name-stripped" "$out/$name"
+done
+for suffix in "" "-stripped"; do
+    base=$(stat -c %s "$out/hello-off$suffix")
+    for name in hello-on loaded; do
+        size=$(stat -c %s "$out/$name$suffix")
+        printf '%s%s added %d bytes\n' "$name" "$suffix" "$((size - base))"
+    done
+done
+EOF
+```
+
+Record the exact sizes and differences here. Include the Rust version, target, profile, pull request and rounded differences in the facade's feature docs.
 
 ## Golden images
 

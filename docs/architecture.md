@@ -12,7 +12,12 @@ An app picks three things. Each sits behind an interface no layer below it knows
 | Renderer | `Renderer` in `artic-render` | `artic-vello` |
 | UI language | `Document` and `Language` in `artic-view`, over the registry and the tree, as [the contract](spec/dsl.md) states | XAML: `artic-xaml`, `artic-xaml-lang` |
 
-No crate below a UI language depends on it or names it. Only the XAML crates (`artic-xaml`, `artic-xaml-lang`), `artic-lsp`, `artic-cli`, the facade's `xaml` module and its XAML tests and benches, the lines of the facade's manifest and root that declare and document its `xaml`, `xaml-compiler` and `xaml-runtime` features, its XAML bench and its dev-dependency on itself that turns `xaml-runtime` on for its own tests, `docs-check`'s list of documents, and the `hello` example in `artic-examples` (its view, its build script and the build-dependency line that turns on `xaml-compiler`), since an app is free to use XAML, say XAML or write its `x:` directives; `scripts/check-ui-neutral.sh` checks this in CI.
+No crate below a UI language depends on it or names it. `scripts/check-ui-neutral.sh` checks where crates can name XAML or write its `x:` directives.
+
+- The XAML crates (`artic-xaml`, `artic-xaml-lang`), `artic-lsp` and `artic-cli` work with the language directly.
+- The facade names it in its `xaml` module, hot reload, tests and benches. The check also allows the lines that declare and document its features, enable them for tests and connect the runner and generated code to hot reload.
+- `docs-check` lists every document, including those about XAML.
+- Apps can use XAML. In `artic-examples`, `hello` compiles its view in the build script and `loaded` reads its view at run time. The manifest enables `xaml-compiler` on the build dependency, forwards `xaml-runtime` to `artic` and requires that feature for `loaded`.
 
 ## Layers
 

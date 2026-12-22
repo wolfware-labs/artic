@@ -285,9 +285,46 @@ fn xaml_load(c: &mut Criterion) {
     group.bench_function("new_loader", |b| {
         b.iter(|| black_box(Loader::new(black_box(namespaces()))).expect("no duplicate types"));
     });
+    file_reads(&mut group, &loader);
     refusal_cases(&mut group);
     boundary_cases(&mut group, &loader);
     group.finish();
+}
+
+/// Reads a card and refuses an oversized view, each into a fresh source map.
+fn file_reads(group: &mut BenchmarkGroup<'_, WallTime>, loader: &Loader) {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let card = dir.path().join("card.xaml");
+    let large = dir.path().join("large.xaml");
+    let max = Limits::default().max_size();
+    std::fs::write(&card, BORDER).expect("write the card");
+    std::fs::write(&large, vec![b'x'; max + 1 + 1_048_576]).expect("write the large view");
+
+    let mut sources = SourceMap::new();
+    let file = loader
+        .read_file(&mut sources, &card)
+        .expect("read the card");
+    assert_eq!(sources.get(file).text(), BORDER);
+    let errors = loader
+        .read_file(&mut sources, &large)
+        .expect_err("over the limit");
+    assert_eq!(errors.len(), 1);
+    let error = errors.iter().next().expect("one error");
+    assert_eq!(
+        error.message,
+        format!("the file is more than the limit of {max} bytes")
+    );
+    assert!(sources.get(error.span.source).text().is_empty());
+
+    for (name, path) in [("read_file", card), ("read_file_too_large", large)] {
+        group.bench_function(name, |b| {
+            b.iter_batched_ref(
+                SourceMap::new,
+                |sources| black_box(loader.read_file(sources, black_box(&path))),
+                BatchSize::SmallInput,
+            );
+        });
+    }
 }
 
 /// Checks refusals at configured limits and the default element and problem limits.
@@ -295,10 +332,7 @@ fn refusal_cases(group: &mut BenchmarkGroup<'_, WallTime>) {
     let defaults = Limits::default();
     let plain = r#"<Border xmlns="https://artic.rs/ui"/>"#;
     let size_limit = plain.len() - 1;
-    let size_error = format!(
-        "the file is {} bytes, more than the limit of {size_limit}",
-        plain.len()
-    );
+    let size_error = format!("the file is more than the limit of {size_limit} bytes");
     let space_error = "`xml:space` must be `default` or `preserve`";
     let max = defaults.max_elements();
     let over = siblings(max + 1, FLAT);
