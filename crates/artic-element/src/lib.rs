@@ -37,7 +37,7 @@ pub use artic_registry::OverrideDefaults;
 pub use children::{Child, Children};
 pub use classes::Classes;
 pub use context::{AccessCx, EventCx, Handled, HitTestCx, HitTestResult, RenderCx};
-pub use element::{Element, ElementImpl, ElementKind, HasState};
+pub use element::{Element, ElementImpl, ElementKind, HasState, state_mut};
 pub use hit::{HitCache, HitTarget};
 pub use nodes::ElementNodes;
 pub use properties::{

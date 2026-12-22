@@ -8,6 +8,7 @@ use artic_core::input::InputEvent;
 use artic_layout::geometry::{Point, Rect, Size};
 use artic_layout::{ArrangeCx, Layoutable, MeasureCx};
 use artic_render::{Layers, SceneBuilder, Shape};
+use std::any::{Any, TypeId};
 
 /// A node the frame pipeline lays out, draws, hit-tests, sends input to and describes to
 /// assistive technology.
@@ -52,6 +53,14 @@ pub trait Element: Object + Layoutable {
     /// the accessibility pass, doesn't build it. By default, none.
     fn clip(&self, size: Size) -> Option<Shape> {
         let _ = size;
+        None
+    }
+
+    /// The state field of type `state`, or `None` if the element has no such field.
+    /// `#[element]` writes this for fields marked `#[element(state)]`. Use [`state_mut`] to
+    /// ask for the field by type.
+    fn state_dyn_mut(&mut self, state: TypeId) -> Option<&mut dyn Any> {
+        let _ = state;
         None
     }
 }
@@ -121,6 +130,11 @@ pub trait HasState<S> {
 
     /// The state, to change it.
     fn state_mut(&mut self) -> &mut S;
+}
+
+/// Borrows the element's state field of type `S` for writing, or returns `None` if it has none.
+pub fn state_mut<S: 'static>(element: &mut dyn Element) -> Option<&mut S> {
+    element.state_dyn_mut(TypeId::of::<S>())?.downcast_mut()
 }
 
 #[cfg(test)]

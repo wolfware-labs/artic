@@ -232,8 +232,8 @@ pub fn derive_ui_enum(input: TokenStream) -> TokenStream {
 /// derive's: a control changes a group's default with `#[ui(override_defaults)]` and an
 /// `OverrideDefaults` impl that calls `Property::set_default`.
 ///
-/// Each `Element` method does the groups' shared work, then calls the matching `ElementImpl`
-/// hook:
+/// The generated methods share work across controls and call the matching `ElementImpl`
+/// hooks where available.
 ///
 /// - `measure` and `arrange`: a collapsed element takes no space and its hooks aren't called;
 ///   otherwise the margin, size limits and alignment wrap `measure_override` and
@@ -246,6 +246,7 @@ pub fn derive_ui_enum(input: TokenStream) -> TokenStream {
 ///   locally or through a logical ancestor.
 /// - `accessibility`: the default node, which `ElementImpl::accessibility` adds to.
 /// - `layers`: the appearance group's layers, with `ElementImpl::clip` as the clip.
+/// - `state_dyn_mut` borrows the state field with the requested type or returns `None`.
 ///
 /// # State fields
 ///

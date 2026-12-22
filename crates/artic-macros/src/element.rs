@@ -26,7 +26,8 @@ const GROUPS: [(&str, &str, &str); 4] = [
 
 /// Makes the struct an element: adds the four property groups and `#[derive(UiType)]`, with the
 /// crate it found as `#[ui(crate = ...)]` unless the struct names one, and writes `Layoutable`,
-/// `Element`, `ElementKind`, `HasState` for its state fields and its cast-table entry.
+/// `Element`, `ElementKind` and its cast-table entry. For state fields it also writes
+/// `Element::state_dyn_mut` and a `HasState` impl per field.
 pub fn expand(attribute: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
     if !attribute.is_empty() {
         return Err(Error::new_spanned(
@@ -95,6 +96,7 @@ pub fn expand_struct(mut item: ItemStruct, kind: Option<TokenStream>) -> syn::Re
     }
 
     strip_element_settings(&mut item);
+    let state_lookup = state_lookup(&states);
     let state_impls = states.iter().map(|(field_ident, ty)| {
         quote! {
             impl __artic::HasState<#ty> for #ident {
@@ -165,6 +167,8 @@ pub fn expand_struct(mut item: ItemStruct, kind: Option<TokenStream>) -> syn::Re
                 fn clip(&self, size: __artic::Size) -> ::core::option::Option<__artic::Shape> {
                     <Self as __artic::ElementImpl>::clip(self, size)
                 }
+
+                #state_lookup
             }
 
             impl __artic::ElementKind for #ident {
@@ -176,6 +180,29 @@ pub fn expand_struct(mut item: ItemStruct, kind: Option<TokenStream>) -> syn::Re
             __artic::element_type!(#ident);
         };
     })
+}
+
+/// Writes the lookup for an element with state fields. Other elements use the trait default.
+fn state_lookup(states: &[(Ident, Type)]) -> TokenStream {
+    if states.is_empty() {
+        return TokenStream::new();
+    }
+    let cases = states.iter().map(|(field, ty)| {
+        quote! {
+            if state == ::core::any::TypeId::of::<#ty>() {
+                return ::core::option::Option::Some(&mut self.#field);
+            }
+        }
+    });
+    quote! {
+        fn state_dyn_mut(
+            &mut self,
+            state: ::core::any::TypeId,
+        ) -> ::core::option::Option<&mut dyn ::core::any::Any> {
+            #(#cases)*
+            ::core::option::Option::None
+        }
+    }
 }
 
 /// Rejects `UiType` and `Default` in the struct's derives, since `#[element]` writes both.
