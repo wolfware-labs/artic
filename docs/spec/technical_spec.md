@@ -430,6 +430,8 @@ pub trait Element: Object + Layoutable {          // Layoutable (§7 Layout prot
     fn accessibility(&self, cx: &AccessCx) -> accesskit::Node;
     fn layers(&self, size: Size) -> Layers { Layers::default() }   // transform and opacity around the node and its children, visibility, z-index
     fn clip(&self, size: Size) -> Option<Shape> { None }           // clip around the children
+    fn on_apply_template(&mut self, cx: &mut TemplateCx<'_>) {}
+    fn state_dyn_mut(&mut self, state: TypeId) -> Option<&mut dyn Any> { None }
 }
 pub trait ElementImpl {                           // what a control writes; #[element] calls it
     fn measure_override(&self, cx: &mut MeasureCx, available: Size) -> Size { cx.measure_children(available) }   // by default the children share one box
@@ -438,7 +440,7 @@ pub trait ElementImpl {                           // what a control writes; #[el
     fn on_event(&mut self, cx: &mut EventCx, event: &InputEvent) -> Handled { Handled::No }   // not called while disabled
     fn accessibility(&self, cx: &AccessCx, node: &mut accesskit::Node) {}   // adds to the default node
     fn clip(&self, size: Size) -> Option<Shape> { None }                   // clips the element's descendants, not its own drawing
-    fn on_apply_template(&mut self, cx: &mut TemplateCx) {}   // per-control hooks live here, defaulted; added with TemplateCx in #84
+    fn on_apply_template(&mut self, cx: &mut TemplateCx<'_>) {}
 }
 pub trait HasState<S> { fn state(&self) -> &S; fn state_mut(&mut self) -> &mut S; }
 // State traits: only methods the state determines, defaulted, given by blanket impls
@@ -459,7 +461,7 @@ impl ElementImpl for Button { /* measure_override, render, on_event, … */ }
 ```
 
 - Four property groups hold the universal state, each in a field `#[element]` adds: `layout` (`Width/Height/Min*/Max*`, `Margin`, `HorizontalAlignment/VerticalAlignment`), `appearance` (`Visibility`: `Visible`, `Hidden` keeps its space, `Collapsed` takes none, and there is no `IsVisible`, see [the elements design](../design/element.md#visibility); `Opacity`, `ZIndex`, `RenderTransform` as CSS transform functions: `translate(10, 0) rotate(45)`), `interaction` (`IsEnabled`, `IsHitTestVisible`, `Focusable`, `Cursor`, `ToolTip`, v1: text) and `identity` (`Name`, `Classes`). `DataContext` joins them with data binding. A control changes a group's default with `#[ui(override_defaults)]` and an `OverrideDefaults` impl that calls `Property::set_default`.
-- Reusable state structs (`ContentState`, `TemplateState`, `SelectionState`, `RangeState`) replace the WPF base classes `ContentControl`, `TemplatedControl`, `SelectingItemsControl`, `RangeBase`. For each `#[element(state)]` field of type `S`, `#[element]` implements `HasState<S>` for the struct, and each trait is implemented for every `HasState` of its state by a blanket impl. See [the elements design](../design/element.md).
+- Reusable state structs (`ContentState`, `TemplateState`, `SelectionState`, `RangeState`) replace the WPF base classes `ContentControl`, `TemplatedControl`, `SelectingItemsControl`, `RangeBase`. For each `#[element(state)]` field of type `S`, `#[element]` implements `HasState<S>` for the struct and exposes the field through `Element::state_dyn_mut`. A blanket implementation gives each such element the matching state trait. `TemplateState` and `Templated` live in `artic-element`. See [the elements design](../design/element.md).
 - Style selectors match on the Rust type name; "derived type" matching (`Button` matching a `ToggleButton`) does not exist. A style meant for several controls lists them or uses a class.
 - App-defined controls use the same `#[element]` on the same traits; nothing in the framework is special-cased.
 - `Content` is an enum, not `Box<dyn Any>`: `Text(String)`, `Node(NodeId)`, `Data(DataRef)` (a view-model node plus a `DataTemplate` lookup).
@@ -530,7 +532,7 @@ as zero instead of panicking.
 | `Application` | groups + surfaces | — | root of the tree; `Resources` and `Styles` (#122) |
 | `Surface` | groups + child | — | a root the host presents: `Title`, `IsOpen`; platform settings are attached (`Desktop.Width`, `.Height`, `.SizeToContent`, `.Chrome`), see the [surface design](../design/surface.md) |
 
-Every `TemplatedControl` ships a default `ControlTemplate` in the theme dictionary (§8) and looks up `PART_*` names after the template is applied (`on_apply_template`). Missing required parts are an error in debug.
+A `Templated` control can set a built-in `ControlTemplate` through `OverrideDefaults`. The theme dictionary (§8) will supply defaults in #117. The control looks up `PART_*` names in `on_apply_template` after the pass links the new root. A missing required part or a part of the wrong type causes a panic in debug builds. The lookup returns `None` in release builds.
 
 ### Virtualization
 
@@ -592,7 +594,7 @@ Specificity: (id, class+pseudo+attr, type), CSS rules; later styles in the same 
 | `ItemsPanelTemplate` | `ItemsControl.ItemsPanel` | — |
 | `DataTemplates` collection | on any element; selected by `x:DataType` against the item's registered type | implicit templates |
 
-Templates are instantiated per use from their infoset (runtime) or from a generated factory `fn` (compiled). A template instance is a new name scope; `x:Name` inside it does not collide with the view's names.
+The [template pass](../design/templates.md) calls the factory for each control before layout. Each instance has its own name scope, so `x:Name` inside it cannot collide with the view's names. The XAML compiler and runtime loader will supply factories in a later change under #84.
 
 ### Themes
 

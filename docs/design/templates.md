@@ -1,0 +1,59 @@
+# Design: control templates
+
+Issue #84. Related work includes [elements](element.md), the [frame pipeline](frame.md) and [loader values](loader-values.md).
+
+A control can change its appearance without changing the code that handles input. For example, a button can show a different border when the theme changes. The button stays in the tree. Its template builds the subtree that draws the border.
+
+## 1. The value and the control
+
+| Piece | Crate | Purpose |
+| --- | --- | --- |
+| `ControlTemplate` | `artic-registry` | Pairs a target type with a factory for one instance |
+| `TemplateInstance` | `artic-registry` | Gives the factory's caller a root and the instance's own `Names` |
+| `TemplateState` | `artic-element` | Holds the template property and the instance in use |
+| `Templated` | `artic-element` | Gives the control its `template()` accessor |
+| `TemplateCx` | `artic-element` | Finds the instance's named parts while the control's hook runs |
+
+`artic-element` re-exports both registry types. A control declares a `TemplateState` field with `#[element(state)]` and `#[ui(flatten)]`. The first attribute lets the pass reach the state through `Element` and gives the control `HasState<TemplateState>`, hence `Templated`. The second registers the property and lets the tree visit it.
+
+The property holds an `Option<ControlTemplate>`. A built-in template uses a Rust factory function in the control's crate. The factory uses the builder API to create the subtree. Mark the control with `#[ui(override_defaults)]` and call `self.template().set_default(Some(template))` in `OverrideDefaults::override_defaults`. A local value takes precedence over that default. The first built-in controls to use templates follow in #87. Styles (#109) and the theme (#117) can then supply templates at higher levels.
+
+## 2. Before layout
+
+The template property affects `Affects::TEMPLATE`. The tree queues a node with that property when it allocates the node, so even a built-in template runs on the first frame. A later write queues it when the effective value changes. Plain nodes skip this stage.
+
+`Runner` calls `apply_templates` after the surface's `before_layout` hooks and before the second drain. `Headless::run` calls it before layout too. Both read the template outside an observer. The style and template passes can feed each other. A style can set a template, and the new nodes can match a selector. Issue #110 covers how the two passes settle.
+
+Each round takes the queued nodes under the visual root. A node outside the subtree stays queued until a pass reaches it. A node without an element or template state skips the rest of the round. Each control that the pass creates or queues gets its turn in the next round.
+
+A hundred nested controls already in the tree can all apply in one round. A factory that keeps building another copy of its control adds a round per level. A hook that keeps setting a fresh template on its control does the same. After `MAX_TEMPLATE_DEPTH` (64) rounds, the pass takes any remaining requests under the root and stops. Debug builds panic if work remains. Release builds discard those requests and keep the instances already applied.
+
+A node drawn by its parent forwards its marks to that parent. Such a node cannot have its own template. Inline runs use this arrangement.
+
+## 3. Building and replacing an instance
+
+1. Read the property. A clone shares the same factory and compares equal, so reapplying the current value does nothing. Creating a fresh template from the same function gives a distinct value. An effective value of `None` removes the current instance.
+2. Check the control against the template's exact target type. Run the factory in a fresh reactive scope. `ControlTemplate::new::<T>` takes a factory that returns an instance. `ControlTemplate::fallible::<T>` also lets the factory return a `TemplateError`.
+3. Check that the control and root are still live and the root has no parent in either tree. Link the new root as a visual child of the control. It has no logical parent.
+4. Store the new instance. Free the previous root if it still exists, then dispose its scope. Call `on_apply_template` in the new scope.
+
+The factory receives the tree and the control's ID. It builds a fresh subtree with its own names and leaves the root unlinked. It must not free, link or modify the control or the earlier instance. A factory that returns an error must clean up any nodes it allocated before returning. The pass has no root to free in that case.
+
+A wrong target, a factory error, a freed control, a freed or linked root, or a link that would create a cycle stops that application. On a link failure the pass frees the returned subtree only if it contains neither the control nor any part of the previous instance. It disposes the new scope on a factory error or a link failure. Debug builds panic with the types or the reason. Release builds consume the request. A first refusal leaves the control without an instance. A refused replacement keeps the earlier instance and its scope. The pass cannot restore a control the factory itself freed.
+
+The instance's scope owns the reactive nodes created by the factory and the hook, including the properties of the subtree. Explicit removal follows the same order as replacement, freeing the root before disposing the scope. Dropping the control disposes the scope if the reactive runtime is still reachable.
+
+## 4. Finding parts
+
+`ElementImpl::on_apply_template` receives a `TemplateCx` for the new instance. Before the hook borrows the control mutably, the pass records the type and ID of each live named node. This lets the hook find parts while the tree still owns the control. For example, `cx.part::<Border>("PART_Body")` asks for a typed handle to the border. Names match exactly, including case. A nested instance has its own names. The outer control cannot look up the nested instance's parts.
+
+| Lookup | Debug build | Release build |
+| --- | --- | --- |
+| Either method, matching part | `Some(Handle<T>)` | `Some(Handle<T>)` |
+| `part`, missing name | `None` | `None` |
+| `required_part`, missing name | Panic naming the control and part | `None` |
+| Either method, wrong type | Panic naming the control, part and both types | `None` |
+
+The hook runs after the new root is linked. A failed lookup in a release build leaves that instance in place. The diagnostic uses `an unregistered type` when the element table has no name for the part's type.
+
+Issue #84 also covers supplying these factories through the XAML compiler and runtime loader in a later change.
