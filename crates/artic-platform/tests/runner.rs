@@ -6,9 +6,9 @@ use artic_core::dispatcher::{Dispatcher, Priority};
 use artic_core::property::Property;
 use artic_core::reactive::{Signal, effect};
 use artic_core::testing::{ManualClock, scripted, wake_turn};
-use artic_core::tree::{NodeId, TreeKind, UiTree};
+use artic_core::tree::{Handle, NodeId, TreeKind, UiTree};
 use artic_element::testing::TemplateHost;
-use artic_element::{Desktop, SizeToContent};
+use artic_element::{Desktop, SizeToContent, Templated};
 use artic_layout::geometry::Size;
 use artic_platform::{
     AppHandler, Axes, Chrome, Code, FrameStats, Key, KeyState, KeyValue, LogicalSize, Modifiers,
@@ -172,12 +172,34 @@ fn os_redraw_presents_the_last_scene() {
 #[test]
 fn a_template_is_applied_before_the_first_layout() {
     let _turn = wake_turn();
+    assert_template_laid_out(TemplateHost::new(|tree| leaf(tree, 20.0).id), |_, _| {});
+}
+
+// A template set by a before_layout hook reaches layout in that same frame.
+#[test]
+fn a_template_set_in_before_layout_applies_in_the_same_frame() {
+    let _turn = wake_turn();
+    let host = TemplateHost::new(|tree| leaf(tree, 20.0).id);
+    let template = host.template().get().unwrap();
+    host.template().set(None);
+    assert_template_laid_out(host, move |runner, control| {
+        runner.hooks().before_layout(move |tree, _, _, _| {
+            control.get(tree).template().set(Some(template.clone()));
+        });
+    });
+}
+
+/// Runs one frame and checks that the host's visual child filled the window.
+fn assert_template_laid_out(
+    host: TemplateHost,
+    setup: impl FnOnce(&mut Runner<Counter>, Handle<TemplateHost>),
+) {
     let mut tree = UiTree::new();
-    let control = tree
-        .alloc_typed(TemplateHost::new(|tree| leaf(tree, 20.0).id))
-        .id();
+    let host = tree.alloc_typed(host);
+    let control = host.id();
     let (application, _) = application(&mut tree, &[("main", control)]);
-    let mut runner = Runner::new(tree, Counter::default(), Box::new(engine()), application);
+    let (mut runner, mut cx) = started(tree, application);
+    setup(&mut runner, host);
     let seen = Rc::new(Cell::new(None));
     let hook_seen = Rc::clone(&seen);
     runner.hooks().after_present(move |tree, _, _| {
@@ -188,9 +210,7 @@ fn a_template_is_applied_before_the_first_layout() {
         assert_eq!(tree.parent(TreeKind::Logical, child), None);
         hook_seen.set(tree.get_as::<Leaf>(child).unwrap().seen.get());
     });
-    let mut cx = Context::default();
     let mut buffer = pixels();
-    runner.started(&mut cx, Waker::new(|| {}));
     runner.surface_changed(&mut cx, FIRST, info(64, 64, 1.0));
 
     runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
