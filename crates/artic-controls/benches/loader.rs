@@ -589,7 +589,7 @@ fn value_collection(c: &mut Criterion) {
     );
 }
 
-/// Refuses a batch of rows before taking any value out of the tree.
+/// Refuses a batch over the cap or restores the existing row after a stale id.
 fn add_children_refused(c: &mut Criterion) {
     let Some(ContentInfo::Collection { add_children, .. }) = RowDefinitions::TYPE_INFO.content
     else {
@@ -613,6 +613,21 @@ fn add_children_refused(c: &mut Criterion) {
             .is_empty()
     );
     c.bench_function("loader/add_children_refused", |b| {
+        b.iter(|| add_children(black_box(&mut tree), owner, black_box(&rows)));
+    });
+
+    let mut tree = UiTree::new();
+    let existing: RowDefinitions = "Auto".parse().expect("one auto row");
+    let owner = tree.alloc(Box::new(existing.clone()));
+    let rows = [(); 2].map(|()| tree.alloc(Box::new(RowDefinition::default())));
+    tree.free(rows[1]);
+    assert_eq!(
+        add_children(&mut tree, owner, &rows),
+        Err(ValueError::NotStaged(rows[1]))
+    );
+    assert_eq!(tree.get_as::<RowDefinitions>(owner), Some(&existing));
+    assert!(tree.contains(rows[0]));
+    c.bench_function("loader/add_children_stale", |b| {
         b.iter(|| add_children(black_box(&mut tree), owner, black_box(&rows)));
     });
 }
