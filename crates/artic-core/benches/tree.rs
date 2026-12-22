@@ -20,6 +20,8 @@
 // by one, tree/add_handler/pruning/{1,32,256} replaces disposed cells with one live handler,
 // tree/handlers/32 reads all 32 saved handlers, and tree/free_with_handlers/8 empties the tree
 // and invalidates all eight saved handlers.
+// tree/handle and tree/typed check each handle's id before timing lookup directly and through a
+// typed node, respectively.
 // The template benches allocate and free nodes whose enabled flag selects a template, then time
 // marking and taking the template queue separately. Both check the nodes before timing.
 
@@ -29,7 +31,7 @@ use artic_core::property::{
     Affects, AttachedKey, Inheritance, Property, PropertyKey, PropertyVisitor, inherit,
 };
 use artic_core::reactive::Scope;
-use artic_core::tree::{NodeId, TreeKind, UiTree};
+use artic_core::tree::{Handle, NodeId, TreeKind, UiTree};
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 use std::sync::atomic::AtomicBool;
@@ -222,27 +224,38 @@ fn visit_properties(c: &mut Criterion) {
     group.finish();
 }
 
-// A typed handle to each node of a built tree, checked against the node's type.
-fn handle(c: &mut Criterion) {
-    let mut group = c.benchmark_group("tree/handle");
+// Check each lookup against the node it started from before timing the same walk.
+fn handle_lookup(
+    c: &mut Criterion,
+    name: &str,
+    lookup: impl Fn(&UiTree, NodeId) -> Option<Handle<Toggle>>,
+) {
+    let mut group = c.benchmark_group(name);
     for count in [100, 1000] {
         let mut tree = UiTree::new();
         let (_, nodes) = build(&mut tree, count);
-        assert!(
-            nodes
-                .iter()
-                .all(|node| tree.handle::<Toggle>(*node).is_some()),
-            "a node gave no handle"
-        );
+        for &node in &nodes {
+            assert_eq!(lookup(&tree, node).map(Handle::id), Some(node));
+        }
         group.bench_function(BenchmarkId::from_parameter(count), |b| {
             b.iter(|| {
-                for node in &nodes {
-                    black_box(tree.handle::<Toggle>(black_box(*node)));
+                for &node in &nodes {
+                    black_box(lookup(&tree, black_box(node)));
                 }
             });
         });
     }
     group.finish();
+}
+
+fn handle(c: &mut Criterion) {
+    handle_lookup(c, "tree/handle", UiTree::handle::<Toggle>);
+}
+
+fn typed(c: &mut Criterion) {
+    handle_lookup(c, "tree/typed", |tree, id| {
+        tree.typed(id)?.handle::<Toggle>()
+    });
 }
 
 /// The tree [`build`] makes, with parts linked under three of its nodes in the visual tree only,
@@ -565,6 +578,7 @@ criterion_group!(
     alloc_templated,
     build_tree,
     handle,
+    typed,
     visit_properties,
     free_subtree,
     add_handler,

@@ -62,7 +62,7 @@ use crate::reactive::SignalId;
 use attached::AttachedValues;
 use dirty::DirtyFlags;
 pub(crate) use dirty::DirtyHandle;
-pub use handle::Handle;
+pub use handle::{Handle, TypedNode};
 pub use handlers::HandlerRef;
 use handlers::Handlers;
 use hierarchy::Tree;
@@ -70,6 +70,7 @@ pub use names::Names;
 pub use node_map::NodeMap;
 use objects::Objects;
 use outside::{Outside, Place};
+use std::any::Any;
 #[cfg(debug_assertions)]
 use std::cell::RefCell;
 #[cfg(debug_assertions)]
@@ -414,6 +415,15 @@ impl UiTree {
         T: Object,
     {
         self.get_as::<T>(id).map(|_| Handle::new(id))
+    }
+
+    /// Records the node's id and type so [`TypedNode::handle`] can check a type without the tree.
+    ///
+    /// Returns `None` if `id` is stale.
+    #[must_use]
+    pub fn typed(&self, id: NodeId) -> Option<TypedNode> {
+        let object = self.get(id)?;
+        Some(TypedNode::new(id, (object as &dyn Any).type_id()))
     }
 
     /// Returns a mutable reference to the node referred to by `id`, or `None` if `id` is stale.
