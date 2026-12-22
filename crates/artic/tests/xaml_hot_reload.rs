@@ -487,7 +487,7 @@ fn is_duration(text: &str) -> bool {
 }
 
 // Each load is logged at debug level: a view that loads with its file and the time it took, and a
-// view that fails with its file, its problem count and the time it took. The log escapes the
+// view that fails with its file, its diagnostic count and the time it took. The log escapes the
 // watched folder and both file paths.
 #[test]
 fn loads_are_logged_with_their_file_count_and_time() {
@@ -496,8 +496,8 @@ fn loads_are_logged_with_their_file_count_and_time() {
         ("views/card.xaml", &card(8)),
         ("views/broken.xaml", "<Border"),
     ]);
-    let problems = Rc::new(Cell::new(None));
-    let reported = Rc::clone(&problems);
+    let diagnostic_count = Rc::new(Cell::new(None));
+    let reported = Rc::clone(&diagnostic_count);
     let mut tree = UiTree::new();
     HotReload::start(namespaces(), Some(&views), move |_, reload| {
         reported.set(reload.result.err().map(|diagnostics| diagnostics.len()));
@@ -527,12 +527,14 @@ fn loads_are_logged_with_their_file_count_and_time() {
         matches!(loaded.as_slice(), [time] if is_duration(time)),
         "{lines:?}"
     );
-    let count = problems.get().expect("the broken view's problems");
+    let count = diagnostic_count
+        .get()
+        .expect("the broken view's diagnostics");
     let failed: Vec<&str> = lines
         .iter()
         .filter(|(level, _)| *level == Level::Debug)
         .filter_map(|(_, line)| {
-            line.strip_prefix(&format!("{broken} has {count} problems, found in "))
+            line.strip_prefix(&format!("{broken} has {count} diagnostics, found in "))
         })
         .collect();
     assert!(

@@ -536,13 +536,12 @@ enum Loaded {
     Failed(Reload),
 }
 
-/// Logs a load of `file` started at `started` at debug level: its time when it built, `Ok`, or how
-/// many problems it has.
+/// Logs the load time for `file` at debug level and the diagnostic count if the load failed.
 fn log_load<T>(file: &Path, result: Result<T, &Diagnostics>, started: Instant) {
     match result {
         Ok(_) => log::debug!("loaded {} in {:?}", shown(file), started.elapsed()),
         Err(diagnostics) => log::debug!(
-            "{} has {} problems, found in {:?}",
+            "{} has {} diagnostics, found in {:?}",
             shown(file),
             diagnostics.len(),
             started.elapsed()
