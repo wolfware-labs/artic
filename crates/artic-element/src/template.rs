@@ -1,6 +1,6 @@
 //! Applies control templates built in Rust or supplied by a UI language.
 
-use crate::{ControlTemplate, Element, ElementTypes, HasState, state_mut};
+use crate::{ControlTemplate, Element, ElementTypes, HasState, TemplateError, state_mut};
 use artic_core::Object;
 use artic_core::error::Chain;
 use artic_core::property::{Affects, Property};
@@ -9,6 +9,7 @@ use artic_core::tree::{Handle, Names, NodeId, TreeKind, TypedNode, UiTree};
 use artic_macros::UiProperties;
 use std::any::type_name;
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 /// A control's template property and current instance.
@@ -170,15 +171,20 @@ impl TemplateLimits {
 /// creates no subscriptions. A new instance links only in the visual tree. It replaces the old
 /// one once its factory and link succeed. A refusal frees only nodes the factory created.
 ///
-/// Each control created outside the pass starts a separate node budget. In release builds a
-/// refusal leaves any earlier instance in place. Exceeding the node limit stops work for that
-/// origin alone. Exceeding the round limit stops the whole pass.
+/// Each control created outside the pass starts a separate node budget. A refusal leaves any
+/// earlier instance in place if the control survives. Exceeding the node limit stops work for
+/// that origin alone. Exceeding the round limit stops the whole pass.
 ///
 /// # Panics
 ///
-/// In debug builds, if a template targets another type, its factory fails, frees the control,
-/// returns a freed or linked root or creates a cycle, or the pass exceeds either limit.
-/// A control's hook can also panic on a missing required part or a part of the wrong type.
+/// In debug builds the pass panics once, after it finishes, if it refused any requests. It
+/// reports up to ten reasons. A refusal can mean a wrong target, a factory error, a freed
+/// control, a freed or linked root, a cycle or a limit exceeded.
+///
+/// If a factory panics, the pass cleans up its allocations and scope, then resumes the panic.
+/// The rest of that round's queue stays unapplied because taking it already cleared the stage.
+/// In debug builds a control's hook can also panic on a missing required part or a part of
+/// the wrong type.
 pub fn apply_templates(
     tree: &mut UiTree,
     types: &ElementTypes,
@@ -190,28 +196,30 @@ pub fn apply_templates(
         limits,
         origins: HashMap::new(),
         budgets: Vec::new(),
+        refusals: Vec::new(),
     };
     for round in 0..=limits.max_rounds() {
         if !tree.contains(root) {
-            return;
+            break;
         }
         let queued = tree.take_dirty(Affects::TEMPLATE, TreeKind::Visual, root);
         if queued.is_empty() {
-            return;
+            break;
         }
         if round == limits.max_rounds() {
-            debug_assert!(
-                false,
-                "{} exceeded {} template rounds",
-                control_name(tree, types, queued[0]),
-                limits.max_rounds(),
-            );
-            return;
+            pass.refusals.push(Refusal::Rounds {
+                control: control_name(tree, types, queued[0]),
+                limit: limits.max_rounds(),
+            });
+            break;
         }
         for node in queued {
-            pass.apply_one(tree, node);
+            if let Err(refusal) = pass.apply_one(tree, node) {
+                pass.refusals.push(refusal);
+            }
         }
     }
+    debug_assert!(pass.refusals.is_empty(), "{}", Refusals(&pass.refusals));
 }
 
 /// A node and every node its factory creates share one entry in `budgets`.
@@ -220,11 +228,96 @@ struct Pass<'a> {
     limits: TemplateLimits,
     origins: HashMap<NodeId, usize>,
     budgets: Vec<Budget>,
+    refusals: Vec<Refusal>,
 }
 
 struct Budget {
     control: &'static str,
     remaining: Option<usize>,
+}
+
+enum Refusal {
+    WrongTarget {
+        control: &'static str,
+        target: &'static str,
+    },
+    FactoryFailed {
+        control: &'static str,
+        error: TemplateError,
+    },
+    FreedControl {
+        control: &'static str,
+    },
+    FreedRoot {
+        control: &'static str,
+    },
+    LinkedRoot {
+        control: &'static str,
+    },
+    Cycle {
+        control: &'static str,
+    },
+    NodeBudget {
+        origin: &'static str,
+        limit: usize,
+    },
+    Rounds {
+        control: &'static str,
+        limit: usize,
+    },
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::WrongTarget { control, target } => {
+                write!(f, "{control} cannot apply a template for {target}")
+            }
+            Self::FactoryFailed { control, error } => {
+                write!(f, "{control}'s template failed: {}", Chain(error))
+            }
+            Self::FreedControl { control } => {
+                write!(f, "{control}'s template factory freed its control")
+            }
+            Self::FreedRoot { control } => {
+                write!(f, "{control}'s template factory returned a freed root")
+            }
+            Self::LinkedRoot { control } => {
+                write!(f, "{control}'s template factory returned a linked root")
+            }
+            Self::Cycle { control } => {
+                write!(
+                    f,
+                    "{control}'s template factory returned a root that would create a cycle"
+                )
+            }
+            Self::NodeBudget { origin, limit } => {
+                write!(f, "{origin} exceeded {limit} template nodes")
+            }
+            Self::Rounds { control, limit } => {
+                write!(f, "{control} exceeded {limit} template rounds")
+            }
+        }
+    }
+}
+
+const MAX_LISTED: usize = 10;
+
+struct Refusals<'a>(&'a [Refusal]);
+
+impl fmt::Display for Refusals<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let count = self.0.len();
+        let noun = if count == 1 { "request" } else { "requests" };
+        write!(f, "the template pass refused {count} {noun}:")?;
+        for refusal in self.0.iter().take(MAX_LISTED) {
+            write!(f, "\n- {refusal}")?;
+        }
+        if count > MAX_LISTED {
+            write!(f, "\nand {} more", count - MAX_LISTED)?;
+        }
+        Ok(())
+    }
 }
 
 fn control_name(tree: &UiTree, types: &ElementTypes, node: NodeId) -> &'static str {
@@ -242,35 +335,33 @@ fn element_mut<'a>(
 }
 
 impl Pass<'_> {
-    fn apply_one(&mut self, tree: &mut UiTree, node: NodeId) {
+    fn apply_one(&mut self, tree: &mut UiTree, node: NodeId) -> Result<(), Refusal> {
         let origin = self.origins.get(&node).copied();
         if origin.is_some_and(|index| self.budgets[index].remaining.is_none()) {
-            return;
+            return Ok(());
         }
         let Some(element) = element_mut(tree, self.types, node) else {
-            return;
+            return Ok(());
         };
         let Some(state) = state_mut::<TemplateState>(element) else {
-            return;
+            return Ok(());
         };
         let requested = state.template.get();
         if requested.as_ref() == state.applied.as_ref().map(|old| &old.template) {
-            return;
+            return Ok(());
         }
         let Some(template) = requested else {
             if let Some(old) = state.applied.take() {
                 old.remove(tree);
             }
-            return;
+            return Ok(());
         };
         let control = control_name(tree, self.types, node);
         if !(template.target().is)(tree.get(node).expect("the control is still in the tree")) {
-            debug_assert!(
-                false,
-                "{control} cannot apply a template for {}",
-                template.target().rust_path
-            );
-            return;
+            return Err(Refusal::WrongTarget {
+                control,
+                target: template.target().rust_path,
+            });
         }
         let origin = origin.unwrap_or_else(|| {
             let index = self.budgets.len();
@@ -281,9 +372,7 @@ impl Pass<'_> {
             self.origins.insert(node, index);
             index
         });
-        let Some((applied, names)) = self.build(tree, node, control, origin, template) else {
-            return;
-        };
+        let (applied, names) = self.build(tree, node, control, origin, template)?;
         let scope = applied.scope;
         let element =
             element_mut(tree, self.types, node).expect("the control is still in the tree");
@@ -295,6 +384,7 @@ impl Pass<'_> {
         let element =
             element_mut(tree, self.types, node).expect("the control is still in the tree");
         scope.run(|| element.on_apply_template(&mut cx));
+        Ok(())
     }
 
     fn build(
@@ -304,7 +394,7 @@ impl Pass<'_> {
         control: &'static str,
         origin: usize,
         template: ControlTemplate,
-    ) -> Option<(Applied, Names)> {
+    ) -> Result<(Applied, Names), Refusal> {
         let scope = Scope::new_root();
         let (result, created) = tree.record_allocations(|tree| {
             catch_unwind(AssertUnwindSafe(|| {
@@ -322,37 +412,30 @@ impl Pass<'_> {
         budget.remaining = budget
             .remaining
             .and_then(|left| left.checked_sub(created.len()));
-        if budget.remaining.is_none() {
-            discard(tree, created, scope);
-            debug_assert!(
-                false,
-                "{} exceeded {} template nodes",
-                budget.control,
-                self.limits.max_nodes(),
-            );
-            return None;
-        }
-        let instance = match result {
-            Ok(instance) => instance,
-            Err(error) => {
-                discard(tree, created, scope);
-                debug_assert!(false, "{control}'s template failed: {}", Chain(&error));
-                return None;
+        let result = match result {
+            _ if budget.remaining.is_none() => Err(Refusal::NodeBudget {
+                origin: budget.control,
+                limit: self.limits.max_nodes(),
+            }),
+            Err(error) => Err(Refusal::FactoryFailed { control, error }),
+            Ok(instance) => {
+                let applied = Applied {
+                    template,
+                    root: instance.root,
+                    scope,
+                };
+                applied
+                    .link(tree, node, control)
+                    .map(|()| (applied, instance.names))
             }
         };
-        let applied = Applied {
-            template,
-            root: instance.root,
-            scope,
-        };
-        if let Err(reason) = applied.link(tree, node) {
+        if result.is_ok() {
+            self.origins
+                .extend(created.into_iter().map(|id| (id, origin)));
+        } else {
             discard(tree, created, scope);
-            debug_assert!(false, "{control}'s template {reason}");
-            return None;
         }
-        self.origins
-            .extend(created.into_iter().map(|id| (id, origin)));
-        Some((applied, instance.names))
+        result
     }
 }
 
@@ -386,20 +469,20 @@ impl Applied {
         self.scope.dispose();
     }
 
-    fn link(&self, tree: &mut UiTree, node: NodeId) -> Result<(), &'static str> {
+    fn link(&self, tree: &mut UiTree, node: NodeId, control: &'static str) -> Result<(), Refusal> {
         if !tree.contains(node) {
-            return Err("factory freed its control");
+            return Err(Refusal::FreedControl { control });
         }
         if !tree.contains(self.root) {
-            return Err("factory returned a freed root");
+            return Err(Refusal::FreedRoot { control });
         }
         if TreeKind::ALL
             .into_iter()
             .any(|kind| tree.parent(kind, self.root).is_some())
         {
-            return Err("factory returned a linked root");
+            return Err(Refusal::LinkedRoot { control });
         }
         tree.link(TreeKind::Visual, node, None, self.root)
-            .map_err(|_| "factory returned a root that would create a cycle")
+            .map_err(|_| Refusal::Cycle { control })
     }
 }

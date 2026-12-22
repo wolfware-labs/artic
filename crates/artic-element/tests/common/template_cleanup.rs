@@ -195,3 +195,55 @@ fn a_panicking_factory_keeps_the_earlier_instance() {
     tree.free(chip.id());
     assert_no_reactive_leaks(baseline);
 }
+
+// A replacement failure leaves the earlier root and hook effect alive until a later success.
+#[test]
+fn a_refused_replacement_keeps_the_earlier_instance() {
+    let baseline = live_counts();
+    let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
+    let old = chip.get(&tree).optional.get().unwrap().id();
+    let first = live_counts();
+
+    chip.get(&tree)
+        .template()
+        .set(Some(ControlTemplate::fallible::<Chip>(failing)));
+    assert_refused("the template could not be built: missing body", || {
+        run_pass(&mut tree, chip.id())
+    });
+
+    assert_eq!(tree.parent(TreeKind::Visual, old), Some(chip.id()));
+    assert_eq!(chip.get(&tree).calls.get(), 1);
+    assert_eq!(live_counts(), first);
+    assert!(!tree.dirty(chip.id()).contains(Affects::TEMPLATE));
+
+    chip.get(&tree)
+        .template()
+        .set(Some(ControlTemplate::new::<Chip>(unnamed)));
+    run_pass(&mut tree, chip.id());
+
+    assert!(!tree.contains(old));
+    assert_eq!(chip.get(&tree).calls.get(), 2);
+    assert_eq!(live_counts(), first);
+    tree.free(chip.id());
+    assert_no_reactive_leaks(baseline);
+}
+
+// A refused replacement cannot free a linked part of the earlier instance.
+#[test]
+fn a_rejected_link_keeps_the_previous_parts() {
+    let baseline = live_counts();
+    let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
+    let root = chip.get(&tree).optional.get().unwrap().id();
+    let part = body(&mut tree, root);
+    tree.add_child(TreeKind::Visual, root, part.root);
+    let child = part.root;
+    reject_link(
+        &mut tree,
+        chip,
+        ControlTemplate::new::<Chip>(move |_, _| part.clone()),
+    );
+
+    assert_eq!(tree.parent(TreeKind::Visual, child), Some(root));
+    tree.free(chip.id());
+    assert_no_reactive_leaks(baseline);
+}

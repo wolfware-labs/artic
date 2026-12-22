@@ -210,91 +210,6 @@ fn wrong_type_required_part_panics_in_debug() {
     apply(ControlTemplate::new::<Chip>(wrong_type), true);
 }
 
-// The target must match the control before the factory runs.
-#[cfg(debug_assertions)]
-#[test]
-fn template_for_another_type_is_refused() {
-    assert_unapplied(
-        ControlTemplate::new::<Other>(|_, _| panic!("wrong target")),
-        "Chip cannot apply a template for template::controls::Other",
-    );
-}
-
-// A local type's full name includes the function that defines it.
-#[cfg(debug_assertions)]
-#[test]
-fn local_control_name() {
-    let baseline = live_counts();
-    #[artic_macros::element]
-    #[derive(Debug)]
-    struct Local {
-        #[element(state)]
-        #[ui(flatten)]
-        template: artic_element::TemplateState,
-    }
-
-    impl artic_element::ElementImpl for Local {}
-
-    let local = Local::default();
-    local
-        .template()
-        .set(Some(ControlTemplate::fallible::<Local>(failing)));
-    let mut tree = UiTree::new();
-    let id = tree.alloc_typed(local).id();
-    assert_refused(
-        "template::local_control_name::Local's template failed",
-        || {
-            run_pass(&mut tree, id);
-        },
-    );
-
-    assert_eq!(tree.len(), 1);
-    assert!(!tree.dirty(id).contains(Affects::TEMPLATE));
-    tree.free(id);
-    assert_no_reactive_leaks(baseline);
-}
-
-// A factory error reaches the diagnostic with its cause.
-#[cfg(debug_assertions)]
-#[test]
-fn a_failing_factory_is_refused() {
-    assert_unapplied(
-        ControlTemplate::fallible::<Chip>(failing),
-        "the template could not be built: missing body",
-    );
-}
-
-// A factory may not free the control it builds for.
-#[cfg(debug_assertions)]
-#[test]
-fn a_factory_that_frees_its_control_is_refused() {
-    assert_freed_control_refused();
-}
-
-// A factory must return a live root.
-#[cfg(debug_assertions)]
-#[test]
-fn a_factory_returning_a_freed_root_is_refused() {
-    assert_unapplied(
-        ControlTemplate::new::<Chip>(freed_root),
-        "factory returned a freed root",
-    );
-}
-
-// A factory must leave the link to the pass.
-#[cfg(debug_assertions)]
-#[test]
-fn a_factory_returning_a_linked_root_is_refused() {
-    assert_linked_root_refused();
-}
-
-// A factory that returns the control would link it to itself.
-#[cfg(debug_assertions)]
-#[test]
-fn a_factory_returning_the_control_is_refused() {
-    assert_cycle_refused();
-}
-
 // A stale root never reaches the stage queue.
 #[test]
 fn a_stale_root_applies_nothing() {
@@ -306,34 +221,6 @@ fn a_stale_root_applies_nothing() {
     run_pass(&mut tree, root);
 
     assert!(tree.is_empty());
-    assert_no_reactive_leaks(baseline);
-}
-
-// A refused replacement cannot free a linked part of the earlier instance.
-#[cfg(debug_assertions)]
-#[test]
-fn a_rejected_link_keeps_the_previous_parts() {
-    let baseline = live_counts();
-    let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
-    let root = chip.get(&tree).optional.get().unwrap().id();
-    let part = body(&mut tree, root);
-    tree.add_child(TreeKind::Visual, root, part.root);
-    let child = part.root;
-    let before = live_counts();
-    chip.get(&tree)
-        .template()
-        .set(Some(ControlTemplate::new::<Chip>(move |_, _| part.clone())));
-
-    assert_refused("factory returned a linked root", || {
-        run_pass(&mut tree, chip.id());
-    });
-
-    assert_eq!(tree.len(), 3);
-    assert_eq!(chip.get(&tree).calls.get(), 1);
-    assert!(!tree.dirty(chip.id()).contains(Affects::TEMPLATE));
-    assert_eq!(tree.parent(TreeKind::Visual, child), Some(root));
-    assert_eq!(live_counts(), before);
-    tree.free(chip.id());
     assert_no_reactive_leaks(baseline);
 }
 
@@ -354,22 +241,6 @@ fn nested_templated_controls_all_apply() {
         let part = chip.get(&tree).optional.get().unwrap();
         assert_eq!(tree.parent(TreeKind::Visual, part.id()), Some(chip.id()));
     }
-}
-
-// A template building itself cannot keep the pass running.
-#[cfg(debug_assertions)]
-#[test]
-#[should_panic(expected = "Chip exceeded 64 template rounds")]
-fn self_instantiating_template_stops_at_the_bound() {
-    apply(ControlTemplate::new::<Chip>(nested), false);
-}
-
-// A hook writing another template on its own control has the same bound.
-#[cfg(debug_assertions)]
-#[test]
-#[should_panic(expected = "Chip exceeded 64 template rounds")]
-fn hook_resetting_its_own_template_ends() {
-    resetting();
 }
 
 // Freeing a templated control frees its entire instance and hook effect.

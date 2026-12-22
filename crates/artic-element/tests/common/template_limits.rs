@@ -3,7 +3,7 @@
 use super::controls::*;
 use artic_core::property::Affects;
 use artic_core::reactive::{assert_no_reactive_leaks, live_counts};
-use artic_core::tree::{Names, TreeKind, UiTree};
+use artic_core::tree::{Handle, Names, TreeKind, UiTree};
 use artic_element::{
     ControlTemplate, ElementTypes, TemplateInstance, TemplateLimits, Templated, apply_templates,
 };
@@ -65,40 +65,66 @@ fn doubling(round: usize, attempts: Rc<Cell<(usize, usize)>>) -> ControlTemplate
     })
 }
 
-/// Checks the round, attempted allocations, retained nodes and cleanup after refusal.
-fn assert_doubling_stops(limits: TemplateLimits, round: usize, kept: usize, attempted: usize) {
+/// Checks every doubling origin and the independent control that hosts them.
+fn assert_doubling_stops<const N: usize>(
+    limits: TemplateLimits,
+    round: usize,
+    kept: usize,
+    attempted: usize,
+) {
     let baseline = live_counts();
-    let attempts = Rc::new(Cell::new((0, 0)));
     let mut tree = UiTree::new();
-    let chip = tree.alloc_typed(Chip::default());
-    chip.get(&tree)
-        .template()
-        .set(Some(doubling(1, attempts.clone())));
-    let types = ElementTypes::from_link_time();
+    let plain = tree.alloc_typed(Chip::default());
+    let origins = [(); N].map(|_| {
+        let attempts = Rc::new(Cell::new((0, 0)));
+        let chip = tree.alloc_typed(Chip::default());
+        chip.get(&tree)
+            .template()
+            .set(Some(doubling(1, attempts.clone())));
+        tree.add_child(TreeKind::Visual, plain.id(), chip.id());
+        (chip, attempts)
+    });
     let expected = format!("Chip exceeded {} template nodes", limits.max_nodes());
 
     assert_refused(&expected, || {
-        apply_templates(&mut tree, &types, chip.id(), limits)
+        apply_templates(
+            &mut tree,
+            &ElementTypes::from_link_time(),
+            plain.id(),
+            limits,
+        )
     });
 
-    assert_eq!(attempts.get(), (round, attempted));
-    assert_eq!(tree.len(), kept + 1);
-    assert_eq!(live_counts().effects, baseline.effects + kept / 2);
-    tree.free(chip.id());
+    for (chip, attempts) in origins {
+        assert_eq!(attempts.get(), (round, attempted));
+        assert_eq!(chip.get(&tree).calls.get(), 1);
+    }
+    assert_plain_instance(&tree, plain);
+    assert_eq!(tree.len(), 2 + N * (kept + 1));
+    assert_eq!(live_counts().effects, baseline.effects + 1 + N * (kept / 2));
+    tree.free(plain.id());
     assert_no_reactive_leaks(baseline);
+}
+
+/// Checks that the other origin got its own linked instance.
+fn assert_plain_instance(tree: &UiTree, plain: Handle<Chip>) {
+    let body = plain.get(tree).optional.get().expect("the default body");
+    assert_eq!(tree.parent(TreeKind::Visual, body.id()), Some(plain.id()));
+    assert_eq!(plain.get(tree).calls.get(), 1);
+    assert!(!tree.dirty(plain.id()).contains(Affects::TEMPLATE));
 }
 
 // Round 16 starts at 65,534 nodes. The first pair fits at 65,536 and the next would reach 65,538.
 // node -e 'let n=2*(2**15-1); console.log(n,n+2,n+4)'
 #[test]
 fn a_doubling_template_is_refused_at_65_536_nodes() {
-    assert_doubling_stops(TemplateLimits::default(), 16, 65_536, 65_538);
+    assert_doubling_stops::<1>(TemplateLimits::default(), 16, 65_536, 65_538);
 }
 
-// The second round finishes at six nodes and the first pair of round three would reach eight.
+// Both origins reach six nodes in round two and attempt eight in round three.
 #[test]
 fn a_lower_node_budget_refuses_earlier() {
-    assert_doubling_stops(TemplateLimits::default().with_max_nodes(6), 3, 6, 8);
+    assert_doubling_stops::<2>(TemplateLimits::default().with_max_nodes(6), 3, 6, 8);
 }
 
 /// Builds one instance with a named root and enough children to reach `count` nodes.
@@ -140,7 +166,6 @@ fn an_exact_fit_applies_and_one_more_is_refused() {
 }
 
 // A refusal ends one origin's work. The next queued control can still build its body.
-#[cfg(not(debug_assertions))]
 #[test]
 fn only_the_refused_origin_stops() {
     let baseline = live_counts();
@@ -148,20 +173,24 @@ fn only_the_refused_origin_stops() {
     let first = tree.alloc_typed(Chip::default());
     let plain = tree.alloc_typed(Chip::default());
     tree.add_child(TreeKind::Visual, first.id(), plain.id());
+    let attempts = Rc::new(Cell::new((0, 0)));
     first
         .get(&tree)
         .template()
-        .set(Some(doubling(1, Rc::default())));
-    apply_templates(
-        &mut tree,
-        &ElementTypes::from_link_time(),
-        first.id(),
-        TemplateLimits::default().with_max_nodes(1),
-    );
+        .set(Some(doubling(1, attempts.clone())));
+    assert_refused("Chip exceeded 1 template nodes", || {
+        apply_templates(
+            &mut tree,
+            &ElementTypes::from_link_time(),
+            first.id(),
+            TemplateLimits::default().with_max_nodes(1),
+        );
+    });
 
+    assert_eq!(attempts.get(), (1, 2));
     assert_eq!(tree.len(), 3);
     assert_eq!(first.get(&tree).calls.get(), 0);
-    assert_eq!(plain.get(&tree).calls.get(), 1);
+    assert_plain_instance(&tree, plain);
     assert!(!tree.dirty(first.id()).contains(Affects::TEMPLATE));
     tree.free(first.id());
     assert_no_reactive_leaks(baseline);
@@ -187,6 +216,28 @@ fn a_wide_app_is_never_refused() {
     for chip in controls {
         assert_eq!(chip.get(&tree).calls.get(), 1);
     }
+    tree.free(root);
+    assert_no_reactive_leaks(baseline);
+}
+
+// Each round applies one level, leaving the last control with no template children.
+#[test]
+fn self_instantiating_template_stops_at_the_bound() {
+    let baseline = live_counts();
+    let (mut tree, mut chip) = queued(ControlTemplate::new::<Chip>(nested), false);
+    let root = chip.id();
+    assert_refused("Chip exceeded 64 template rounds", || {
+        run_pass(&mut tree, root)
+    });
+    for _ in 0..TemplateLimits::default().max_rounds() {
+        assert_eq!(chip.get(&tree).calls.get(), 1);
+        let child = tree.children(TreeKind::Visual, chip.id()).next().unwrap();
+        chip = tree.handle::<Chip>(child).unwrap();
+    }
+
+    assert_eq!(tree.len(), TemplateLimits::default().max_rounds() + 1);
+    assert_eq!(chip.get(&tree).calls.get(), 0);
+    assert!(!tree.dirty(chip.id()).contains(Affects::TEMPLATE));
     tree.free(root);
     assert_no_reactive_leaks(baseline);
 }

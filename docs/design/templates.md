@@ -28,11 +28,11 @@ The template property affects `Affects::TEMPLATE`. The tree queues a node with t
 
 Each round takes the queued nodes under the visual root. A node outside the subtree stays queued until a pass reaches it. A node without an element or template state skips the rest of the round. Each control that the pass creates or queues gets its turn in the next round.
 
-A hundred nested controls already in the tree can all apply in one round. A factory that keeps building another copy of its control adds a round per level. A hook that keeps setting a fresh template on its control does the same. The pass takes any remaining requests under the root and stops after `max_rounds()` rounds (64 by default). Debug builds panic if work remains. Release builds discard those requests and keep the instances already applied.
+A hundred nested controls already in the tree can all apply in one round. A factory that keeps building another copy of its control adds a round per level. A hook that keeps setting a fresh template on its control does the same. The pass takes any remaining requests under the root and stops after `max_rounds()` rounds (64 by default). If work remains, the pass records one refusal for the round limit, discards the remaining requests and keeps the instances already applied.
 
 Each control queued from outside the pass starts its own node budget. That control is the origin for every node its factory creates. A new control that builds another instance shares its origin's budget, even when it runs in a later round. Adding independent controls to the app does not use up another control's budget.
 
-The default `max_nodes()` allows 65,536 allocations per origin. Each factory call counts every node it allocates, even one it frees or takes before returning. The pass checks the count after the factory returns, so the limit cannot stop a single call from allocating more. An exact fit succeeds. If the next instance would exceed the limit, the pass refuses it. Debug builds panic with the origin's type and the limit. Release builds skip the remaining requests for that origin and continue with other origins.
+The default `max_nodes()` allows 65,536 allocations per origin. Each factory call counts every node it allocates, even one it frees or takes before returning. The pass checks the count after the factory returns, so the limit cannot stop a single call from allocating more. An exact fit succeeds. If the next instance would exceed the limit, the pass refuses it. It skips the remaining requests for that origin and continues with other origins. Once the pass finishes, debug builds report all refusals in a single panic.
 
 Call `with_max_rounds` or `with_max_nodes` on `TemplateLimits` to change either limit for a pass.
 
@@ -47,11 +47,15 @@ A node drawn by its parent forwards its marks to that parent. Such a node cannot
 
 The factory receives the tree and the control's ID. It builds a fresh subtree with its own names and leaves the root unlinked. It must not free, link or modify the control or the earlier instance. The pass uses `UiTree::record_allocations` to track the nodes the factory creates.
 
-A wrong target stops the application before the factory runs. The pass also refuses an instance if the factory returns an error, frees the control, returns a freed or linked root, creates a cycle or exceeds the node budget.
+The pass refuses a wrong target before the factory runs. The pass also refuses an instance if the factory returns an error, frees the control, returns a freed or linked root, creates a cycle or exceeds the node budget.
 
 On refusal, the pass first detaches any pre-existing child from a parent the factory created, in each tree where they are linked. The child keeps its subtree and its owner. The pass then frees the recorded nodes in allocation order, skipping any that the factory or an earlier free already removed. Finally it disposes the new scope.
 
-Debug builds panic after cleanup with the types or the reason. Release builds consume the request. A first refusal leaves the control without an instance. A refused replacement keeps the earlier instance and its scope. The pass cannot restore a control the factory itself freed.
+Both builds consume the request and perform the same cleanup. A first refusal leaves the control without an instance. A refused replacement keeps the earlier instance and its scope. The pass cannot restore a control the factory itself freed.
+
+After the pass finishes, debug builds panic once if the pass refused any requests. The message gives the total, lists the first ten reasons and counts any others. Release builds drop the list.
+
+If a factory panics, the pass cleans up the nodes and scope of that attempt and resumes the original panic immediately. Taking the queue already cleared the template stage, so the remaining requests in that round stay unapplied.
 
 The instance's scope owns the reactive nodes created by the factory and the hook, including the properties of the subtree. Explicit removal follows the same order as replacement, freeing the root before disposing the scope. Dropping the control disposes the scope if the reactive runtime is still reachable.
 

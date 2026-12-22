@@ -9,6 +9,7 @@ use artic_element::{
 };
 use artic_macros::element;
 use pretty_assertions::assert_eq;
+use std::any::type_name;
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -102,14 +103,15 @@ fn frees_control(tree: &mut UiTree, control: NodeId) -> TemplateInstance {
 }
 
 /// Violates the contract by freeing the new root before returning it.
-pub fn freed_root(tree: &mut UiTree, control: NodeId) -> TemplateInstance {
+fn freed_root(tree: &mut UiTree, control: NodeId) -> TemplateInstance {
     let instance = body(tree, control);
     tree.free(instance.root);
     instance
 }
 
-/// A factory must leave the root unlinked in both trees.
-pub fn assert_linked_root_refused() {
+// A factory must leave the root unlinked in both trees.
+#[test]
+fn a_factory_returning_a_linked_root_is_refused() {
     for kind in TreeKind::ALL {
         assert_unapplied(
             ControlTemplate::new::<Chip>(move |tree, control| {
@@ -122,8 +124,9 @@ pub fn assert_linked_root_refused() {
     }
 }
 
-/// A cycle refusal must leave the control alive.
-pub fn assert_cycle_refused() {
+// A cycle refusal must leave the control alive.
+#[test]
+fn a_factory_returning_the_control_is_refused() {
     assert_unapplied(
         ControlTemplate::new::<Chip>(|_, root| TemplateInstance {
             root,
@@ -145,7 +148,7 @@ pub fn nested(tree: &mut UiTree, _: NodeId) -> TemplateInstance {
 }
 
 /// Builds a chip with its first request still queued.
-fn queued(template: ControlTemplate, required: bool) -> (UiTree, Handle<Chip>) {
+pub fn queued(template: ControlTemplate, required: bool) -> (UiTree, Handle<Chip>) {
     let chip = Chip {
         require_body: required,
         ..Chip::default()
@@ -168,6 +171,16 @@ pub fn run_pass(tree: &mut UiTree, root: NodeId) {
 
 /// A refusal reports its reason in debug builds and returns quietly in release builds.
 pub fn assert_refused(expected: &str, pass: impl FnOnce()) {
+    check_refusals(pass, |message| {
+        assert!(
+            message.contains(expected),
+            "expected {expected:?} in {message:?}"
+        );
+    });
+}
+
+/// Checks the final panic in debug builds and runs the same pass in release builds.
+fn check_refusals(pass: impl FnOnce(), check: impl FnOnce(&str)) {
     if cfg!(debug_assertions) {
         let error = catch_unwind(AssertUnwindSafe(pass)).expect_err("expected a refusal");
         let message = error
@@ -175,10 +188,7 @@ pub fn assert_refused(expected: &str, pass: impl FnOnce()) {
             .map(String::as_str)
             .or_else(|| error.downcast_ref::<&str>().copied())
             .expect("a panic message");
-        assert!(
-            message.contains(expected),
-            "expected {expected:?} in {message:?}"
-        );
+        check(message);
     } else {
         pass();
     }
@@ -200,8 +210,9 @@ pub fn assert_unapplied(template: ControlTemplate, expected: &str) {
     assert_no_reactive_leaks(baseline);
 }
 
-/// A factory that freed the control leaves neither a root nor a live scope.
-pub fn assert_freed_control_refused() {
+// A factory that freed the control leaves neither a root nor a live scope.
+#[test]
+fn a_factory_that_frees_its_control_is_refused() {
     let baseline = live_counts();
     let (mut tree, chip) = queued(ControlTemplate::new::<Chip>(frees_control), false);
     assert_refused("factory freed its control", || {
@@ -219,13 +230,161 @@ pub fn apply(template: ControlTemplate, required: bool) -> (UiTree, Handle<Chip>
     (tree, control)
 }
 
-/// Applies a template to a control whose hook requests another one.
-pub fn resetting() -> (UiTree, Handle<Chip>) {
+/// A mismatched target must be refused before the factory runs.
+fn wrong_target() -> ControlTemplate {
+    ControlTemplate::new::<Other>(|_, _| panic!("wrong target"))
+}
+
+/// The control and target in a wrong-target diagnostic.
+fn wrong_target_message() -> String {
+    format!(
+        "{} cannot apply a template for {}",
+        type_name::<Chip>(),
+        type_name::<Other>()
+    )
+}
+
+// The target must match the control before the factory runs.
+#[test]
+fn template_for_another_type_is_refused() {
+    let reason = wrong_target_message();
+    assert_unapplied(
+        wrong_target(),
+        &format!("the template pass refused 1 request:\n- {reason}"),
+    );
+}
+
+/// Runs a group of bad requests and checks that the pass consumed and cleaned up all of them.
+fn assert_all_refused<const N: usize>(templates: [ControlTemplate; N], check: impl FnOnce(&str)) {
+    let baseline = live_counts();
     let mut tree = UiTree::new();
-    let control = tree.alloc_typed(Chip {
+    let root = tree.alloc_typed(Body::default()).id();
+    let chips = templates.map(|template| {
+        let chip = tree.alloc_typed(Chip::default());
+        chip.get(&tree).template().set(Some(template));
+        tree.add_child(TreeKind::Visual, root, chip.id());
+        chip
+    });
+
+    check_refusals(|| run_pass(&mut tree, root), check);
+
+    assert_eq!(tree.len(), N + 1);
+    for chip in chips {
+        assert_eq!(chip.get(&tree).calls.get(), 0);
+        assert!(!tree.dirty(chip.id()).contains(Affects::TEMPLATE));
+    }
+    assert_eq!(live_counts().scopes, baseline.scopes);
+    tree.free(root);
+    assert_no_reactive_leaks(baseline);
+}
+
+// The pass reports both reasons together regardless of the order of the requests.
+#[test]
+fn two_refusals_in_one_pass_are_reported_together() {
+    let templates = [wrong_target(), ControlTemplate::fallible::<Chip>(failing)];
+    assert_all_refused(templates, |message| {
+        let mut lines = message.lines();
+        assert_eq!(lines.next(), Some("the template pass refused 2 requests:"));
+        let reasons: Vec<_> = lines.collect();
+        assert_eq!(reasons.len(), 2);
+        let target = format!("- {}", wrong_target_message());
+        let factory = format!(
+            "- {}'s template failed: the template could not be built: missing body",
+            type_name::<Chip>()
+        );
+        assert!(reasons.contains(&target.as_str()), "{message}");
+        assert!(reasons.contains(&factory.as_str()), "{message}");
+    });
+}
+
+// Ten reasons fit exactly. With twelve refusals the pass counts the two it omits.
+#[test]
+fn a_long_refusal_list_is_cut() {
+    let listed = format!("\n- {}", wrong_target_message()).repeat(10);
+    assert_all_refused([(); 10].map(|_| wrong_target()), |message| {
+        assert_eq!(
+            message,
+            format!("the template pass refused 10 requests:{listed}")
+        );
+    });
+    assert_all_refused([(); 12].map(|_| wrong_target()), |message| {
+        assert_eq!(
+            message,
+            format!("the template pass refused 12 requests:{listed}\nand 2 more")
+        );
+    });
+}
+
+// A local type's full name includes the function that defines it.
+#[test]
+fn local_control_name() {
+    let baseline = live_counts();
+    #[element]
+    #[derive(Debug)]
+    struct Local {
+        #[element(state)]
+        #[ui(flatten)]
+        template: TemplateState,
+    }
+
+    impl ElementImpl for Local {}
+
+    let local = Local::default();
+    local
+        .template()
+        .set(Some(ControlTemplate::fallible::<Local>(failing)));
+    let mut tree = UiTree::new();
+    let id = tree.alloc_typed(local).id();
+    assert_refused(
+        &format!("{}'s template failed", type_name::<Local>()),
+        || {
+            run_pass(&mut tree, id);
+        },
+    );
+
+    assert_eq!(tree.len(), 1);
+    assert!(!tree.dirty(id).contains(Affects::TEMPLATE));
+    tree.free(id);
+    assert_no_reactive_leaks(baseline);
+}
+
+// A factory error reaches the diagnostic with its cause.
+#[test]
+fn a_failing_factory_is_refused() {
+    assert_unapplied(
+        ControlTemplate::fallible::<Chip>(failing),
+        "the template could not be built: missing body",
+    );
+}
+
+// A factory must return a live root.
+#[test]
+fn a_factory_returning_a_freed_root_is_refused() {
+    assert_unapplied(
+        ControlTemplate::new::<Chip>(freed_root),
+        "factory returned a freed root",
+    );
+}
+
+// Repeated requests from a hook stop after the default round limit.
+#[test]
+fn hook_resetting_its_own_template_ends() {
+    let baseline = live_counts();
+    let mut tree = UiTree::new();
+    let chip = tree.alloc_typed(Chip {
         reset: true,
         ..Chip::default()
     });
-    run_pass(&mut tree, control.id());
-    (tree, control)
+    assert_refused("Chip exceeded 64 template rounds", || {
+        run_pass(&mut tree, chip.id())
+    });
+
+    assert_eq!(
+        chip.get(&tree).calls.get(),
+        TemplateLimits::default().max_rounds()
+    );
+    assert_eq!(tree.len(), 2);
+    assert!(!tree.dirty(chip.id()).contains(Affects::TEMPLATE));
+    tree.free(chip.id());
+    assert_no_reactive_leaks(baseline);
 }
