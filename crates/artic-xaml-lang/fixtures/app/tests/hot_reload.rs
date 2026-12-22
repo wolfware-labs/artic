@@ -227,7 +227,8 @@ fn failing_saves_record_their_headlines_until_fixed() {
     let lines = failing();
     assert_eq!(lines, reports.borrow()[0]);
     assert_eq!(lines.len(), 1);
-    assert!(lines[0].contains("Odd\u{200d}Name"));
+    assert!(lines[0].contains(r"Odd\u{200d}Name"));
+    assert!(!lines[0].contains('\u{200d}'));
 
     std::fs::write(&file, plain()).unwrap();
     reload(&mut tree, &views, "card.xaml");
