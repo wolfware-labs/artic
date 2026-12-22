@@ -127,6 +127,30 @@ fn template_for_another_type_is_refused() {
     apply(ControlTemplate::new::<Other>(body), false);
 }
 
+// A local type's full name includes the function that defines it.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "template::local_control_name::Local's template failed")]
+fn local_control_name() {
+    #[artic_macros::element]
+    #[derive(Debug)]
+    struct Local {
+        #[element(state)]
+        #[ui(flatten)]
+        template: artic_element::TemplateState,
+    }
+
+    impl artic_element::ElementImpl for Local {}
+
+    let local = Local::default();
+    local
+        .template()
+        .set(Some(ControlTemplate::fallible::<Local>(failing)));
+    let mut tree = UiTree::new();
+    let id = tree.alloc_typed(local).id();
+    apply_templates(&mut tree, &ElementTypes::from_link_time(), id);
+}
+
 // A factory error reaches the diagnostic with its cause.
 #[cfg(debug_assertions)]
 #[test]

@@ -185,12 +185,12 @@ fn apply_one(tree: &mut UiTree, types: &ElementTypes, node: NodeId) {
         return;
     };
     let old_root = state.applied.as_ref().map(|old| old.root);
-    let control = template.target().rust_path;
-    if !(template.target().is)(tree.get(node).unwrap()) {
+    let control = control_name(tree, types, node);
+    if !(template.target().is)(tree.get(node).expect("the control is still in the tree")) {
         debug_assert!(
             false,
-            "{} cannot apply a template for {control}",
-            control_name(tree, types, node)
+            "{control} cannot apply a template for {}",
+            template.target().rust_path
         );
         return;
     }
