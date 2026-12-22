@@ -2,12 +2,13 @@
 
 use super::controls::*;
 use artic_core::property::Affects;
-use artic_core::reactive::{Scope, assert_no_reactive_leaks, live_counts};
+use artic_core::reactive::{Scope, assert_no_reactive_leaks, effect, live_counts};
 use artic_core::tree::{Handle, NodeId, TreeKind, UiTree};
 use artic_element::{
     ControlTemplate, ElementTypes, TemplateInstance, TemplateLimits, Templated, apply_templates,
 };
 use pretty_assertions::assert_eq;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// Checks that a failed link leaves the earlier instance and its scope in place.
 fn reject_link(tree: &mut UiTree, chip: Handle<Chip>, template: ControlTemplate) {
@@ -95,7 +96,7 @@ fn a_refusal_keeps_a_moved_app_node() {
     let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
     let owner = Scope::new_root();
     let (app, child) = owner.run(|| {
-        artic_core::reactive::effect(|| {});
+        effect(|| {});
         let app = tree.alloc_typed(Body::default()).id();
         let child = tree.alloc_typed(Body::default()).id();
         tree.link_both(app, None, child).unwrap();
@@ -141,4 +142,56 @@ fn a_refusal_skips_a_node_the_factory_freed() {
         }),
         "the template could not be built: missing body",
     );
+}
+
+/// Panics with both a subtree and an effect owned by the unfinished instance.
+fn panicking(tree: &mut UiTree, control: NodeId) -> TemplateInstance {
+    let parent = body(tree, control).root;
+    let child = body(tree, control).root;
+    tree.add_child(TreeKind::Visual, parent, child);
+    effect(|| {});
+    panic!("factory interrupted");
+}
+
+/// Checks that the factory's panic reaches the caller after the request was taken.
+fn assert_factory_panic(tree: &mut UiTree, chip: Handle<Chip>) {
+    chip.get(tree)
+        .template()
+        .set(Some(ControlTemplate::new::<Chip>(panicking)));
+    let panic = catch_unwind(AssertUnwindSafe(|| run_pass(tree, chip.id())))
+        .expect_err("the factory panic should reach the caller");
+    assert_eq!(panic.downcast_ref::<&str>(), Some(&"factory interrupted"));
+    assert!(!tree.dirty(chip.id()).contains(Affects::TEMPLATE));
+}
+
+// An interrupted first application leaves only the control, without a scope or a hook call.
+#[test]
+fn a_panicking_factory_leaves_nothing_behind() {
+    let baseline = live_counts();
+    let mut tree = UiTree::new();
+    let chip = tree.alloc_typed(Chip::default());
+    assert_factory_panic(&mut tree, chip);
+
+    assert_eq!(tree.len(), 1);
+    assert_eq!(chip.get(&tree).calls.get(), 0);
+    tree.free(chip.id());
+    assert_no_reactive_leaks(baseline);
+}
+
+// An interrupted replacement leaves the earlier root linked and its hook effect alive.
+#[test]
+fn a_panicking_factory_keeps_the_earlier_instance() {
+    let baseline = live_counts();
+    let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
+    let root = chip.get(&tree).optional.get().unwrap();
+    let first = live_counts();
+    assert_factory_panic(&mut tree, chip);
+
+    assert_eq!(tree.len(), 2);
+    assert_eq!(tree.parent(TreeKind::Visual, root.id()), Some(chip.id()));
+    assert_eq!(chip.get(&tree).optional.get(), Some(root));
+    assert_eq!(chip.get(&tree).calls.get(), 1);
+    assert_eq!(live_counts(), first);
+    tree.free(chip.id());
+    assert_no_reactive_leaks(baseline);
 }

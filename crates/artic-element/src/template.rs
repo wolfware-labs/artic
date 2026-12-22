@@ -9,6 +9,7 @@ use artic_core::tree::{Handle, Names, NodeId, TreeKind, TypedNode, UiTree};
 use artic_macros::UiProperties;
 use std::any::type_name;
 use std::collections::{HashMap, HashSet};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 /// A control's template property and current instance.
 ///
@@ -305,8 +306,18 @@ impl Pass<'_> {
         template: ControlTemplate,
     ) -> Option<(Applied, Names)> {
         let scope = Scope::new_root();
-        let (result, created) =
-            tree.record_allocations(|tree| scope.run(|| template.instantiate(tree, node)));
+        let (result, created) = tree.record_allocations(|tree| {
+            catch_unwind(AssertUnwindSafe(|| {
+                scope.run(|| template.instantiate(tree, node))
+            }))
+        });
+        let result = match result {
+            Ok(result) => result,
+            Err(panic) => {
+                discard(tree, created, scope);
+                resume_unwind(panic);
+            }
+        };
         let budget = &mut self.budgets[origin];
         budget.remaining = budget
             .remaining
