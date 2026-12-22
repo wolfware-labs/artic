@@ -144,6 +144,9 @@ jobs:
       # debug assertions off) the binary keeps what the code names, and the same tests fail without the gates.
       - name: Test a release build with hot reload, optimizer off
         run: cargo test --locked --profile release-o0 -p artic -p artic-xaml-compiler-fixture-app --test release --test xaml_hot_reload_release
+      # In release builds a refused template leaves any earlier instance in place.
+      - name: Test template refusals in a release build
+        run: cargo test --locked --release -p artic-element --test template_release
       - name: Keep the golden diffs
         if: failure()
         uses: ./.github/actions/keep-goldens
@@ -497,6 +500,9 @@ jobs:
       - name: Clippy, the release-only hot reload tests
         if: ${{ !cancelled() }}
         run: cargo clippy --locked --release -p artic -p artic-xaml-compiler-fixture-app --test release --test xaml_hot_reload_release -- -D warnings
+      - name: Clippy, the release-only template tests
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --release -p artic-element --test template_release -- -D warnings
       # The runs above build hot reload's service, in a debug build or with `testing`; a release
       # build without `testing` compiles its stand-in instead, which only this run lints.
       - name: Clippy, the facade's release build with hot reload
