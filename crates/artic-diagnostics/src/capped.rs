@@ -117,9 +117,7 @@ impl CappedDiagnostics {
                 .map(|entry| entry.diagnostic),
         );
         if let Some((_, span)) = self.first_dropped {
-            let count = self.dropped;
-            let noun = if count == 1 { "problem" } else { "problems" };
-            let message = format!("{count} more {noun} not shown");
+            let message = not_shown(self.dropped);
             let summary = if self.any_error && !diagnostics.has_errors() {
                 Diagnostic::error(span, message)
             } else {
@@ -129,6 +127,13 @@ impl CappedDiagnostics {
         }
         diagnostics
     }
+}
+
+/// Formats the summary for `count` problems omitted from a report.
+#[must_use]
+pub fn not_shown(count: usize) -> String {
+    let noun = if count == 1 { "problem" } else { "problems" };
+    format!("{count} more {noun} not shown")
 }
 
 impl Extend<Diagnostic> for CappedDiagnostics {
@@ -149,6 +154,18 @@ mod tests {
     fn span(start: usize) -> Span {
         let file = SourceMap::new().add("sample", "0123456789");
         Span::new(file, start, start + 1)
+    }
+
+    // One omitted problem takes the singular form.
+    #[test]
+    fn not_shown_for_one_problem() {
+        assert_eq!(crate::not_shown(1), "1 more problem not shown");
+    }
+
+    // Several omitted problems take the plural form.
+    #[test]
+    fn not_shown_for_several_problems() {
+        assert_eq!(crate::not_shown(3), "3 more problems not shown");
     }
 
     // Equality follows source order even when the messages differ.

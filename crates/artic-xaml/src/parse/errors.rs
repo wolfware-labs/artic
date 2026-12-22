@@ -1,7 +1,7 @@
 //! The shared error budget for a document, including its attribute values.
 
 use super::Fatal;
-use artic_diagnostics::{Diagnostic, Diagnostics};
+use artic_diagnostics::{Diagnostic, Diagnostics, not_shown};
 
 pub(super) struct Errors {
     diagnostics: Diagnostics,
@@ -63,8 +63,8 @@ impl Errors {
         };
         let count = self.diagnostics.len() - keep;
         self.diagnostics.truncate(keep);
-        self.diagnostics
-            .push(Diagnostic::error(span, omitted(count)));
+        let message = format!("at least {}", not_shown(count));
+        self.diagnostics.push(Diagnostic::error(span, message));
     }
 
     pub(super) fn check(&self) -> Result<(), Fatal> {
@@ -77,11 +77,6 @@ impl Errors {
     pub(super) fn finish(self) -> Diagnostics {
         self.diagnostics
     }
-}
-
-fn omitted(count: usize) -> String {
-    let noun = if count == 1 { "problem" } else { "problems" };
-    format!("at least {count} more {noun} not shown")
 }
 
 #[cfg(test)]
