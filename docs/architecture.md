@@ -132,7 +132,7 @@ The graph omits edges that a lower edge already implies (for example `artic-cont
 | `artic-cli` | `artic-xaml` (planned #197), `artic-xaml-lang` (planned #197), `artic-lsp` (planned #197) | none |
 | `artic-lsp` | `artic-xaml` (planned #184), `artic-xaml-lang` (planned #184) | none |
 | `artic-theme` | `artic-controls` (planned #116), `artic-style` (planned #116) | none |
-| `artic-test` | `artic-core`, `artic-layout`, `artic-render`, `artic-text`, `artic-test-fonts`, `artic-element`, `artic-platform`, `artic-registry`, `artic-style` (planned) | `artic-render` |
+| `artic-test` | `artic-core`, `artic-layout`, `artic-render`, `artic-text`, `artic-test-fonts`, `artic-element`, `artic-platform`, `artic-registry`, `artic-style` (planned) | `artic-element`, `artic-render` |
 | `artic-winit` | `artic-render`, `artic-platform` | `artic-core` |
 | `artic-vello` | `artic-layout`, `artic-render` | `artic-controls`, `artic-core`, `artic-element`, `artic-test`, `artic-test-fonts`, `artic-text` |
 | `artic-launch` | `artic`, `artic-macros`, `artic-winit`, `artic-vello` | none |

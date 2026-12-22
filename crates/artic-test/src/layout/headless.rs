@@ -108,13 +108,14 @@ impl Headless {
         self.snap = snap;
     }
 
-    /// Lays out `root`'s subtree in `available`, at `scale` device pixels per logical pixel,
-    /// shaping text with the test engine.
+    /// Applies templates, then lays out `root`'s subtree in `available` at `scale` device pixels
+    /// per logical pixel, shaping text with the test engine.
     pub fn run(&mut self, root: NodeId, available: Size, scale: f32) -> LayoutStats {
         let grid = PixelGrid {
             scale,
             snap: self.snap,
         };
+        artic_element::apply_templates(&mut self.tree, &self.types, root);
         self.manager.run(
             &mut self.tree,
             &self.types,

@@ -23,6 +23,7 @@ proptest.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+artic-element = { workspace = true, features = ["testing"] }
 artic-render = { workspace = true, features = ["testing"] }
 pretty_assertions.workspace = true
 
