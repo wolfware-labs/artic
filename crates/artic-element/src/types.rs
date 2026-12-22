@@ -9,7 +9,7 @@ use artic_core::Object;
 use artic_core::tree::{NodeId, UiTree};
 use artic_layout::{LayoutNodes, Layoutable};
 use linkme::distributed_slice;
-use std::any::{Any, TypeId};
+use std::any::TypeId;
 use std::collections::HashMap;
 
 /// How to view one element type's nodes as [`Element`]s.
@@ -82,14 +82,14 @@ impl ElementTypes {
     /// `object` as an [`Element`], or `None` if its type isn't registered.
     #[must_use]
     pub fn element<'a>(&self, object: &'a dyn Object) -> Option<&'a dyn Element> {
-        let type_id = (object as &dyn Any).type_id();
+        let type_id = object.concrete_type_id();
         (self.by_type.get(&type_id)?.cast)(object)
     }
 
     /// `object` as a mutable [`Element`], or `None` if its type isn't registered.
     #[must_use]
     pub fn element_mut<'a>(&self, object: &'a mut dyn Object) -> Option<&'a mut dyn Element> {
-        let type_id = (&*object as &dyn Any).type_id();
+        let type_id = object.concrete_type_id();
         (self.by_type.get(&type_id)?.cast_mut)(object)
     }
 

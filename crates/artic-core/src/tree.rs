@@ -70,7 +70,6 @@ pub use names::Names;
 pub use node_map::NodeMap;
 use objects::Objects;
 use outside::{Outside, Place};
-use std::any::Any;
 #[cfg(debug_assertions)]
 use std::cell::RefCell;
 #[cfg(debug_assertions)]
@@ -423,7 +422,7 @@ impl UiTree {
     #[must_use]
     pub fn typed(&self, id: NodeId) -> Option<TypedNode> {
         let object = self.get(id)?;
-        Some(TypedNode::new(id, (object as &dyn Any).type_id()))
+        Some(TypedNode::new(id, object.concrete_type_id()))
     }
 
     /// Returns a mutable reference to the node referred to by `id`, or `None` if `id` is stale.
