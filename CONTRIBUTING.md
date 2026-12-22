@@ -102,9 +102,17 @@ compares against the stored budgets directly.
 
 To measure the cost of enabling `xaml-runtime`, build `hello` with and without it. Both builds compile the view ahead of time. To measure an app that uses the loader, compare `loaded` with the default build of `hello`. Both examples show the same greeting. The second comparison includes differences in the example code, such as the fallback window.
 
-A published figure names the toolchain, target, profile and the pull request that measured it. A restack needs no new measurement unless the examples, the crates they link or `Cargo.lock` changed.
+The facade's feature docs round stripped differences to the nearest 10 KB and unstripped differences to the nearest 50 KB (1 KB = 1,000 bytes). A restack needs a new measurement only if it would change a rounded figure.
 
-Run these commands from the workspace root on Linux with GNU `strip` and `stat`. Build one example at a time so the features of other packages stay out of the measurement. Save each binary before the next build can replace it.
+Pull request #548 measured these release builds with rustc 1.99.1 on `x86_64-unknown-linux-gnu`. Each difference uses the default build of `hello` as its baseline.
+
+| Example | Unstripped bytes | Added bytes | Stripped bytes | Added bytes after stripping |
+| --- | ---: | ---: | ---: | ---: |
+| `hello` (default) | 29,339,600 | 0 | 22,131,872 | 0 |
+| `hello` with `xaml-runtime` | 30,085,176 | 745,576 | 22,533,792 | 401,920 |
+| `loaded` with `xaml-runtime` | 30,540,568 | 1,200,968 | 22,903,552 | 771,680 |
+
+Run these commands from the workspace root on Linux with GNU `strip` and `stat`. Start with an empty target directory because `x11-dl` embeds the host library path it gets from `pkg-config`, so reusing a build from before a system change can shift the result by about 128 bytes. Build one example at a time so the features of other packages stay out of the measurement. Save each binary before the next build can replace it.
 
 ```sh
 bash -e <<'EOF'
@@ -133,7 +141,7 @@ done
 EOF
 ```
 
-Record the Rust version, target, profile, the pull request and both differences before and after stripping in the facade's feature docs.
+Record the exact sizes and differences here. Include the Rust version, target, profile, pull request and rounded differences in the facade's feature docs.
 
 ## Golden images
 
