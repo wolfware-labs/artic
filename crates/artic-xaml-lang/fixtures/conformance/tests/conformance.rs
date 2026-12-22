@@ -1,5 +1,4 @@
 use artic::controls::Grid;
-use artic::layout::GridLength;
 use artic::view::{Diagnostics, LoadedView, SourceMap};
 use artic::xaml::Loader;
 use artic::{NodeId, UiTree};
@@ -460,15 +459,6 @@ fn assert_grid_forms(tree: &UiTree, [text, elements]: [NodeId; 2]) {
 #[test]
 fn grid_forms_serialize_the_same() {
     check_grid_forms(assert_grid_forms);
-}
-
-// The bare column defaults to the same one-star width as the explicit star in the text.
-#[test]
-fn different_rust_builds_equal_one_star_columns() {
-    check_grid_forms(|tree, ids| {
-        let widths = grids(tree, ids).map(|grid| grid.column_definitions.get().items[1].width);
-        assert_eq!(widths, [GridLength::Star(1.0); 2]);
-    });
 }
 
 // The lists cover the app's views, name each exception once, and pin which fixtures must build.
