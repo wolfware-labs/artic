@@ -102,7 +102,7 @@ compares against the stored budgets directly.
 
 To measure the cost of enabling `xaml-runtime`, build `hello` with and without it. Both builds compile the view ahead of time. To measure an app that uses the loader, compare `loaded` with the default build of `hello`. Both examples show the same greeting. The second comparison includes differences in the example code, such as the fallback window.
 
-To reproduce a published measurement, use the commit and toolchain it names. Even a rustdoc edit can change the unstripped binary's symbol string table.
+A published figure names the toolchain, target, profile and the pull request that measured it. A restack needs no new measurement unless the examples, the crates they link or `Cargo.lock` changed.
 
 Run these commands from the workspace root on Linux with GNU `strip` and `stat`. Build one example at a time so the features of other packages stay out of the measurement. Save each binary before the next build can replace it.
 
@@ -133,7 +133,7 @@ done
 EOF
 ```
 
-Record the commit, Rust version, target, profile and both differences before and after stripping in the facade's feature docs.
+Record the Rust version, target, profile, the pull request and both differences before and after stripping in the facade's feature docs.
 
 ## Golden images
 
