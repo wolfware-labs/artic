@@ -33,7 +33,7 @@
 //!   registered for markup and linked into the app. Use `#[derive(UiType)]` to register a type.
 //!   Use `Loader::load_as::<T>` to allow a specific code type for one load.
 //!   In a release build (rustc 1.99.1, `x86_64-unknown-linux-gnu`, `cargo build --release`)
-//!   measured in #PR-NUMBER, enabling the feature added 746,656 bytes to `hello` (404,992
+//!   measured in #548, enabling the feature added 746,656 bytes to `hello` (404,992
 //!   after stripping). Compared with the same default build of `hello`, the `loaded` example
 //!   that reads the view at run time added 1,175,344 bytes (754,016 after stripping).
 //!   See “Binary size” in `CONTRIBUTING.md`.
