@@ -30,7 +30,7 @@ use artic::xaml::testing::{
 };
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use artic::xaml::testing::{make_unseen_subfolder, report_rescan};
-use artic::xaml::{HotReload, Reload};
+use artic::xaml::{HotReload, Limits, Reload};
 use artic_diagnostics::escape_for_display;
 use artic_platform::{AppHandler, Clock, Host, HostContext, Waker, WindowDesc, Windows};
 use artic_test::doubles::{Blank, Idle, WakeDriven, WakeLoop};
@@ -345,9 +345,13 @@ fn a_file_saved_unparsable_stays_mapped_and_is_reported() {
 /// Starts hot reload on a folder whose one view `signin.xaml` is the login view, writes `content`
 /// over it, and checks that `create` reports the failed load to `on_reload` and builds compiled,
 /// leaving none of the load's nodes.
-fn assert_failed_view_reported(content: impl AsRef<[u8]>) {
+fn assert_failed_view_reported(content: impl AsRef<[u8]>) -> Reload {
     let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
-    let heard = start(&views);
+    let heard = Rc::new(Cell::new(None));
+    let reported = Rc::clone(&heard);
+    HotReload::start(namespaces(), Some(&views), move |_, reload| {
+        assert!(reported.replace(Some(reload)).is_none());
+    });
     std::fs::write(views.join("signin.xaml"), content).expect("a view file");
     let mut tree = UiTree::new();
 
@@ -355,7 +359,28 @@ fn assert_failed_view_reported(content: impl AsRef<[u8]>) {
 
     assert_eq!(status(&tree, built), COMPILED);
     assert_eq!(tree.len(), 5);
-    assert_eq!(*heard.borrow(), [("signin.xaml".to_owned(), false)]);
+    let reload = heard.take().expect("a failed load");
+    assert_eq!(note(&reload), ("signin.xaml".to_owned(), false));
+    assert_eq!(reload.file, reported_path(&views, "signin.xaml"));
+    reload
+}
+
+// A mapped file that grows beyond the limit leaves an empty source when the view is created.
+#[test]
+fn an_oversized_view_at_creation_leaves_an_empty_source() {
+    let max = Limits::default().max_size();
+    let reload = assert_failed_view_reported("x".repeat(max + 1));
+
+    let errors = reload.result.expect_err("over the limit");
+    assert_eq!(errors.len(), 1);
+    let error = errors.iter().next().expect("one error");
+    assert_eq!(
+        error.message,
+        format!("the file is more than the limit of {max} bytes")
+    );
+    let source = reload.sources.get(error.span.source);
+    assert_eq!(source.path(), reload.file);
+    assert!(source.text().is_empty());
 }
 
 // A mapped file that has a problem when the code type is created, here a margin that isn't one, is
