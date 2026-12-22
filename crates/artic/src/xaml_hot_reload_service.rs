@@ -540,12 +540,19 @@ enum Loaded {
 fn log_load<T>(file: &Path, result: Result<T, &Diagnostics>, started: Instant) {
     match result {
         Ok(_) => log::debug!("loaded {} in {:?}", shown(file), started.elapsed()),
-        Err(diagnostics) => log::debug!(
-            "{} has {} diagnostics, found in {:?}",
-            shown(file),
-            diagnostics.len(),
-            started.elapsed()
-        ),
+        Err(diagnostics) => {
+            let count = diagnostics.len();
+            let noun = if count == 1 {
+                "diagnostic"
+            } else {
+                "diagnostics"
+            };
+            log::debug!(
+                "{} has {count} {noun}, found in {:?}",
+                shown(file),
+                started.elapsed()
+            );
+        }
     }
 }
 

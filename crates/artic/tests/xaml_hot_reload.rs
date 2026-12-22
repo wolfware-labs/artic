@@ -508,6 +508,15 @@ fn loads_are_logged_with_their_file_count_and_time() {
     reload_due(&mut tree);
     report_due(broken.clone());
     reload_due(&mut tree);
+    assert_eq!(diagnostic_count.get(), Some(1));
+
+    save(
+        &broken,
+        r#"<Border xmlns="https://artic.rs/ui" Bad="1" Worse="2"/>"#,
+    );
+    report_due(broken.clone());
+    reload_due(&mut tree);
+    assert_eq!(diagnostic_count.get(), Some(2));
 
     let [card, broken] =
         [card, broken].map(|file| escape_for_display(&file.to_string_lossy()).into_owned());
@@ -518,29 +527,21 @@ fn loads_are_logged_with_their_file_count_and_time() {
         escape_for_display(&watched_folder(&views).to_string_lossy())
     );
     assert!(lines.contains(&(Level::Debug, watching)), "{lines:?}");
-    let loaded: Vec<&str> = lines
-        .iter()
-        .filter(|(level, _)| *level == Level::Debug)
-        .filter_map(|(_, line)| line.strip_prefix(&format!("loaded {card} in ")))
-        .collect();
-    assert!(
-        matches!(loaded.as_slice(), [time] if is_duration(time)),
-        "{lines:?}"
-    );
-    let count = diagnostic_count
-        .get()
-        .expect("the broken view's diagnostics");
-    let failed: Vec<&str> = lines
-        .iter()
-        .filter(|(level, _)| *level == Level::Debug)
-        .filter_map(|(_, line)| {
-            line.strip_prefix(&format!("{broken} has {count} diagnostics, found in "))
-        })
-        .collect();
-    assert!(
-        matches!(failed.as_slice(), [time] if is_duration(time)),
-        "{lines:?}"
-    );
+    for prefix in [
+        format!("loaded {card} in "),
+        format!("{broken} has 1 diagnostic, found in "),
+        format!("{broken} has 2 diagnostics, found in "),
+    ] {
+        let times: Vec<&str> = lines
+            .iter()
+            .filter(|(level, _)| *level == Level::Debug)
+            .filter_map(|(_, line)| line.strip_prefix(&prefix))
+            .collect();
+        assert!(
+            matches!(times.as_slice(), [time] if is_duration(time)),
+            "{prefix:?} in {lines:?}"
+        );
+    }
 }
 
 // Starting with no views folder says why hot reload is off, at debug level.
