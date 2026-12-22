@@ -122,16 +122,18 @@ fn wrong_type_required_part_panics_in_debug() {
 // The target must match the control before the factory runs.
 #[cfg(debug_assertions)]
 #[test]
-#[should_panic(expected = "Chip cannot apply a template for template::controls::Other")]
 fn template_for_another_type_is_refused() {
-    apply(ControlTemplate::new::<Other>(body), false);
+    assert_unapplied(
+        ControlTemplate::new::<Other>(|_, _| panic!("wrong target")),
+        "Chip cannot apply a template for template::controls::Other",
+    );
 }
 
 // A local type's full name includes the function that defines it.
 #[cfg(debug_assertions)]
 #[test]
-#[should_panic(expected = "template::local_control_name::Local's template failed")]
 fn local_control_name() {
+    let baseline = live_counts();
     #[artic_macros::element]
     #[derive(Debug)]
     struct Local {
@@ -148,45 +150,79 @@ fn local_control_name() {
         .set(Some(ControlTemplate::fallible::<Local>(failing)));
     let mut tree = UiTree::new();
     let id = tree.alloc_typed(local).id();
-    apply_templates(&mut tree, &ElementTypes::from_link_time(), id);
+    assert_refused(
+        "template::local_control_name::Local's template failed",
+        || {
+            apply_templates(&mut tree, &ElementTypes::from_link_time(), id);
+        },
+    );
+
+    assert_eq!(tree.len(), 1);
+    assert!(!tree.dirty(id).contains(Affects::TEMPLATE));
+    tree.free(id);
+    assert_no_reactive_leaks(baseline);
 }
 
 // A factory error reaches the diagnostic with its cause.
 #[cfg(debug_assertions)]
 #[test]
-#[should_panic(expected = "the template could not be built: missing body")]
 fn a_failing_factory_is_refused() {
-    apply(ControlTemplate::fallible::<Chip>(failing), false);
+    assert_unapplied(
+        ControlTemplate::fallible::<Chip>(failing),
+        "the template could not be built: missing body",
+    );
 }
 
 // A factory may not free the control it builds for.
 #[cfg(debug_assertions)]
 #[test]
-#[should_panic(expected = "factory freed its control")]
 fn a_factory_that_frees_its_control_is_refused() {
-    apply(ControlTemplate::new::<Chip>(frees_control), false);
+    assert_freed_control_refused();
 }
 
 // A factory must return a live root.
 #[cfg(debug_assertions)]
 #[test]
-#[should_panic(expected = "factory returned a freed root")]
 fn a_factory_returning_a_freed_root_is_refused() {
-    apply(ControlTemplate::new::<Chip>(freed_root), false);
+    assert_unapplied(
+        ControlTemplate::new::<Chip>(freed_root),
+        "factory returned a freed root",
+    );
 }
 
 // A factory must leave the link to the pass.
 #[cfg(debug_assertions)]
 #[test]
-#[should_panic(expected = "factory returned a linked root")]
 fn a_factory_returning_a_linked_root_is_refused() {
-    apply(ControlTemplate::new::<Chip>(linked), false);
+    assert_linked_root_refused();
+}
+
+// A factory that returns the control would link it to itself.
+#[cfg(debug_assertions)]
+#[test]
+fn a_factory_returning_the_control_is_refused() {
+    assert_cycle_refused();
+}
+
+// A stale root never reaches the stage queue.
+#[test]
+fn a_stale_root_applies_nothing() {
+    let baseline = live_counts();
+    let mut tree = UiTree::new();
+    let root = tree.alloc_typed(Chip::default()).id();
+    tree.free(root);
+
+    apply_templates(&mut tree, &ElementTypes::from_link_time(), root);
+
+    assert!(tree.is_empty());
+    assert_no_reactive_leaks(baseline);
 }
 
 // A refused replacement cannot free a linked part of the earlier instance.
 #[cfg(debug_assertions)]
 #[test]
 fn a_rejected_link_keeps_the_previous_parts() {
+    let baseline = live_counts();
     let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
     let root = chip.get(&tree).optional.get().unwrap().id();
     let part = body(&mut tree, root);
@@ -197,13 +233,17 @@ fn a_rejected_link_keeps_the_previous_parts() {
         .template()
         .set(Some(ControlTemplate::new::<Chip>(move |_, _| part.clone())));
 
-    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    assert_refused("factory returned a linked root", || {
         apply_templates(&mut tree, &ElementTypes::from_link_time(), chip.id());
-    }));
+    });
 
-    assert!(refused.is_err());
+    assert_eq!(tree.len(), 3);
+    assert_eq!(chip.get(&tree).calls.get(), 1);
+    assert!(!tree.dirty(chip.id()).contains(Affects::TEMPLATE));
     assert_eq!(tree.parent(TreeKind::Visual, child), Some(root));
     assert_eq!(live_counts(), before);
+    tree.free(chip.id());
+    assert_no_reactive_leaks(baseline);
 }
 
 // Already queued controls share a round even in a tree deeper than the round limit.

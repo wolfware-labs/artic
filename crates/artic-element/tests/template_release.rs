@@ -8,9 +8,9 @@ mod controls;
 
 use artic_core::property::Affects;
 use artic_core::reactive::{assert_no_reactive_leaks, live_counts};
-use artic_core::tree::{Names, TreeKind};
+use artic_core::tree::TreeKind;
 use artic_element::{
-    ControlTemplate, ElementTypes, MAX_TEMPLATE_DEPTH, TemplateInstance, Templated, apply_templates,
+    ControlTemplate, ElementTypes, MAX_TEMPLATE_DEPTH, Templated, apply_templates,
 };
 use controls::*;
 use pretty_assertions::assert_eq;
@@ -34,29 +34,22 @@ fn wrong_type_part_is_none() {
     assert_eq!(chip.get(&tree).required.get(), None);
 }
 
-/// A refusal consumes the request and leaves just the control, without a live template scope.
-fn assert_unapplied(template: ControlTemplate) {
-    let baseline = live_counts();
-    let (mut tree, chip) = apply(template, false);
-
-    assert_eq!(tree.len(), 1);
-    assert_eq!(chip.get(&tree).calls.get(), 0);
-    assert!(!tree.dirty(chip.id()).contains(Affects::TEMPLATE));
-    assert_eq!(live_counts().scopes, baseline.scopes);
-    tree.free(chip.id());
-    assert_no_reactive_leaks(baseline);
-}
-
 // The factory of a template for another control never runs.
 #[test]
 fn template_for_another_type_is_left_unapplied() {
-    assert_unapplied(ControlTemplate::new::<Other>(|_, _| panic!("wrong target")));
+    assert_unapplied(
+        ControlTemplate::new::<Other>(|_, _| panic!("wrong target")),
+        "Chip cannot apply a template for template::controls::Other",
+    );
 }
 
 // An error leaves no instance or factory effect.
 #[test]
 fn a_failing_factory_is_left_unapplied() {
-    assert_unapplied(ControlTemplate::fallible::<Chip>(failing));
+    assert_unapplied(
+        ControlTemplate::fallible::<Chip>(failing),
+        "the template could not be built: missing body",
+    );
 }
 
 // A replacement failure leaves the earlier root and hook effect alive until a later success.
@@ -93,37 +86,28 @@ fn a_refused_replacement_keeps_the_earlier_instance() {
 // A factory cannot leave its root behind after freeing the control.
 #[test]
 fn a_factory_that_frees_its_control_is_left_unapplied() {
-    let baseline = live_counts();
-    let (tree, _) = apply(ControlTemplate::new::<Chip>(frees_control), false);
-
-    assert!(tree.is_empty());
-    assert_no_reactive_leaks(baseline);
+    assert_freed_control_refused();
 }
 
 // A stale root cannot reach the hook.
 #[test]
 fn a_factory_returning_a_freed_root_is_left_unapplied() {
-    assert_unapplied(ControlTemplate::new::<Chip>(freed_root));
+    assert_unapplied(
+        ControlTemplate::new::<Chip>(freed_root),
+        "factory returned a freed root",
+    );
 }
 
 // A visual or logical parent on the new root breaks the factory contract.
 #[test]
 fn a_factory_returning_a_linked_root_is_left_unapplied() {
-    assert_unapplied(ControlTemplate::new::<Chip>(linked));
-    assert_unapplied(ControlTemplate::new::<Chip>(|tree, control| {
-        let instance = body(tree, control);
-        tree.add_child(TreeKind::Logical, control, instance.root);
-        instance
-    }));
+    assert_linked_root_refused();
 }
 
 // A root equal to its control would form a cycle. Refusing it must preserve the control.
 #[test]
 fn a_factory_returning_the_control_is_left_unapplied() {
-    assert_unapplied(ControlTemplate::new::<Chip>(|_, root| TemplateInstance {
-        root,
-        names: Names::default(),
-    }));
+    assert_cycle_refused();
 }
 
 // Each round applies one level, leaving the last control with no template children.

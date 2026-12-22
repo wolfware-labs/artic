@@ -1,13 +1,16 @@
 //! Controls and factories shared by the debug and release template tests.
 
-use artic_core::reactive::effect;
+use artic_core::property::Affects;
+use artic_core::reactive::{assert_no_reactive_leaks, effect, live_counts};
 use artic_core::tree::{Handle, Names, NodeId, TreeKind, UiTree};
 use artic_element::{
     ControlTemplate, ElementImpl, ElementTypes, OverrideDefaults, TemplateCx, TemplateError,
     TemplateInstance, TemplateState, Templated, apply_templates,
 };
 use artic_macros::element;
+use pretty_assertions::assert_eq;
 use std::cell::Cell;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// A control that records the parts it finds when a template is applied.
 #[element]
@@ -93,7 +96,7 @@ pub fn failing(_: &mut UiTree, _: NodeId) -> Result<TemplateInstance, TemplateEr
 }
 
 /// Violates the contract by freeing the control before returning the root.
-pub fn frees_control(tree: &mut UiTree, control: NodeId) -> TemplateInstance {
+fn frees_control(tree: &mut UiTree, control: NodeId) -> TemplateInstance {
     tree.free(control);
     body(tree, control)
 }
@@ -105,11 +108,29 @@ pub fn freed_root(tree: &mut UiTree, control: NodeId) -> TemplateInstance {
     instance
 }
 
-/// Violates the contract by linking the new root before returning it.
-pub fn linked(tree: &mut UiTree, control: NodeId) -> TemplateInstance {
-    let instance = body(tree, control);
-    tree.add_child(TreeKind::Visual, control, instance.root);
-    instance
+/// A factory must leave the root unlinked in both trees.
+pub fn assert_linked_root_refused() {
+    for kind in TreeKind::ALL {
+        assert_unapplied(
+            ControlTemplate::new::<Chip>(move |tree, control| {
+                let instance = body(tree, control);
+                tree.add_child(kind, control, instance.root);
+                instance
+            }),
+            "factory returned a linked root",
+        );
+    }
+}
+
+/// A cycle refusal must leave the control alive.
+pub fn assert_cycle_refused() {
+    assert_unapplied(
+        ControlTemplate::new::<Chip>(|_, root| TemplateInstance {
+            root,
+            names: Names::default(),
+        }),
+        "factory returned a root that would create a cycle",
+    );
 }
 
 /// Each instance queues one more control for the next round.
@@ -123,8 +144,7 @@ pub fn nested(tree: &mut UiTree, _: NodeId) -> TemplateInstance {
     }
 }
 
-/// Allocates a control with the requested template and applies it.
-pub fn apply(template: ControlTemplate, required: bool) -> (UiTree, Handle<Chip>) {
+fn queued(template: ControlTemplate, required: bool) -> (UiTree, Handle<Chip>) {
     let chip = Chip {
         require_body: required,
         ..Chip::default()
@@ -132,6 +152,58 @@ pub fn apply(template: ControlTemplate, required: bool) -> (UiTree, Handle<Chip>
     chip.template().set(Some(template));
     let mut tree = UiTree::new();
     let control = tree.alloc_typed(chip);
+    (tree, control)
+}
+
+/// A refusal reports its reason in debug builds and returns quietly in release builds.
+pub fn assert_refused(expected: &str, pass: impl FnOnce()) {
+    if cfg!(debug_assertions) {
+        let error = catch_unwind(AssertUnwindSafe(pass)).expect_err("expected a refusal");
+        let message = error
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| error.downcast_ref::<&str>().copied())
+            .expect("a panic message");
+        assert!(
+            message.contains(expected),
+            "expected {expected:?} in {message:?}"
+        );
+    } else {
+        pass();
+    }
+}
+
+/// A refusal consumes the request and leaves only the control, without a live template scope.
+pub fn assert_unapplied(template: ControlTemplate, expected: &str) {
+    let baseline = live_counts();
+    let (mut tree, chip) = queued(template, false);
+    assert_refused(expected, || {
+        apply_templates(&mut tree, &ElementTypes::from_link_time(), chip.id());
+    });
+
+    assert_eq!(tree.len(), 1);
+    assert_eq!(chip.get(&tree).calls.get(), 0);
+    assert!(!tree.dirty(chip.id()).contains(Affects::TEMPLATE));
+    assert_eq!(live_counts().scopes, baseline.scopes);
+    tree.free(chip.id());
+    assert_no_reactive_leaks(baseline);
+}
+
+/// A factory that freed the control leaves neither a root nor a live scope.
+pub fn assert_freed_control_refused() {
+    let baseline = live_counts();
+    let (mut tree, chip) = queued(ControlTemplate::new::<Chip>(frees_control), false);
+    assert_refused("factory freed its control", || {
+        apply_templates(&mut tree, &ElementTypes::from_link_time(), chip.id());
+    });
+
+    assert!(tree.is_empty());
+    assert_no_reactive_leaks(baseline);
+}
+
+/// Allocates a control with the requested template and applies it.
+pub fn apply(template: ControlTemplate, required: bool) -> (UiTree, Handle<Chip>) {
+    let (mut tree, control) = queued(template, required);
     apply_templates(&mut tree, &ElementTypes::from_link_time(), control.id());
     (tree, control)
 }

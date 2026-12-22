@@ -120,7 +120,8 @@ pub const MAX_TEMPLATE_DEPTH: usize = 64;
 
 /// Applies queued templates under the visual `root`, including those queued by the pass itself.
 ///
-/// Run this outside any observer so reading the template property creates no subscriptions.
+/// A stale root applies nothing. Run this outside any observer so reading the template property
+/// creates no subscriptions.
 /// A new instance links only in the visual tree. It replaces the old one once its factory and
 /// link succeed. In release builds a refusal leaves any earlier instance in place and the pass
 /// skips work beyond [`MAX_TEMPLATE_DEPTH`] rounds.
