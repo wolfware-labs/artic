@@ -57,10 +57,14 @@ pub struct Reload {
 /// uses its compiled `build` and live views stay unchanged.
 ///
 /// After processing reloads and their callbacks, the runner updates the alert in each window
-/// from the current service. The alert shows all headlines from the most recent failure in
-/// report order, including any summary. It then shows the first headline from each of up to
-/// four other failing files in path order and counts any files left out. When the first file
-/// loads successfully, the most recent remaining failure takes its place. A headline can wrap.
+/// from the current service. The alert shows the last saved file that still fails in full,
+/// with all headlines in report order, including any summary. A failed save takes priority
+/// over a failed `create`. If only creates have failed, the file whose first failure was most
+/// recent appears in full. Another `create` refreshes its report without changing its place.
+///
+/// The alert then shows the first headline from each of up to four other failing files in
+/// path order and counts any files left out. When the first file loads successfully, the
+/// same rule picks its replacement. A headline can wrap.
 /// The alert takes no focus or pointer input. Its accessible name is the displayed text.
 ///
 /// The service groups and sorts failures by resolved path, using the reported path if resolution

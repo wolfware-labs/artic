@@ -285,14 +285,21 @@ impl Inbox {
 /// The loader's error limit and the overlay's budget for problems in one report.
 const MAX_LINES: usize = 20;
 
-/// How many other failing files get a headline below the latest report.
+/// How many other failing files get a headline below the full report.
 const MAX_OTHER_FILES: usize = 4;
 
-/// One file's full report and the service revision at which it failed.
+/// A failed save outranks a failed create. Within each group the highest revision wins.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum FailureOrder {
+    Created(u64),
+    Saved(u64),
+}
+
+/// One file's current report, ordered by its last failed save or its first failed create.
 #[derive(Debug)]
 struct Failure {
     headlines: Vec<String>,
-    seq: u64,
+    seq: FailureOrder,
 }
 
 /// The UI thread's hot reload: its id, the watched folder, its loader, the view file of each code
@@ -371,20 +378,31 @@ impl Service {
     }
 
     /// Records the result before the reload goes to the app, even while its callback is lent out.
-    fn note(&mut self, file: &Path, sources: &SourceMap, problems: Option<&Diagnostics>) {
+    fn note(
+        &mut self,
+        file: &Path,
+        sources: &SourceMap,
+        problems: Option<&Diagnostics>,
+        seq: FailureOrder,
+    ) {
         let Some(problems) = problems else {
             self.clear(file);
             return;
         };
-        self.revision += 1;
-        let failure = Failure {
-            headlines: problems
+        let failure = self.failures.entry(canonical(file)).or_insert(Failure {
+            headlines: Vec::new(),
+            seq,
+        });
+        if matches!(seq, FailureOrder::Saved(_)) {
+            failure.seq = seq;
+        }
+        failure.headlines.clear();
+        failure.headlines.extend(
+            problems
                 .iter()
-                .map(|diagnostic| diagnostic.headline(sources))
-                .collect(),
-            seq: self.revision,
-        };
-        self.failures.insert(canonical(file), failure);
+                .map(|diagnostic| diagnostic.headline(sources)),
+        );
+        self.revision += 1;
     }
 
     fn clear(&mut self, file: &Path) {
@@ -393,7 +411,7 @@ impl Service {
         }
     }
 
-    /// Shows the latest failure in full, then one headline per other file in path order.
+    /// Shows the last failed save in full, falling back to a create if no saved file failed.
     fn overlay_lines(&self) -> Vec<String> {
         let Some(latest) = self.failures.values().max_by_key(|failure| failure.seq) else {
             return Vec::new();
@@ -428,7 +446,12 @@ impl Service {
                 checked.build(tree, Some(expected))
             });
         log_load(&file, result.as_ref().map(|_| ()), started);
-        self.note(&file, &sources, result.as_ref().err());
+        self.note(
+            &file,
+            &sources,
+            result.as_ref().err(),
+            FailureOrder::Created(self.revision),
+        );
         match result {
             Ok(view) => Loaded::View(view),
             Err(problems) => Loaded::Failed(Reload {
@@ -456,7 +479,12 @@ impl Service {
             .read_file(&mut sources, &file)
             .and_then(|source| self.swap_views(tree, &sources, source, &file));
         log_load(&file, result.as_ref(), started);
-        self.note(&file, &sources, result.as_ref().err());
+        self.note(
+            &file,
+            &sources,
+            result.as_ref().err(),
+            FailureOrder::Saved(self.revision),
+        );
         Reload {
             file,
             sources,

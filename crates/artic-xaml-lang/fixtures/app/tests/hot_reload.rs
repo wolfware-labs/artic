@@ -412,6 +412,77 @@ fn failing_lines_show_the_last_save_in_full() {
     assert_eq!(lines[4], reports.borrow()[1][0]);
 }
 
+/// Checks that one file appears in full and the other contributes just its first headline.
+fn assert_pair(full: &[String], other: &[String]) {
+    let lines = failing();
+    assert_eq!(lines.len(), full.len() + 1);
+    assert_eq!(lines[..full.len()], *full);
+    assert_eq!(lines.last(), other.first());
+}
+
+/// Two files that fail independently, one on save and the other on create.
+fn broken_card_and_login() -> (TempDir, PathBuf) {
+    folder(&[
+        ("a.xaml", invalid_attributes(4)),
+        ("login.xaml", with_bad_margin()),
+    ])
+}
+
+// A first failed create cannot displace a file that failed on save.
+#[test]
+fn failing_lines_keep_a_save_ahead_of_a_first_create() {
+    let (_root, views) = broken_card_and_login();
+    let reports = start_noting(&views, headlines);
+    let mut tree = UiTree::new();
+    reload(&mut tree, &views, "a.xaml");
+    let _ = LoginView::create(&mut tree);
+
+    assert_eq!(reports.borrow()[0].len(), 4);
+    assert_pair(&reports.borrow()[0], &reports.borrow()[1]);
+
+    reload(&mut tree, &views, "login.xaml");
+    let _ = LoginView::create(&mut tree);
+    assert_pair(&reports.borrow()[3], &reports.borrow()[0]);
+}
+
+// A repeated create refreshes the headline without taking priority over a later save.
+#[test]
+fn failing_lines_keep_a_save_ahead_of_a_repeated_create() {
+    let (_root, views) = broken_card_and_login();
+    let reports = start_noting(&views, headlines);
+    let mut tree = UiTree::new();
+    let _ = LoginView::create(&mut tree);
+    reload(&mut tree, &views, "a.xaml");
+    assert_pair(&reports.borrow()[1], &reports.borrow()[0]);
+
+    std::fs::write(views.join("login.xaml"), with_many_problems()).unwrap();
+    let _ = LoginView::create(&mut tree);
+
+    let reports = reports.borrow();
+    assert_ne!(reports[0][0], reports[2][0]);
+    assert_pair(&reports[1], &reports[2]);
+}
+
+// Without a failed save, the most recent first create wins until the next save.
+#[test]
+fn failing_lines_order_creates_by_the_first_failure() {
+    let (_root, views) = folder(&[
+        ("login.xaml", with_many_problems()),
+        ("app.xaml", APP.replace("Title=", "Unknown=")),
+    ]);
+    let reports = start_noting(&views, headlines);
+    let mut tree = UiTree::new();
+    let _ = LoginView::create(&mut tree);
+    let _ = FixtureApp::create(&mut tree);
+    assert_pair(&reports.borrow()[1], &reports.borrow()[0]);
+    let _ = LoginView::create(&mut tree);
+    assert_pair(&reports.borrow()[1], &reports.borrow()[2]);
+
+    reload(&mut tree, &views, "login.xaml");
+    let _ = FixtureApp::create(&mut tree);
+    assert_pair(&reports.borrow()[3], &reports.borrow()[4]);
+}
+
 // Four earlier files get one headline each, then the number of files still out of view.
 #[test]
 fn failing_lines_limit_other_files_in_path_order() {
