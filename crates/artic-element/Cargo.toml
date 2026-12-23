@@ -23,6 +23,7 @@ testing = []
 
 [dev-dependencies]
 artic-core = { workspace = true, features = ["testing"] }
+artic-registry = { workspace = true, features = ["access"] }
 artic-text.workspace = true
 criterion.workspace = true
 pretty_assertions.workspace = true

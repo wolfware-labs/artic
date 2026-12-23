@@ -8,13 +8,14 @@ mod controls;
 #[path = "common/template_limits.rs"]
 mod limits;
 
-use artic_core::property::{Affects, Property};
+use artic_core::property::{Affects, Precedence, Property};
 use artic_core::reactive::{assert_no_reactive_leaks, effect, live_counts};
 use artic_core::tree::{Names, TreeKind, UiTree};
 use artic_element::{
     ControlTemplate, ElementTypes, TemplateInstance, TemplateLimits, TemplateState, Templated,
     apply_templates,
 };
+use artic_registry::UiType;
 use controls::*;
 use pretty_assertions::assert_eq;
 
@@ -283,6 +284,27 @@ fn built_in_template_applies_when_unset() {
     assert!(!tree.contains(built_in.id()));
     assert_eq!(chip.get(&tree).calls.get(), 2);
     assert_eq!(chip.get(&tree).optional.get(), None);
+}
+
+// A loader reaches the template property through its access: text, a node and an object are
+// refused, null replaces the local value and clearing it brings the built-in template back.
+#[test]
+fn a_loader_writes_the_template_property_through_its_access() {
+    let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(unnamed), false);
+    let access = Chip::TYPE_INFO
+        .property("Template")
+        .and_then(|property| property.info.access)
+        .expect("the template property has an access");
+    let node = tree.alloc_typed(Body::default()).id();
+
+    assert!((access.set_text)(&mut tree, chip.id(), "text", Precedence::Local).is_err());
+    assert!((access.set_node)(&mut tree, chip.id(), node, Precedence::Local).is_err());
+    assert!((access.set_object)(&mut tree, chip.id(), node, Precedence::Local).is_err());
+    assert!(chip.get(&tree).template().get().is_some());
+    (access.set_null)(&mut tree, chip.id(), Precedence::Local).unwrap();
+    assert!(chip.get(&tree).template().get().is_none());
+    (access.clear)(&mut tree, chip.id(), Precedence::Local).unwrap();
+    assert!(chip.get(&tree).template().get().is_some());
 }
 
 // A control that leaves the hook alone still gets its instance.
