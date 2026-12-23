@@ -257,6 +257,21 @@ impl<R: Renderer> Runner<R> {
         }
     }
 
+    /// Ends the hovers of the bound surface at `index`, raising `PointerExited` on the elements
+    /// its pointers are over, as every way the surface stops taking input does first.
+    fn end_input(&mut self, index: usize) {
+        let bound = &mut self.bound[index];
+        let nodes = bound.pipeline.nodes(&self.services.types);
+        bound.input.end_hovers(&mut self.tree, &nodes);
+    }
+
+    /// Removes the bound surface at `index`, with its input state, after ending its hovers. Every
+    /// removal of a bound surface goes through here.
+    fn unbind(&mut self, index: usize) -> Bound {
+        self.end_input(index);
+        self.bound.remove(index)
+    }
+
     fn settle(&mut self, cx: &mut dyn HostContext) {
         Self::drain();
         for hook in &mut self.hooks.after_drain {
@@ -288,7 +303,7 @@ impl<R: Renderer> Runner<R> {
                 index += 1;
                 continue;
             }
-            let bound = self.bound.remove(index);
+            let bound = self.unbind(index);
             match (&bound.presentation, cx.windows()) {
                 (Presentation::Window { .. }, Some(windows)) => windows.close(bound.id),
                 _ => self.spare.push(Spare {
@@ -296,6 +311,9 @@ impl<R: Renderer> Runner<R> {
                     info: bound.info,
                 }),
             }
+        }
+        if self.tree.take_pending() {
+            self.mark_all(cx, None);
         }
         for index in 0..self.surfaces.len() {
             let node = self.surfaces[index];
@@ -622,15 +640,13 @@ impl<R: Renderer> AppHandler for Runner<R> {
     fn surface_lost(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, loss: SurfaceLoss) {
         self.renderer.surface_lost(surface);
         let index = self.bound.iter().position(|bound| bound.id == surface);
-        if let Some(index) = index {
-            let bound = &mut self.bound[index];
-            let nodes = bound.pipeline.nodes(&self.services.types);
-            bound.input.end_hovers(&mut self.tree, &nodes);
-        }
         match (index, loss) {
-            (Some(index), SurfaceLoss::Suspended) => self.bound[index].suspended = true,
+            (Some(index), SurfaceLoss::Suspended) => {
+                self.end_input(index);
+                self.bound[index].suspended = true;
+            }
             (Some(index), SurfaceLoss::Gone) => {
-                let bound = self.bound.remove(index);
+                let bound = self.unbind(index);
                 self.lost.insert(bound.node);
             }
             (None, SurfaceLoss::Gone) => self.spare.retain(|spare| spare.id != surface),

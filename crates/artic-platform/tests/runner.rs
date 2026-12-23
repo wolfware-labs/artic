@@ -31,6 +31,7 @@ use std::time::Duration;
 use artic_platform::{Error, Host, HostEvent, SurfaceLoss, run};
 use artic_render::{PhysicalSize, RenderError, TargetKind};
 const FIRST: SurfaceId = SurfaceId::new(1);
+const SECOND: SurfaceId = SurfaceId::new(2);
 
 /// Each surface's last frame stats, recorded through the `after_present` hook.
 #[derive(Clone, Default)]
@@ -2644,4 +2645,96 @@ fn a_gone_surface_ends_its_hovers() {
         .surface_lost(&mut fixture.cx, FIRST, SurfaceLoss::Gone);
 
     assert_eq!(exits.get(), 1);
+}
+
+/// Two windows, `FIRST` and `SECOND`, each showing one leaf, started, sized and drawn, with a
+/// mouse over the first window's leaf, after `prepare` changed the tree. `prepare` gets the two
+/// surfaces and the two leaves. What the setup asked of the host is forgotten.
+fn two_windows_hovered(
+    prepare: impl FnOnce(&mut UiTree, [NodeId; 2], [LeafHandles; 2]),
+) -> (Runner<Counter>, Context) {
+    let mut tree = UiTree::new();
+    let leaves = [leaf(&mut tree, 20.0), leaf(&mut tree, 20.0)];
+    let (first_root, _) = column(&mut tree, &[leaves[0].id]);
+    let (second_root, _) = column(&mut tree, &[leaves[1].id]);
+    let (application, surfaces) =
+        application(&mut tree, &[("first", first_root), ("second", second_root)]);
+    prepare(&mut tree, [surfaces[0], surfaces[1]], leaves);
+    let mut runner = Runner::new(tree, Counter::default(), Box::new(engine()), application);
+    let mut cx = Context::default();
+    runner.started(&mut cx, Waker::new(|| {}));
+    let mut buffer = pixels();
+    for surface in [FIRST, SECOND] {
+        runner.surface_changed(&mut cx, surface, info(64, 64, 1.0));
+        runner.frame(&mut cx, surface, target(&mut buffer), Duration::ZERO);
+    }
+    let mut enter = press(10.0, 10.0);
+    if let HostEvent::Pointer { pointer, .. } = &mut enter {
+        pointer.phase = PointerPhase::Enter;
+    }
+    runner.event(&mut cx, enter);
+    cx.clear();
+    (runner, cx)
+}
+
+// A window the runner stops showing ends its hovers first: the leaf a mouse is over is exited
+// when the window closes, and the other window's leaf is not.
+#[test]
+fn closing_a_hovered_window_exits_its_hovered_elements() {
+    let _turn = wake_turn();
+    let exits = Rc::new(RefCell::new(Vec::new()));
+    let (first, second) = (Rc::clone(&exits), Rc::clone(&exits));
+    let (mut runner, mut cx) = two_windows_hovered(|tree, _, leaves| {
+        POINTER_EXITED.subscribe(tree, leaves[0].id, move |cx, _| {
+            first.borrow_mut().push(cx.source());
+            Handled::No
+        });
+        POINTER_EXITED.subscribe(tree, leaves[1].id, move |cx, _| {
+            second.borrow_mut().push(cx.source());
+            Handled::No
+        });
+    });
+
+    runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
+
+    assert_eq!(cx.closed, [FIRST]);
+    assert_eq!(exits.borrow().len(), 1);
+}
+
+// A write an exit handler makes while its window closes reaches the window that stays open in the
+// same call, though the closing runs after the settle has read the pending flag.
+#[test]
+fn an_exit_handler_write_during_a_close_asks_for_a_frame() {
+    let _turn = wake_turn();
+    let (mut runner, mut cx) = two_windows_hovered(|tree, _, leaves| {
+        let color = leaves[1].color;
+        POINTER_EXITED.subscribe(tree, leaves[0].id, move |_, _| {
+            common::set_color(color, 0x00ff00);
+            Handled::No
+        });
+    });
+
+    runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
+
+    assert_eq!(cx.frames, [SECOND]);
+}
+
+// An exit handler that closes another window doesn't take it down in the same removal loop: it
+// goes on the next settle, which the handler's write brings.
+#[test]
+fn an_exit_handler_closing_another_window_removes_it_on_the_next_settle() {
+    let _turn = wake_turn();
+    let (mut runner, mut cx) = two_windows_hovered(|tree, surfaces, leaves| {
+        let is_open = surface(tree, surfaces[1]).is_open;
+        POINTER_EXITED.subscribe(tree, leaves[0].id, move |_, _| {
+            is_open.set(false);
+            Handled::No
+        });
+    });
+
+    runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
+    assert_eq!(cx.closed, [FIRST]);
+    runner.woken(&mut cx);
+
+    assert_eq!(cx.closed, [FIRST, SECOND]);
 }
