@@ -88,6 +88,7 @@ impl Fixture {
         Self::build(Context::default(), prepare, |_| {})
     }
 
+    /// Starts the window like [`start`](Self::start), with `prepare` called on the tree first.
     fn build(
         mut cx: Context,
         prepare: impl FnOnce(&mut UiTree, &Nodes),

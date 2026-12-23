@@ -2,7 +2,7 @@
 
 Issue: #76. Builds on: raw input (#73), hit testing (#74), routed events (#75), the [element design](element.md), the [host seam](host.md) and the [frame pipeline](frame.md). Unblocks: #77 (pointer capture), #78 (focus), #87 (`Button`), #101 (`TestHost`), #134 (`Popup`), #151 (gestures).
 
-Input arrives from the host as raw events in physical pixels. This document fixes how the runner turns them into routed events on the element that should see them, in which order an element's own reaction and the app's handlers run, and how `PointerEntered` and `PointerExited` follow the pointer. The lifecycle events (`Loaded`, `SizeChanged` and the rest) and the `Event<A>` fields every element declares are the issue's other two changes, planned after this one (section 7).
+Input arrives from the host as raw events in physical pixels. This document fixes how the runner turns them into routed events on the element that should see them, in which order an element's own reaction and the app's handlers run, and how `PointerEntered` and `PointerExited` follow the pointer. The lifecycle events (`Loaded`, `SizeChanged` and the rest) and the `Event<A>` fields every element declares are the issue's other two changes, planned after this one (section 8).
 
 ## 1. The pieces
 
