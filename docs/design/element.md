@@ -16,7 +16,7 @@ Every control has the same body: a size, a margin, an alignment, a visibility, a
 | `ElementNodes`, `HitTarget`, `HitCache` | `artic-element` | The visual tree walk, its answer and the optional cache |
 | `EventCx`, `RenderCx`, `AccessCx`, `Handled` | `artic-element` | Contexts for input, drawing and accessibility, and whether an element or a routed event's handler handled an event |
 | `RoutedEvent`, `RoutingStrategy`, `RouteCx` | `artic-element` | A routed event's descriptor, its route and what its handlers receive |
-| `InputEvent` | `artic-core` | Placeholder input data, named to avoid `Event<A>`, the field type |
+| `InputEvent` | `artic-element` | One routed input event, borrowing its args from [`events`](input-events.md), named to avoid `Event<A>`, the field type |
 | `Layout`, `Appearance`, `Interaction`, `Identity`, `Visibility`, `Cursor`, `Classes` | `artic-element` | The properties every control has, in four groups |
 | `#[element]`, `#[derive(UiProperties)]` | `artic-macros` | The element attribute and the group derive |
 
@@ -27,7 +27,7 @@ pub trait Element: Object + Layoutable {
     fn render(&self, cx: &mut RenderCx<'_>, scene: &mut SceneBuilder);
     fn is_hit_test_visible(&self) -> bool { true }
     fn hit_test(&self, cx: &HitTestCx<'_>, point: Point) -> HitTestResult { cx.bounds_test(point) }
-    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent) -> Handled { Handled::No }
+    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent<'_>) -> Handled { Handled::No }
     fn accessibility(&self, cx: &AccessCx<'_>) -> accesskit::Node;
     /// The node's layers in composition for its arranged `size`: transform, opacity, visibility,
     /// z-index. The clip comes from `clip`.
@@ -49,7 +49,7 @@ pub trait ElementImpl {
         cx.arrange_children(Rect::new(0.0, 0.0, size.width, size.height))
     }
     fn render(&self, cx: &mut RenderCx<'_>, scene: &mut SceneBuilder) {}
-    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent) -> Handled { Handled::No }
+    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent<'_>) -> Handled { Handled::No }
     /// Adds the control's role, name, value and actions to the default node built from the groups.
     fn accessibility(&self, cx: &AccessCx<'_>, node: &mut accesskit::Node) {}
     /// Clips the element and its descendants, in its own coordinates, for its arranged `size`.
@@ -79,7 +79,7 @@ pub trait ElementImpl {
 | `render` | | `ElementImpl::render`; a hidden subtree is skipped by composition (section 7) |
 | `is_hit_test_visible` | Reads `interaction.is_hit_test_visible` to decide whether to visit the subtree | |
 | `hit_test` | Calls `cx.bounds_test(point)` when `appearance.visibility` is `Visible` and `interaction.is_hit_test_visible` is true. Otherwise returns `HitTestResult::Miss` | |
-| `on_event` | `interaction.is_enabled` false (own AND ancestors'): `Handled::No`, the control isn't called | `ElementImpl::on_event` |
+| `on_event` | `interaction.is_enabled` false (own AND ancestors'): `Handled::No`, the control isn't called | `ElementImpl::on_event`, which runs first at its node on the main phase of an input event while it is unhandled, before the node's own handlers ([input events](input-events.md) section 3) |
 | `accessibility` | builds the default node (section 7) | `ElementImpl::accessibility`, which adds to it |
 | `layers` | `appearance`: `Opacity` (as set), `RenderTransform`, `Visibility` and `ZIndex` as a `Layers` (section 7) | |
 | `clip` | | `ElementImpl::clip`, for the clip layer, which wraps only the descendants |

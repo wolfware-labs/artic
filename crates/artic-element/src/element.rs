@@ -3,8 +3,8 @@
 //! structs a control embeds.
 
 use crate::context::{AccessCx, EventCx, Handled, HitTestCx, HitTestResult, RenderCx};
+use crate::events::InputEvent;
 use artic_core::Object;
-use artic_core::input::InputEvent;
 use artic_layout::geometry::{Point, Rect, Size};
 use artic_layout::{ArrangeCx, Layoutable, MeasureCx};
 use artic_render::{Layers, SceneBuilder, Shape};
@@ -31,7 +31,7 @@ pub trait Element: Object + Layoutable {
     }
 
     /// Handles one input event. By default, nothing is handled.
-    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent) -> Handled {
+    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent<'_>) -> Handled {
         let _ = (cx, event);
         Handled::No
     }
@@ -91,7 +91,7 @@ pub trait ElementImpl {
 
     /// Handles one input event. Not called while the element is disabled. By default, nothing is
     /// handled.
-    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent) -> Handled {
+    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent<'_>) -> Handled {
         let _ = (cx, event);
         Handled::No
     }
@@ -126,9 +126,22 @@ pub trait HasState<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::events::KeyEventArgs;
+    use artic_core::input::{Code, Key, KeyState, KeyValue, Modifiers};
     use artic_core::property::PropertyVisitor;
     use artic_core::tree::UiTree;
     use pretty_assertions::assert_eq;
+
+    /// The arguments of the key press the tests send as input.
+    fn key_down() -> KeyEventArgs {
+        KeyEventArgs::new(Key {
+            logical: KeyValue::Character("a".into()),
+            physical: Code::KeyA,
+            state: KeyState::Down,
+            repeat: false,
+            modifiers: Modifiers::default(),
+        })
+    }
 
     /// A control with nothing special, to check `ElementImpl`'s defaults.
     struct Spacer;
@@ -171,7 +184,10 @@ mod tests {
         let node = UiTree::new().alloc(Box::new(Leaf));
 
         assert_eq!(
-            leaf.on_event(&mut EventCx::new(node), &InputEvent::default()),
+            leaf.on_event(
+                &mut EventCx::new(node, node),
+                &InputEvent::KeyDown(&key_down())
+            ),
             Handled::No
         );
         assert_eq!(leaf.layers(Size::new(10.0, 10.0)), Layers::default());
@@ -185,7 +201,10 @@ mod tests {
         let mut spacer = Spacer;
 
         assert_eq!(
-            spacer.on_event(&mut EventCx::new(node), &InputEvent::default()),
+            spacer.on_event(
+                &mut EventCx::new(node, node),
+                &InputEvent::KeyDown(&key_down())
+            ),
             Handled::No
         );
         assert_eq!(spacer.clip(Size::new(10.0, 10.0)), None);
