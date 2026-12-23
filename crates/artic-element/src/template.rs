@@ -171,6 +171,15 @@ impl TemplateLimits {
     }
 }
 
+/// The control whose template instance built `node`, or `None` for a node built outside any
+/// instance, such as the app's own, and for a stale id.
+///
+/// A control inside an instance names the outer control, and the parts of its own instance name it.
+#[must_use]
+pub fn templated_parent(tree: &UiTree, node: NodeId) -> Option<NodeId> {
+    tree.owner(node)
+}
+
 /// Applies queued templates under the visual `root`, including those queued by the pass itself.
 ///
 /// A stale root applies nothing. Run this outside any observer so reading the template property

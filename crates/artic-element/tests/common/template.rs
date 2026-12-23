@@ -5,7 +5,7 @@ use artic_core::reactive::{assert_no_reactive_leaks, effect, live_counts};
 use artic_core::tree::{Handle, Names, NodeId, TreeKind, UiTree};
 use artic_element::{
     ControlTemplate, ElementImpl, ElementTypes, OverrideDefaults, TemplateCx, TemplateError,
-    TemplateInstance, TemplateLimits, TemplateState, Templated, apply_templates,
+    TemplateInstance, TemplateLimits, TemplateState, Templated, apply_templates, templated_parent,
 };
 use artic_macros::element;
 use pretty_assertions::assert_eq;
@@ -325,4 +325,38 @@ fn hook_resetting_its_own_template_ends() {
     assert!(!tree.dirty(chip.id()).contains(Affects::TEMPLATE));
     tree.free(chip.id());
     assert_no_reactive_leaks(baseline);
+}
+
+// A part of an instance names the control whose template built it.
+#[test]
+fn templated_parent_names_the_control() {
+    let (tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
+    let part = chip.get(&tree).optional.get().unwrap().id();
+
+    assert_eq!(templated_parent(&tree, part), Some(chip.id()));
+}
+
+// A control inside an instance is built for the outer one and builds its own parts.
+#[test]
+fn a_nested_node_names_its_own_control() {
+    let template = ControlTemplate::new::<Chip>(|tree, _| TemplateInstance {
+        root: tree.alloc_typed(Chip::default()).id(),
+        names: Names::default(),
+    });
+    let (tree, outer) = apply(template, false);
+    let inner = tree.children(TreeKind::Visual, outer.id()).next().unwrap();
+    let leaf = tree.get_as::<Chip>(inner).unwrap().optional.get().unwrap();
+
+    assert_eq!(templated_parent(&tree, inner), Some(outer.id()));
+    assert_eq!(templated_parent(&tree, leaf.id()), Some(inner));
+}
+
+// The control itself and a node the app made are built for no control.
+#[test]
+fn a_node_outside_any_instance_has_none() {
+    let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
+    let app = tree.alloc_typed(Body::default()).id();
+
+    assert_eq!(templated_parent(&tree, chip.id()), None);
+    assert_eq!(templated_parent(&tree, app), None);
 }

@@ -52,7 +52,9 @@ pub use properties::{
 };
 pub use routed::{RouteCx, RoutedEvent, RoutingStrategy};
 pub use surface::{Application, Chrome, Desktop, SizeToContent, Surface};
-pub use template::{TemplateCx, TemplateLimits, TemplateState, Templated, apply_templates};
+pub use template::{
+    TemplateCx, TemplateLimits, TemplateState, Templated, apply_templates, templated_parent,
+};
 pub use types::{ELEMENT_TYPES, ElementType, ElementTypes};
 pub use visibility::{Cursor, Visibility};
 
