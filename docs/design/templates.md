@@ -44,7 +44,7 @@ A node drawn by its parent forwards its marks to that parent. Such a node cannot
 
 1. Read the property. A clone shares the same factory and compares equal, so reapplying the current value does nothing. Creating a fresh template from the same function gives a distinct value. An effective value of `None` removes the current instance.
 2. Check the control against the template's exact target type. Build in an owned scope: run the factory, owned by the control, in a fresh reactive scope. `ControlTemplate::new::<T>` takes a factory that returns an instance. `ControlTemplate::fallible::<T>` also lets the factory return a `TemplateError`.
-3. Check the result. The root and every name must point to a live node the factory created, the root must have no parent in either tree, and every live node the factory created must be the root or under it. Link the new root as a visual child of the control. It has no logical parent.
+3. Check the result. The root and every name must point to a live node the factory created, the root must have no parent in either tree, and every live node the factory created must be the root or reachable from it through child links of either tree. Link the new root as a visual child of the control. It has no logical parent.
 4. Swap. Store the new instance, remove the earlier one, and call `on_apply_template` in the new scope.
 
 One removal serves a refusal, a replacement and an explicit clear. It frees the nodes the instance owns that are still live, then disposes its scope. A node the app linked under one of them after the apply is detached first and kept, with its own subtree. The instance of a control the factory created goes with that control.
@@ -76,7 +76,7 @@ A factory receives the tree and the control's ID, for reading only. It builds a 
 
 The scope does not guard reads, `get_mut`, property writes, attached values, handlers or dirty marks. None of them changes which nodes an instance holds, and leaving them unguarded keeps the hot paths of the tree as they are.
 
-After the factory returns, the pass panics if the root was not created by the call, is not live or has a parent, or if a node it created is outside the root, or if a name points to a node the call did not create or that is no longer live. The pass first removes what the attempt created.
+After the factory returns, the pass panics if the root was not created by the call, is not live or has a parent, or if a node it created is neither the root nor reachable from it through child links of either tree, or if a name points to a node the call did not create or that is no longer live. The pass first removes what the attempt created.
 
 The node budget is charged after the call returns, so one call is bounded by its own code. Controls built by a loaded factory are bounded by the checked document, whose size the parser's limits cap.
 
