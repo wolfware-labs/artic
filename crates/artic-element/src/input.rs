@@ -214,12 +214,22 @@ impl InputRouter {
     /// pointers: `PointerExited` is raised on each chain, deepest first, for the last position of
     /// its pointer that was finite, the pointers in the order they were first seen. After a
     /// loss no host says where its pointers are, so the next event of each starts its hover
-    /// afresh.
-    pub fn end_hovers(&mut self, tree: &mut UiTree, nodes: &ElementNodes<'_>) {
+    /// afresh. Returns whether any hover had a chain to exit, that is whether handlers may have
+    /// run.
+    #[must_use]
+    pub fn end_hovers(&mut self, tree: &mut UiTree, nodes: &ElementNodes<'_>) -> bool {
+        let mut exited = false;
         for hover in std::mem::take(&mut self.hovers) {
             let (pointer, point) = (hover.pointer, hover.point);
-            exit_hover(tree, nodes, hover, &pointer, point);
+            exited |= exit_hover(tree, nodes, hover, &pointer, point);
         }
+        exited
+    }
+
+    /// Whether any pointer is over an element, so that ending its hover raises an exit.
+    #[must_use]
+    pub fn is_hovering(&self) -> bool {
+        self.hovers.iter().any(|hover| !hover.chain.is_empty())
     }
 
     /// Checks again what each pointer is over, as a frame drawn at `scale` may have moved content
@@ -398,14 +408,14 @@ impl InputRouter {
 
 /// Raises `PointerExited` on the whole chain of `hover`, deepest first, for `pointer` at `point`.
 /// When `pointer`'s position isn't finite the args carry the hover's last raw position instead,
-/// so no handler sees one that isn't a number.
+/// so no handler sees one that isn't a number. Returns whether the chain had a node to exit.
 fn exit_hover(
     tree: &mut UiTree,
     nodes: &ElementNodes<'_>,
     hover: Hover,
     pointer: &Pointer,
     point: Point,
-) {
+) -> bool {
     let raw = Pointer {
         position: if pointer.position.is_finite() {
             pointer.position
@@ -427,6 +437,7 @@ fn exit_hover(
             InputEvent::PointerExited,
         );
     }
+    !chain.is_empty()
 }
 
 /// The visual nodes from `root` down to `node`.

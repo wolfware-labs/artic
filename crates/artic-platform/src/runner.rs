@@ -36,6 +36,7 @@ pub struct Runner<R> {
     checked: Option<u64>,
     spare: Vec<Spare>,
     lost: HashSet<NodeId>,
+    departing: Vec<Bound>,
     wake: Option<WakeClaim>,
 }
 
@@ -89,6 +90,11 @@ enum Presentation {
 }
 
 impl Presentation {
+    /// Whether the surface is a window the runner opened.
+    fn is_window(&self) -> bool {
+        matches!(self, Presentation::Window { .. })
+    }
+
     /// The axes `root`'s window sizes to its content on: those its `Desktop.SizeToContent` names,
     /// or none for a lent surface, which fills the host surface.
     fn content(&self, tree: &UiTree, root: NodeId) -> Axes {
@@ -215,6 +221,7 @@ impl<R: Renderer> Runner<R> {
             checked: None,
             spare: Vec::new(),
             lost: HashSet::new(),
+            departing: Vec::new(),
             wake: None,
         }
     }
@@ -257,31 +264,71 @@ impl<R: Renderer> Runner<R> {
         }
     }
 
-    /// Ends the hovers of the bound surface at `index`, raising `PointerExited` on the elements
-    /// its pointers are over, as every way the surface stops taking input does first.
+    /// Ends the hovers of the suspended surface at `index`, raising `PointerExited` on the
+    /// elements its pointers are over. Only the suspended loss calls it, before its settle: it
+    /// runs before the settle's drain, where app code may run. A surface that goes is queued
+    /// instead (`unbind`), and its exits run in the settle loop.
     fn end_input(&mut self, index: usize) {
         let bound = &mut self.bound[index];
         let nodes = bound.pipeline.nodes(&self.services.types);
-        bound.input.end_hovers(&mut self.tree, &nodes);
+        let _ = bound.input.end_hovers(&mut self.tree, &nodes);
     }
 
-    /// Removes the bound surface at `index`, with its input state, after ending its hovers. Every
-    /// removal of a bound surface goes through here.
-    fn unbind(&mut self, index: usize) -> Bound {
-        self.end_input(index);
-        self.bound.remove(index)
+    /// Takes the bound surface at `index` out of the list and queues it in `departing`, with its
+    /// router and pipeline, which its exits need. It raises nothing: the settle loop runs the
+    /// exits of the surfaces that went (`end_departing`). Every removal of a bound surface goes
+    /// through here.
+    fn unbind(&mut self, index: usize) {
+        let bound = self.bound.remove(index);
+        self.departing.push(bound);
     }
 
+    /// Ends the hovers of the queued surfaces that went, raising `PointerExited` on the elements
+    /// their pointers were over, and drops them. The queue is taken first, so a handler that
+    /// removes a surface lands in the next pass. Returns whether any router held a hover, that is
+    /// whether app code may have run.
+    fn end_departing(&mut self) -> bool {
+        let mut ended = false;
+        for mut bound in std::mem::take(&mut self.departing) {
+            let nodes = bound.pipeline.nodes(&self.services.types);
+            ended |= bound.input.end_hovers(&mut self.tree, &nodes);
+        }
+        ended
+    }
+
+    /// Settles what the host call changed: drains the dispatcher, runs the after-drain hooks,
+    /// marks every surface for a pending write, and reconciles the surfaces with the host, then
+    /// runs the exits of the surfaces that went. App code runs in those exits, so the loop goes
+    /// round again, to drain what they did and reconcile what they changed, as long as a pass
+    /// ended a router that held a hover. The hooks run in the first pass only.
+    ///
+    /// The loop ends: a router gains hovers from input only, and no input is routed in a settle,
+    /// so each hovering router ends once. With `N` the surfaces, bound or queued, whose routers
+    /// hold a hover when the settle begins, it runs at most `N + 1` passes, the last of which
+    /// finds nothing.
     fn settle(&mut self, cx: &mut dyn HostContext) {
-        Self::drain();
-        for hook in &mut self.hooks.after_drain {
-            hook(&mut self.tree);
+        let hovering = self
+            .bound
+            .iter()
+            .chain(&self.departing)
+            .filter(|bound| bound.input.is_hovering())
+            .count();
+        for pass in 0..=hovering {
+            Self::drain();
+            if pass == 0 {
+                for hook in &mut self.hooks.after_drain {
+                    hook(&mut self.tree);
+                }
+            }
+            Self::drain();
+            if self.tree.take_pending() {
+                self.mark_all(cx, None);
+            }
+            self.reconcile(cx);
+            if !self.end_departing() {
+                break;
+            }
         }
-        Self::drain();
-        if self.tree.take_pending() {
-            self.mark_all(cx, None);
-        }
-        self.reconcile(cx);
     }
 
     fn reconcile(&mut self, cx: &mut dyn HostContext) {
@@ -303,17 +350,15 @@ impl<R: Renderer> Runner<R> {
                 index += 1;
                 continue;
             }
-            let bound = self.unbind(index);
-            match (&bound.presentation, cx.windows()) {
-                (Presentation::Window { .. }, Some(windows)) => windows.close(bound.id),
-                _ => self.spare.push(Spare {
-                    id: bound.id,
-                    info: bound.info,
-                }),
+            let (presentation, id, info) = {
+                let bound = &self.bound[index];
+                (bound.presentation.is_window(), bound.id, bound.info)
+            };
+            self.unbind(index);
+            match (presentation, cx.windows()) {
+                (true, Some(windows)) => windows.close(id),
+                _ => self.spare.push(Spare { id, info }),
             }
-        }
-        if self.tree.take_pending() {
-            self.mark_all(cx, None);
         }
         for index in 0..self.surfaces.len() {
             let node = self.surfaces[index];
@@ -646,8 +691,8 @@ impl<R: Renderer> AppHandler for Runner<R> {
                 self.bound[index].suspended = true;
             }
             (Some(index), SurfaceLoss::Gone) => {
-                let bound = self.unbind(index);
-                self.lost.insert(bound.node);
+                self.lost.insert(self.bound[index].node);
+                self.unbind(index);
             }
             (None, SurfaceLoss::Gone) => self.spare.retain(|spare| spare.id != surface),
             (None, SurfaceLoss::Suspended) => {}

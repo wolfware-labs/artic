@@ -2647,32 +2647,50 @@ fn a_gone_surface_ends_its_hovers() {
     assert_eq!(exits.get(), 1);
 }
 
-/// Two windows, `FIRST` and `SECOND`, each showing one leaf, started, sized and drawn, with a
-/// mouse over the first window's leaf, after `prepare` changed the tree. `prepare` gets the two
-/// surfaces and the two leaves. What the setup asked of the host is forgotten.
-fn two_windows_hovered(
-    prepare: impl FnOnce(&mut UiTree, [NodeId; 2], [LeafHandles; 2]),
+/// `count` windows, the first `FIRST` and the second `SECOND`, each showing one leaf, started,
+/// sized and drawn, with a pointer over each window's leaf, the mouse over the first and a touch
+/// contact over each other one, after `prepare` changed the tree. `prepare` gets the surfaces and
+/// the leaves. What the setup asked of the host is forgotten.
+fn windows_hovered(
+    count: u64,
+    prepare: impl FnOnce(&mut UiTree, &[NodeId], &[LeafHandles]),
 ) -> (Runner<Counter>, Context) {
     let mut tree = UiTree::new();
-    let leaves = [leaf(&mut tree, 20.0), leaf(&mut tree, 20.0)];
-    let (first_root, _) = column(&mut tree, &[leaves[0].id]);
-    let (second_root, _) = column(&mut tree, &[leaves[1].id]);
-    let (application, surfaces) =
-        application(&mut tree, &[("first", first_root), ("second", second_root)]);
-    prepare(&mut tree, [surfaces[0], surfaces[1]], leaves);
+    let leaves: Vec<LeafHandles> = (0..count).map(|_| leaf(&mut tree, 20.0)).collect();
+    let roots: Vec<(NodeId, String)> = leaves
+        .iter()
+        .enumerate()
+        .map(|(number, leaf)| (column(&mut tree, &[leaf.id]).0, format!("window {number}")))
+        .collect();
+    let contents: Vec<(&str, NodeId)> = roots
+        .iter()
+        .map(|(root, title)| (title.as_str(), *root))
+        .collect();
+    let (application, surfaces) = application(&mut tree, &contents);
+    prepare(&mut tree, &surfaces, &leaves);
     let mut runner = Runner::new(tree, Counter::default(), Box::new(engine()), application);
     let mut cx = Context::default();
     runner.started(&mut cx, Waker::new(|| {}));
     let mut buffer = pixels();
-    for surface in [FIRST, SECOND] {
+    for number in 1..=count {
+        let surface = SurfaceId::new(number);
         runner.surface_changed(&mut cx, surface, info(64, 64, 1.0));
         runner.frame(&mut cx, surface, target(&mut buffer), Duration::ZERO);
+        let mut enter = press(10.0, 10.0);
+        if let HostEvent::Pointer {
+            surface: to,
+            pointer,
+        } = &mut enter
+        {
+            *to = surface;
+            pointer.phase = PointerPhase::Enter;
+            if number > 1 {
+                pointer.id = PointerId(number + 5);
+                pointer.kind = PointerKind::Touch;
+            }
+        }
+        runner.event(&mut cx, enter);
     }
-    let mut enter = press(10.0, 10.0);
-    if let HostEvent::Pointer { pointer, .. } = &mut enter {
-        pointer.phase = PointerPhase::Enter;
-    }
-    runner.event(&mut cx, enter);
     cx.clear();
     (runner, cx)
 }
@@ -2684,7 +2702,7 @@ fn closing_a_hovered_window_exits_its_hovered_elements() {
     let _turn = wake_turn();
     let exits = Rc::new(RefCell::new(Vec::new()));
     let (first, second) = (Rc::clone(&exits), Rc::clone(&exits));
-    let (mut runner, mut cx) = two_windows_hovered(|tree, _, leaves| {
+    let (mut runner, mut cx) = windows_hovered(2, |tree, _, leaves| {
         POINTER_EXITED.subscribe(tree, leaves[0].id, move |cx, _| {
             first.borrow_mut().push(cx.source());
             Handled::No
@@ -2706,7 +2724,7 @@ fn closing_a_hovered_window_exits_its_hovered_elements() {
 #[test]
 fn an_exit_handler_write_during_a_close_asks_for_a_frame() {
     let _turn = wake_turn();
-    let (mut runner, mut cx) = two_windows_hovered(|tree, _, leaves| {
+    let (mut runner, mut cx) = windows_hovered(2, |tree, _, leaves| {
         let color = leaves[1].color;
         POINTER_EXITED.subscribe(tree, leaves[0].id, move |_, _| {
             common::set_color(color, 0x00ff00);
@@ -2719,12 +2737,12 @@ fn an_exit_handler_write_during_a_close_asks_for_a_frame() {
     assert_eq!(cx.frames, [SECOND]);
 }
 
-// An exit handler that closes another window doesn't take it down in the same removal loop: it
-// goes on the next settle, which the handler's write brings.
+// An exit handler that closes another window doesn't wait for a later call: the window goes in
+// the same settle, on the loop's next pass.
 #[test]
-fn an_exit_handler_closing_another_window_removes_it_on_the_next_settle() {
+fn an_exit_handler_closing_another_window_removes_it_in_the_same_settle() {
     let _turn = wake_turn();
-    let (mut runner, mut cx) = two_windows_hovered(|tree, surfaces, leaves| {
+    let (mut runner, mut cx) = windows_hovered(2, |tree, surfaces, leaves| {
         let is_open = surface(tree, surfaces[1]).is_open;
         POINTER_EXITED.subscribe(tree, leaves[0].id, move |_, _| {
             is_open.set(false);
@@ -2733,8 +2751,107 @@ fn an_exit_handler_closing_another_window_removes_it_on_the_next_settle() {
     });
 
     runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
-    assert_eq!(cx.closed, [FIRST]);
-    runner.woken(&mut cx);
 
     assert_eq!(cx.closed, [FIRST, SECOND]);
+}
+
+// An exit handler that frees another window's Surface doesn't stop the runner: the next pass of
+// the settle loop lists the surfaces again and takes that window down in the same call.
+#[test]
+fn an_exit_handler_freeing_another_window_does_not_stop_the_runner() {
+    let _turn = wake_turn();
+    let exits = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&exits);
+    let (mut runner, mut cx) = windows_hovered(2, |tree, surfaces, leaves| {
+        let second = surfaces[1];
+        POINTER_EXITED.subscribe(tree, leaves[0].id, move |route, _| {
+            counted.set(counted.get() + 1);
+            route.tree_mut().free(second);
+            Handled::No
+        });
+    });
+
+    runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
+
+    assert_eq!(exits.get(), 1);
+    assert_eq!(cx.closed, [FIRST, SECOND]);
+}
+
+// A write an exit handler makes through an effect is drained before the window that stays open is
+// marked, so that window gets its frame request in the same call.
+#[test]
+fn an_exit_handler_effect_write_asks_for_a_frame_in_the_same_call() {
+    let _turn = wake_turn();
+    let signal = Signal::new(0_u32);
+    let (mut runner, mut cx) = windows_hovered(2, |tree, _, leaves| {
+        let color = leaves[1].color;
+        effect(move || {
+            if signal.get() > 0 {
+                common::set_color(color, 0x0000ff);
+            }
+        });
+        POINTER_EXITED.subscribe(tree, leaves[0].id, move |_, _| {
+            signal.set(1);
+            Handled::No
+        });
+    });
+
+    runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
+
+    assert_eq!(cx.frames, [SECOND]);
+}
+
+// A handler that frees the very leaf it is subscribed on is harmless: the close goes on.
+#[test]
+fn an_exit_handler_freeing_its_own_leaf_is_harmless() {
+    let _turn = wake_turn();
+    let exits = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&exits);
+    let (mut runner, mut cx) = windows_hovered(2, |tree, _, leaves| {
+        POINTER_EXITED.subscribe(tree, leaves[0].id, move |route, _| {
+            counted.set(counted.get() + 1);
+            let own = route.source();
+            route.tree_mut().free(own);
+            Handled::No
+        });
+    });
+
+    runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
+
+    assert_eq!(exits.get(), 1);
+    assert_eq!(cx.closed, [FIRST]);
+}
+
+// Each of three windows has a hovering pointer, and each one's exit handler closes the next window:
+// one close request takes all three down in the same call, in order. That takes the settle loop
+// one pass for each hovering router and a last one that finds nothing, its bound.
+#[test]
+fn handlers_closing_every_next_window_end_the_settle_at_the_bound() {
+    let _turn = wake_turn();
+    let (mut runner, mut cx) = windows_hovered(3, |tree, surfaces, leaves| {
+        for number in 0..2 {
+            let is_open = surface(tree, surfaces[number + 1]).is_open;
+            POINTER_EXITED.subscribe(tree, leaves[number].id, move |_, _| {
+                is_open.set(false);
+                Handled::No
+            });
+        }
+    });
+
+    runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
+
+    assert_eq!(cx.closed, [FIRST, SECOND, SurfaceId::new(3)]);
+}
+
+// The after-drain hooks run once for a call from the host, though closing a hovered window takes
+// the settle two passes.
+#[test]
+fn after_drain_hooks_run_once_in_a_settle_with_a_removal() {
+    let _turn = wake_turn();
+    let (mut runner, mut cx) = windows_hovered(2, |_, _, _| {});
+    let runs = count_after_drain(&mut runner);
+
+    runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
+
+    assert_eq!(runs.get(), 1);
 }

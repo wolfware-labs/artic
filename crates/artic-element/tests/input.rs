@@ -1034,3 +1034,25 @@ fn a_loss_after_a_non_finite_event_uses_the_last_good_point() {
         [(Point::new(60.0, 10.0), Some(Point::new(20.0, 10.0)))]
     );
 }
+
+// Ending the hovers says whether it exited anything, and the router says whether it holds a
+// pointer over an element: both answers for a router with a hover, for one whose pointer is over
+// nothing and for one that holds none.
+#[test]
+fn end_hovers_and_is_hovering_say_whether_a_pointer_is_over_an_element() {
+    let log = Log::default();
+    let (mut ui, _, _) = watched(&log);
+    assert!(!ui.router_is_hovering());
+    assert!(!ui.router_end_hovers());
+
+    ui.router_pointer(PointerPhase::Enter, 500.0, 500.0);
+    assert!(!ui.router_is_hovering());
+    assert!(!ui.router_end_hovers());
+
+    ui.router_pointer(PointerPhase::Enter, 10.0, 10.0);
+    assert!(ui.router_is_hovering());
+    assert!(ui.router_end_hovers());
+
+    assert!(!ui.router_is_hovering());
+    assert!(!ui.router_end_hovers());
+}
