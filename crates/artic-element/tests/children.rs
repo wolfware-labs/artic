@@ -3,7 +3,7 @@
 
 use artic_core::Object;
 use artic_core::property::PropertyVisitor;
-use artic_core::tree::{NodeId, TreeKind, UiTree};
+use artic_core::tree::{LinkError, NodeId, TreeKind, UiTree};
 use artic_element::{Child, Children};
 use artic_registry::{UiCollection, ValueError};
 use pretty_assertions::assert_eq;
@@ -36,6 +36,55 @@ fn children_field(tree: &mut UiTree, owner: NodeId) -> Option<&mut Children> {
 
 fn child_field(tree: &mut UiTree, owner: NodeId) -> Option<&mut Child> {
     tree.get_as_mut::<Node>(owner).map(|node| &mut node.child)
+}
+
+/// A node's children and its parents, in the logical and then the visual tree.
+type Links = ((Vec<NodeId>, Vec<NodeId>), (Option<NodeId>, Option<NodeId>));
+
+/// The links of each of `nodes`, in order.
+fn links(tree: &UiTree, nodes: &[NodeId]) -> Vec<Links> {
+    nodes
+        .iter()
+        .map(|&node| {
+            (
+                both(tree, node),
+                (
+                    tree.parent(TreeKind::Logical, node),
+                    tree.parent(TreeKind::Visual, node),
+                ),
+            )
+        })
+        .collect()
+}
+
+/// A new node that is an ancestor of `parent` through a visual link alone, so only the check that
+/// follows both trees' parents refuses it as content of `parent`.
+fn visual_ancestor(tree: &mut UiTree, parent: NodeId) -> NodeId {
+    let ancestor = node(tree);
+    tree.add_child(TreeKind::Visual, ancestor, parent);
+    ancestor
+}
+
+/// The message `Child::set` panics with when it gives `child` to `parent`.
+fn set_refusal(tree: &mut UiTree, parent: NodeId, child: NodeId) -> String {
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        Child::set(tree, parent, Some(child))
+    }))
+    .expect_err("the link is refused");
+    panic
+        .downcast_ref::<String>()
+        .cloned()
+        .expect("a formatted message")
+}
+
+/// The error a content link of `child` under `parent` returns when `child` is above `parent`; the
+/// logical tree is checked first, so it is the one the error names.
+fn cycle(parent: NodeId, child: NodeId) -> LinkError {
+    LinkError::Cycle {
+        tree: TreeKind::Logical,
+        parent,
+        child,
+    }
 }
 
 // Adding, inserting and removing change the logical and the visual children alike.
@@ -290,4 +339,68 @@ fn first_surface_content_precedes_an_existing_overlay() {
         both(&tree, surface),
         (vec![content], vec![content, overlay])
     );
+}
+
+// `set` refuses a content child that is an ancestor of the parent through a visual link alone,
+// and the refusal leaves the links of both nodes and of the old content as they were.
+#[test]
+fn a_refused_content_link_changes_neither_tree() {
+    let mut tree = UiTree::new();
+    let (parent, old) = (node(&mut tree), node(&mut tree));
+    Child::set(&mut tree, parent, Some(old));
+    let child = visual_ancestor(&mut tree, parent);
+    let before = links(&tree, &[parent, child, old]);
+
+    let message = set_refusal(&mut tree, parent, child);
+
+    assert_eq!(links(&tree, &[parent, child, old]), before);
+    assert_eq!(message, cycle(parent, child).to_string());
+    assert_eq!(Child::get(&tree, parent), Some(old));
+}
+
+// `push_child` refuses the same child with the cycle, and neither tree changes.
+#[test]
+fn a_refused_pushed_content_changes_neither_tree() {
+    let mut tree = UiTree::new();
+    let parent = node(&mut tree);
+    let child = visual_ancestor(&mut tree, parent);
+    let before = links(&tree, &[parent, child]);
+
+    let result = Child::push_child(&mut tree, parent, child, child_field);
+
+    assert_eq!(links(&tree, &[parent, child]), before);
+    assert_eq!(result, Err(ValueError::InvalidChild(cycle(parent, child))));
+}
+
+// With an overlay after the content, a refused `set` leaves the content first and the overlay last.
+#[test]
+fn a_refused_content_link_keeps_the_overlay_last() {
+    let mut tree = UiTree::new();
+    let (parent, old, overlay) = (node(&mut tree), node(&mut tree), node(&mut tree));
+    Child::set(&mut tree, parent, Some(old));
+    tree.add_child(TreeKind::Visual, parent, overlay);
+    let child = visual_ancestor(&mut tree, parent);
+    let before = links(&tree, &[parent, child, old, overlay]);
+
+    let message = set_refusal(&mut tree, parent, child);
+
+    assert_eq!(links(&tree, &[parent, child, old, overlay]), before);
+    assert_eq!(message, cycle(parent, child).to_string());
+    assert_eq!(both(&tree, parent), (vec![old], vec![old, overlay]));
+}
+
+// A refused `push_child` onto a parent that has only an overlay leaves the overlay alone.
+#[test]
+fn a_refused_pushed_content_keeps_the_overlay() {
+    let mut tree = UiTree::new();
+    let (parent, overlay) = (node(&mut tree), node(&mut tree));
+    tree.add_child(TreeKind::Visual, parent, overlay);
+    let child = visual_ancestor(&mut tree, parent);
+    let before = links(&tree, &[parent, child, overlay]);
+
+    let result = Child::push_child(&mut tree, parent, child, child_field);
+
+    assert_eq!(links(&tree, &[parent, child, overlay]), before);
+    assert_eq!(result, Err(ValueError::InvalidChild(cycle(parent, child))));
+    assert_eq!(both(&tree, parent), (vec![], vec![overlay]));
 }
