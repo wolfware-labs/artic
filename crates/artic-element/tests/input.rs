@@ -4,7 +4,8 @@
 mod common;
 
 use artic_core::input::{
-    KeyState, Pointer, PointerButton, PointerId, PointerKind, PointerPhase, TextInput,
+    KeyState, PhysicalPoint, Pointer, PointerButton, PointerId, PointerKind, PointerPhase,
+    TextInput,
 };
 use artic_core::tree::{NodeId, UiTree};
 use artic_element::events::{
@@ -935,15 +936,22 @@ fn a_lifted_finger_at_a_non_finite_point_stops_hovering() {
 }
 
 // A leave reported at a scale that isn't finite still ends the hover: the whole chain is exited,
-// deepest first, and the pointer is forgotten.
+// deepest first, with the leave's own raw position, and the pointer is forgotten.
 #[test]
 fn a_leave_at_a_non_finite_scale_still_exits() {
     let log = Log::default();
-    let (mut ui, _, _) = watched(&log);
+    let (mut ui, a, _) = watched(&log);
+    let raw = Rc::new(RefCell::new(Vec::new()));
+    let store = Rc::clone(&raw);
+    POINTER_EXITED.subscribe(&mut ui.tree, a, move |_, args| {
+        store.borrow_mut().push(args.pointer.position);
+        Handled::No
+    });
     hover(&mut ui, &log, 10.0, 10.0);
 
     ui.router_event_at(mouse(PointerPhase::Leave, 10.0, 10.0), f32::NAN);
     assert_eq!(handler_lines(&log), ["a exited", "root exited"]);
+    assert_eq!(*raw.borrow(), [PhysicalPoint { x: 10.0, y: 10.0 }]);
     log.borrow_mut().clear();
     ui.router_refresh(1.0);
 
@@ -951,7 +959,7 @@ fn a_leave_at_a_non_finite_scale_still_exits() {
 }
 
 // The exits an ending event raises at a position that isn't finite carry the last position that
-// was, after a move: finite, and in the exited leaf's own coordinates.
+// was, after a move: finite, in the raw event too, and in the exited leaf's own coordinates.
 #[test]
 fn exits_after_a_non_finite_end_carry_the_last_good_point() {
     let log = Log::default();
@@ -959,9 +967,11 @@ fn exits_after_a_non_finite_end_carry_the_last_good_point() {
     let seen = Rc::new(RefCell::new(Vec::new()));
     let store = Rc::clone(&seen);
     POINTER_EXITED.subscribe(&mut ui.tree, b, move |cx, args| {
-        store
-            .borrow_mut()
-            .push((args.position, args.position_in(cx.source())));
+        store.borrow_mut().push((
+            args.position,
+            args.pointer.position,
+            args.position_in(cx.source()),
+        ));
         Handled::No
     });
     ui.router_event(touch(DOWN, 10.0, 10.0));
@@ -971,7 +981,11 @@ fn exits_after_a_non_finite_end_carry_the_last_good_point() {
 
     assert_eq!(
         *seen.borrow(),
-        [(Point::new(60.0, 10.0), Some(Point::new(20.0, 10.0)))]
+        [(
+            Point::new(60.0, 10.0),
+            PhysicalPoint { x: 60.0, y: 10.0 },
+            Some(Point::new(20.0, 10.0))
+        )]
     );
 }
 
