@@ -1,29 +1,32 @@
 //! Turns the raw input a surface receives into routed events on the elements it is for.
 
 use crate::events::{
-    POINTER_ENTERED, POINTER_EXITED, POINTER_MOVED, POINTER_PRESSED, POINTER_RELEASED,
-    POINTER_WHEEL, PREVIEW_POINTER_MOVED, PREVIEW_POINTER_PRESSED, PREVIEW_POINTER_RELEASED,
-    PREVIEW_POINTER_WHEEL, PointerEventArgs, PointerWheelEventArgs,
+    KEY_DOWN, KEY_UP, KeyEventArgs, POINTER_ENTERED, POINTER_EXITED, POINTER_MOVED,
+    POINTER_PRESSED, POINTER_RELEASED, POINTER_WHEEL, PREVIEW_KEY_DOWN, PREVIEW_KEY_UP,
+    PREVIEW_POINTER_MOVED, PREVIEW_POINTER_PRESSED, PREVIEW_POINTER_RELEASED,
+    PREVIEW_POINTER_WHEEL, PREVIEW_TEXT_INPUT, PointerEventArgs, PointerWheelEventArgs, TEXT_INPUT,
+    TextInputEventArgs,
 };
 use crate::{
     ElementNodes, ElementTypes, EventCx, Handled, HitCache, HitTarget, InputEvent, RouteCx,
     RoutedEvent,
 };
 use artic_core::input::{
-    PhysicalPoint, Pointer, PointerId, PointerKind, PointerPhase, PointerWheel,
+    Key, KeyState, PhysicalPoint, Pointer, PointerId, PointerKind, PointerPhase, PointerWheel,
+    TextInput,
 };
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_layout::geometry::Point;
 
-/// The events one phase of pointer input raises, and the variant of [`InputEvent`] that carries
-/// their args to an element.
-struct Pair {
-    preview: &'static RoutedEvent<PointerEventArgs>,
-    event: &'static RoutedEvent<PointerEventArgs>,
-    input: for<'a> fn(&'a PointerEventArgs) -> InputEvent<'a>,
+/// The events one kind of input raises, and the variant of [`InputEvent`] that carries their args
+/// to an element.
+struct Pair<A: 'static> {
+    preview: &'static RoutedEvent<A>,
+    event: &'static RoutedEvent<A>,
+    input: for<'a> fn(&'a A) -> InputEvent<'a>,
 }
 
-impl Pair {
+impl Pair<PointerEventArgs> {
     /// The pair `phase` raises, or `None` for a phase that raises none.
     fn of(phase: PointerPhase) -> Option<Self> {
         match phase {
@@ -53,6 +56,24 @@ impl Pair {
 struct Hover {
     pointer: Pointer,
     chain: Vec<NodeId>,
+}
+
+impl Pair<KeyEventArgs> {
+    /// The pair a key in `state` raises.
+    fn of(state: KeyState) -> Self {
+        match state {
+            KeyState::Down => Self {
+                preview: &PREVIEW_KEY_DOWN,
+                event: &KEY_DOWN,
+                input: |args| InputEvent::KeyDown(args),
+            },
+            KeyState::Up => Self {
+                preview: &PREVIEW_KEY_UP,
+                event: &KEY_UP,
+                input: |args| InputEvent::KeyUp(args),
+            },
+        }
+    }
 }
 
 /// Where a pointer is over a surface.
@@ -121,7 +142,7 @@ impl InputRouter {
             self.hover(tree, nodes, pointer, point, chain, &positions);
         }
         let mut handled = Handled::No;
-        if let (Some(pair), Some(hit)) = (Pair::of(pointer.phase), hit) {
+        if let (Some(pair), Some(hit)) = (Pair::<PointerEventArgs>::of(pointer.phase), hit) {
             let args = PointerEventArgs::new(*pointer, point).with_positions(positions);
             handled = raise(
                 nodes.types,
@@ -137,6 +158,44 @@ impl InputRouter {
             self.exit_all(tree, nodes, index, pointer, point);
         }
         handled
+    }
+
+    /// Routes a key to the surface whose root is `root`: its `Preview` event tunnels from the top
+    /// of the tree to the root and the event bubbles back, the pair for `key`'s state. Until a
+    /// focused element exists the root is the target. Needs no layout, so keys route before the
+    /// first frame.
+    pub fn key(&self, tree: &mut UiTree, types: &ElementTypes, root: NodeId, key: &Key) -> Handled {
+        let pair = Pair::<KeyEventArgs>::of(key.state);
+        let args = KeyEventArgs::new(key.clone());
+        raise(
+            types,
+            tree,
+            root,
+            pair.event,
+            Some(pair.preview),
+            &args,
+            pair.input,
+        )
+    }
+
+    /// Routes entered text like [`key`](Self::key), through the text pair.
+    pub fn text(
+        &self,
+        tree: &mut UiTree,
+        types: &ElementTypes,
+        root: NodeId,
+        text: &TextInput,
+    ) -> Handled {
+        let args = TextInputEventArgs::new(text.clone());
+        raise(
+            types,
+            tree,
+            root,
+            &TEXT_INPUT,
+            Some(&PREVIEW_TEXT_INPUT),
+            &args,
+            InputEvent::TextInput,
+        )
     }
 
     /// Checks again what each pointer is over, as a frame drawn at `scale` may have moved content

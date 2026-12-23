@@ -99,6 +99,8 @@ impl Element for Counted {
 
 artic_element::element_type!(Counted);
 
+pub mod key;
+
 /// What the elements and handlers of a test wrote, in order.
 pub type Log = Rc<RefCell<Vec<String>>>;
 

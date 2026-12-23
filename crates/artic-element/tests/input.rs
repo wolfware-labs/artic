@@ -3,13 +3,16 @@
 
 mod common;
 
-use artic_core::input::{Pointer, PointerButton, PointerId, PointerKind, PointerPhase};
+use artic_core::input::{
+    KeyState, Pointer, PointerButton, PointerId, PointerKind, PointerPhase, TextInput,
+};
 use artic_core::tree::{NodeId, UiTree};
 use artic_element::events::{
-    POINTER_ENTERED, POINTER_EXITED, POINTER_MOVED, POINTER_PRESSED, POINTER_RELEASED,
-    POINTER_WHEEL, PREVIEW_POINTER_PRESSED, PointerEventArgs,
+    KEY_DOWN, KEY_UP, POINTER_ENTERED, POINTER_EXITED, POINTER_MOVED, POINTER_PRESSED,
+    POINTER_RELEASED, POINTER_WHEEL, PREVIEW_KEY_DOWN, PREVIEW_KEY_UP, PREVIEW_POINTER_PRESSED,
+    PREVIEW_TEXT_INPUT, PointerEventArgs, TEXT_INPUT,
 };
-use artic_element::{Handled, RoutedEvent};
+use artic_element::{Application, Children, ElementTypes, Handled, InputRouter, RoutedEvent};
 use artic_layout::geometry::{Point, Size, Thickness, Transform};
 use artic_layout::{HorizontalAlignment, VerticalAlignment};
 use common::{Board, Fixture, Log, Reacting, laid_out};
@@ -550,4 +553,105 @@ fn refresh_raises_nothing_when_nothing_moved() {
     ui.router_refresh(1.0);
 
     assert_eq!(lines(&log), Vec::<String>::new());
+}
+
+/// An application with a leaf called "root" as the one child, which is what the surface root
+/// stands in for, and no layout.
+fn under_application(log: &Log) -> (UiTree, NodeId, NodeId) {
+    let mut tree = UiTree::new();
+    let app = tree.alloc(Box::new(Application::default()));
+    let root = tree.alloc(Box::new(Reacting::named(log, "root", false)));
+    Children::add(&mut tree, app, root);
+    (tree, app, root)
+}
+
+// With nothing focused a key goes to the surface root and nowhere else, through the Preview event
+// from the application down and then the event back up, before anything is laid out.
+#[test]
+fn key_down_routes_to_root_without_focus() {
+    let log = Log::default();
+    let (mut tree, app, root) = under_application(&log);
+    for (node, preview, main) in [(app, "preview app", "app"), (root, "preview root", "root")] {
+        note(&log, &mut tree, &PREVIEW_KEY_DOWN, node, preview);
+        note(&log, &mut tree, &KEY_DOWN, node, main);
+    }
+
+    let handled = InputRouter::default().key(
+        &mut tree,
+        &ElementTypes::from_link_time(),
+        root,
+        &common::key::key_down().key,
+    );
+
+    assert_eq!(handled, Handled::No);
+    assert_eq!(
+        lines(&log),
+        [
+            "preview app",
+            "preview root",
+            "root on_event",
+            "root",
+            "app"
+        ]
+    );
+}
+
+// A handler of the Preview event above the root that handles it stops the event: neither the
+// root's handler nor its on_event runs.
+#[test]
+fn preview_key_down_handled_on_the_root_stops_key_down_on_the_target() {
+    let log = Log::default();
+    let (mut tree, app, root) = under_application(&log);
+    let seen = Rc::clone(&log);
+    PREVIEW_KEY_DOWN.subscribe(&mut tree, app, move |_, _| {
+        seen.borrow_mut().push("preview app".to_owned());
+        Handled::Yes
+    });
+    note(&log, &mut tree, &KEY_DOWN, root, "root");
+
+    let handled = InputRouter::default().key(
+        &mut tree,
+        &ElementTypes::from_link_time(),
+        root,
+        &common::key::key_down().key,
+    );
+
+    assert_eq!(handled, Handled::Yes);
+    assert_eq!(lines(&log), ["preview app"]);
+}
+
+// A key going up raises the up pair and not the down pair.
+#[test]
+fn key_up_raises_the_up_pair() {
+    let log = Log::default();
+    let (mut tree, _, root) = under_application(&log);
+    note(&log, &mut tree, &PREVIEW_KEY_UP, root, "preview up");
+    note(&log, &mut tree, &KEY_UP, root, "up");
+    note(&log, &mut tree, &KEY_DOWN, root, "down");
+    let mut key = common::key::key_down().key;
+    key.state = KeyState::Up;
+
+    InputRouter::default().key(&mut tree, &ElementTypes::from_link_time(), root, &key);
+
+    assert_eq!(lines(&log), ["preview up", "root on_event", "up"]);
+}
+
+// Text goes to the surface root through its own pair, as given.
+#[test]
+fn text_input_reaches_the_root() {
+    let log = Log::default();
+    let (mut tree, _, root) = under_application(&log);
+    note(&log, &mut tree, &PREVIEW_TEXT_INPUT, root, "preview text");
+    let seen = Rc::new(RefCell::new(String::new()));
+    let store = Rc::clone(&seen);
+    TEXT_INPUT.subscribe(&mut tree, root, move |_, args| {
+        store.borrow_mut().push_str(&args.input.text);
+        Handled::No
+    });
+    let text = TextInput { text: "é".into() };
+
+    InputRouter::default().text(&mut tree, &ElementTypes::from_link_time(), root, &text);
+
+    assert_eq!(lines(&log), ["preview text", "root on_event"]);
+    assert_eq!(*seen.borrow(), "é");
 }
