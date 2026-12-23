@@ -370,6 +370,30 @@ pub fn one_window_with(
     Runner::new(tree, renderer, Box::new(engine()), application)
 }
 
+/// A runner over a tree with `count` windows, each showing one leaf, drawing with `renderer`,
+/// after `prepare` changed the tree, to subscribe handlers, for example. `prepare` gets the
+/// windows' surfaces and their leaves, in order.
+pub fn windows_with(
+    renderer: Counter,
+    count: u64,
+    prepare: impl FnOnce(&mut UiTree, &[NodeId], &[LeafHandles]),
+) -> Runner<Counter> {
+    let mut tree = UiTree::new();
+    let leaves: Vec<LeafHandles> = (0..count).map(|_| leaf(&mut tree, 20.0)).collect();
+    let roots: Vec<(NodeId, String)> = leaves
+        .iter()
+        .enumerate()
+        .map(|(number, leaf)| (column(&mut tree, &[leaf.id]).0, format!("window {number}")))
+        .collect();
+    let contents: Vec<(&str, NodeId)> = roots
+        .iter()
+        .map(|(root, title)| (title.as_str(), *root))
+        .collect();
+    let (application, surfaces) = application(&mut tree, &contents);
+    prepare(&mut tree, &surfaces, &leaves);
+    Runner::new(tree, renderer, Box::new(engine()), application)
+}
+
 /// The raw event of the `a` key going down.
 pub fn key_a() -> Key {
     Key {

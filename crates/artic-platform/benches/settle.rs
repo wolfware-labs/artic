@@ -19,7 +19,8 @@
 //
 // `surface_lost_hovering` times a suspended loss of a drawn window a mouse is over, which ends the
 // mouse's hover. Each iteration builds its own runner, since the loss changes it, and drops it
-// outside the timing, as `started` does.
+// outside the timing, as `started` does. `close_hovering` times closing one of two drawn windows
+// with a mouse over it, which the runner takes down in its settle loop after the mouse's exit.
 //
 // The bench checks once, before it's timed, that a settle runs the hook once and asks for no frame,
 // and that each frame runs the hook once and renders only when it redraws.
@@ -44,6 +45,7 @@ use artic_platform::{
 use artic_render::SurfaceId;
 use common::{
     Context, Counter, count_after_drain, info, key_a, one_window, one_window_with, pixels, target,
+    windows_with,
 };
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use std::cell::Cell;
@@ -253,6 +255,69 @@ fn surface_lost_hovering(c: &mut Criterion) {
     group.finish();
 }
 
+/// Two drawn windows with a mouse over the first window's leaf, and a count of that leaf's exits.
+fn two_windows_hovered() -> (Runner<Counter>, Context, Rc<Cell<usize>>) {
+    let exits = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&exits);
+    let mut runner = windows_with(Counter::default(), 2, |tree, _, leaves| {
+        POINTER_EXITED.subscribe(tree, leaves[0].id, move |_, _| {
+            counted.set(counted.get() + 1);
+            Handled::No
+        });
+    });
+    let mut cx = Context::default();
+    let mut buffer = pixels();
+    runner.started(&mut cx, Waker::new(|| {}));
+    for number in 1..=2 {
+        let surface = SurfaceId::new(number);
+        runner.surface_changed(&mut cx, surface, info(64, 64, 1.0));
+        runner.frame(&mut cx, surface, target(&mut buffer), Duration::ZERO);
+    }
+    let over_the_leaf = Pointer {
+        position: PhysicalPoint { x: 12.0, y: 10.0 },
+        ..mouse(PointerPhase::Enter)
+    };
+    runner.event(
+        &mut cx,
+        HostEvent::Pointer {
+            surface: FIRST,
+            pointer: over_the_leaf,
+        },
+    );
+    cx.clear();
+    (runner, cx, exits)
+}
+
+/// A close request for the first of two drawn windows with a mouse over it: the runner takes the
+/// window down and exits the leaf the mouse is over.
+fn close_hovering(c: &mut Criterion) {
+    let (mut runner, mut cx, exits) = two_windows_hovered();
+    runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
+    assert_eq!(
+        exits.get(),
+        1,
+        "closing the window exits the hovered leaf once"
+    );
+    assert_eq!(cx.closed, [FIRST], "the window is closed");
+    drop(runner);
+
+    let mut group = c.benchmark_group("settle");
+    group.bench_function("close_hovering", |b| {
+        b.iter_batched(
+            || {
+                let (runner, cx, _) = two_windows_hovered();
+                (runner, cx)
+            },
+            |(mut runner, mut cx)| {
+                runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
+                (runner, cx)
+            },
+            BatchSize::PerIteration,
+        )
+    });
+    group.finish();
+}
+
 /// An OS redraw of a drawn window, which presents the last scene again and settles.
 fn frame_redraw(c: &mut Criterion) {
     let (mut runner, mut cx, renderer, runs) = drawn();
@@ -374,6 +439,7 @@ criterion_group!(
     frame_redraw,
     frame_drawn_hovering,
     surface_lost_hovering,
+    close_hovering,
     frame_suspended,
     idle,
     idle_background,

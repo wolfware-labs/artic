@@ -20,7 +20,7 @@ use artic_platform::{
 use artic_render::SurfaceId;
 use common::{
     Context, Counter, Leaf, LeafHandles, Recorder, Wrap, application, column, count_after_drain,
-    engine, info, key_a, label, leaf, one_window, pixels, surface, target,
+    engine, info, key_a, label, leaf, one_window, pixels, surface, target, windows_with,
 };
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
@@ -2655,20 +2655,7 @@ fn windows_hovered(
     count: u64,
     prepare: impl FnOnce(&mut UiTree, &[NodeId], &[LeafHandles]),
 ) -> (Runner<Counter>, Context) {
-    let mut tree = UiTree::new();
-    let leaves: Vec<LeafHandles> = (0..count).map(|_| leaf(&mut tree, 20.0)).collect();
-    let roots: Vec<(NodeId, String)> = leaves
-        .iter()
-        .enumerate()
-        .map(|(number, leaf)| (column(&mut tree, &[leaf.id]).0, format!("window {number}")))
-        .collect();
-    let contents: Vec<(&str, NodeId)> = roots
-        .iter()
-        .map(|(root, title)| (title.as_str(), *root))
-        .collect();
-    let (application, surfaces) = application(&mut tree, &contents);
-    prepare(&mut tree, &surfaces, &leaves);
-    let mut runner = Runner::new(tree, Counter::default(), Box::new(engine()), application);
+    let mut runner = windows_with(Counter::default(), count, prepare);
     let mut cx = Context::default();
     runner.started(&mut cx, Waker::new(|| {}));
     let mut buffer = pixels();
