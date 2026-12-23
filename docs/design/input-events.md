@@ -61,9 +61,9 @@ This change adds no request: `EventCx` records nothing yet, and #77, #78 and #87
 
 ## 4. Pointer routing and hover
 
-The router converts the raw position to logical pixels with the surface's scale and hit-tests it under the surface root, through the surface's `HitCache`. The target is the element the hit test finds. A position or scale that makes the point non-finite ends the call: nothing is raised and the hover state stays as it was. A point on no element has no target, so no pair is raised, and every element the pointer was over is exited.
+The router converts the raw position to logical pixels with the surface's scale and hit-tests it under the surface root, through the surface's `HitCache`. The target is the element the hit test finds. A position or scale that makes the point non-finite ends a press, a move, an enter, a release of a mouse or pen and a wheel turn without raising anything, and the hover state stays as it was. The events that end a hover are the exception: a `Leave`, a `Cancel` and the `Up` of a touch contact always end it, and raise the exits with the last position of the pointer that was finite, which the hover keeps beside its last raw event, so no handler sees a position that isn't a number. A point on no element has no target, so no pair is raised, and every element the pointer was over is exited.
 
-The router keeps one hover entry per `PointerId`: the pointer's last raw event and the chain of nodes from the surface root to its target. A mouse and each finger hover apart.
+The router keeps one hover entry per `PointerId`: the pointer's last raw event, its last finite position and the chain of nodes from the surface root to its target. A mouse and each finger hover apart.
 
 Order within one event, as the W3C Pointer Events order has it:
 
@@ -72,8 +72,8 @@ Order within one event, as the W3C Pointer Events order has it:
 | `Enter` | updates hover only |
 | `Down`, `Move` | updates hover (exits, then enters), then raises the pair (pressed, moved) |
 | `Up` of a mouse or pen | updates hover as a move does, then raises the released pair |
-| `Up` of a touch contact | raises the released pair, then exits the contact's whole chain and forgets it, since a finger that lifts is no longer over anything |
-| `Leave`, `Cancel` | exits the whole chain and forgets the pointer |
+| `Up` of a touch contact | raises the released pair, then exits the contact's whole chain and forgets it, since a finger that lifts is no longer over anything. At a position that isn't finite there is no target and no pair, and the chain is still exited |
+| `Leave`, `Cancel` | exits the whole chain and forgets the pointer, whatever position or scale it comes with |
 
 A `Leave` or `Cancel` for a pointer the router never saw does nothing. A `Down` with no earlier `Enter`, as a touch gives, starts hover there.
 

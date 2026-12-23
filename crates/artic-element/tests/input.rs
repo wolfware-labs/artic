@@ -916,3 +916,61 @@ fn on_event_receives_the_exit_and_enter_a_move_causes() {
         ]
     );
 }
+
+// A lifted finger at a position that isn't finite still stops hovering: its chain is exited at
+// once, and a later refresh has nothing left to re-target.
+#[test]
+fn a_lifted_finger_at_a_non_finite_point_stops_hovering() {
+    let log = Log::default();
+    let (mut ui, _, _) = watched(&log);
+    ui.router_event(touch(DOWN, 60.0, 10.0));
+    log.borrow_mut().clear();
+
+    ui.router_event(touch(UP, f32::NAN, 10.0));
+    assert_eq!(handler_lines(&log), ["b exited", "root exited"]);
+    log.borrow_mut().clear();
+    ui.router_refresh(2.0);
+
+    assert_eq!(handler_lines(&log), Vec::<String>::new());
+}
+
+// A leave reported at a scale that isn't finite still ends the hover: the whole chain is exited,
+// deepest first, and the pointer is forgotten.
+#[test]
+fn a_leave_at_a_non_finite_scale_still_exits() {
+    let log = Log::default();
+    let (mut ui, _, _) = watched(&log);
+    hover(&mut ui, &log, 10.0, 10.0);
+
+    ui.router_event_at(mouse(PointerPhase::Leave, 10.0, 10.0), f32::NAN);
+    assert_eq!(handler_lines(&log), ["a exited", "root exited"]);
+    log.borrow_mut().clear();
+    ui.router_refresh(1.0);
+
+    assert_eq!(handler_lines(&log), Vec::<String>::new());
+}
+
+// The exits an ending event raises at a position that isn't finite carry the last position that
+// was, after a move: finite, and in the exited leaf's own coordinates.
+#[test]
+fn exits_after_a_non_finite_end_carry_the_last_good_point() {
+    let log = Log::default();
+    let (mut ui, _, b) = watched(&log);
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let store = Rc::clone(&seen);
+    POINTER_EXITED.subscribe(&mut ui.tree, b, move |cx, args| {
+        store
+            .borrow_mut()
+            .push((args.position, args.position_in(cx.source())));
+        Handled::No
+    });
+    ui.router_event(touch(DOWN, 10.0, 10.0));
+    ui.router_event(touch(PointerPhase::Move, 60.0, 10.0));
+
+    ui.router_event(touch(UP, f32::NAN, 10.0));
+
+    assert_eq!(
+        *seen.borrow(),
+        [(Point::new(60.0, 10.0), Some(Point::new(20.0, 10.0)))]
+    );
+}

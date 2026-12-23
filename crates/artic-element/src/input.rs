@@ -68,11 +68,12 @@ impl Pair<KeyEventArgs> {
     }
 }
 
-/// One pointer's hover: its last raw event and the visual chain from the surface root to the
-/// element under it, empty when it is over none.
+/// One pointer's hover: its last raw event, the last position of it that was finite and the
+/// visual chain from the surface root to the element under it, empty when it is over none.
 #[derive(Debug)]
 struct Hover {
     pointer: Pointer,
+    point: Point,
     chain: Vec<NodeId>,
 }
 
@@ -94,8 +95,10 @@ struct Placed {
 /// Keep one per surface and the layout manager that laid it out, as [`HitCache`] asks. It is
 /// borrowed for each call, so handlers can't reach it and no input is routed while another is
 /// being routed. A pointer is remembered from its first event until the host ends it with a
-/// leave or cancel, or for a touch contact its release; a host that never ends its pointers
-/// grows the list by one small entry for each id it uses.
+/// leave or a cancel, or for a touch contact its release, and an event that ends it always ends
+/// its hover, with the last position of the pointer that was finite, whatever position or scale
+/// the event comes with. A host that never ends its pointers grows the list by one small entry
+/// for each id it uses.
 #[derive(Debug, Default)]
 pub struct InputRouter {
     cache: HitCache,
@@ -108,13 +111,16 @@ impl InputRouter {
     ///
     /// A press, release or move raises its `Preview` event and then the event on the element
     /// under the pointer, with the position of the pointer in each node of the route in the
-    /// args. A position that isn't finite once converted raises nothing and changes nothing.
+    /// args. A position that isn't finite once converted raises nothing and changes nothing,
+    /// except for the events that end a hover (see below).
     ///
     /// The pointer's hover follows it. Whenever the chain of elements it is over changes,
     /// `PointerExited` is raised on each element it left, deepest first, then `PointerEntered` on
     /// each it joined, outermost first, before the event's own pair. An element that moved under
     /// another parent is exited and entered again. A touch contact raises its release and then
     /// stops hovering, and any pointer stops on a leave or a cancel, which raise nothing else.
+    /// These always end the hover, even at a position or scale that isn't finite: the exits then
+    /// carry the pointer's last finite position, and a touch release raises no pair.
     pub fn pointer(
         &mut self,
         tree: &mut UiTree,
@@ -123,21 +129,26 @@ impl InputRouter {
         pointer: &Pointer,
         scale: f32,
     ) -> Handled {
-        if matches!(pointer.phase, PointerPhase::Leave | PointerPhase::Cancel) {
-            self.leave(tree, nodes, pointer, scale);
-            return Handled::No;
-        }
+        let ends = matches!(pointer.phase, PointerPhase::Leave | PointerPhase::Cancel);
+        let lifts =
+            pointer.kind == PointerKind::Touch && matches!(pointer.phase, PointerPhase::Up(_));
+        let placed = if ends {
+            None
+        } else {
+            self.place(tree, nodes, root, pointer, scale)
+        };
         let Some(Placed {
             point,
             hit,
             chain,
             positions,
-        }) = self.place(tree, nodes, root, pointer, scale)
+        }) = placed
         else {
+            if ends || lifts {
+                self.end(tree, nodes, pointer);
+            }
             return Handled::No;
         };
-        let lifts =
-            pointer.kind == PointerKind::Touch && matches!(pointer.phase, PointerPhase::Up(_));
         if !lifts {
             self.hover(tree, nodes, pointer, point, chain, &positions);
         }
@@ -304,12 +315,14 @@ impl InputRouter {
         let index = self.index_of(pointer.id).unwrap_or_else(|| {
             self.hovers.push(Hover {
                 pointer: *pointer,
+                point,
                 chain: Vec::new(),
             });
             self.hovers.len() - 1
         });
         let hover = &mut self.hovers[index];
         hover.pointer = *pointer;
+        hover.point = point;
         let old = std::mem::replace(&mut hover.chain, chain);
         let new = &hover.chain;
         let common = old
@@ -345,21 +358,13 @@ impl InputRouter {
         }
     }
 
-    /// Ends the hover of a pointer the host reports leaving or canceled, if it had one.
-    fn leave(
-        &mut self,
-        tree: &mut UiTree,
-        nodes: &ElementNodes<'_>,
-        pointer: &Pointer,
-        scale: f32,
-    ) {
+    /// Ends the hover of `pointer`, if it has one, whatever the event that ends it reports: the
+    /// whole chain is exited for the last position that was finite.
+    fn end(&mut self, tree: &mut UiTree, nodes: &ElementNodes<'_>, pointer: &Pointer) {
         let Some(index) = self.index_of(pointer.id) else {
             return;
         };
-        let point = Point::from_physical(self.hovers[index].pointer.position, scale);
-        if !point.is_finite() {
-            return;
-        }
+        let point = self.hovers[index].point;
         self.exit_all(tree, nodes, index, pointer, point);
     }
 
@@ -373,9 +378,18 @@ impl InputRouter {
         pointer: &Pointer,
         point: Point,
     ) {
-        let chain = self.hovers.remove(index).chain;
+        let hover = self.hovers.remove(index);
+        let raw = Pointer {
+            position: if finite(pointer.position) {
+                pointer.position
+            } else {
+                hover.pointer.position
+            },
+            ..*pointer
+        };
+        let chain = hover.chain;
         let positions = nodes.route_points(tree, &chain, point);
-        let args = PointerEventArgs::new(*pointer, point).with_positions(positions);
+        let args = PointerEventArgs::new(raw, point).with_positions(positions);
         for &node in chain.iter().rev() {
             raise_direct(
                 nodes.types,
@@ -387,6 +401,11 @@ impl InputRouter {
             );
         }
     }
+}
+
+/// Whether both coordinates of `position` are finite.
+fn finite(position: PhysicalPoint) -> bool {
+    position.x.is_finite() && position.y.is_finite()
 }
 
 /// The visual nodes from `root` down to `node`.
