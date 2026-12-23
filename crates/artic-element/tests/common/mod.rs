@@ -185,11 +185,15 @@ impl Fixture {
 
     /// Sends the router a mouse event of `phase` at the physical point `x`, `y`, at scale 1.
     pub fn router_pointer(&mut self, phase: PointerPhase, x: f32, y: f32) -> Handled {
+        self.router_event(mouse(phase, x, y))
+    }
+
+    /// Sends the router `pointer` at scale 1.
+    pub fn router_event(&mut self, pointer: Pointer) -> Handled {
         let nodes = ElementNodes {
             types: &self.types,
             layout: &self.layout,
         };
-        let pointer = mouse(phase, x, y);
         self.router
             .pointer(&mut self.tree, &nodes, self.root, &pointer, 1.0)
     }

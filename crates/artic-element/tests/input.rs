@@ -3,11 +3,11 @@
 
 mod common;
 
-use artic_core::input::{PointerButton, PointerPhase};
+use artic_core::input::{Pointer, PointerButton, PointerId, PointerKind, PointerPhase};
 use artic_core::tree::{NodeId, UiTree};
 use artic_element::events::{
-    POINTER_MOVED, POINTER_PRESSED, POINTER_RELEASED, POINTER_WHEEL, PREVIEW_POINTER_PRESSED,
-    PointerEventArgs,
+    POINTER_ENTERED, POINTER_EXITED, POINTER_MOVED, POINTER_PRESSED, POINTER_RELEASED,
+    POINTER_WHEEL, PREVIEW_POINTER_PRESSED, PointerEventArgs,
 };
 use artic_element::{Handled, RoutedEvent};
 use artic_layout::geometry::{Point, Size, Thickness, Transform};
@@ -55,6 +55,13 @@ fn side_by_side(log: &Log) -> (Fixture, NodeId, NodeId) {
     (ui, a, b)
 }
 
+/// Moves the mouse over the physical point `x`, `y` and forgets what that wrote to `log`, so the
+/// lines after it are those of the event under test.
+fn hover(ui: &mut Fixture, log: &Log, x: f32, y: f32) {
+    ui.router_pointer(PointerPhase::Enter, x, y);
+    log.borrow_mut().clear();
+}
+
 /// The log's lines.
 fn lines(log: &Log) -> Vec<String> {
     log.borrow().clone()
@@ -73,6 +80,8 @@ fn pointer_pressed_reaches_hit_target() {
             Handled::No
         });
     }
+
+    hover(&mut ui, &log, 60.0, 10.0);
 
     let handled = ui.router_pointer(DOWN, 60.0, 10.0);
 
@@ -94,6 +103,7 @@ fn preview_pointer_pressed_tunnels_first() {
         note(&log, &mut ui.tree, &PREVIEW_POINTER_PRESSED, node, preview);
         note(&log, &mut ui.tree, &POINTER_PRESSED, node, main);
     }
+    hover(&mut ui, &log, 10.0, 10.0);
 
     ui.router_pointer(DOWN, 10.0, 10.0);
 
@@ -115,6 +125,7 @@ fn on_event_runs_before_the_handlers_at_its_node() {
     let log = Log::default();
     let mut ui = laid_out(Reacting::named(&log, "leaf", false), SIZE);
     note(&log, &mut ui.tree, &POINTER_PRESSED, ui.root, "handler");
+    hover(&mut ui, &log, 10.0, 10.0);
 
     ui.router_pointer(DOWN, 10.0, 10.0);
 
@@ -141,6 +152,8 @@ fn a_handled_event_skips_on_event_further_up() {
         seen.borrow_mut().push("outer sees handled".to_owned());
         Handled::No
     });
+
+    hover(&mut ui, &log, 10.0, 10.0);
 
     let handled = ui.router_pointer(DOWN, 10.0, 10.0);
 
@@ -282,4 +295,188 @@ fn other_phases_raise_no_pair() {
     }
 
     assert_eq!(lines(&log), Vec::<String>::new());
+}
+
+/// The lines of `log` that a handler wrote, without those of an element's own on_event.
+fn handler_lines(log: &Log) -> Vec<String> {
+    let mut lines = lines(log);
+    lines.retain(|line| !line.ends_with(" on_event"));
+    lines
+}
+
+/// Subscribes a note for `event` on each node of `nodes`, written with its label.
+fn note_each(
+    log: &Log,
+    ui: &mut Fixture,
+    event: &'static RoutedEvent<PointerEventArgs>,
+    nodes: [(NodeId, &'static str); 3],
+) {
+    for (node, label) in nodes {
+        note(log, &mut ui.tree, event, node, label);
+    }
+}
+
+/// A board and two leaves with a note on each for `PointerEntered` and `PointerExited`, which
+/// write "<name> entered" and "<name> exited".
+fn watched(log: &Log) -> (Fixture, NodeId, NodeId) {
+    let (mut ui, a, b) = side_by_side(log);
+    let root = ui.root;
+    note_each(
+        log,
+        &mut ui,
+        &POINTER_ENTERED,
+        [(root, "root entered"), (a, "a entered"), (b, "b entered")],
+    );
+    note_each(
+        log,
+        &mut ui,
+        &POINTER_EXITED,
+        [(root, "root exited"), (a, "a exited"), (b, "b exited")],
+    );
+    (ui, a, b)
+}
+
+// Moving from one leaf to its sibling exits the first and enters the second, and nothing happens
+// to the board, which the pointer stays over; moving off every element exits both.
+#[test]
+fn pointer_entered_exited_on_move() {
+    let log = Log::default();
+    let (mut ui, _, _) = watched(&log);
+    ui.router_pointer(PointerPhase::Enter, 10.0, 10.0);
+    log.borrow_mut().clear();
+
+    ui.router_pointer(PointerPhase::Move, 60.0, 10.0);
+    assert_eq!(handler_lines(&log), ["a exited", "b entered"]);
+    log.borrow_mut().clear();
+    ui.router_pointer(PointerPhase::Move, 500.0, 500.0);
+
+    assert_eq!(handler_lines(&log), ["b exited", "root exited"]);
+}
+
+// An element is entered from the outermost down and exited from the deepest up.
+#[test]
+fn entering_raises_outermost_first_and_exiting_deepest_first() {
+    let log = Log::default();
+    let (mut ui, _, _) = watched(&log);
+
+    ui.router_pointer(PointerPhase::Enter, 10.0, 10.0);
+    assert_eq!(handler_lines(&log), ["root entered", "a entered"]);
+    log.borrow_mut().clear();
+    ui.router_pointer(PointerPhase::Move, 500.0, 500.0);
+
+    assert_eq!(handler_lines(&log), ["a exited", "root exited"]);
+}
+
+// A move raises the exits and enters it causes before its own PointerMoved.
+#[test]
+fn enter_and_exit_come_before_the_move() {
+    let log = Log::default();
+    let (mut ui, a, b) = watched(&log);
+    note(&log, &mut ui.tree, &POINTER_MOVED, b, "moved");
+    note(&log, &mut ui.tree, &POINTER_MOVED, a, "moved a");
+    ui.router_pointer(PointerPhase::Enter, 10.0, 10.0);
+    log.borrow_mut().clear();
+
+    ui.router_pointer(PointerPhase::Move, 60.0, 10.0);
+
+    assert_eq!(handler_lines(&log), ["a exited", "b entered", "moved"]);
+}
+
+// A pointer that leaves the surface exits the whole chain once, and is forgotten.
+#[test]
+fn leave_exits_the_whole_chain() {
+    let log = Log::default();
+    let (mut ui, _, _) = watched(&log);
+    ui.router_pointer(PointerPhase::Enter, 10.0, 10.0);
+    log.borrow_mut().clear();
+
+    ui.router_pointer(PointerPhase::Leave, 10.0, 10.0);
+    assert_eq!(handler_lines(&log), ["a exited", "root exited"]);
+    log.borrow_mut().clear();
+    ui.router_pointer(PointerPhase::Cancel, 10.0, 10.0);
+
+    assert_eq!(handler_lines(&log), Vec::<String>::new());
+}
+
+/// A touch contact numbered 7 in `phase` at the physical point `x`, `y`.
+fn touch(phase: PointerPhase, x: f32, y: f32) -> Pointer {
+    Pointer {
+        id: PointerId(7),
+        kind: PointerKind::Touch,
+        ..common::mouse(phase, x, y)
+    }
+}
+
+// A lifted finger is released first and then stops hovering: the pair comes before the exits.
+#[test]
+fn a_touch_contact_stops_hovering_on_release() {
+    let log = Log::default();
+    let (mut ui, _, b) = watched(&log);
+    note(&log, &mut ui.tree, &POINTER_RELEASED, b, "released");
+
+    ui.router_event(touch(DOWN, 60.0, 10.0));
+    assert_eq!(handler_lines(&log), ["root entered", "b entered"]);
+    log.borrow_mut().clear();
+    ui.router_event(touch(UP, 60.0, 10.0));
+
+    assert_eq!(handler_lines(&log), ["released", "b exited", "root exited"]);
+}
+
+// Each pointer has its own hover: one leaving doesn't exit what another is over.
+#[test]
+fn two_pointers_hover_apart() {
+    let log = Log::default();
+    let (mut ui, _, _) = watched(&log);
+
+    ui.router_pointer(PointerPhase::Enter, 10.0, 10.0);
+    ui.router_event(touch(DOWN, 60.0, 10.0));
+    assert_eq!(
+        handler_lines(&log),
+        ["root entered", "a entered", "root entered", "b entered"]
+    );
+    log.borrow_mut().clear();
+    ui.router_pointer(PointerPhase::Leave, 10.0, 10.0);
+    assert_eq!(handler_lines(&log), ["a exited", "root exited"]);
+    log.borrow_mut().clear();
+    ui.router_event(touch(UP, 60.0, 10.0));
+
+    assert_eq!(handler_lines(&log), ["b exited", "root exited"]);
+}
+
+// A node freed while hovered runs nothing when the pointer moves on.
+#[test]
+fn a_freed_hovered_node_is_skipped() {
+    let log = Log::default();
+    let (mut ui, _, b) = watched(&log);
+    ui.router_pointer(PointerPhase::Enter, 60.0, 10.0);
+    ui.tree.free(b);
+    log.borrow_mut().clear();
+
+    ui.router_pointer(PointerPhase::Move, 10.0, 10.0);
+
+    assert_eq!(handler_lines(&log), ["a entered"]);
+}
+
+// The args of an exit and an enter carry a position in the coordinates of the node they are for,
+// for the position the pointer moved to.
+#[test]
+fn an_exited_node_reads_its_own_position_after_a_move() {
+    let log = Log::default();
+    let (mut ui, a, b) = side_by_side(&log);
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    for (event, node) in [(&POINTER_EXITED, a), (&POINTER_ENTERED, b)] {
+        let seen = Rc::clone(&seen);
+        event.subscribe(&mut ui.tree, node, move |cx, args| {
+            seen.borrow_mut().push(args.position_in(cx.source()));
+            Handled::No
+        });
+    }
+    ui.router_pointer(PointerPhase::Enter, 10.0, 10.0);
+
+    ui.router_pointer(PointerPhase::Move, 60.0, 10.0);
+
+    assert_eq!(
+        *seen.borrow(),
+        [Some(Point::new(60.0, 10.0)), Some(Point::new(20.0, 10.0))]
+    );
 }

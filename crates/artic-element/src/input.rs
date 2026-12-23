@@ -1,15 +1,17 @@
 //! Turns the raw input a surface receives into routed events on the elements it is for.
 
 use crate::events::{
-    POINTER_MOVED, POINTER_PRESSED, POINTER_RELEASED, POINTER_WHEEL, PREVIEW_POINTER_MOVED,
-    PREVIEW_POINTER_PRESSED, PREVIEW_POINTER_RELEASED, PREVIEW_POINTER_WHEEL, PointerEventArgs,
-    PointerWheelEventArgs,
+    POINTER_ENTERED, POINTER_EXITED, POINTER_MOVED, POINTER_PRESSED, POINTER_RELEASED,
+    POINTER_WHEEL, PREVIEW_POINTER_MOVED, PREVIEW_POINTER_PRESSED, PREVIEW_POINTER_RELEASED,
+    PREVIEW_POINTER_WHEEL, PointerEventArgs, PointerWheelEventArgs,
 };
 use crate::{
     ElementNodes, ElementTypes, EventCx, Handled, HitCache, HitTarget, InputEvent, RouteCx,
     RoutedEvent,
 };
-use artic_core::input::{PhysicalPoint, Pointer, PointerPhase, PointerWheel};
+use artic_core::input::{
+    PhysicalPoint, Pointer, PointerId, PointerKind, PointerPhase, PointerWheel,
+};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_layout::geometry::Point;
 
@@ -45,15 +47,26 @@ impl Pair {
     }
 }
 
-/// One surface's input state: the hit cache that answers a pointer's repeated position, and the
-/// code that turns each raw event into routed events.
+/// One pointer's hover: its last raw event and the visual chain from the surface root to the
+/// element under it, empty when it is over none.
+#[derive(Debug)]
+struct Hover {
+    pointer: Pointer,
+    chain: Vec<NodeId>,
+}
+
+/// One surface's input state: the hit cache that answers a pointer's repeated position, what each
+/// pointer is over, and the code that turns each raw event into routed events.
 ///
 /// Keep one per surface and the layout manager that laid it out, as [`HitCache`] asks. It is
 /// borrowed for each call, so handlers can't reach it and no input is routed while another is
-/// being routed.
+/// being routed. A pointer is remembered from its first event until the host ends it with a
+/// leave or cancel, or for a touch contact its release; a host that never ends its pointers
+/// grows the list by one small entry for each id it uses.
 #[derive(Debug, Default)]
 pub struct InputRouter {
     cache: HitCache,
+    hovers: Vec<Hover>,
 }
 
 impl InputRouter {
@@ -62,7 +75,13 @@ impl InputRouter {
     ///
     /// A press, release or move raises its `Preview` event and then the event on the element
     /// under the pointer, with the position of the pointer in each node of the route in the
-    /// args. A position that isn't finite once converted, or on no element, raises nothing.
+    /// args. A position that isn't finite once converted raises nothing and changes nothing.
+    ///
+    /// The pointer's hover follows it. Whenever the chain of elements it is over changes,
+    /// `PointerExited` is raised on each element it left, deepest first, then `PointerEntered` on
+    /// each it joined, outermost first, before the event's own pair. An element that moved under
+    /// another parent is exited and entered again. A touch contact raises its release and then
+    /// stops hovering, and any pointer stops on a leave or a cancel, which raise nothing else.
     pub fn pointer(
         &mut self,
         tree: &mut UiTree,
@@ -71,24 +90,37 @@ impl InputRouter {
         pointer: &Pointer,
         scale: f32,
     ) -> Handled {
-        let Some(pair) = Pair::of(pointer.phase) else {
+        if matches!(pointer.phase, PointerPhase::Leave | PointerPhase::Cancel) {
+            self.leave(tree, nodes, pointer, scale);
+            return Handled::No;
+        }
+        let Some((point, hit)) = self.locate(tree, nodes, root, pointer.position, scale) else {
             return Handled::No;
         };
-        let Some((target, point)) = self.target(tree, nodes, root, pointer.position, scale) else {
-            return Handled::No;
-        };
-        let chain = chain(tree, root, target.node);
+        let chain = hit.map_or_else(Vec::new, |hit| chain(tree, root, hit.node));
         let positions = nodes.route_points(tree, &chain, point);
-        let args = PointerEventArgs::new(*pointer, point).with_positions(positions);
-        raise(
-            nodes.types,
-            tree,
-            target.node,
-            pair.event,
-            Some(pair.preview),
-            &args,
-            pair.input,
-        )
+        let lifts =
+            pointer.kind == PointerKind::Touch && matches!(pointer.phase, PointerPhase::Up(_));
+        if !lifts {
+            self.hover(tree, nodes, pointer, point, chain, &positions);
+        }
+        let mut handled = Handled::No;
+        if let (Some(pair), Some(hit)) = (Pair::of(pointer.phase), hit) {
+            let args = PointerEventArgs::new(*pointer, point).with_positions(positions);
+            handled = raise(
+                nodes.types,
+                tree,
+                hit.node,
+                pair.event,
+                Some(pair.preview),
+                &args,
+                pair.input,
+            );
+        }
+        if lifts && let Some(index) = self.index_of(pointer.id) {
+            self.exit_all(tree, nodes, index, pointer, point);
+        }
+        handled
     }
 
     /// Routes a wheel turn like [`pointer`](Self::pointer), to the element under the pointer.
@@ -100,14 +132,14 @@ impl InputRouter {
         wheel: &PointerWheel,
         scale: f32,
     ) -> Handled {
-        let Some((target, point)) = self.target(tree, nodes, root, wheel.position, scale) else {
+        let Some((point, Some(hit))) = self.locate(tree, nodes, root, wheel.position, scale) else {
             return Handled::No;
         };
         let args = PointerWheelEventArgs::new(*wheel, point);
         raise(
             nodes.types,
             tree,
-            target.node,
+            hit.node,
             &POINTER_WHEEL,
             Some(&PREVIEW_POINTER_WHEEL),
             &args,
@@ -115,22 +147,124 @@ impl InputRouter {
         )
     }
 
-    /// The element under `position` and the position in logical pixels, or `None` when the
-    /// position isn't finite at `scale` or is on no element.
-    fn target(
+    /// `position` in logical pixels and the element under it, or `None` when it isn't finite at
+    /// `scale`.
+    fn locate(
         &mut self,
         tree: &UiTree,
         nodes: &ElementNodes<'_>,
         root: NodeId,
         position: PhysicalPoint,
         scale: f32,
-    ) -> Option<(HitTarget, Point)> {
+    ) -> Option<(Point, Option<HitTarget>)> {
         let point = Point::from_physical(position, scale);
         if !point.is_finite() {
             return None;
         }
-        let target = self.cache.hit_test(nodes, tree, root, point)?;
-        Some((target, point))
+        Some((point, self.cache.hit_test(nodes, tree, root, point)))
+    }
+
+    /// Where `id`'s hover is kept, if it has one.
+    fn index_of(&self, id: PointerId) -> Option<usize> {
+        self.hovers.iter().position(|hover| hover.pointer.id == id)
+    }
+
+    /// Moves `pointer`'s hover to `chain`, the chain of the element under it at `point`, whose
+    /// positions are `positions`, and raises the exits and then the enters that changes.
+    fn hover(
+        &mut self,
+        tree: &mut UiTree,
+        nodes: &ElementNodes<'_>,
+        pointer: &Pointer,
+        point: Point,
+        chain: Vec<NodeId>,
+        positions: &[(NodeId, Point)],
+    ) {
+        let index = self.index_of(pointer.id).unwrap_or_else(|| {
+            self.hovers.push(Hover {
+                pointer: *pointer,
+                chain: Vec::new(),
+            });
+            self.hovers.len() - 1
+        });
+        let hover = &mut self.hovers[index];
+        hover.pointer = *pointer;
+        let old = std::mem::replace(&mut hover.chain, chain);
+        let new = &hover.chain;
+        let common = old
+            .iter()
+            .zip(new)
+            .take_while(|(old, new)| old == new)
+            .count();
+        if common == old.len() && common == new.len() {
+            return;
+        }
+        let mut listed = positions.to_vec();
+        listed.extend(nodes.route_points(tree, &old, point));
+        let args = PointerEventArgs::new(*pointer, point).with_positions(listed);
+        for &node in old[common..].iter().rev() {
+            raise_direct(
+                nodes.types,
+                tree,
+                node,
+                &POINTER_EXITED,
+                &args,
+                InputEvent::PointerExited,
+            );
+        }
+        for &node in &new[common..] {
+            raise_direct(
+                nodes.types,
+                tree,
+                node,
+                &POINTER_ENTERED,
+                &args,
+                InputEvent::PointerEntered,
+            );
+        }
+    }
+
+    /// Ends the hover of a pointer the host reports leaving or canceled, if it had one.
+    fn leave(
+        &mut self,
+        tree: &mut UiTree,
+        nodes: &ElementNodes<'_>,
+        pointer: &Pointer,
+        scale: f32,
+    ) {
+        let Some(index) = self.index_of(pointer.id) else {
+            return;
+        };
+        let point = Point::from_physical(self.hovers[index].pointer.position, scale);
+        if !point.is_finite() {
+            return;
+        }
+        self.exit_all(tree, nodes, index, pointer, point);
+    }
+
+    /// Forgets the hover at `index` and raises `PointerExited` on its whole chain, deepest first,
+    /// for `pointer` at `point`.
+    fn exit_all(
+        &mut self,
+        tree: &mut UiTree,
+        nodes: &ElementNodes<'_>,
+        index: usize,
+        pointer: &Pointer,
+        point: Point,
+    ) {
+        let chain = self.hovers.remove(index).chain;
+        let positions = nodes.route_points(tree, &chain, point);
+        let args = PointerEventArgs::new(*pointer, point).with_positions(positions);
+        for &node in chain.iter().rev() {
+            raise_direct(
+                nodes.types,
+                tree,
+                node,
+                &POINTER_EXITED,
+                &args,
+                InputEvent::PointerExited,
+            );
+        }
     }
 }
 
@@ -163,6 +297,19 @@ fn raise<'a, A: 'static>(
     event.raise_classed(preview, tree, source, args, &mut |cx| {
         class(types, cx, input(args))
     })
+}
+
+/// Raises the direct `event` on `source`, calling the element there with the input `input` makes
+/// of `args`.
+fn raise_direct<'a>(
+    types: &ElementTypes,
+    tree: &mut UiTree,
+    source: NodeId,
+    event: &'static RoutedEvent<PointerEventArgs>,
+    args: &'a PointerEventArgs,
+    input: fn(&'a PointerEventArgs) -> InputEvent<'a>,
+) {
+    raise(types, tree, source, event, None, args, input);
 }
 
 /// Calls `on_event` of the element at the stop `cx` is at, or does nothing when the node was
