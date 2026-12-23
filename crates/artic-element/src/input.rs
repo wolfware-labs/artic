@@ -50,14 +50,6 @@ impl Pair<PointerEventArgs> {
     }
 }
 
-/// One pointer's hover: its last raw event and the visual chain from the surface root to the
-/// element under it, empty when it is over none.
-#[derive(Debug)]
-struct Hover {
-    pointer: Pointer,
-    chain: Vec<NodeId>,
-}
-
 impl Pair<KeyEventArgs> {
     /// The pair a key in `state` raises.
     fn of(state: KeyState) -> Self {
@@ -74,6 +66,14 @@ impl Pair<KeyEventArgs> {
             },
         }
     }
+}
+
+/// One pointer's hover: its last raw event and the visual chain from the surface root to the
+/// element under it, empty when it is over none.
+#[derive(Debug)]
+struct Hover {
+    pointer: Pointer,
+    chain: Vec<NodeId>,
 }
 
 /// Where a pointer is over a surface.
@@ -391,14 +391,12 @@ impl InputRouter {
 
 /// The visual nodes from `root` down to `node`.
 fn chain(tree: &UiTree, root: NodeId, node: NodeId) -> Vec<NodeId> {
-    let mut chain = vec![node];
-    let mut at = node;
-    while at != root {
-        let Some(parent) = tree.parent(TreeKind::Visual, at) else {
+    let mut chain = Vec::new();
+    for at in std::iter::once(node).chain(tree.ancestors(TreeKind::Visual, node)) {
+        chain.push(at);
+        if at == root {
             break;
-        };
-        chain.push(parent);
-        at = parent;
+        }
     }
     chain.reverse();
     chain
