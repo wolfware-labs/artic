@@ -9,7 +9,7 @@ use artic_core::dispatcher::{Dispatcher, WakeTaken};
 use artic_core::reactive::flush_effects;
 use artic_core::time::Clock;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
-use artic_element::{Chrome, Desktop, ElementTypes, Surface};
+use artic_element::{Chrome, Desktop, ElementTypes, InputRouter, Surface};
 use artic_layout::geometry::Size;
 use artic_layout::text::TextEngine;
 use artic_render::{RenderError, Renderer, SurfaceId, Target, TargetKind};
@@ -62,6 +62,7 @@ struct Bound {
     suspended: bool,
     too_large: bool,
     pipeline: Pipeline,
+    input: InputRouter,
 }
 
 impl Bound {
@@ -70,6 +71,13 @@ impl Bound {
         self.needs_frame = true;
         cx.request_frame(self.id);
     }
+}
+
+/// The bound surface `surface` names, unless it is suspended: the one that takes input.
+fn live(bound: &mut [Bound], surface: SurfaceId) -> Option<&mut Bound> {
+    bound
+        .iter_mut()
+        .find(|bound| bound.id == surface && !bound.suspended)
 }
 
 /// How the host shows a bound surface: a window the runner opened, with the description it last
@@ -323,6 +331,7 @@ impl<R: Renderer> Runner<R> {
                 suspended: false,
                 too_large: false,
                 pipeline,
+                input: InputRouter::default(),
             });
         } else if !self.spare.is_empty() {
             let Spare { id, info } = self.spare.remove(0);
@@ -335,6 +344,7 @@ impl<R: Renderer> Runner<R> {
                 suspended: false,
                 too_large: false,
                 pipeline: Pipeline::new(),
+                input: InputRouter::default(),
             });
             if info.is_some() {
                 cx.request_frame(id);
@@ -425,6 +435,13 @@ impl<R: Renderer> Runner<R> {
                 self.bound[index].too_large = false;
                 for hook in &mut self.hooks.after_present {
                     hook(&self.tree, root, &stats);
+                }
+                let bound = &mut self.bound[index];
+                if let Some(info) = bound.info {
+                    let nodes = bound.pipeline.nodes(&self.services.types);
+                    bound
+                        .input
+                        .refresh(&mut self.tree, &nodes, root, info.scale);
                 }
                 None
             }
@@ -638,10 +655,40 @@ impl<R: Renderer> AppHandler for Runner<R> {
                     }
                 }
             }
-            HostEvent::Pointer { .. }
-            | HostEvent::PointerWheel { .. }
-            | HostEvent::Key { .. }
-            | HostEvent::TextInput { .. } => {}
+            HostEvent::Pointer { surface, pointer } => {
+                if let Some(bound) = live(&mut self.bound, surface)
+                    && let Some(info) = bound.info
+                {
+                    let nodes = bound.pipeline.nodes(&self.services.types);
+                    bound
+                        .input
+                        .pointer(&mut self.tree, &nodes, bound.node, &pointer, info.scale);
+                }
+            }
+            HostEvent::PointerWheel { surface, wheel } => {
+                if let Some(bound) = live(&mut self.bound, surface)
+                    && let Some(info) = bound.info
+                {
+                    let nodes = bound.pipeline.nodes(&self.services.types);
+                    bound
+                        .input
+                        .wheel(&mut self.tree, &nodes, bound.node, &wheel, info.scale);
+                }
+            }
+            HostEvent::Key { surface, key } => {
+                if let Some(bound) = live(&mut self.bound, surface) {
+                    bound
+                        .input
+                        .key(&mut self.tree, &self.services.types, bound.node, &key);
+                }
+            }
+            HostEvent::TextInput { surface, text } => {
+                if let Some(bound) = live(&mut self.bound, surface) {
+                    bound
+                        .input
+                        .text(&mut self.tree, &self.services.types, bound.node, &text);
+                }
+            }
             HostEvent::Suspended | HostEvent::Resumed => {}
         }
         self.settle(cx);

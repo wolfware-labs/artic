@@ -7,12 +7,13 @@ use artic_core::property::Property;
 use artic_core::reactive::{Signal, effect};
 use artic_core::testing::{ManualClock, scripted, wake_turn};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
-use artic_element::{Desktop, SizeToContent};
-use artic_layout::geometry::Size;
+use artic_element::events::{KEY_DOWN, POINTER_EXITED, POINTER_PRESSED};
+use artic_element::{Desktop, Handled, SizeToContent};
+use artic_layout::geometry::{Point, Size};
 use artic_platform::{
     AppHandler, Axes, Chrome, Code, FrameStats, Key, KeyState, KeyValue, LogicalSize, Modifiers,
-    PhysicalPoint, Pointer, PointerButtons, PointerId, PointerKind, PointerPhase, PointerWheel,
-    Runner, StageTimes, SurfaceInfo, TextInput, Waker, WheelDelta, WindowDesc,
+    PhysicalPoint, Pointer, PointerButton, PointerButtons, PointerId, PointerKind, PointerPhase,
+    PointerWheel, Runner, StageTimes, SurfaceInfo, TextInput, Waker, WheelDelta, WindowDesc,
 };
 use artic_render::SurfaceId;
 use common::{
@@ -48,6 +49,13 @@ impl StatsLog {
     }
 }
 
+/// The nodes of the window a [`Fixture`] starts.
+struct Nodes {
+    surface: NodeId,
+    content: NodeId,
+    top: LeafHandles,
+}
+
 /// A runner with one window holding two leaves, started, sized and drawn once.
 struct Fixture {
     runner: Runner<Counter>,
@@ -66,12 +74,34 @@ impl Fixture {
     }
 
     /// Starts the window with the given host capabilities.
-    fn start(mut cx: Context, configure: impl FnOnce(&mut Runner<Counter>)) -> Fixture {
+    fn start(cx: Context, configure: impl FnOnce(&mut Runner<Counter>)) -> Fixture {
+        Self::build(cx, |_, _| {}, configure)
+    }
+
+    /// Starts the window like [`start`](Self::start) after `prepare` changed the tree, which
+    /// has the window's `Surface` and its leaves, to subscribe handlers, for example.
+    fn prepared(prepare: impl FnOnce(&mut UiTree, &Nodes)) -> Fixture {
+        Self::build(Context::default(), prepare, |_| {})
+    }
+
+    fn build(
+        mut cx: Context,
+        prepare: impl FnOnce(&mut UiTree, &Nodes),
+        configure: impl FnOnce(&mut Runner<Counter>),
+    ) -> Fixture {
         let mut tree = UiTree::new();
         let top = leaf(&mut tree, 20.0);
         let bottom = leaf(&mut tree, 20.0);
         let (content, _) = column(&mut tree, &[top.id, bottom.id]);
         let (application, surfaces) = application(&mut tree, &[("main", content)]);
+        prepare(
+            &mut tree,
+            &Nodes {
+                surface: surfaces[0],
+                content,
+                top,
+            },
+        );
         let (title, is_open) = (
             surface(&tree, surfaces[0]).title,
             surface(&tree, surfaces[0]).is_open,
@@ -2136,16 +2166,7 @@ fn input_events_only_settle() {
                 modifiers,
             },
         },
-        HostEvent::Key {
-            surface: FIRST,
-            key: Key {
-                logical: KeyValue::Character("a".into()),
-                physical: Code::KeyA,
-                state: KeyState::Down,
-                repeat: false,
-                modifiers,
-            },
-        },
+        key_in(FIRST),
         HostEvent::TextInput {
             surface: FIRST,
             text: TextInput { text: "a".into() },
@@ -2312,4 +2333,152 @@ fn a_background_write_requests_a_frame() {
 
     assert_eq!(fixture.runner.idle(&mut fixture.cx), None);
     assert_eq!(fixture.cx.frames, [FIRST]);
+}
+
+/// A press of the primary mouse button at the physical point `x`, `y` of the window.
+fn press(x: f32, y: f32) -> HostEvent {
+    HostEvent::Pointer {
+        surface: FIRST,
+        pointer: Pointer {
+            id: PointerId::MOUSE,
+            kind: PointerKind::Mouse,
+            phase: PointerPhase::Down(PointerButton::Primary),
+            position: PhysicalPoint { x, y },
+            buttons: PointerButtons::default(),
+            pressure: None,
+            tilt: None,
+            modifiers: Modifiers::default(),
+        },
+    }
+}
+
+/// The raw event of the `a` key going down.
+fn key_a() -> Key {
+    Key {
+        logical: KeyValue::Character("a".into()),
+        physical: Code::KeyA,
+        state: KeyState::Down,
+        repeat: false,
+        modifiers: Modifiers::default(),
+    }
+}
+
+/// The `a` key going down in `surface`.
+fn key_in(surface: SurfaceId) -> HostEvent {
+    HostEvent::Key {
+        surface,
+        key: key_a(),
+    }
+}
+
+// A press reaches the element under it, and the handler sees its position in logical pixels: the
+// physical point over the surface's scale.
+#[test]
+fn a_pointer_press_reaches_the_element_under_it() {
+    let _turn = wake_turn();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let store = Rc::clone(&seen);
+    let mut fixture = Fixture::prepared(|tree, nodes| {
+        POINTER_PRESSED.subscribe(tree, nodes.content, move |cx, args| {
+            store.borrow_mut().push((cx.source(), args.position));
+            Handled::No
+        });
+    });
+    fixture
+        .runner
+        .surface_changed(&mut fixture.cx, FIRST, info(128, 128, 2.0));
+    fixture.frame();
+
+    fixture.runner.event(&mut fixture.cx, press(40.0, 20.0));
+
+    assert_eq!(*seen.borrow(), [(fixture.top.id, Point::new(20.0, 10.0))]);
+}
+
+// A key reaches the surface's root with no frame drawn and no surface size reported.
+#[test]
+fn a_key_reaches_the_surface_root_before_any_frame() {
+    let _turn = wake_turn();
+    let mut tree = UiTree::new();
+    let (content, _) = column(&mut tree, &[]);
+    let (application, surfaces) = application(&mut tree, &[("main", content)]);
+    let keys = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&keys);
+    KEY_DOWN.subscribe(&mut tree, surfaces[0], move |_, _| {
+        counted.set(counted.get() + 1);
+        Handled::No
+    });
+    let mut runner = Runner::new(tree, Counter::default(), Box::new(engine()), application);
+    let mut cx = Context::default();
+    runner.started(&mut cx, Waker::new(|| {}));
+
+    runner.event(&mut cx, key_in(FIRST));
+
+    assert_eq!(keys.get(), 1);
+}
+
+// Input for a surface the runner doesn't know, or one that is suspended, is dropped.
+#[test]
+fn input_for_an_unknown_or_suspended_surface_is_dropped() {
+    let _turn = wake_turn();
+    let calls = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&calls);
+    let mut fixture = Fixture::prepared(|tree, nodes| {
+        KEY_DOWN.subscribe(tree, nodes.surface, move |_, _| {
+            counted.set(counted.get() + 1);
+            Handled::No
+        });
+    });
+    fixture
+        .runner
+        .event(&mut fixture.cx, key_in(SurfaceId::new(9)));
+    fixture
+        .runner
+        .surface_lost(&mut fixture.cx, FIRST, SurfaceLoss::Suspended);
+
+    fixture.runner.event(&mut fixture.cx, key_in(FIRST));
+
+    assert_eq!(calls.get(), 0);
+}
+
+// A write a handler makes asks for a frame in the same call.
+#[test]
+fn a_handler_write_asks_for_a_frame() {
+    let _turn = wake_turn();
+    let mut fixture = Fixture::prepared(|tree, nodes| {
+        let color = nodes.top.color;
+        KEY_DOWN.subscribe(tree, nodes.surface, move |_, _| {
+            common::set_color(color, 0x00ff00);
+            Handled::No
+        });
+    });
+
+    fixture.runner.event(&mut fixture.cx, key_in(FIRST));
+
+    assert_eq!(fixture.cx.frames, [FIRST]);
+}
+
+// A drawn frame checks again what a still pointer is over: an element that shrank away from it is
+// exited.
+#[test]
+fn a_drawn_frame_refreshes_what_the_pointer_is_over() {
+    let _turn = wake_turn();
+    let exits = Rc::new(RefCell::new(Vec::new()));
+    let store = Rc::clone(&exits);
+    let mut fixture = Fixture::prepared(|tree, nodes| {
+        POINTER_EXITED.subscribe(tree, nodes.top.id, move |cx, _| {
+            store.borrow_mut().push(cx.source());
+            Handled::No
+        });
+    });
+    let mut enter = press(10.0, 10.0);
+    if let HostEvent::Pointer { pointer, .. } = &mut enter {
+        pointer.phase = PointerPhase::Enter;
+    }
+    fixture.runner.event(&mut fixture.cx, enter);
+    fixture.top.height.set(0.0);
+    fixture.settle();
+
+    fixture.frame();
+
+    assert_eq!(*exits.borrow(), [fixture.top.id]);
 }
