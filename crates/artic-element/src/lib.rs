@@ -16,7 +16,8 @@
 //! - [`Application`] and its [`Surface`]s are the roots a host presents; [`Desktop`] holds the
 //!   desktop settings, attached to them.
 //!
-//! The `testing` feature adds a templated control for tests only, outside the stable API.
+//! The `testing` feature adds a templated control for tests only, outside the stable API. This
+//! crate's own unit tests build it too.
 //!
 //! The design is `docs/design/element.md`.
 
@@ -33,7 +34,7 @@ mod properties;
 mod routed;
 mod surface;
 mod template;
-#[cfg(feature = "testing")]
+#[cfg(any(test, feature = "testing"))]
 #[doc(hidden)]
 pub mod testing;
 mod types;
