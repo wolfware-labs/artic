@@ -8,6 +8,10 @@ pub struct ScopeId(SlotId);
 
 struct ScopeSlot {
     parent: Option<ScopeId>,
+    /// Where the scope sat in its parent's `children` when it was added or last moved there. It
+    /// goes stale once the parent's list is taken whole, so it is trusted only when the list
+    /// still holds the scope there.
+    at: u32,
     children: Vec<ScopeId>,
     /// The newest node the scope owns, the head of a list through the nodes' slots.
     first: Option<Node>,
@@ -28,14 +32,19 @@ impl ScopeStore {
 
     /// A new scope under `parent`, or a root when `parent` is `None` or already gone.
     pub fn alloc(&self, parent: Option<ScopeId>) -> ScopeId {
-        let parent = parent.filter(|parent| self.contains(*parent));
-        let scope_id = ScopeId(self.slots.borrow_mut().alloc(ScopeSlot {
+        let mut slots = self.slots.borrow_mut();
+        let parent = parent.filter(|parent| slots.contains(parent.0));
+        let at = parent.map_or(0, |parent| {
+            slots.get(parent.0).map_or(0, |slot| slot.children.len())
+        });
+        let scope_id = ScopeId(slots.alloc(ScopeSlot {
             parent,
+            at: u32::try_from(at).expect("a list of scopes is shorter than u32::MAX"),
             children: Vec::new(),
             first: None,
         }));
-        if let Some(parent) = parent {
-            self.with_slot(parent, |slot| slot.children.push(scope_id));
+        if let Some(slot) = parent.and_then(|parent| slots.get_mut(parent.0)) {
+            slot.children.push(scope_id);
         }
         scope_id
     }
@@ -56,9 +65,26 @@ impl ScopeStore {
         self.with_slot(scope_id, |slot| slot.parent)
     }
 
+    /// Takes `child_id` out of `scope_id`'s children by a swap and points the sibling that took
+    /// its place at the new position. Does nothing when the list no longer holds the child where
+    /// it was put: the parent's list was taken whole, and the child already left it.
     pub fn remove_child(&self, scope_id: ScopeId, child_id: ScopeId) {
-        if let Some(slot) = self.slots.borrow_mut().get_mut(scope_id.0) {
-            slot.children.retain(|child| *child != child_id);
+        let mut slots = self.slots.borrow_mut();
+        let Some(at) = slots.get(child_id.0).map(|child| child.at as usize) else {
+            return;
+        };
+        let Some(parent) = slots.get_mut(scope_id.0) else {
+            return;
+        };
+        if parent.children.get(at) != Some(&child_id) {
+            return;
+        }
+        parent.children.swap_remove(at);
+        let Some(moved) = parent.children.get(at).copied() else {
+            return;
+        };
+        if let Some(moved) = slots.get_mut(moved.0) {
+            moved.at = u32::try_from(at).expect("a position that fits");
         }
     }
 
@@ -107,4 +133,12 @@ impl ScopeStore {
                 .expect("scope slot not found for the specified id"),
         )
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use static_assertions::const_assert_eq;
+
+    const_assert_eq!(std::mem::size_of::<ScopeSlot>(), 48);
 }

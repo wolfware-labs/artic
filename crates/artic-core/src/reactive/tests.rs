@@ -2105,3 +2105,78 @@ fn freeing_a_source_keeps_the_read_order_of_the_others() {
         [Node::from(second.id()), Node::from(third.id())]
     );
 }
+
+/// Makes `parents` parent scopes, each with `children` child scopes, then disposes every child in
+/// the order it was made and every parent, and checks that no node is left.
+fn dispose_children(parents: usize, children: usize) {
+    let before = live_counts();
+    let parents: Vec<(Scope, Vec<Scope>)> = (0..parents)
+        .map(|_| {
+            let parent = Scope::new_root();
+            (parent, (0..children).map(|_| parent.child()).collect())
+        })
+        .collect();
+    for (parent, children) in &parents {
+        children.iter().for_each(Scope::dispose);
+        assert_eq!(Runtime::child_count(parent.id()), 0);
+        parent.dispose();
+    }
+    assert_no_reactive_leaks(before);
+}
+
+// Disposing the child scopes of a parent one at a time costs work linear in their number: all of
+// them under one parent take less than three times as long as the same number under 16 parents.
+#[test]
+fn disposing_child_scopes_costs_the_same_under_one_parent_as_under_many() {
+    const CHILDREN: usize = 16_384;
+    const PARENTS: usize = 16;
+    let ratio = best_time_ratio(
+        3,
+        || dispose_children(1, CHILDREN),
+        || dispose_children(PARENTS, CHILDREN / PARENTS),
+    );
+    assert!(
+        ratio < 3.0,
+        "one parent over {PARENTS} took {ratio:.2} times as long"
+    );
+}
+
+/// Makes a child scope of `parent` when dropped.
+struct MakesChild {
+    parent: Scope,
+}
+
+impl Drop for MakesChild {
+    fn drop(&mut self) {
+        self.parent.child();
+    }
+}
+
+// A child scope made by a value dropped while its parent clears is a new child of the parent, and
+// the disposal of the child that held the value must not take it out of the parent's list: the
+// parent still disposes it.
+#[test]
+fn a_child_made_while_the_parent_clears_is_disposed_with_it() {
+    let before = live_counts();
+    let parent = Scope::new_root();
+    let child = parent.child();
+    child.run(|| Signal::new(MakesChild { parent }));
+
+    parent.dispose();
+
+    assert_no_reactive_leaks(before);
+}
+
+// Whichever child scope is disposed, in whatever order, the parent stops listing exactly that one.
+#[test]
+fn disposing_child_scopes_in_any_order_takes_each_out_of_the_parent() {
+    let parent = Scope::new_root();
+    let children: Vec<Scope> = (0..5).map(|_| parent.child()).collect();
+
+    for (disposed, index) in [1, 3, 0, 4, 2].into_iter().enumerate() {
+        children[index].dispose();
+        assert_eq!(Runtime::child_count(parent.id()), 4 - disposed);
+    }
+
+    parent.dispose();
+}
