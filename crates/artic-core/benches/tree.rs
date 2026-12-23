@@ -16,6 +16,10 @@
 // each value untracked, and checks the count once before timing.
 // The attached benches create, write and read an attached value held by the node, inherited from
 // 1, 8 or 32 levels up, or supplied by default. Each checks what it reads or writes before timing.
+// The scaling groups, `link_both_children`, `free_children` and `link_templated_alternating`, run
+// 1,024, 4,096 and 16,384 nodes and show whether a cost grows with the count it is paid on: work
+// linear in the count takes about four times the instructions at each step. Each checks before
+// timing that the work did what its name says.
 // Before timing, the handler benches check that tree/add_handler/{1,32,256} grows a live list
 // by one, tree/add_handler/pruning/{1,32,256} replaces disposed cells with one live handler,
 // tree/handlers/32 reads all 32 saved handlers, and tree/free_with_handlers/8 empties the tree
@@ -395,6 +399,112 @@ fn link(c: &mut Criterion) {
     group.finish();
 }
 
+/// The sizes of a scaling group, each four times the one before.
+const SCALES: [usize; 3] = [1_024, 4_096, 16_384];
+
+/// A parent and `count` children, none yet linked, all without properties.
+fn unlinked_parts(count: usize) -> (UiTree, NodeId, Vec<NodeId>) {
+    let mut tree = UiTree::new();
+    let parent = tree.alloc(Box::new(Part));
+    let children: Vec<NodeId> = (0..count).map(|_| tree.alloc(Box::new(Part))).collect();
+    (tree, parent, children)
+}
+
+// Linking `count` children to one parent through `link_both`, which checks that the parent's two
+// child lists match before each link.
+fn link_both_children(c: &mut Criterion) {
+    let mut group = c.benchmark_group("link_both_children");
+    group.sample_size(10);
+    for count in SCALES {
+        let link = |(mut tree, parent, children): (UiTree, NodeId, Vec<NodeId>)| {
+            for child in children {
+                tree.link_both(parent, None, black_box(child)).unwrap();
+            }
+            (tree, parent)
+        };
+        let (tree, parent) = link(unlinked_parts(count));
+        for kind in TreeKind::ALL {
+            assert_eq!(tree.children(kind, parent).count(), count);
+        }
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter_batched(|| unlinked_parts(count), link, BatchSize::PerIteration);
+        });
+    }
+    group.finish();
+}
+
+/// A toggle with `count` toggle children in both trees, each inheriting its flag from the parent.
+fn toggles(count: usize) -> (UiTree, NodeId, Vec<NodeId>) {
+    let mut tree = UiTree::new();
+    let parent = toggle(&mut tree);
+    let children: Vec<NodeId> = (0..count).map(|_| toggle(&mut tree)).collect();
+    for &child in &children {
+        for kind in TreeKind::ALL {
+            tree.add_child(kind, parent, child);
+        }
+    }
+    (tree, parent, children)
+}
+
+// Freeing a parent of `count` children that each inherit a flag from it, so each child's flag
+// leaves the list of nodes that read the parent's.
+fn free_children(c: &mut Criterion) {
+    let mut group = c.benchmark_group("free_children");
+    group.sample_size(10);
+    for count in SCALES {
+        let free = |(mut tree, parent, _): (UiTree, NodeId, Vec<NodeId>)| {
+            tree.free(black_box(parent));
+            tree
+        };
+        let (tree, parent, children) = toggles(count);
+        tree.get_as::<Toggle>(parent).unwrap().enabled.set(false);
+        assert!(
+            children
+                .iter()
+                .all(|child| !tree.get_as::<Toggle>(*child).unwrap().enabled.get()),
+            "a child didn't inherit the parent's flag"
+        );
+        assert!(free((tree, parent, children)).is_empty());
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter_batched(|| toggles(count), free, BatchSize::PerIteration);
+        });
+    }
+    group.finish();
+}
+
+// A parent that gets a child in each tree on its own, as a template pass does, then a child
+// through `link_both`, `count` times: each one-sided pair evens the two child lists, which the next
+// `link_both` has to find equal.
+fn link_templated_alternating(c: &mut Criterion) {
+    let mut group = c.benchmark_group("link_templated_alternating");
+    group.sample_size(10);
+    for count in SCALES {
+        let alternate = |(mut tree, parent, children): (UiTree, NodeId, Vec<NodeId>)| {
+            for &[one_sided, both] in children.as_chunks::<2>().0 {
+                tree.add_child(TreeKind::Logical, parent, one_sided);
+                tree.add_child(TreeKind::Visual, parent, one_sided);
+                tree.link_both(parent, None, black_box(both)).unwrap();
+            }
+            (tree, parent)
+        };
+        let (tree, parent) = alternate(unlinked_parts(2 * count));
+        assert_eq!(tree.children(TreeKind::Logical, parent).count(), 2 * count);
+        assert!(
+            tree.children(TreeKind::Logical, parent)
+                .eq(tree.children(TreeKind::Visual, parent)),
+            "the two child lists differ"
+        );
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter_batched(
+                || unlinked_parts(2 * count),
+                alternate,
+                BatchSize::PerIteration,
+            );
+        });
+    }
+    group.finish();
+}
+
 /// A tree with one toggle and no attached values.
 fn single() -> (UiTree, NodeId) {
     let mut tree = UiTree::new();
@@ -528,6 +638,9 @@ criterion_group!(
     handlers,
     free_with_handlers,
     link,
+    link_both_children,
+    free_children,
+    link_templated_alternating,
     first_write,
     write,
     read_own,

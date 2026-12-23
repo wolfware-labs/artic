@@ -1,7 +1,10 @@
 // The reactive runtime's hot paths, through the public API: reads and writes, a write that reaches
 // many effects directly or through a memo, memo chains read after a change and without one, a memo
 // whose value doesn't change, a diamond, a memo with many sources, a batch, a scope's whole
-// life, and reading many properties once each, beside the same number of plain cells.
+// life, and reading many properties once each, beside the same number of plain cells. The two
+// scaling groups, `fan_out_dispose` and `free_sources_front_first`, run 1,024, 4,096 and 16,384
+// and show whether a cost grows with the count it is paid on: work linear in the count takes
+// about four times the instructions at each step.
 //
 // To compare a change, save a baseline on main and compare the branch against it on the same
 // machine:
@@ -16,7 +19,7 @@ use artic_core::property::{Affects, Inheritance, Property, PropertyKey};
 use artic_core::reactive::{
     LiveCounts, Memo, Scope, Signal, batch, effect, flush_effects, live_counts,
 };
-use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
 use std::cell::Cell;
 use std::hint::black_box;
 use std::rc::Rc;
@@ -411,6 +414,126 @@ fn property_reads(c: &mut Criterion) {
     group.finish();
 }
 
+/// The sizes of a scaling group, each four times the one before.
+const SCALES: [u64; 3] = [1_024, 4_096, 16_384];
+
+/// A signal that `count` effects read, each in a root scope of its own: a scope that lists many
+/// children searches that list when one of them is disposed, which would add its own cost to what
+/// the bench measures.
+struct Readers {
+    root: Scope,
+    signal: Signal<u64>,
+    scopes: Vec<Scope>,
+}
+
+impl Readers {
+    /// Makes the signal and the effects, each of which bumps `runs` when it runs.
+    fn new(count: u64, runs: &Rc<Cell<u64>>) -> Self {
+        let root = Scope::new_root();
+        let signal = root.run(|| Signal::new(0_u64));
+        let scopes = (0..count)
+            .map(|_| {
+                let scope = Scope::new_root();
+                let runs = Rc::clone(runs);
+                scope.run(|| {
+                    effect(move || {
+                        black_box(signal.get());
+                        bump(&runs);
+                    });
+                });
+                scope
+            })
+            .collect();
+        Self {
+            root,
+            signal,
+            scopes,
+        }
+    }
+
+    /// Disposes the readers one at a time, in the order they were made.
+    fn dispose_readers(&self) {
+        self.scopes.iter().for_each(Scope::dispose);
+    }
+}
+
+// Disposing `count` readers of one signal, one at a time: each disposal takes its effect out of
+// the signal's list of readers.
+fn fan_out_dispose(c: &mut Criterion) {
+    let mut group = c.benchmark_group("fan_out_dispose");
+    group.sample_size(10);
+    for count in SCALES {
+        let runs = counter();
+        let before = live_counts();
+        let readers = Readers::new(count, &runs);
+        assert_eq!(runs.get(), count, "an effect didn't run when made");
+        readers.dispose_readers();
+        write(&readers.signal, 1);
+        assert_eq!(runs.get(), count, "a disposed effect ran again");
+        readers.root.dispose();
+        assert_no_leak(before);
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter_batched_ref(
+                || Readers::new(count, &runs),
+                |readers| {
+                    readers.dispose_readers();
+                    readers.root.dispose();
+                },
+                BatchSize::PerIteration,
+            );
+        });
+    }
+    group.finish();
+}
+
+// One effect that reads `count` signals, each made in a scope of its own, as the sources of a
+// memo or an effect with many reads are. The signals go one at a time, first read first, so each
+// disposal cuts the front of the effect's list of sources and every later source shifts.
+fn free_sources_front_first(c: &mut Criterion) {
+    let mut group = c.benchmark_group("free_sources_front_first");
+    group.sample_size(10);
+    for count in SCALES {
+        let runs = counter();
+        let setup = || {
+            let root = Scope::new_root();
+            let scopes: Vec<Scope> = (0..count).map(|_| Scope::new_root()).collect();
+            let signals: Vec<Signal<u64>> = scopes
+                .iter()
+                .map(|scope| scope.run(|| Signal::new(1)))
+                .collect();
+            let reader_runs = Rc::clone(&runs);
+            root.run(|| {
+                effect(move || {
+                    black_box(signals.iter().map(Signal::get).sum::<u64>());
+                    bump(&reader_runs);
+                });
+            });
+            (root, scopes)
+        };
+        let before = live_counts();
+        let (root, scopes) = setup();
+        assert_eq!(runs.get(), 1, "the effect didn't run when made");
+        assert_eq!(live_counts().signals, before.signals + count as usize);
+        scopes.iter().for_each(Scope::dispose);
+        flush_effects();
+        assert_eq!(runs.get(), 1, "a freed source marked the effect");
+        assert_eq!(live_counts().signals, before.signals);
+        root.dispose();
+        assert_no_leak(before);
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter_batched_ref(
+                setup,
+                |(root, scopes)| {
+                    scopes.iter().for_each(Scope::dispose);
+                    root.dispose();
+                },
+                BatchSize::PerIteration,
+            );
+        });
+    }
+    group.finish();
+}
+
 criterion_group!(
     reactive,
     signal,
@@ -422,6 +545,8 @@ criterion_group!(
     tracked_reads,
     batched,
     scope,
-    property_reads
+    property_reads,
+    fan_out_dispose,
+    free_sources_front_first
 );
 criterion_main!(reactive);
