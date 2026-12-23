@@ -1,3 +1,5 @@
+mod ownership;
+
 use crate::reactive::runtime::{Node, Runtime};
 use crate::reactive::{
     Change, LiveCounts, Memo, Scope, Signal, assert_no_reactive_leaks, batch, effect,

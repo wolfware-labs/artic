@@ -136,6 +136,15 @@ pub struct Freed {
     _slot: Slot,
 }
 
+/// What [`Nodes::remove`] took out: the node's value and slot to drop, and, when the node headed
+/// its owner's list, the scope that owner is and the node that heads the list now, for the
+/// runtime to set on the scope.
+#[must_use]
+pub struct Removed {
+    pub _freed: Freed,
+    pub head: Option<(ScopeId, Option<Node>)>,
+}
+
 /// The sinks a change reached, to call once nothing in the runtime is borrowed: the changed
 /// signal's own, then those of the signals linked below it, each listed with the signal.
 #[must_use]
@@ -257,11 +266,15 @@ impl Nodes {
         )
     }
 
-    /// Frees `node` and cuts its edges in both directions, returning its value and what its slot
-    /// held: the caller drops them once nothing in the runtime is borrowed, since a value or a
-    /// closure may use the runtime when dropped. A stale id frees nothing.
+    /// Frees `node`: takes it out of its owner's list, cuts its edges in both directions and frees
+    /// its slot, in one step, so that no list names a node whose slot is gone. This is the only way
+    /// a slot is freed. Returns its value and what its slot held, which the caller drops once
+    /// nothing in the runtime is borrowed, since a value or a closure may use the runtime when
+    /// dropped, and the new head of the owner's list when the node headed it. A stale id frees
+    /// nothing.
     #[must_use]
-    pub fn remove(&self, node: Node) -> Option<Freed> {
+    pub fn remove(&self, node: Node) -> Option<Removed> {
+        let head = self.unlink(node);
         self.clear_sources(node);
         let mut slots = self.slots.borrow_mut();
         let mut slot = slots.free(node.0)?;
@@ -269,9 +282,12 @@ impl Nodes {
             Self::cut_source(&mut slots, subscriber, node);
         }
         let value = self.values.borrow_mut().remove(node.0);
-        Some(Freed {
-            _value: value,
-            _slot: slot,
+        Some(Removed {
+            _freed: Freed {
+                _value: value,
+                _slot: slot,
+            },
+            head,
         })
     }
 
@@ -334,9 +350,10 @@ impl Nodes {
         }
     }
 
-    /// Takes `node` out of its owner's list. When `node` headed it, returns the scope and the node
-    /// that heads it now.
-    pub fn unlink(&self, node: Node) -> Option<(ScopeId, Option<Node>)> {
+    /// Takes `node` out of its owner's list. When `node` headed it, which is when it has no
+    /// `previous`, returns the scope and the node that heads it now. A `previous` that is gone is
+    /// left as it is and never makes `node` the head: that would cut every newer node off the list.
+    fn unlink(&self, node: Node) -> Option<(ScopeId, Option<Node>)> {
         let mut slots = self.slots.borrow_mut();
         let Owner {
             scope,
@@ -346,18 +363,61 @@ impl Nodes {
         if let Some(owner) = next.and_then(|next| slots.get_mut(next.0)?.owner.as_mut()) {
             owner.previous = previous;
         }
-        match previous.and_then(|previous| slots.get_mut(previous.0)?.owner.as_mut()) {
-            Some(owner) => {
-                owner.next = next;
-                None
-            }
-            None => Some((scope, next)),
+        let Some(previous) = previous else {
+            return Some((scope, next));
+        };
+        if let Some(owner) = slots
+            .get_mut(previous.0)
+            .and_then(|slot| slot.owner.as_mut())
+        {
+            owner.next = next;
+        }
+        None
+    }
+
+    /// The node after `node` in its owner's list: `None` when `node` is gone or lists no scope,
+    /// `Some(None)` when it is the last.
+    pub fn next_owned(&self, node: Node) -> Option<Option<Node>> {
+        Some(self.slots.borrow().get(node.0)?.owner?.next)
+    }
+
+    /// Ends `node`'s owner's list at `node`: nothing after it is listed any more.
+    pub fn end_list_at(&self, node: Node) {
+        if let Some(owner) = self
+            .slots
+            .borrow_mut()
+            .get_mut(node.0)
+            .and_then(|slot| slot.owner.as_mut())
+        {
+            owner.next = None;
         }
     }
 
-    /// The node after `node` in its owner's list.
-    pub fn next_owned(&self, node: Node) -> Option<Node> {
-        self.slots.borrow().get(node.0)?.owner?.next
+    /// The scope that lists `node` and its neighbors in that scope's list, or `None` for a node
+    /// that is gone or lists no scope.
+    #[cfg(test)]
+    pub fn owner_links(&self, node: Node) -> Option<(ScopeId, Option<Node>, Option<Node>)> {
+        let owner = self.slots.borrow().get(node.0)?.owner?;
+        Some((owner.scope, owner.previous, owner.next))
+    }
+
+    /// The live nodes that list a scope.
+    #[cfg(test)]
+    pub fn listed_nodes(&self) -> Vec<Node> {
+        let slots = self.slots.borrow();
+        slots
+            .ids()
+            .filter(|id| slots.get(*id).is_some_and(|slot| slot.owner.is_some()))
+            .map(Node)
+            .collect()
+    }
+
+    /// Frees `node`'s slot and value and nothing else: its owner's list and its edges stay as they
+    /// were, as a free that skipped them would leave them.
+    #[cfg(test)]
+    pub fn free_slot(&self, node: Node) {
+        drop(self.slots.borrow_mut().free(node.0));
+        drop(self.values.borrow_mut().remove(node.0));
     }
 
     /// Whether `node` is an observer that has to run again. A signal never runs, and a node that is

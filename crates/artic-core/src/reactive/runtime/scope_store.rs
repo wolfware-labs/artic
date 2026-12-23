@@ -89,6 +89,11 @@ impl ScopeStore {
     }
 
     #[cfg(test)]
+    pub fn ids(&self) -> Vec<ScopeId> {
+        self.slots.borrow().ids().map(ScopeId).collect()
+    }
+
+    #[cfg(test)]
     pub fn child_count(&self, scope_id: ScopeId) -> usize {
         self.with_slot(scope_id, |slot| slot.children.len())
     }
