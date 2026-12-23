@@ -480,3 +480,74 @@ fn an_exited_node_reads_its_own_position_after_a_move() {
         [Some(Point::new(60.0, 10.0)), Some(Point::new(20.0, 10.0))]
     );
 }
+
+// Content that moved away from a still pointer is exited when a frame is drawn, and what is now
+// under the pointer is entered; each reads its position in its own coordinates.
+#[test]
+fn refresh_exits_an_element_that_moved_away() {
+    let log = Log::default();
+    let mut ui = laid_out(Board::default(), SIZE);
+    let back = ui.add(ui.root, Reacting::named(&log, "back", false));
+    let front = Reacting::named(&log, "front", false);
+    front.layout.width.set(Some(40.0));
+    front
+        .layout
+        .horizontal_alignment
+        .set(HorizontalAlignment::Left);
+    let front = ui.add(ui.root, front);
+    ui.run(SIZE);
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    for (event, node, label) in [
+        (&POINTER_EXITED, front, "front exited"),
+        (&POINTER_ENTERED, back, "back entered"),
+    ] {
+        let (seen, log) = (Rc::clone(&seen), Rc::clone(&log));
+        event.subscribe(&mut ui.tree, node, move |cx, args| {
+            log.borrow_mut().push(label.to_owned());
+            seen.borrow_mut().push(args.position_in(cx.source()));
+            Handled::No
+        });
+    }
+    ui.router_pointer(PointerPhase::Enter, 10.0, 10.0);
+    ui.router_refresh(1.0);
+    log.borrow_mut().clear();
+    seen.borrow_mut().clear();
+    let moved = ui.tree.get_as::<Reacting>(front).expect("a Reacting");
+    moved.layout.margin.set(Thickness::new(30.0, 0.0, 0.0, 0.0));
+    ui.run(SIZE);
+
+    ui.router_refresh(1.0);
+
+    assert_eq!(handler_lines(&log), ["front exited", "back entered"]);
+    assert_eq!(
+        *seen.borrow(),
+        [Some(Point::new(-20.0, 10.0)), Some(Point::new(10.0, 10.0))]
+    );
+}
+
+// A scale change moves a still pointer over another element: the same physical point is a
+// different logical one.
+#[test]
+fn refresh_uses_the_current_scale() {
+    let log = Log::default();
+    let (mut ui, _, _) = watched(&log);
+    ui.router_pointer(PointerPhase::Enter, 60.0, 10.0);
+    log.borrow_mut().clear();
+
+    ui.router_refresh(2.0);
+
+    assert_eq!(handler_lines(&log), ["b exited", "a entered"]);
+}
+
+// With nothing moved a refresh raises nothing.
+#[test]
+fn refresh_raises_nothing_when_nothing_moved() {
+    let log = Log::default();
+    let (mut ui, _, _) = watched(&log);
+    ui.router_pointer(PointerPhase::Enter, 60.0, 10.0);
+    log.borrow_mut().clear();
+
+    ui.router_refresh(1.0);
+
+    assert_eq!(lines(&log), Vec::<String>::new());
+}

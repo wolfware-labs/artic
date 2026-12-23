@@ -198,6 +198,16 @@ impl Fixture {
             .pointer(&mut self.tree, &nodes, self.root, &pointer, 1.0)
     }
 
+    /// Tells the router a frame was drawn at `scale`, so it checks what each pointer is over.
+    pub fn router_refresh(&mut self, scale: f32) {
+        let nodes = ElementNodes {
+            types: &self.types,
+            layout: &self.layout,
+        };
+        self.router
+            .refresh(&mut self.tree, &nodes, self.root, scale);
+    }
+
     /// Sends the router one line of wheel at the physical point `x`, `y`, at scale 1.
     pub fn router_wheel(&mut self, x: f32, y: f32) -> Handled {
         let nodes = ElementNodes {

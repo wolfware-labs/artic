@@ -55,6 +55,18 @@ struct Hover {
     chain: Vec<NodeId>,
 }
 
+/// Where a pointer is over a surface.
+struct Placed {
+    /// Its position in logical pixels.
+    point: Point,
+    /// The element under it, if any.
+    hit: Option<HitTarget>,
+    /// The visual chain from the surface root to that element, empty with none.
+    chain: Vec<NodeId>,
+    /// The position in the own coordinates of each node of the chain.
+    positions: Vec<(NodeId, Point)>,
+}
+
 /// One surface's input state: the hit cache that answers a pointer's repeated position, what each
 /// pointer is over, and the code that turns each raw event into routed events.
 ///
@@ -94,11 +106,15 @@ impl InputRouter {
             self.leave(tree, nodes, pointer, scale);
             return Handled::No;
         }
-        let Some((point, hit)) = self.locate(tree, nodes, root, pointer.position, scale) else {
+        let Some(Placed {
+            point,
+            hit,
+            chain,
+            positions,
+        }) = self.place(tree, nodes, root, pointer, scale)
+        else {
             return Handled::No;
         };
-        let chain = hit.map_or_else(Vec::new, |hit| chain(tree, root, hit.node));
-        let positions = nodes.route_points(tree, &chain, point);
         let lifts =
             pointer.kind == PointerKind::Touch && matches!(pointer.phase, PointerPhase::Up(_));
         if !lifts {
@@ -123,6 +139,32 @@ impl InputRouter {
         handled
     }
 
+    /// Checks again what each pointer is over, as a frame drawn at `scale` may have moved content
+    /// under a pointer that didn't move, or changed the scale, and raises the exits and enters
+    /// that changes, as a move would. The args carry each pointer's last event, with its last
+    /// position: no device event caused these.
+    pub fn refresh(
+        &mut self,
+        tree: &mut UiTree,
+        nodes: &ElementNodes<'_>,
+        root: NodeId,
+        scale: f32,
+    ) {
+        let pointers: Vec<Pointer> = self.hovers.iter().map(|hover| hover.pointer).collect();
+        for pointer in pointers {
+            let Some(placed) = self.place(tree, nodes, root, &pointer, scale) else {
+                continue;
+            };
+            let Placed {
+                point,
+                chain,
+                positions,
+                ..
+            } = placed;
+            self.hover(tree, nodes, &pointer, point, chain, &positions);
+        }
+    }
+
     /// Routes a wheel turn like [`pointer`](Self::pointer), to the element under the pointer.
     pub fn wheel(
         &mut self,
@@ -145,6 +187,26 @@ impl InputRouter {
             &args,
             InputEvent::PointerWheel,
         )
+    }
+
+    /// Where `pointer` is over the surface, or `None` when its position isn't finite at `scale`.
+    fn place(
+        &mut self,
+        tree: &UiTree,
+        nodes: &ElementNodes<'_>,
+        root: NodeId,
+        pointer: &Pointer,
+        scale: f32,
+    ) -> Option<Placed> {
+        let (point, hit) = self.locate(tree, nodes, root, pointer.position, scale)?;
+        let chain = hit.map_or_else(Vec::new, |hit| chain(tree, root, hit.node));
+        let positions = nodes.route_points(tree, &chain, point);
+        Some(Placed {
+            point,
+            hit,
+            chain,
+            positions,
+        })
     }
 
     /// `position` in logical pixels and the element under it, or `None` when it isn't finite at
