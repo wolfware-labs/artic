@@ -10,12 +10,12 @@ use artic_core::tree::{NodeId, UiTree};
 use artic_element::events::{
     KEY_DOWN, KEY_UP, POINTER_ENTERED, POINTER_EXITED, POINTER_MOVED, POINTER_PRESSED,
     POINTER_RELEASED, POINTER_WHEEL, PREVIEW_KEY_DOWN, PREVIEW_KEY_UP, PREVIEW_POINTER_PRESSED,
-    PREVIEW_TEXT_INPUT, PointerEventArgs, TEXT_INPUT,
+    PREVIEW_POINTER_RELEASED, PREVIEW_TEXT_INPUT, PointerEventArgs, TEXT_INPUT,
 };
 use artic_element::{Application, Children, ElementTypes, Handled, InputRouter, RoutedEvent};
 use artic_layout::geometry::{Point, Size, Thickness, Transform};
 use artic_layout::{HorizontalAlignment, VerticalAlignment};
-use common::{Board, Fixture, Log, Reacting, laid_out};
+use common::{Board, Fixture, Log, Reacting, laid_out, mouse};
 use pretty_assertions::assert_eq;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -70,6 +70,12 @@ fn lines(log: &Log) -> Vec<String> {
     log.borrow().clone()
 }
 
+/// The line a `Reacting` leaf called `name` writes when its `on_event` gets `variant`, raised on
+/// `source`.
+fn reacted(name: &str, variant: &str, source: NodeId) -> String {
+    format!("{name} on_event {variant} from {source:?}")
+}
+
 // A press reaches the element under it and no sibling, and the source is that element.
 #[test]
 fn pointer_pressed_reaches_hit_target() {
@@ -89,7 +95,10 @@ fn pointer_pressed_reaches_hit_target() {
     let handled = ui.router_pointer(DOWN, 60.0, 10.0);
 
     assert_eq!(handled, Handled::No);
-    assert_eq!(lines(&log), ["b on_event", "b handler"]);
+    assert_eq!(
+        lines(&log),
+        [reacted("b", "PointerPressed", b), "b handler".to_owned()]
+    );
 }
 
 // The Preview event runs from the root down to the target before the event bubbles back up.
@@ -113,11 +122,11 @@ fn preview_pointer_pressed_tunnels_first() {
     assert_eq!(
         lines(&log),
         [
-            "preview root",
-            "preview leaf",
-            "leaf on_event",
-            "leaf",
-            "root"
+            "preview root".to_owned(),
+            "preview leaf".to_owned(),
+            reacted("leaf", "PointerPressed", leaf),
+            "leaf".to_owned(),
+            "root".to_owned()
         ]
     );
 }
@@ -132,7 +141,13 @@ fn on_event_runs_before_the_handlers_at_its_node() {
 
     ui.router_pointer(DOWN, 10.0, 10.0);
 
-    assert_eq!(lines(&log), ["leaf on_event", "handler"]);
+    assert_eq!(
+        lines(&log),
+        [
+            reacted("leaf", "PointerPressed", ui.root),
+            "handler".to_owned()
+        ]
+    );
 }
 
 // An element that handles the event stops the route: the on_event and handlers above it don't
@@ -161,7 +176,13 @@ fn a_handled_event_skips_on_event_further_up() {
     let handled = ui.router_pointer(DOWN, 10.0, 10.0);
 
     assert_eq!(handled, Handled::Yes);
-    assert_eq!(lines(&log), ["inner on_event", "outer sees handled"]);
+    assert_eq!(
+        lines(&log),
+        [
+            reacted("inner", "PointerPressed", inner),
+            "outer sees handled".to_owned()
+        ]
+    );
     assert!(ui.tree.contains(inner));
 }
 
@@ -238,18 +259,45 @@ fn positions_are_in_each_nodes_own_coordinates() {
     );
 }
 
-// A position that isn't finite routes nothing, and neither does a point outside every element.
+// A position that isn't finite raises nothing and keeps the hover as it was: no exit, no pair,
+// and a refresh has nothing to change, so a later move raises just its own diff.
 #[test]
 fn a_non_finite_position_routes_nothing() {
     let log = Log::default();
-    let mut ui = laid_out(Reacting::named(&log, "leaf", true), SIZE);
-    note(&log, &mut ui.tree, &POINTER_PRESSED, ui.root, "handler");
+    let (mut ui, a, _) = watched(&log);
+    note(&log, &mut ui.tree, &POINTER_PRESSED, a, "pressed");
+    note(&log, &mut ui.tree, &POINTER_MOVED, a, "moved");
+    hover(&mut ui, &log, 10.0, 10.0);
 
-    for (x, y) in [(f32::NAN, 5.0), (5.0, f32::INFINITY)] {
-        assert_eq!(ui.router_pointer(DOWN, x, y), Handled::No);
+    for (x, y) in [(f32::NAN, 10.0), (10.0, f32::INFINITY)] {
+        for phase in [PointerPhase::Move, DOWN] {
+            assert_eq!(ui.router_pointer(phase, x, y), Handled::No);
+        }
     }
-
+    ui.router_refresh(1.0);
     assert_eq!(lines(&log), Vec::<String>::new());
+    ui.router_pointer(PointerPhase::Move, 60.0, 10.0);
+
+    assert_eq!(handler_lines(&log), ["a exited", "b entered"]);
+}
+
+// A scale that isn't a positive finite number does the same: nothing is raised, by an event or a
+// refresh, and the hover is kept.
+#[test]
+fn a_non_finite_scale_routes_nothing() {
+    let log = Log::default();
+    let (mut ui, _, _) = watched(&log);
+    hover(&mut ui, &log, 10.0, 10.0);
+
+    for scale in [0.0, f32::NAN] {
+        let moved = mouse(PointerPhase::Move, 60.0, 10.0);
+        assert_eq!(ui.router_event_at(moved, scale), Handled::No);
+        ui.router_refresh(scale);
+    }
+    assert_eq!(lines(&log), Vec::<String>::new());
+    ui.router_pointer(PointerPhase::Move, 60.0, 10.0);
+
+    assert_eq!(handler_lines(&log), ["a exited", "b entered"]);
 }
 
 // A point on no element raises nothing.
@@ -303,7 +351,7 @@ fn other_phases_raise_no_pair() {
 /// The lines of `log` that a handler wrote, without those of an element's own on_event.
 fn handler_lines(log: &Log) -> Vec<String> {
     let mut lines = lines(log);
-    lines.retain(|line| !line.ends_with(" on_event"));
+    lines.retain(|line| !line.contains(" on_event "));
     lines
 }
 
@@ -399,6 +447,15 @@ fn leave_exits_the_whole_chain() {
     ui.router_pointer(PointerPhase::Cancel, 10.0, 10.0);
 
     assert_eq!(handler_lines(&log), Vec::<String>::new());
+}
+
+/// `pointer` as a pen numbered 9.
+fn as_pen(pointer: Pointer) -> Pointer {
+    Pointer {
+        id: PointerId(9),
+        kind: PointerKind::Pen,
+        ..pointer
+    }
 }
 
 /// A touch contact numbered 7 in `phase` at the physical point `x`, `y`.
@@ -587,11 +644,11 @@ fn key_down_routes_to_root_without_focus() {
     assert_eq!(
         lines(&log),
         [
-            "preview app",
-            "preview root",
-            "root on_event",
-            "root",
-            "app"
+            "preview app".to_owned(),
+            "preview root".to_owned(),
+            reacted("root", "KeyDown", root),
+            "root".to_owned(),
+            "app".to_owned()
         ]
     );
 }
@@ -633,7 +690,14 @@ fn key_up_raises_the_up_pair() {
 
     InputRouter::default().key(&mut tree, &ElementTypes::from_link_time(), root, &key);
 
-    assert_eq!(lines(&log), ["preview up", "root on_event", "up"]);
+    assert_eq!(
+        lines(&log),
+        [
+            "preview up".to_owned(),
+            reacted("root", "KeyUp", root),
+            "up".to_owned()
+        ]
+    );
 }
 
 // Text goes to the surface root through its own pair, as given.
@@ -652,6 +716,182 @@ fn text_input_reaches_the_root() {
 
     InputRouter::default().text(&mut tree, &ElementTypes::from_link_time(), root, &text);
 
-    assert_eq!(lines(&log), ["preview text", "root on_event"]);
+    assert_eq!(
+        lines(&log),
+        [
+            "preview text".to_owned(),
+            reacted("root", "TextInput", root)
+        ]
+    );
     assert_eq!(*seen.borrow(), "é");
+}
+
+// A pointer released where it hovers exits nothing, whatever kind it is: only a touch contact
+// stops hovering when it is lifted.
+#[test]
+fn a_released_mouse_or_pen_at_the_same_point_exits_nothing() {
+    for pen in [false, true] {
+        let log = Log::default();
+        let (mut ui, _, _) = watched(&log);
+        let send = |pointer: Pointer| if pen { as_pen(pointer) } else { pointer };
+        ui.router_event(send(mouse(PointerPhase::Enter, 10.0, 10.0)));
+        log.borrow_mut().clear();
+
+        ui.router_event(send(mouse(UP, 10.0, 10.0)));
+        ui.router_event(send(mouse(UP, 10.0, 10.0)));
+
+        assert_eq!(handler_lines(&log), Vec::<String>::new(), "pen: {pen}");
+    }
+}
+
+// A pointer released over another leaf first exits the leaf it left and enters the new one, and
+// then raises its release, in both phases.
+#[test]
+fn a_released_mouse_or_pen_over_another_leaf_exits_enters_then_releases() {
+    for pen in [false, true] {
+        let log = Log::default();
+        let (mut ui, _, b) = watched(&log);
+        note(
+            &log,
+            &mut ui.tree,
+            &PREVIEW_POINTER_RELEASED,
+            b,
+            "preview released",
+        );
+        note(&log, &mut ui.tree, &POINTER_RELEASED, b, "released");
+        let send = |pointer: Pointer| if pen { as_pen(pointer) } else { pointer };
+        ui.router_event(send(mouse(PointerPhase::Enter, 10.0, 10.0)));
+        log.borrow_mut().clear();
+
+        ui.router_event(send(mouse(UP, 60.0, 10.0)));
+
+        assert_eq!(
+            handler_lines(&log),
+            ["a exited", "b entered", "preview released", "released"],
+            "pen: {pen}"
+        );
+    }
+}
+
+// A touch contact canceled while it is down exits its whole chain once, deepest first.
+#[test]
+fn a_canceled_touch_exits_its_whole_chain_once() {
+    let log = Log::default();
+    let (mut ui, _, _) = watched(&log);
+    ui.router_event(touch(DOWN, 60.0, 10.0));
+    log.borrow_mut().clear();
+
+    ui.router_event(touch(PointerPhase::Cancel, 60.0, 10.0));
+    assert_eq!(handler_lines(&log), ["b exited", "root exited"]);
+    log.borrow_mut().clear();
+    ui.router_event(touch(PointerPhase::Cancel, 60.0, 10.0));
+
+    assert_eq!(handler_lines(&log), Vec::<String>::new());
+}
+
+// A refresh after a move re-targets the pointer from where it moved to, not from where it
+// entered: nothing changes at the same scale, and a new scale reads the new physical point.
+#[test]
+fn a_refresh_after_a_move_uses_the_moved_pointer() {
+    let log = Log::default();
+    let (mut ui, _, _) = watched(&log);
+    ui.router_pointer(PointerPhase::Enter, 10.0, 10.0);
+    ui.router_pointer(PointerPhase::Move, 60.0, 10.0);
+    log.borrow_mut().clear();
+
+    ui.router_refresh(1.0);
+    assert_eq!(handler_lines(&log), Vec::<String>::new());
+    ui.router_refresh(2.0);
+
+    assert_eq!(handler_lines(&log), ["b exited", "a entered"]);
+}
+
+// A leaf moved under its sibling between two moves is exited, since its chain changed, and
+// entered again where it now is; its exit has no position in the leaf's coordinates, since the
+// leaf is no longer under the node it was.
+#[test]
+fn a_node_moved_under_another_parent_is_exited_and_entered_again() {
+    let log = Log::default();
+    let mut ui = laid_out(Board::default(), SIZE);
+    let narrow = Reacting::named(&log, "a", false);
+    narrow.layout.width.set(Some(20.0));
+    narrow
+        .layout
+        .horizontal_alignment
+        .set(HorizontalAlignment::Left);
+    let wide = Reacting::named(&log, "b", false);
+    wide.layout.width.set(Some(40.0));
+    wide.layout
+        .horizontal_alignment
+        .set(HorizontalAlignment::Right);
+    let (a, b) = (ui.add(ui.root, narrow), ui.add(ui.root, wide));
+    ui.run(SIZE);
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let store = Rc::clone(&seen);
+    POINTER_EXITED.subscribe(&mut ui.tree, a, move |cx, args| {
+        store.borrow_mut().push(args.position_in(cx.source()));
+        Handled::No
+    });
+    note(&log, &mut ui.tree, &POINTER_EXITED, a, "a exited");
+    note(&log, &mut ui.tree, &POINTER_ENTERED, a, "a entered");
+    note(&log, &mut ui.tree, &POINTER_ENTERED, b, "b entered");
+    ui.router_pointer(PointerPhase::Enter, 10.0, 10.0);
+    Children::remove(&mut ui.tree, ui.root, a);
+    Children::add(&mut ui.tree, b, a);
+    ui.run(SIZE);
+    log.borrow_mut().clear();
+
+    ui.router_pointer(PointerPhase::Move, 70.0, 10.0);
+    assert_eq!(handler_lines(&log), ["a exited", "b entered"]);
+    log.borrow_mut().clear();
+    ui.router_pointer(PointerPhase::Move, 50.0, 10.0);
+
+    assert_eq!(handler_lines(&log), ["a entered"]);
+    assert_eq!(*seen.borrow(), [None]);
+}
+
+// `on_event` is told which event it got and which node it was raised on, for every path the
+// router raises: the pointer's events and the wheel on a leaf.
+#[test]
+fn on_event_receives_each_pointer_event_with_its_source() {
+    let log = Log::default();
+    let mut ui = laid_out(Reacting::named(&log, "leaf", false), SIZE);
+    let leaf = ui.root;
+    let cases = [
+        ("PointerEntered", PointerPhase::Enter),
+        ("PointerMoved", PointerPhase::Move),
+        ("PointerPressed", DOWN),
+        ("PointerReleased", UP),
+        ("PointerExited", PointerPhase::Leave),
+    ];
+
+    for (variant, phase) in cases {
+        log.borrow_mut().clear();
+        ui.router_pointer(phase, 10.0, 10.0);
+        assert_eq!(lines(&log), [reacted("leaf", variant, leaf)], "{variant}");
+    }
+    log.borrow_mut().clear();
+    ui.router_wheel(10.0, 10.0);
+
+    assert_eq!(lines(&log), [reacted("leaf", "PointerWheel", leaf)]);
+}
+
+// A stop above the source is told the source, not its own node.
+#[test]
+fn on_event_above_the_source_is_told_the_source() {
+    let log = Log::default();
+    let mut ui = laid_out(Reacting::named(&log, "parent", false), SIZE);
+    let child = ui.add(ui.root, Reacting::named(&log, "child", false));
+    ui.run(SIZE);
+    hover(&mut ui, &log, 10.0, 10.0);
+
+    ui.router_pointer(DOWN, 10.0, 10.0);
+
+    assert_eq!(
+        lines(&log),
+        [
+            reacted("child", "PointerPressed", child),
+            reacted("parent", "PointerPressed", child)
+        ]
+    );
 }

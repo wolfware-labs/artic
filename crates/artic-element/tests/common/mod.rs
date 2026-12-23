@@ -104,8 +104,9 @@ pub mod key;
 /// What the elements and handlers of a test wrote, in order.
 pub type Log = Rc<RefCell<Vec<String>>>;
 
-/// A leaf that writes `"<name> on_event"` to a log for each input event it receives and handles
-/// the event when asked to.
+/// A leaf that writes `"<name> on_event <variant> from <source>"` to a log for each input event it
+/// receives, naming the variant of the event and, in `Debug` form, the node it was raised on, and
+/// handles the event when asked to.
 #[element]
 #[derive(Debug)]
 pub struct Reacting {
@@ -127,15 +128,34 @@ impl Reacting {
 }
 
 impl ElementImpl for Reacting {
-    fn on_event(&mut self, _cx: &mut EventCx<'_>, _event: &InputEvent<'_>) -> Handled {
-        self.log
-            .borrow_mut()
-            .push(format!("{} on_event", self.name));
+    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent<'_>) -> Handled {
+        self.log.borrow_mut().push(format!(
+            "{} on_event {} from {:?}",
+            self.name,
+            variant(event),
+            cx.source()
+        ));
         if self.handles {
             Handled::Yes
         } else {
             Handled::No
         }
+    }
+}
+
+/// The name of the variant `event` is, for a log line. A variant added later reads "Other".
+pub fn variant(event: &InputEvent<'_>) -> &'static str {
+    match event {
+        InputEvent::PointerPressed(_) => "PointerPressed",
+        InputEvent::PointerReleased(_) => "PointerReleased",
+        InputEvent::PointerMoved(_) => "PointerMoved",
+        InputEvent::PointerWheel(_) => "PointerWheel",
+        InputEvent::PointerEntered(_) => "PointerEntered",
+        InputEvent::PointerExited(_) => "PointerExited",
+        InputEvent::KeyDown(_) => "KeyDown",
+        InputEvent::KeyUp(_) => "KeyUp",
+        InputEvent::TextInput(_) => "TextInput",
+        _ => "Other",
     }
 }
 
@@ -192,12 +212,17 @@ impl Fixture {
 
     /// Sends the router `pointer` at scale 1.
     pub fn router_event(&mut self, pointer: Pointer) -> Handled {
+        self.router_event_at(pointer, 1.0)
+    }
+
+    /// Sends the router `pointer` at `scale`.
+    pub fn router_event_at(&mut self, pointer: Pointer, scale: f32) -> Handled {
         let nodes = ElementNodes {
             types: &self.types,
             layout: &self.layout,
         };
         self.router
-            .pointer(&mut self.tree, &nodes, self.root, &pointer, 1.0)
+            .pointer(&mut self.tree, &nodes, self.root, &pointer, scale)
     }
 
     /// Tells the router a frame was drawn at `scale`, so it checks what each pointer is over.
