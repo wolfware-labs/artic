@@ -1,10 +1,11 @@
 // The reactive runtime's hot paths, through the public API: reads and writes, a write that reaches
 // many effects directly or through a memo, memo chains read after a change and without one, a memo
 // whose value doesn't change, a diamond, a memo with many sources, a batch, a scope's whole
-// life, and reading many properties once each, beside the same number of plain cells. The two
-// scaling groups, `fan_out_dispose` and `free_sources_front_first`, run 1,024, 4,096 and 16,384
-// and show whether a cost grows with the count it is paid on: work linear in the count takes
-// about four times the instructions at each step.
+// life, and reading many properties once each, beside the same number of plain cells. The
+// scaling groups, `fan_out_dispose`, `clear_wide_readers`, `dispose_sibling_scopes` and
+// `free_sources_front_first`, run 1,024, 4,096 and 16,384 and show whether a cost grows with the
+// count it is paid on: work linear in the count takes about four times the instructions at each
+// step.
 //
 // To compare a change, save a baseline on main and compare the branch against it on the same
 // machine:
@@ -417,27 +418,27 @@ fn property_reads(c: &mut Criterion) {
 /// The sizes of a scaling group, each four times the one before.
 const SCALES: [u64; 3] = [1_024, 4_096, 16_384];
 
-/// A signal that `count` effects read, each in a root scope of its own: a scope that lists many
-/// children searches that list when one of them is disposed, which would add its own cost to what
-/// the bench measures.
+/// `signals` signals that `count` effects each read in full, each effect in a root scope of its
+/// own: a scope that lists many children searches that list when one of them is disposed, which
+/// would add its own cost to what the bench measures.
 struct Readers {
     root: Scope,
-    signal: Signal<u64>,
+    signals: Vec<Signal<u64>>,
     scopes: Vec<Scope>,
 }
 
 impl Readers {
-    /// Makes the signal and the effects, each of which bumps `runs` when it runs.
-    fn new(count: u64, runs: &Rc<Cell<u64>>) -> Self {
+    /// Makes the signals and the effects, each of which bumps `runs` when it runs.
+    fn new(signals: usize, count: u64, runs: &Rc<Cell<u64>>) -> Self {
         let root = Scope::new_root();
-        let signal = root.run(|| Signal::new(0_u64));
+        let signals: Vec<Signal<u64>> = root.run(|| (0..signals).map(|_| Signal::new(0)).collect());
         let scopes = (0..count)
             .map(|_| {
                 let scope = Scope::new_root();
-                let runs = Rc::clone(runs);
+                let (read, runs) = (signals.clone(), Rc::clone(runs));
                 scope.run(|| {
                     effect(move || {
-                        black_box(signal.get());
+                        black_box(read.iter().map(Signal::get).sum::<u64>());
                         bump(&runs);
                     });
                 });
@@ -446,14 +447,28 @@ impl Readers {
             .collect();
         Self {
             root,
-            signal,
+            signals,
             scopes,
         }
     }
 
-    /// Disposes the readers one at a time, in the order they were made.
-    fn dispose_readers(&self) {
+    /// Disposes the readers one at a time, in the order they were made, then the signals.
+    fn dispose(&self) {
         self.scopes.iter().for_each(Scope::dispose);
+        self.root.dispose();
+    }
+
+    /// Checks, outside any timing, that disposing the readers leaves nothing that a write reaches
+    /// and nothing alive, and that each of the `count` effects ran once when made.
+    fn check(signals: usize, count: u64) {
+        let (runs, before) = (counter(), live_counts());
+        let readers = Readers::new(signals, count, &runs);
+        assert_eq!(runs.get(), count, "an effect didn't run when made");
+        readers.scopes.iter().for_each(Scope::dispose);
+        readers.signals.iter().for_each(|signal| write(signal, 1));
+        assert_eq!(runs.get(), count, "a disposed effect ran again");
+        readers.root.dispose();
+        assert_no_leak(before);
     }
 }
 
@@ -463,22 +478,91 @@ fn fan_out_dispose(c: &mut Criterion) {
     let mut group = c.benchmark_group("fan_out_dispose");
     group.sample_size(10);
     for count in SCALES {
+        Readers::check(1, count);
         let runs = counter();
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter_batched_ref(
+                || Readers::new(1, count, &runs),
+                |readers| readers.dispose(),
+                BatchSize::PerIteration,
+            );
+        });
+    }
+    group.finish();
+}
+
+/// How many signals each reader of `clear_wide_readers` reads: the most a reader checks a new read
+/// against its own list for, so that building the readers is linear in their number.
+const SHARED: usize = 8;
+
+// Disposing `count` readers that all read the same `SHARED` signals, one at a time: each
+// disposal takes the reader out of every one of those signals' lists, and the reader that
+// fills its place there is the one whose sources are searched for the signal.
+fn clear_wide_readers(c: &mut Criterion) {
+    let mut group = c.benchmark_group("clear_wide_readers");
+    group.sample_size(10);
+    for count in SCALES {
+        Readers::check(SHARED, count);
+        let runs = counter();
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter_batched_ref(
+                || Readers::new(SHARED, count, &runs),
+                |readers| readers.dispose(),
+                BatchSize::PerIteration,
+            );
+        });
+    }
+    group.finish();
+}
+
+/// A parent scope and `count` child scopes, each holding a signal.
+struct Siblings {
+    parent: Scope,
+    children: Vec<Scope>,
+}
+
+impl Siblings {
+    fn new(count: u64) -> Self {
+        let parent = Scope::new_root();
+        let children = (0..count)
+            .map(|_| {
+                let child = parent.child();
+                child.run(|| Signal::new(0_u64));
+                child
+            })
+            .collect();
+        Self { parent, children }
+    }
+
+    /// Disposes the children one at a time, in the order they were made, then the parent.
+    fn dispose(&self) {
+        self.children.iter().for_each(Scope::dispose);
+        self.parent.dispose();
+    }
+}
+
+// Disposing the `count` child scopes of one parent, one at a time: each disposal takes the child
+// out of its parent's list of children.
+fn dispose_sibling_scopes(c: &mut Criterion) {
+    let mut group = c.benchmark_group("dispose_sibling_scopes");
+    group.sample_size(10);
+    for count in SCALES {
         let before = live_counts();
-        let readers = Readers::new(count, &runs);
-        assert_eq!(runs.get(), count, "an effect didn't run when made");
-        readers.dispose_readers();
-        write(&readers.signal, 1);
-        assert_eq!(runs.get(), count, "a disposed effect ran again");
-        readers.root.dispose();
+        let siblings = Siblings::new(count);
+        assert_eq!(live_counts().scopes, before.scopes + count as usize + 1);
+        siblings.children.iter().for_each(Scope::dispose);
+        assert_eq!(
+            live_counts().scopes,
+            before.scopes + 1,
+            "a child outlived its disposal"
+        );
+        assert_eq!(live_counts().signals, before.signals);
+        siblings.parent.dispose();
         assert_no_leak(before);
         group.bench_function(BenchmarkId::from_parameter(count), |b| {
             b.iter_batched_ref(
-                || Readers::new(count, &runs),
-                |readers| {
-                    readers.dispose_readers();
-                    readers.root.dispose();
-                },
+                || Siblings::new(count),
+                |siblings| siblings.dispose(),
                 BatchSize::PerIteration,
             );
         });
@@ -547,6 +631,8 @@ criterion_group!(
     scope,
     property_reads,
     fan_out_dispose,
+    clear_wide_readers,
+    dispose_sibling_scopes,
     free_sources_front_first
 );
 criterion_main!(reactive);
