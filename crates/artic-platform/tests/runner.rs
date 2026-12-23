@@ -2779,13 +2779,12 @@ fn an_exit_handler_freeing_another_window_does_not_stop_the_runner() {
     assert_eq!(cx.closed, [FIRST, SECOND]);
 }
 
-// A write an exit handler makes through an effect is drained before the window that stays open is
-// marked, so that window gets its frame request in the same call.
-#[test]
-fn an_exit_handler_effect_write_asks_for_a_frame_in_the_same_call() {
-    let _turn = wake_turn();
-    let signal = Signal::new(0_u32);
-    let (mut runner, mut cx) = windows_hovered(2, |tree, _, leaves| {
+/// A `prepare` step for two windows: an exit handler on the first leaf sets `signal`, and an effect
+/// that watches it repaints the second leaf.
+fn exit_repaints_second_window(
+    signal: Signal<u32>,
+) -> impl FnOnce(&mut UiTree, &[NodeId], &[LeafHandles]) {
+    move |tree, _, leaves| {
         let color = leaves[1].color;
         effect(move || {
             if signal.get() > 0 {
@@ -2796,7 +2795,16 @@ fn an_exit_handler_effect_write_asks_for_a_frame_in_the_same_call() {
             signal.set(1);
             Handled::No
         });
-    });
+    }
+}
+
+// A write an exit handler makes through an effect is drained before the window that stays open is
+// marked, so that window gets its frame request in the same call.
+#[test]
+fn an_exit_handler_effect_write_asks_for_a_frame_in_the_same_call() {
+    let _turn = wake_turn();
+    let signal = Signal::new(0_u32);
+    let (mut runner, mut cx) = windows_hovered(2, exit_repaints_second_window(signal));
 
     runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
 
@@ -2865,18 +2873,7 @@ fn after_drain_hooks_run_once_in_a_settle_with_a_removal() {
 fn an_exit_handler_effect_write_with_one_hovering_window_asks_for_a_frame() {
     let _turn = wake_turn();
     let signal = Signal::new(0_u32);
-    let (mut runner, mut cx) = windows_started(2, |tree, _, leaves| {
-        let color = leaves[1].color;
-        effect(move || {
-            if signal.get() > 0 {
-                common::set_color(color, 0x0000ff);
-            }
-        });
-        POINTER_EXITED.subscribe(tree, leaves[0].id, move |_, _| {
-            signal.set(1);
-            Handled::No
-        });
-    });
+    let (mut runner, mut cx) = windows_started(2, exit_repaints_second_window(signal));
     hover_window(&mut runner, &mut cx, 1);
     cx.clear();
 
@@ -2891,18 +2888,7 @@ fn an_exit_handler_effect_write_with_one_hovering_window_asks_for_a_frame() {
 fn an_exit_handler_effect_write_during_a_gone_loss_asks_for_a_frame() {
     let _turn = wake_turn();
     let signal = Signal::new(0_u32);
-    let (mut runner, mut cx) = windows_started(2, |tree, _, leaves| {
-        let color = leaves[1].color;
-        effect(move || {
-            if signal.get() > 0 {
-                common::set_color(color, 0x0000ff);
-            }
-        });
-        POINTER_EXITED.subscribe(tree, leaves[0].id, move |_, _| {
-            signal.set(1);
-            Handled::No
-        });
-    });
+    let (mut runner, mut cx) = windows_started(2, exit_repaints_second_window(signal));
     hover_window(&mut runner, &mut cx, 1);
     cx.clear();
 
