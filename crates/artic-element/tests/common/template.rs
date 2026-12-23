@@ -96,48 +96,6 @@ pub fn failing(_: &mut UiTree, _: NodeId) -> Result<TemplateInstance, TemplateEr
     Err(TemplateError::new("missing body"))
 }
 
-/// Violates the contract by freeing the control before returning the root.
-fn frees_control(tree: &mut UiTree, control: NodeId) -> TemplateInstance {
-    tree.free(control);
-    body(tree, control)
-}
-
-/// Violates the contract by freeing the new root before returning it.
-fn freed_root(tree: &mut UiTree, control: NodeId) -> TemplateInstance {
-    let instance = body(tree, control);
-    tree.free(instance.root);
-    instance
-}
-
-// A factory must leave the root unlinked in both trees.
-#[test]
-fn a_factory_returning_a_linked_root_is_refused() {
-    for kind in TreeKind::ALL {
-        assert_unapplied(
-            ControlTemplate::new::<Chip>(move |tree, control| {
-                let instance = body(tree, control);
-                tree.add_child(kind, control, instance.root);
-                instance
-            }),
-            "factory returned a linked root",
-        );
-    }
-}
-
-pub const FOREIGN_NODE: &str = "factory returned an instance holding a node it did not create";
-
-// A factory returning its own control is refused as a foreign root.
-#[test]
-fn a_factory_returning_its_control_is_refused_as_foreign() {
-    assert_unapplied(
-        ControlTemplate::new::<Chip>(|_, root| TemplateInstance {
-            root,
-            names: Names::default(),
-        }),
-        FOREIGN_NODE,
-    );
-}
-
 /// Each instance queues one more control for the next round.
 pub fn nested(tree: &mut UiTree, _: NodeId) -> TemplateInstance {
     let chip = Chip::default();
@@ -209,19 +167,6 @@ pub fn assert_unapplied(template: ControlTemplate, expected: &str) {
     assert!(!tree.dirty(chip.id()).contains(Affects::TEMPLATE));
     assert_eq!(live_counts().scopes, baseline.scopes);
     tree.free(chip.id());
-    assert_no_reactive_leaks(baseline);
-}
-
-// A factory that freed the control leaves neither a root nor a live scope.
-#[test]
-fn a_factory_that_frees_its_control_is_refused() {
-    let baseline = live_counts();
-    let (mut tree, chip) = queued(ControlTemplate::new::<Chip>(frees_control), false);
-    assert_refused("factory freed its control", || {
-        run_pass(&mut tree, chip.id());
-    });
-
-    assert!(tree.is_empty());
     assert_no_reactive_leaks(baseline);
 }
 
@@ -356,15 +301,6 @@ fn a_failing_factory_is_refused() {
     assert_unapplied(
         ControlTemplate::fallible::<Chip>(failing),
         "the template could not be built: missing body",
-    );
-}
-
-// A factory must return a live root.
-#[test]
-fn a_factory_returning_a_freed_root_is_refused() {
-    assert_unapplied(
-        ControlTemplate::new::<Chip>(freed_root),
-        "factory returned a freed root",
     );
 }
 

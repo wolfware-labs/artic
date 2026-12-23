@@ -24,7 +24,8 @@ impl ControlTemplate {
     /// On each call the factory builds a fresh subtree in `tree` and returns its root, linked to
     /// no parent, with its names. It receives the templated control as `parent` so a future
     /// templated-parent link can use it. It must not free, link or write to that control.
-    /// The pass refuses a subtree that holds a node this factory call did not create.
+    /// The factory runs in an owned build scope, so a write to any node it did not create panics,
+    /// and so does returning a root or a name that is not a live node it created.
     #[must_use]
     pub fn new<T: UiType>(
         factory: impl Fn(&mut UiTree, NodeId) -> TemplateInstance + 'static,

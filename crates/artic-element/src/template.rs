@@ -1,35 +1,41 @@
 //! Applies control templates built in Rust or supplied by a UI language.
 
-use crate::{ControlTemplate, Element, ElementTypes, HasState, TemplateError, state_mut};
+use crate::{
+    ControlTemplate, Element, ElementTypes, HasState, TemplateError, TemplateInstance, state_mut,
+};
 use artic_core::Object;
 use artic_core::error::Chain;
 use artic_core::property::{Affects, Property};
 use artic_core::reactive::Scope;
-use artic_core::tree::{Handle, Names, NodeId, TreeKind, TypedNode, UiTree};
+use artic_core::tree::{Handle, Names, NodeId, Owned, TreeKind, TypedNode, UiTree};
 use artic_macros::UiProperties;
 use std::any::type_name;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::panic::resume_unwind;
 
 /// A control's template property and current instance.
 ///
-/// The instance's scope owns the reactive nodes created by the factory and the control's
-/// hook, including the properties of the template's nodes. Removing an instance frees its
-/// root before disposing the scope. A refused replacement leaves the earlier instance in place.
+/// The instance owns the nodes its factory created and a scope that holds the reactive nodes
+/// created by the factory and the control's hook, including the properties of the template's
+/// nodes. Removing an instance frees the nodes it owns and disposes the scope. A node the app
+/// linked under one of them after the apply is detached and kept. A refused replacement leaves
+/// the earlier instance in place.
 #[derive(Debug, UiProperties)]
 pub struct TemplateState {
     /// The template to apply, or `None` to remove the current instance.
     #[ui(affects = template)]
     pub template: Property<Option<ControlTemplate>>,
     /// The instance currently linked to the control.
-    applied: Option<Applied>,
+    applied: Option<Instance>,
 }
 
+/// One built instance: what the control asked for, what its factory created and the scope of it.
 #[derive(Debug)]
-struct Applied {
+struct Instance {
     template: ControlTemplate,
-    root: NodeId,
+    control: NodeId,
+    owned: Owned,
     scope: Scope,
 }
 
@@ -168,8 +174,10 @@ impl TemplateLimits {
 /// Applies queued templates under the visual `root`, including those queued by the pass itself.
 ///
 /// A stale root applies nothing. Run this outside any observer so reading the template property
-/// creates no subscriptions. A new instance links only in the visual tree. It replaces the old
-/// one once its factory and link succeed. A refusal frees only nodes the factory created.
+/// creates no subscriptions. A factory runs in an owned build scope
+/// ([`UiTree::build_owned`]), so it may write only nodes it created. A new instance links only in
+/// the visual tree. It replaces the old one once its factory and link succeed. A refusal frees
+/// only nodes the factory created.
 ///
 /// Each control created outside the pass starts a separate node budget. A refusal leaves any
 /// earlier instance in place if the control survives. Exceeding the node limit stops work for
@@ -178,14 +186,17 @@ impl TemplateLimits {
 /// # Panics
 ///
 /// In debug builds the pass panics once, after it finishes, if it refused any requests. It
-/// reports up to ten reasons. A refusal can mean a wrong target, a factory error, a freed
-/// control, a freed or linked root, a node the factory did not create or a limit exceeded.
+/// reports up to ten reasons. A refusal can mean a wrong target, a factory error or a limit
+/// exceeded.
 ///
-/// If a factory panics, the pass cleans up its allocations and scope, then resumes the panic.
-/// The rest of that round's queue stays unapplied because taking it already cleared the stage.
-/// A factory or hook panic resumes at once, so refusals recorded earlier in that pass are not
-/// reported. In debug builds a control's hook can also panic on a missing required part or a
-/// part of the wrong type.
+/// A factory that breaks its contract panics in both builds, at once. It breaks it by writing
+/// a node it did not create (the build scope's panic, at the faulty call), by returning a root
+/// it did not create, that is freed or that has a parent, or by naming a part that is not a
+/// live node it created. The pass then cleans up what the factory created and keeps the earlier
+/// instance. A factory's own panic gets the same cleanup and resumes unchanged. The rest of that
+/// round's queue stays unapplied because taking it already cleared the stage. A panic resumes at
+/// once, so refusals recorded earlier in that pass are not reported. In debug builds a control's
+/// hook can also panic on a missing required part or a part of the wrong type.
 pub fn apply_templates(
     tree: &mut UiTree,
     types: &ElementTypes,
@@ -246,18 +257,6 @@ enum Refusal {
         control: &'static str,
         error: TemplateError,
     },
-    FreedControl {
-        control: &'static str,
-    },
-    FreedRoot {
-        control: &'static str,
-    },
-    ForeignNode {
-        control: &'static str,
-    },
-    LinkedRoot {
-        control: &'static str,
-    },
     NodeBudget {
         origin: &'static str,
         limit: usize,
@@ -276,22 +275,6 @@ impl fmt::Display for Refusal {
             }
             Self::FactoryFailed { control, error } => {
                 write!(f, "{control}'s template failed: {}", Chain(error))
-            }
-            Self::FreedControl { control } => {
-                write!(f, "{control}'s template factory freed its control")
-            }
-            Self::FreedRoot { control } => {
-                write!(f, "{control}'s template factory returned a freed root")
-            }
-            Self::ForeignNode { control } => {
-                write!(
-                    f,
-                    "{control}'s template factory returned an instance holding a node it did \
-                     not create"
-                )
-            }
-            Self::LinkedRoot { control } => {
-                write!(f, "{control}'s template factory returned a linked root")
             }
             Self::NodeBudget { origin, limit } => {
                 write!(f, "{origin} exceeded {limit} template nodes")
@@ -354,7 +337,7 @@ impl Pass<'_> {
         }
         let Some(template) = requested else {
             if let Some(old) = state.applied.take() {
-                old.remove(tree);
+                old.dispose(tree);
             }
             return Ok(());
         };
@@ -374,13 +357,13 @@ impl Pass<'_> {
             self.origins.insert(node, index);
             index
         });
-        let (applied, names) = self.build(tree, node, control, origin, template)?;
-        let scope = applied.scope;
+        let (instance, names) = self.build(tree, node, control, origin, template)?;
+        let scope = instance.scope;
         let element =
             element_mut(tree, self.types, node).expect("the control is still in the tree");
         let state = state_mut::<TemplateState>(element).expect("the control has template state");
-        if let Some(old) = state.applied.replace(applied) {
-            old.remove(tree);
+        if let Some(old) = state.applied.replace(instance) {
+            old.dispose(tree);
         }
         let mut cx = TemplateCx::new(control, &names, self.types, tree);
         let element =
@@ -389,6 +372,8 @@ impl Pass<'_> {
         Ok(())
     }
 
+    /// Builds one instance in an owned scope, charges its nodes to `origin`, checks the factory's
+    /// contract and links its root under `node`.
     fn build(
         &mut self,
         tree: &mut UiTree,
@@ -396,73 +381,118 @@ impl Pass<'_> {
         control: &'static str,
         origin: usize,
         template: ControlTemplate,
-    ) -> Result<(Applied, Names), Refusal> {
+    ) -> Result<(Instance, Names), Refusal> {
         let scope = Scope::new_root();
-        let (result, created) = tree.record_allocations(|tree| {
-            catch_unwind(AssertUnwindSafe(|| {
-                scope.run(|| template.instantiate(tree, node))
-            }))
+        let (outcome, owned) = tree.build_owned(Some(node), |tree| {
+            scope.run(|| template.instantiate(tree, node))
         });
-        let owned: HashSet<_> = created.iter().copied().collect();
-        let result = match result {
+        let result = match outcome {
             Ok(result) => result,
             Err(panic) => {
-                discard(tree, created, &owned, scope);
+                dispose(tree, node, &owned, scope);
                 resume_unwind(panic);
             }
         };
         let budget = &mut self.budgets[origin];
         budget.remaining = budget
             .remaining
-            .and_then(|left| left.checked_sub(created.len()));
-        let result = match result {
-            _ if budget.remaining.is_none() => Err(Refusal::NodeBudget {
+            .and_then(|left| left.checked_sub(owned.len()));
+        if budget.remaining.is_none() {
+            dispose(tree, node, &owned, scope);
+            return Err(Refusal::NodeBudget {
                 origin: budget.control,
                 limit: self.limits.max_nodes(),
-            }),
-            Err(error) => Err(Refusal::FactoryFailed { control, error }),
-            Ok(instance) => {
-                let applied = Applied {
-                    template,
-                    root: instance.root,
-                    scope,
-                };
-                applied
-                    .link(tree, node, control, &owned)
-                    .map(|()| (applied, instance.names))
+            });
+        }
+        let instance = match result {
+            Ok(instance) => instance,
+            Err(error) => {
+                dispose(tree, node, &owned, scope);
+                return Err(Refusal::FactoryFailed { control, error });
             }
         };
-        if result.is_ok() {
-            self.origins
-                .extend(created.into_iter().map(|id| (id, origin)));
+        if let Some(breach) = contract_breach(tree, &owned, &instance) {
+            dispose(tree, node, &owned, scope);
+            panic!("{control}'s template factory broke its contract: {breach}");
+        }
+        tree.link(TreeKind::Visual, node, None, instance.root)
+            .expect(
+                "the root is a parentless node the factory created, and the control predates it",
+            );
+        self.origins
+            .extend(owned.as_slice().iter().map(|&id| (id, origin)));
+        let built = Instance {
+            template,
+            control: node,
+            owned,
+            scope,
+        };
+        Ok((built, instance.names))
+    }
+}
+
+/// What a factory's result gets wrong that its build scope could not stop: a root that is not a
+/// live, parentless node the call created, or a name that points to a node that is not one.
+fn contract_breach(tree: &UiTree, owned: &Owned, instance: &TemplateInstance) -> Option<String> {
+    let created: HashSet<NodeId> = owned.as_slice().iter().copied().collect();
+    if !created.contains(&instance.root) {
+        return Some("its root was not created by the call".to_owned());
+    }
+    if !tree.contains(instance.root) {
+        return Some("its root is not live".to_owned());
+    }
+    if TreeKind::ALL
+        .into_iter()
+        .any(|kind| tree.parent(kind, instance.root).is_some())
+    {
+        return Some("its root already has a parent".to_owned());
+    }
+    instance.names.iter().find_map(|(name, id)| {
+        if !created.contains(&id) {
+            Some(format!(
+                "the name {name} points to a node the call did not create"
+            ))
+        } else if !tree.contains(id) {
+            Some(format!(
+                "the name {name} points to a node that is no longer live"
+            ))
         } else {
-            discard(tree, created, &owned, scope);
+            None
         }
-        result
-    }
+    })
 }
 
-/// Finds every edge from a node the factory created to a child it did not create.
-fn foreign_children(tree: &UiTree, owned: &HashSet<NodeId>) -> Vec<(TreeKind, NodeId)> {
-    let mut borrowed = Vec::new();
-    for &parent in owned {
+/// Whether `node` was built for `control`: its owner, or that owner's owner, and so on, is
+/// `control`.
+fn belongs_to(tree: &UiTree, node: NodeId, control: NodeId) -> bool {
+    let mut at = node;
+    while let Some(owner) = tree.owner(at) {
+        if owner == control {
+            return true;
+        }
+        at = owner;
+    }
+    false
+}
+
+/// Frees what an instance's build created and disposes its scope. A node linked under a created
+/// node that was not built for `control` is detached first and kept, so only nodes the factory
+/// created, and the instances of the controls among them, are freed.
+fn dispose(tree: &mut UiTree, control: NodeId, owned: &Owned, scope: Scope) {
+    let mut kept = Vec::new();
+    for &node in owned.as_slice() {
         for kind in TreeKind::ALL {
-            for child in tree.children(kind, parent) {
-                if !owned.contains(&child) {
-                    borrowed.push((kind, child));
-                }
-            }
+            kept.extend(
+                tree.children(kind, node)
+                    .filter(|&child| !belongs_to(tree, child, control))
+                    .map(|child| (kind, child)),
+            );
         }
     }
-    borrowed
-}
-
-/// Detach every edge from a new parent to an existing child before freeing any subtree.
-fn discard(tree: &mut UiTree, created: Vec<NodeId>, owned: &HashSet<NodeId>, scope: Scope) {
-    for (kind, child) in foreign_children(tree, owned) {
+    for (kind, child) in kept {
         tree.detach(kind, child);
     }
-    for node in created {
+    for &node in owned.as_slice() {
         if tree.contains(node) {
             tree.free(node);
         }
@@ -470,40 +500,9 @@ fn discard(tree: &mut UiTree, created: Vec<NodeId>, owned: &HashSet<NodeId>, sco
     scope.dispose();
 }
 
-impl Applied {
-    fn remove(self, tree: &mut UiTree) {
-        if tree.contains(self.root) {
-            tree.free(self.root);
-        }
-        self.scope.dispose();
-    }
-
-    /// Checks the control's liveness, the root's liveness, ownership, then the root's parents.
-    /// A subtree made entirely by this call cannot contain the control that predates it.
-    fn link(
-        &self,
-        tree: &mut UiTree,
-        node: NodeId,
-        control: &'static str,
-        owned: &HashSet<NodeId>,
-    ) -> Result<(), Refusal> {
-        if !tree.contains(node) {
-            return Err(Refusal::FreedControl { control });
-        }
-        if !tree.contains(self.root) {
-            return Err(Refusal::FreedRoot { control });
-        }
-        if !owned.contains(&self.root) || !foreign_children(tree, owned).is_empty() {
-            return Err(Refusal::ForeignNode { control });
-        }
-        if TreeKind::ALL
-            .into_iter()
-            .any(|kind| tree.parent(kind, self.root).is_some())
-        {
-            return Err(Refusal::LinkedRoot { control });
-        }
-        tree.link(TreeKind::Visual, node, None, self.root)
-            .expect("an instance of created nodes cannot contain its control");
-        Ok(())
+impl Instance {
+    /// Removes the instance: frees what it owns and disposes its scope.
+    fn dispose(self, tree: &mut UiTree) {
+        dispose(tree, self.control, &self.owned, self.scope);
     }
 }

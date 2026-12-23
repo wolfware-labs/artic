@@ -1,185 +1,12 @@
-//! Refusal must leave every node the factory found in the tree alive.
+//! A refusal, a panic or a replacement frees only the nodes the factory created.
 
 use super::controls::*;
 use artic_core::property::Affects;
-use artic_core::reactive::{Scope, assert_no_reactive_leaks, effect, live_counts};
-use artic_core::tree::{Handle, NodeId, TreeKind, UiTree};
-use artic_element::{
-    ControlTemplate, ElementTypes, TemplateInstance, TemplateLimits, Templated, apply_templates,
-};
+use artic_core::reactive::{assert_no_reactive_leaks, effect, live_counts};
+use artic_core::tree::{Handle, Names, NodeId, TreeKind, UiTree};
+use artic_element::{ControlTemplate, TemplateInstance, Templated};
 use pretty_assertions::assert_eq;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-
-/// Checks that a failed link leaves the earlier instance and its scope in place.
-fn reject_link(tree: &mut UiTree, chip: Handle<Chip>, template: ControlTemplate, expected: &str) {
-    let before = live_counts();
-    let count = tree.len();
-    let root = chip.get(tree).optional.get().unwrap().id();
-    chip.get(tree).template().set(Some(template));
-    assert_refused(expected, || {
-        run_pass(tree, chip.id());
-    });
-
-    assert_eq!(tree.len(), count);
-    assert_eq!(chip.get(tree).calls.get(), 1);
-    assert_eq!(tree.parent(TreeKind::Visual, root), Some(chip.id()));
-    assert!(!tree.dirty(chip.id()).contains(Affects::TEMPLATE));
-    assert_eq!(live_counts(), before);
-}
-
-// Ownership takes precedence when another control's root is both foreign and linked.
-#[test]
-fn a_refusal_keeps_another_controls_live_root() {
-    let baseline = live_counts();
-    let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
-    let other = tree.alloc_typed(Chip::default());
-    let types = ElementTypes::from_link_time();
-    apply_templates(&mut tree, &types, other.id(), TemplateLimits::default());
-    let part = other.get(&tree).optional.get().unwrap();
-
-    reject_link(
-        &mut tree,
-        chip,
-        ControlTemplate::new::<Chip>(move |_, _| TemplateInstance {
-            root: part.id(),
-            names: Default::default(),
-        }),
-        FOREIGN_NODE,
-    );
-
-    assert_eq!(tree.parent(TreeKind::Visual, part.id()), Some(other.id()));
-    assert_eq!(other.get(&tree).optional.get(), Some(part));
-    assert_eq!(other.get(&tree).calls.get(), 1);
-    tree.free(other.id());
-    tree.free(chip.id());
-    assert_no_reactive_leaks(baseline);
-}
-
-/// Moves a live part under a new root that the pass must refuse.
-fn moves_under_linked_root(part: NodeId) -> ControlTemplate {
-    ControlTemplate::new::<Chip>(move |tree, control| {
-        let instance = body(tree, control);
-        tree.link_both(instance.root, None, part).unwrap();
-        tree.add_child(TreeKind::Visual, control, instance.root);
-        instance
-    })
-}
-
-/// Checks that a borrowed node survives without a parent in either tree.
-fn assert_detached(tree: &UiTree, part: NodeId) {
-    assert!(tree.contains(part));
-    for kind in TreeKind::ALL {
-        assert_eq!(tree.parent(kind, part), None);
-    }
-}
-
-// Moving a part under a rejected root leaves the part detached and the old instance in place.
-#[test]
-fn a_refusal_keeps_a_moved_part_of_the_earlier_instance() {
-    let baseline = live_counts();
-    let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
-    let root = chip.get(&tree).optional.get().unwrap().id();
-    let part = body(&mut tree, root).root;
-    tree.link_both(root, None, part).unwrap();
-
-    reject_link(&mut tree, chip, moves_under_linked_root(part), FOREIGN_NODE);
-
-    assert_detached(&tree, part);
-    tree.free(part);
-    tree.free(chip.id());
-    assert_no_reactive_leaks(baseline);
-}
-
-/// Checks that the app keeps its node, its child and the effect in their scope.
-fn assert_app_survives(tree: &mut UiTree, attempt: impl FnOnce(&mut UiTree, NodeId)) {
-    let owner = Scope::new_root();
-    let (app, child) = owner.run(|| {
-        effect(|| {});
-        let app = tree.alloc_typed(Body::default()).id();
-        let child = tree.alloc_typed(Body::default()).id();
-        tree.link_both(app, None, child).unwrap();
-        (app, child)
-    });
-
-    let before = live_counts();
-    attempt(tree, app);
-    assert_eq!(live_counts(), before);
-
-    assert_detached(tree, app);
-    assert!(tree.contains(child));
-    for kind in TreeKind::ALL {
-        assert_eq!(tree.parent(kind, child), Some(app));
-    }
-    owner.run(|| tree.free(app));
-    owner.dispose();
-}
-
-// The app owns the moved node, its children and the effect in their scope.
-#[test]
-fn a_refusal_keeps_a_moved_app_node() {
-    let baseline = live_counts();
-    let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
-    assert_app_survives(&mut tree, |tree, app| {
-        reject_link(tree, chip, moves_under_linked_root(app), FOREIGN_NODE);
-    });
-    tree.free(chip.id());
-    assert_no_reactive_leaks(baseline);
-}
-
-/// A refused first application leaves the chip without an instance or a pending request.
-fn reject_first(tree: &mut UiTree, template: ControlTemplate) {
-    let chip = tree.alloc_typed(Chip::default());
-    chip.get(tree).template().set(Some(template));
-    let count = tree.len();
-    assert_refused(FOREIGN_NODE, || run_pass(tree, chip.id()));
-
-    assert_eq!(tree.len(), count);
-    assert_eq!(chip.get(tree).calls.get(), 0);
-    assert_eq!(tree.children(TreeKind::Visual, chip.id()).next(), None);
-    assert!(!tree.dirty(chip.id()).contains(Affects::TEMPLATE));
-    tree.free(chip.id());
-}
-
-// Even a parentless root must belong to this factory call.
-#[test]
-fn a_foreign_root_is_refused() {
-    let baseline = live_counts();
-    let mut tree = UiTree::new();
-    let root = tree.alloc_typed(Body::default()).id();
-    reject_first(
-        &mut tree,
-        ControlTemplate::new::<Chip>(move |_, _| TemplateInstance {
-            root,
-            names: Default::default(),
-        }),
-    );
-
-    assert_detached(&tree, root);
-    tree.free(root);
-    assert_no_reactive_leaks(baseline);
-}
-
-// A foreign child below a fresh root in either tree still belongs to the app.
-#[test]
-fn a_moved_node_in_a_fresh_instance_is_refused() {
-    for kind in TreeKind::ALL {
-        let baseline = live_counts();
-        let mut tree = UiTree::new();
-        assert_app_survives(&mut tree, |tree, app| {
-            reject_first(
-                tree,
-                ControlTemplate::new::<Chip>(move |tree, control| {
-                    let instance = body(tree, control);
-                    let parent = body(tree, control).root;
-                    tree.link_both(instance.root, None, parent).unwrap();
-                    tree.add_child(kind, parent, app);
-                    instance
-                }),
-            );
-        });
-        assert_no_reactive_leaks(baseline);
-    }
-}
 
 // Even without a returned root, every allocation belongs to the failed attempt.
 #[test]
@@ -293,23 +120,162 @@ fn a_refused_replacement_keeps_the_earlier_instance() {
     assert_no_reactive_leaks(baseline);
 }
 
-// Ownership comes before the link check for a foreign part linked to the earlier instance.
-#[test]
-fn a_rejected_link_keeps_the_previous_parts() {
+/// The message of the panic a pass raises, in either build.
+fn panic_message(pass: impl FnOnce()) -> String {
+    let error = catch_unwind(AssertUnwindSafe(pass)).expect_err("expected a panic");
+    error
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| error.downcast_ref::<&str>().map(|text| (*text).to_owned()))
+        .expect("a panic message")
+}
+
+/// Applies a template that breaks the factory contract over a chip holding an earlier instance.
+/// Checks that the pass panics with `expected`, that the earlier instance, the app's node under
+/// its own parent and the reactive counts are as they were, and that the request is consumed.
+fn assert_breaks_contract(expected: &str, make: impl FnOnce(NodeId) -> ControlTemplate) {
     let baseline = live_counts();
     let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
     let root = chip.get(&tree).optional.get().unwrap().id();
-    let part = body(&mut tree, root);
-    tree.add_child(TreeKind::Visual, root, part.root);
-    let child = part.root;
-    reject_link(
-        &mut tree,
-        chip,
-        ControlTemplate::new::<Chip>(move |_, _| part.clone()),
-        FOREIGN_NODE,
-    );
+    let app_parent = tree.alloc_typed(Body::default()).id();
+    let app = tree.alloc_typed(Body::default()).id();
+    tree.link_both(app_parent, None, app).unwrap();
+    let before = live_counts();
+    let count = tree.len();
+    chip.get(&tree).template().set(Some(make(app)));
 
-    assert_eq!(tree.parent(TreeKind::Visual, child), Some(root));
+    let message = panic_message(|| run_pass(&mut tree, chip.id()));
+
+    assert!(
+        message.contains(expected),
+        "expected {expected:?} in {message:?}"
+    );
+    assert_eq!(tree.len(), count);
+    assert_eq!(tree.parent(TreeKind::Visual, root), Some(chip.id()));
+    for kind in TreeKind::ALL {
+        assert_eq!(tree.parent(kind, app), Some(app_parent));
+    }
+    assert_eq!(chip.get(&tree).calls.get(), 1);
+    assert!(!tree.dirty(chip.id()).contains(Affects::TEMPLATE));
+    assert_eq!(live_counts(), before);
+    tree.free(app_parent);
     tree.free(chip.id());
+    assert_no_reactive_leaks(baseline);
+}
+
+// A factory that links, moves or frees a node it did not create panics, in both builds.
+#[test]
+fn a_factory_that_writes_a_node_it_did_not_create_panics() {
+    assert_breaks_contract("which the open build scope did not create", |app| {
+        ControlTemplate::new::<Chip>(move |tree, control| {
+            let instance = body(tree, control);
+            tree.add_child(TreeKind::Visual, instance.root, app);
+            instance
+        })
+    });
+}
+
+// A factory returns a live, parentless root and names of live nodes it created, in both builds.
+#[test]
+fn a_factory_returning_a_root_or_name_it_did_not_create_panics() {
+    type Case = fn(&mut UiTree, NodeId, NodeId) -> TemplateInstance;
+    let cases: [(&str, Case); 5] = [
+        ("its root was not created by the call", |_, _, app| {
+            TemplateInstance {
+                root: app,
+                names: Names::default(),
+            }
+        }),
+        ("its root is not live", |tree, control, _| {
+            let instance = body(tree, control);
+            tree.free(instance.root);
+            instance
+        }),
+        ("its root already has a parent", |tree, control, _| {
+            let instance = body(tree, control);
+            let parent = body(tree, control).root;
+            tree.add_child(TreeKind::Visual, parent, instance.root);
+            instance
+        }),
+        (
+            "points to a node the call did not create",
+            |tree, control, app| TemplateInstance {
+                names: Names::new(vec![("PART_Body".into(), app)]),
+                ..unnamed(tree, control)
+            },
+        ),
+        (
+            "points to a node that is no longer live",
+            |tree, control, _| {
+                let part = tree.alloc_typed(Body::default()).id();
+                tree.free(part);
+                TemplateInstance {
+                    names: Names::new(vec![("PART_Body".into(), part)]),
+                    ..unnamed(tree, control)
+                }
+            },
+        ),
+    ];
+
+    for (expected, build) in cases {
+        assert_breaks_contract(expected, |app| {
+            ControlTemplate::new::<Chip>(move |tree, control| build(tree, control, app))
+        });
+    }
+}
+
+// An app node linked under a part after the apply is cut loose and kept when the instance goes.
+#[test]
+fn disposal_detaches_a_node_linked_under_a_part_after_the_apply() {
+    for clear in [false, true] {
+        let baseline = live_counts();
+        let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
+        let root = chip.get(&tree).optional.get().unwrap().id();
+        let app = tree.alloc_typed(Body::default()).id();
+        let below = tree.alloc_typed(Body::default()).id();
+        tree.link_both(app, None, below).unwrap();
+        tree.link_both(root, None, app).unwrap();
+
+        let next = (!clear).then(|| ControlTemplate::new::<Chip>(unnamed));
+        chip.get(&tree).template().set(next);
+        run_pass(&mut tree, chip.id());
+
+        assert!(!tree.contains(root), "clear: {clear}");
+        assert!(tree.contains(app) && tree.contains(below), "clear: {clear}");
+        for kind in TreeKind::ALL {
+            assert_eq!(tree.parent(kind, app), None, "clear: {clear}");
+            assert_eq!(tree.parent(kind, below), Some(app), "clear: {clear}");
+        }
+        tree.free(app);
+        tree.free(chip.id());
+        assert_no_reactive_leaks(baseline);
+    }
+}
+
+// A control the factory created takes its own instance with it when the outer one goes.
+#[test]
+fn a_nested_instance_goes_with_its_control() {
+    let baseline = live_counts();
+    let template = ControlTemplate::new::<Chip>(|tree, _| TemplateInstance {
+        root: tree.alloc_typed(Chip::default()).id(),
+        names: Names::default(),
+    });
+    let (mut tree, outer) = apply(template, false);
+    let inner = tree.children(TreeKind::Visual, outer.id()).next().unwrap();
+    let leaf = tree
+        .get_as::<Chip>(inner)
+        .unwrap()
+        .optional
+        .get()
+        .unwrap()
+        .id();
+    assert_eq!(live_counts().effects, baseline.effects + 2);
+
+    outer.get(&tree).template().set(None);
+    run_pass(&mut tree, outer.id());
+
+    assert!(!tree.contains(inner) && !tree.contains(leaf));
+    assert_eq!(live_counts().effects, baseline.effects);
+    tree.free(outer.id());
     assert_no_reactive_leaks(baseline);
 }
