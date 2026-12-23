@@ -86,3 +86,30 @@ impl Element for TemplateHost {
 }
 
 crate::element_type!(TemplateHost);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use artic_layout::geometry::Size;
+
+    // The host describes itself as a plain container.
+    #[test]
+    fn the_host_is_a_generic_container() {
+        let mut tree = UiTree::new();
+        let id = tree.alloc_typed(TemplateHost::default()).id();
+        let host = tree.get_as::<TemplateHost>(id).unwrap();
+
+        let node = host.accessibility(&AccessCx::new(&tree, id, Size::new(10.0, 10.0)));
+
+        assert_eq!(node.role(), accesskit::Role::GenericContainer);
+    }
+
+    // The host offers its template state and no other.
+    #[test]
+    fn the_host_offers_only_its_template_state() {
+        let mut host = TemplateHost::default();
+
+        assert!(host.state_dyn_mut(TypeId::of::<TemplateState>()).is_some());
+        assert!(host.state_dyn_mut(TypeId::of::<u8>()).is_none());
+    }
+}
