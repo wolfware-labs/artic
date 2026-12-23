@@ -183,8 +183,9 @@ impl TemplateLimits {
 ///
 /// If a factory panics, the pass cleans up its allocations and scope, then resumes the panic.
 /// The rest of that round's queue stays unapplied because taking it already cleared the stage.
-/// In debug builds a control's hook can also panic on a missing required part or a part of
-/// the wrong type.
+/// A factory or hook panic resumes at once, so refusals recorded earlier in that pass are not
+/// reported. In debug builds a control's hook can also panic on a missing required part or a
+/// part of the wrong type.
 pub fn apply_templates(
     tree: &mut UiTree,
     types: &ElementTypes,

@@ -55,7 +55,7 @@ Both builds consume the request and perform the same cleanup. A first refusal le
 
 After the pass finishes, debug builds panic once if the pass refused any requests. The message gives the total, lists the first ten reasons and counts any others. Release builds drop the list.
 
-If a factory panics, the pass cleans up the nodes and scope of that attempt and resumes the original panic immediately. Taking the queue already cleared the template stage, so the remaining requests in that round stay unapplied.
+If a factory panics, the pass cleans up the nodes and scope of that attempt and resumes the original panic immediately. Taking the queue already cleared the template stage, so the remaining requests in that round stay unapplied. A factory or hook panic resumes at once, so refusals recorded earlier in that pass are not reported.
 
 The instance's scope owns the reactive nodes created by the factory and the hook, including the properties of the subtree. Explicit removal follows the same order as replacement, freeing the root before disposing the scope. Dropping the control disposes the scope if the reactive runtime is still reachable.
 

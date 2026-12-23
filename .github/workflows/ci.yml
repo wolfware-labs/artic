@@ -144,8 +144,8 @@ jobs:
       # debug assertions off) the binary keeps what the code names, and the same tests fail without the gates.
       - name: Test a release build with hot reload, optimizer off
         run: cargo test --locked --profile release-o0 -p artic -p artic-xaml-compiler-fixture-app --test release --test xaml_hot_reload_release
-      # In release builds a refused template leaves any earlier instance in place.
-      - name: Test template refusals in a release build
+      # In a release build a missing or wrong-type part returns `None` where a debug build panics.
+      - name: Test template part lookups in a release build
         run: cargo test --locked --release -p artic-element --test template_release
       - name: Keep the golden diffs
         if: failure()
