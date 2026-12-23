@@ -1,11 +1,16 @@
 //! Input routing: a press, a move, a wheel turn, a refresh, a key and text through
 //! `InputRouter`, on chains of counting nodes. Each case checks, before it is timed, that the
 //! handlers and elements it should reach ran the number of times it expects.
+//!
+//! The paths that end a hover are timed too. `end_hovers` ends every pointer's hover, as a lost
+//! surface does: its setup, a fresh chain with the pointers hovering, is outside the timing.
+//! `pointer_leave` times an enter and the leave that ends it as a pair, so its figure includes
+//! the enter.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
 
-use artic_core::input::{PointerButton, PointerPhase, TextInput};
+use artic_core::input::{PointerButton, PointerId, PointerKind, PointerPhase, TextInput};
 use artic_core::tree::{NodeId, UiTree};
 use artic_element::events::{
     KEY_DOWN, POINTER_ENTERED, POINTER_EXITED, POINTER_MOVED, POINTER_PRESSED, POINTER_WHEEL,
@@ -19,7 +24,7 @@ use artic_element::{
 use artic_layout::HorizontalAlignment;
 use artic_layout::geometry::{Size, Thickness};
 use artic_macros::element;
-use common::{Fixture, laid_out};
+use common::{Fixture, laid_out, mouse};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use std::cell::{Cell, RefCell};
 use std::hint::black_box;
@@ -257,6 +262,65 @@ fn refresh_moved(c: &mut Criterion) {
     });
 }
 
+/// A chain of 32 counting nodes with `pointers` pointers hovering over its leaf, a mouse and
+/// touch contacts, and a handler on each node that counts exits into the returned count. What the
+/// hovering counted is forgotten.
+fn hovered(pointers: u64, events: &Calls) -> (Fixture, Calls) {
+    let (mut ui, nodes) = chain(32, events);
+    let exits = Calls::default();
+    listen(&mut ui, &nodes, &POINTER_EXITED, &exits);
+    for id in 0..pointers {
+        let mut pointer = mouse(PointerPhase::Enter, 10.0, 10.0);
+        if id > 0 {
+            pointer.id = PointerId(id + 1);
+            pointer.kind = PointerKind::Touch;
+        }
+        ui.router_event(pointer);
+    }
+    reset(&[events, &exits]);
+    (ui, exits)
+}
+
+/// Ending every hover of one pointer and of four, over a chain of 32.
+fn end_hovers(c: &mut Criterion) {
+    let mut group = c.benchmark_group("input");
+    for pointers in [1, 4] {
+        let events = Calls::default();
+        let (mut ui, exits) = hovered(pointers, &events);
+        ui.router_end_hovers();
+        assert_eq!(
+            (exits.get(), events.get()),
+            (32 * pointers as usize, 32 * pointers as usize),
+            "ending the hovers exits the whole chain of each pointer once"
+        );
+        group.bench_function(format!("end_hovers/{pointers}"), |b| {
+            b.iter_batched(
+                || hovered(pointers, &events).0,
+                |mut ui| {
+                    ui.router_end_hovers();
+                    ui
+                },
+                BatchSize::SmallInput,
+            )
+        });
+    }
+    group.finish();
+}
+
+/// A pointer entering a chain of 32 and leaving it.
+fn pointer_leave(c: &mut Criterion) {
+    let (events, exits) = (Calls::default(), Calls::default());
+    let (mut ui, nodes) = chain(32, &events);
+    listen(&mut ui, &nodes, &POINTER_EXITED, &exits);
+    let mut enter_and_leave = || {
+        ui.router_pointer(PointerPhase::Enter, 10.0, 10.0);
+        ui.router_pointer(PointerPhase::Leave, 10.0, 10.0);
+    };
+    enter_and_leave();
+    assert_eq!(exits.get(), 32, "a leave exits the whole chain once");
+    c.bench_function("input/pointer_leave/32", |b| b.iter(&mut enter_and_leave));
+}
+
 /// An application with one counting node standing for the surface root, and nothing laid out.
 fn under_application(events: &Calls) -> (UiTree, Vec<NodeId>) {
     let mut tree = UiTree::new();
@@ -330,6 +394,8 @@ criterion_group!(
     pointer_wheel,
     refresh_unchanged,
     refresh_moved,
+    end_hovers,
+    pointer_leave,
     key_down,
     text_input
 );
