@@ -120,6 +120,10 @@ enum Sees {
 
 type Callback<A> = dyn Fn(&mut RouteCx<'_>, &A) -> Handled;
 
+/// What an element does at a stop of the main phase before the stop's handlers, such as running
+/// its own `on_event`. Its `node` is the stop.
+pub(crate) type Class<'a> = dyn FnMut(&mut RouteCx<'_>) -> Handled + 'a;
+
 struct Handler<A> {
     sees: Sees,
     call: Box<Callback<A>>,
@@ -192,7 +196,7 @@ impl<A> RoutedEvent<A> {
     /// New handlers run from the next raise. A handler whose node is freed or whose scope
     /// is disposed before its turn is skipped.
     pub fn raise(&'static self, tree: &mut UiTree, source: NodeId, args: &A) -> Handled {
-        self.dispatch(None, tree, source, args)
+        self.dispatch(None, tree, source, args, None)
     }
 
     /// Raises `preview` and then this event, each with its own routing strategy.
@@ -208,7 +212,23 @@ impl<A> RoutedEvent<A> {
         source: NodeId,
         args: &A,
     ) -> Handled {
-        self.dispatch(Some(preview), tree, source, args)
+        self.dispatch(Some(preview), tree, source, args, None)
+    }
+
+    /// Like [`raise_with_preview`](Self::raise_with_preview), with the preview optional and
+    /// `class` called at each stop of this event's route, before that stop's handlers, while the
+    /// event is unhandled. A stop with no handlers is still a stop. When `class` returns
+    /// [`Handled::Yes`] the stop's normal handlers and the rest of the route are skipped, as for
+    /// any handler.
+    pub(crate) fn raise_classed(
+        &'static self,
+        preview: Option<&'static Self>,
+        tree: &mut UiTree,
+        source: NodeId,
+        args: &A,
+        class: &mut Class<'_>,
+    ) -> Handled {
+        self.dispatch(preview, tree, source, args, Some(class))
     }
 
     fn dispatch(
@@ -217,6 +237,7 @@ impl<A> RoutedEvent<A> {
         tree: &mut UiTree,
         source: NodeId,
         args: &A,
+        class: Option<&mut Class<'_>>,
     ) -> Handled {
         let mut route = vec![source];
         if self.strategy != RoutingStrategy::Direct
@@ -233,7 +254,22 @@ impl<A> RoutedEvent<A> {
             }
             None => Handled::No,
         };
-        Self::walk(tree, source, args, handlers, handled)
+        match class {
+            Some(class) => {
+                let stops = self.stops(&route);
+                Self::walk_classed(tree, source, args, handlers, &stops, class, handled)
+            }
+            None => Self::walk(tree, source, args, handlers, handled),
+        }
+    }
+
+    /// The route's nodes in the order this event visits them.
+    fn stops(&self, route: &[NodeId]) -> Vec<NodeId> {
+        match self.strategy {
+            RoutingStrategy::Tunnel => route.iter().rev().copied().collect(),
+            RoutingStrategy::Bubble => route.to_vec(),
+            RoutingStrategy::Direct => route.iter().take(1).copied().collect(),
+        }
     }
 
     fn snapshot(
@@ -259,7 +295,7 @@ impl<A> RoutedEvent<A> {
         tree: &mut UiTree,
         source: NodeId,
         args: &A,
-        handlers: Vec<(NodeId, HandlerRef<Handler<A>>)>,
+        handlers: impl IntoIterator<Item = (NodeId, HandlerRef<Handler<A>>)>,
         mut handled: Handled,
     ) -> Handled {
         for (node, saved) in handlers {
@@ -278,6 +314,34 @@ impl<A> RoutedEvent<A> {
             if (handler.call)(&mut cx, args) == Handled::Yes {
                 handled = Handled::Yes;
             }
+        }
+        handled
+    }
+
+    /// Like [`walk`](Self::walk), with `class` called first at each of `stops` while unhandled.
+    /// `handlers` is in the order of `stops`, each node's together.
+    fn walk_classed(
+        tree: &mut UiTree,
+        source: NodeId,
+        args: &A,
+        handlers: Vec<(NodeId, HandlerRef<Handler<A>>)>,
+        stops: &[NodeId],
+        class: &mut Class<'_>,
+        mut handled: Handled,
+    ) -> Handled {
+        let mut handlers = handlers.into_iter().peekable();
+        for &stop in stops {
+            if handled == Handled::No {
+                let mut cx = RouteCx {
+                    tree,
+                    source,
+                    node: stop,
+                    handled,
+                };
+                handled = class(&mut cx);
+            }
+            let here = std::iter::from_fn(|| handlers.next_if(|(node, _)| *node == stop));
+            handled = Self::walk(tree, source, args, here, handled);
         }
         handled
     }

@@ -124,24 +124,16 @@ pub trait HasState<S> {
 }
 
 #[cfg(test)]
+#[path = "../tests/common/key.rs"]
+mod key;
+
+#[cfg(test)]
 mod tests {
+    use super::key::key_down;
     use super::*;
-    use crate::events::KeyEventArgs;
-    use artic_core::input::{Code, Key, KeyState, KeyValue, Modifiers};
     use artic_core::property::PropertyVisitor;
     use artic_core::tree::UiTree;
     use pretty_assertions::assert_eq;
-
-    /// The arguments of the key press the tests send as input.
-    fn key_down() -> KeyEventArgs {
-        KeyEventArgs::new(Key {
-            logical: KeyValue::Character("a".into()),
-            physical: Code::KeyA,
-            state: KeyState::Down,
-            repeat: false,
-            modifiers: Modifiers::default(),
-        })
-    }
 
     /// A control with nothing special, to check `ElementImpl`'s defaults.
     struct Spacer;

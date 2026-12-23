@@ -57,6 +57,13 @@ impl PointerEventArgs {
         }
     }
 
+    /// These arguments with the pointer's position in each of `positions`' nodes, in the
+    /// coordinates of that node.
+    #[must_use]
+    pub(crate) fn with_positions(self, positions: Vec<(NodeId, Point)>) -> Self {
+        Self { positions, ..self }
+    }
+
     /// The pointer's position in the coordinates of `node`, or `None` when the event carries none
     /// for it: the node is not on the event's route, was freed, or is no longer arranged.
     #[must_use]

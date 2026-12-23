@@ -2,11 +2,12 @@
 // work, its defaults apply when it's created, and it reaches the cast table without a
 // registration call.
 
-use artic_core::input::{self as raw, Code, KeyState, KeyValue, Modifiers};
+#[path = "common/key.rs"]
+mod key;
+
 use artic_core::property::{Precedence, Property};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_element as element_crate;
-use artic_element::events::KeyEventArgs;
 use artic_element::{
     AccessCx, Cursor, Element, ElementImpl, ElementTypes, EventCx, Handled, HasState, HitTestCx,
     HitTestResult, InputEvent, OverrideDefaults, RenderCx, Visibility,
@@ -17,6 +18,7 @@ use artic_macros::element;
 use artic_registry::UiType;
 use artic_render::{SceneBuilder, Shape};
 use artic_text::Engine;
+use key::key_down;
 use pretty_assertions::assert_eq;
 use std::cell::Cell;
 
@@ -65,14 +67,10 @@ fn send(tree: &mut UiTree, node: NodeId) -> Handled {
     let element = types
         .element_mut(tree.get_mut(node).unwrap())
         .expect("Tile is registered");
-    let key = KeyEventArgs::new(raw::Key {
-        logical: KeyValue::Character("a".into()),
-        physical: Code::KeyA,
-        state: KeyState::Down,
-        repeat: false,
-        modifiers: Modifiers::default(),
-    });
-    element.on_event(&mut EventCx::new(node, node), &InputEvent::KeyDown(&key))
+    element.on_event(
+        &mut EventCx::new(node, node),
+        &InputEvent::KeyDown(&key_down()),
+    )
 }
 
 // The Tile is found through the cast table and laid out with its margin around its

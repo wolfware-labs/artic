@@ -1,17 +1,22 @@
 #![allow(dead_code, reason = "each test binary uses part of it")]
 
 use artic_core::Object;
+use artic_core::input::{
+    Modifiers, PhysicalPoint, Pointer, PointerButtons, PointerId, PointerKind, PointerPhase,
+    PointerWheel, WheelDelta,
+};
 use artic_core::property::PropertyVisitor;
 use artic_core::tree::{NodeId, UiTree};
 use artic_element::{
-    AccessCx, Children, Element, ElementImpl, ElementNodes, ElementTypes, HitTestCx, HitTestResult,
-    RenderCx,
+    AccessCx, Children, Element, ElementImpl, ElementNodes, ElementTypes, EventCx, Handled,
+    HitTestCx, HitTestResult, InputEvent, InputRouter, RenderCx,
 };
 use artic_layout::geometry::{Point, Rect, Size};
 use artic_layout::{ArrangeCx, LayoutManager, Layoutable, MeasureCx, PixelGrid};
 use artic_macros::element;
 use artic_render::{SceneBuilder, Shape};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 /// A parent whose children share its entire box.
 #[element]
@@ -94,12 +99,65 @@ impl Element for Counted {
 
 artic_element::element_type!(Counted);
 
-/// A visual tree and its layout.
+/// What the elements and handlers of a test wrote, in order.
+pub type Log = Rc<RefCell<Vec<String>>>;
+
+/// A leaf that writes `"<name> on_event"` to a log for each input event it receives and handles
+/// the event when asked to.
+#[element]
+#[derive(Debug)]
+pub struct Reacting {
+    log: Log,
+    name: &'static str,
+    handles: bool,
+}
+
+impl Reacting {
+    /// A leaf called `name` that writes to `log`, and handles each event if `handles` is true.
+    pub fn named(log: &Log, name: &'static str, handles: bool) -> Self {
+        Self {
+            log: Rc::clone(log),
+            name,
+            handles,
+            ..Self::default()
+        }
+    }
+}
+
+impl ElementImpl for Reacting {
+    fn on_event(&mut self, _cx: &mut EventCx<'_>, _event: &InputEvent<'_>) -> Handled {
+        self.log
+            .borrow_mut()
+            .push(format!("{} on_event", self.name));
+        if self.handles {
+            Handled::Yes
+        } else {
+            Handled::No
+        }
+    }
+}
+
+/// A mouse event of `phase` at the physical point `x`, `y`.
+pub fn mouse(phase: PointerPhase, x: f32, y: f32) -> Pointer {
+    Pointer {
+        id: PointerId::MOUSE,
+        kind: PointerKind::Mouse,
+        phase,
+        position: PhysicalPoint { x, y },
+        buttons: PointerButtons::default(),
+        pressure: None,
+        tilt: None,
+        modifiers: Modifiers::default(),
+    }
+}
+
+/// A visual tree, its layout and the router that sends it input.
 pub struct Fixture {
     pub tree: UiTree,
     pub root: NodeId,
     layout: LayoutManager,
     types: ElementTypes,
+    router: InputRouter,
 }
 
 impl Fixture {
@@ -125,6 +183,32 @@ impl Fixture {
         );
     }
 
+    /// Sends the router a mouse event of `phase` at the physical point `x`, `y`, at scale 1.
+    pub fn router_pointer(&mut self, phase: PointerPhase, x: f32, y: f32) -> Handled {
+        let nodes = ElementNodes {
+            types: &self.types,
+            layout: &self.layout,
+        };
+        let pointer = mouse(phase, x, y);
+        self.router
+            .pointer(&mut self.tree, &nodes, self.root, &pointer, 1.0)
+    }
+
+    /// Sends the router one line of wheel at the physical point `x`, `y`, at scale 1.
+    pub fn router_wheel(&mut self, x: f32, y: f32) -> Handled {
+        let nodes = ElementNodes {
+            types: &self.types,
+            layout: &self.layout,
+        };
+        let wheel = PointerWheel {
+            delta: WheelDelta::Lines { x: 0.0, y: 1.0 },
+            position: PhysicalPoint { x, y },
+            modifiers: Modifiers::default(),
+        };
+        self.router
+            .wheel(&mut self.tree, &nodes, self.root, &wheel, 1.0)
+    }
+
     /// Reads nodes with the same type table and layout used for this tree.
     pub fn nodes(&self) -> ElementNodes<'_> {
         ElementNodes {
@@ -143,6 +227,7 @@ pub fn laid_out(root: impl Object, size: Size) -> Fixture {
         root,
         layout: LayoutManager::default(),
         types: ElementTypes::from_link_time(),
+        router: InputRouter::default(),
     };
     fixture.run(size);
     fixture

@@ -8,7 +8,8 @@
 //! - [`RoutedEvent`] declares an event and [`RoutingStrategy`] sets its route. Each handler
 //!   receives a [`RouteCx`].
 //! - [`events`] declares the routed events raised for input, with their arguments, and
-//!   [`InputEvent`] is what [`Element::on_event`] receives.
+//!   [`InputEvent`] is what [`Element::on_event`] receives. [`InputRouter`] turns the raw input of
+//!   a surface into those events on the elements they are for.
 //! - [`ElementTypes`] finds a node's `Element` from its `Box<dyn Object>`; each element type adds
 //!   itself with [`element_type!`].
 //! - [`Layout`], [`Appearance`], [`Interaction`] and
@@ -29,6 +30,7 @@ mod create;
 mod element;
 pub mod events;
 mod hit;
+mod input;
 mod nodes;
 mod properties;
 mod routed;
@@ -43,6 +45,7 @@ pub use context::{AccessCx, EventCx, Handled, HitTestCx, HitTestResult, RenderCx
 pub use element::{Element, ElementImpl, ElementKind, HasState};
 pub use events::InputEvent;
 pub use hit::{HitCache, HitTarget};
+pub use input::InputRouter;
 pub use nodes::ElementNodes;
 pub use properties::{
     Appearance, AppearanceMethods, Identity, IdentityMethods, Interaction, InteractionMethods,

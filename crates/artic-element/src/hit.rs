@@ -1,7 +1,7 @@
 //! Point queries on the visual tree.
 
 use crate::{Element, ElementNodes, HitTestCx, HitTestResult};
-use artic_core::tree::{NodeId, UiTree};
+use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_layout::geometry::{Point, Size, Transform};
 use artic_render::{Layers, paint_order};
 
@@ -148,6 +148,40 @@ impl ElementNodes<'_> {
             }
         }
         None
+    }
+}
+
+impl ElementNodes<'_> {
+    /// The position of `point`, in the coordinates of the parent of `chain`'s first node, in the
+    /// own coordinates of each node of `chain`, which runs from a root down to a descendant, each
+    /// node a visual child of the one before.
+    ///
+    /// It applies the inverse placement the hit walk applies, so the last node's point is the
+    /// [`HitTarget`] point. The list ends before the first node that was freed, isn't arranged,
+    /// is no longer a visual child of the one before, or whose transform can't be inverted.
+    pub(crate) fn route_points(
+        &self,
+        tree: &UiTree,
+        chain: &[NodeId],
+        point: Point,
+    ) -> Vec<(NodeId, Point)> {
+        let mut points: Vec<(NodeId, Point)> = Vec::with_capacity(chain.len());
+        let mut point = point;
+        for &node in chain {
+            let parent = points.last().map(|&(parent, _)| parent);
+            if parent.is_some() && tree.parent(TreeKind::Visual, node) != parent {
+                break;
+            }
+            if !tree.contains(node) || self.arranged(tree, node).is_none() {
+                break;
+            }
+            let Some(local) = local_point(self.placement(tree, node).transform, point) else {
+                break;
+            };
+            points.push((node, local));
+            point = local;
+        }
+        points
     }
 }
 
