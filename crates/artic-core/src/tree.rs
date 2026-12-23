@@ -117,6 +117,9 @@ pub struct UiTree {
     objects: Objects,
     allocation_log: Vec<NodeId>,
     record_starts: Vec<usize>,
+    owners: Vec<Option<NodeId>>,
+    scopes: Vec<BuildScope>,
+    scope_log: Vec<NodeId>,
     logical: Tree,
     visual: Tree,
     walk_marks: Vec<u32>,
@@ -140,6 +143,41 @@ pub struct UiTree {
     relinked_outside: Outside<TreeKind>,
     #[cfg(debug_assertions)]
     touched: RefCell<HashMap<NodeId, Vec<SignalId>, BuildHasherDefault<DefaultHasher>>>,
+}
+
+/// The nodes a [`UiTree::build_owned`] scope created, in allocation order.
+///
+/// An id can already be stale if the scope freed or took the node. Check
+/// [`contains`](UiTree::contains) before using it.
+#[derive(Debug)]
+pub struct Owned(Vec<NodeId>);
+
+impl Owned {
+    /// The ids, in allocation order.
+    #[must_use]
+    pub fn as_slice(&self) -> &[NodeId] {
+        &self.0
+    }
+
+    /// How many nodes the scope created, stale ids included.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Whether the scope created no node.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+/// One open [`UiTree::build_owned`] scope: who owns what it creates, and where its nodes start in
+/// the shared log.
+#[derive(Debug)]
+struct BuildScope {
+    owner: Option<NodeId>,
+    log_start: usize,
 }
 
 /// A handle to a node stored in a [`UiTree`].
@@ -246,6 +284,9 @@ impl UiTree {
             objects: Objects::new(),
             allocation_log: Vec::new(),
             record_starts: Vec::new(),
+            owners: Vec::new(),
+            scopes: Vec::new(),
+            scope_log: Vec::new(),
             logical: Tree::new(),
             visual: Tree::new(),
             walk_marks: Vec::new(),
@@ -322,8 +363,16 @@ impl UiTree {
             dirty.mark(Affects::TEMPLATE);
         }
         self.listed.insert(id.0, listed);
+        let index = id.0.index();
+        if index >= self.owners.len() {
+            self.owners.resize(index + 1, None);
+        }
+        self.owners[index] = self.scopes.last().and_then(|scope| scope.owner);
         if !self.record_starts.is_empty() {
             self.allocation_log.push(id);
+        }
+        if !self.scopes.is_empty() {
+            self.scope_log.push(id);
         }
         id
     }
@@ -353,6 +402,43 @@ impl UiTree {
             Ok(value) => (value, nodes),
             Err(panic) => resume_unwind(panic),
         }
+    }
+
+    /// Runs `f` in a build scope owned by `owner` and returns its outcome with the nodes the
+    /// scope created, in allocation order.
+    ///
+    /// Each node the scope creates remembers `owner`, which [`owner`](Self::owner) returns later.
+    /// Nested scopes share one log: an outer scope also lists what an inner one created, while
+    /// the owner of such a node is the inner scope's. Outside a scope, allocation grows no log.
+    ///
+    /// `f`'s outcome is its value, or the payload of its panic for the caller to clean up after
+    /// and resume. The scope is closed on every exit.
+    pub fn build_owned<R>(
+        &mut self,
+        owner: Option<NodeId>,
+        f: impl FnOnce(&mut UiTree) -> R,
+    ) -> (std::thread::Result<R>, Owned) {
+        self.scopes.push(BuildScope {
+            owner,
+            log_start: self.scope_log.len(),
+        });
+        let result = catch_unwind(AssertUnwindSafe(|| f(self)));
+        let scope = self.scopes.pop().expect("the scope is open");
+        let nodes = if self.scopes.is_empty() {
+            std::mem::take(&mut self.scope_log)
+        } else {
+            self.scope_log[scope.log_start..].to_vec()
+        };
+        (result, Owned(nodes))
+    }
+
+    /// The owner passed to the innermost [`build_owned`](Self::build_owned) scope that was open
+    /// when `id` was allocated, or `None` for a node made outside any scope, a scope with no
+    /// owner, or a stale id.
+    #[must_use]
+    pub fn owner(&self, id: NodeId) -> Option<NodeId> {
+        self.objects.get(id)?;
+        self.owners.get(id.0.index()).copied().flatten()
     }
 
     /// Adds `node` to the tree, as [`alloc`](UiTree::alloc) does, and returns a handle that knows

@@ -168,6 +168,26 @@ fn record_allocations(c: &mut Criterion) {
     group.finish();
 }
 
+// Open an owned build scope around the allocations of one factory call.
+fn build_owned(c: &mut Criterion) {
+    let mut group = c.benchmark_group("tree/build_owned");
+    for count in [100, 1000] {
+        let allocate = || {
+            let mut tree = UiTree::new();
+            let (result, owned) = tree.build_owned(None, |tree| {
+                for _ in 0..count {
+                    let _ = tree.alloc(Box::new(Part));
+                }
+            });
+            result.unwrap();
+            owned
+        };
+        assert_eq!(allocate().len(), count);
+        group.bench_function(BenchmarkId::from_parameter(count), |b| b.iter(allocate));
+    }
+    group.finish();
+}
+
 // A write to the root's flag, which every node inherits: each is marked render-dirty.
 fn root_write(c: &mut Criterion) {
     let mut group = c.benchmark_group("inherit/root_write");
@@ -597,6 +617,7 @@ criterion_group!(
     stage_queues,
     alloc_templated,
     record_allocations,
+    build_owned,
     build_tree,
     handle,
     typed,
