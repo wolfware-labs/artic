@@ -312,3 +312,31 @@ fn a_control_without_a_hook_applies_its_template() {
     tree.free(id);
     assert_no_reactive_leaks(baseline);
 }
+
+// A node that queues template work but is no registered element leaves the stage unapplied.
+#[test]
+fn a_queued_node_that_is_not_an_element_is_skipped() {
+    #[derive(Debug, artic_macros::UiProperties)]
+    struct Plain {
+        #[ui(affects = template)]
+        active: Property<bool>,
+    }
+
+    impl artic_core::Object for Plain {
+        fn visit_properties(&self, visitor: &mut artic_core::property::PropertyVisitor<'_>) {
+            visitor.visit(&self.active);
+        }
+    }
+
+    let baseline = live_counts();
+    let mut tree = UiTree::new();
+    let id = tree.alloc(Box::new(Plain::default()));
+    assert!(tree.dirty(id).contains(Affects::TEMPLATE));
+
+    run_pass(&mut tree, id);
+
+    assert!(!tree.dirty(id).contains(Affects::TEMPLATE));
+    assert_eq!(tree.len(), 1);
+    tree.free(id);
+    assert_no_reactive_leaks(baseline);
+}
