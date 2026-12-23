@@ -895,3 +895,24 @@ fn on_event_above_the_source_is_told_the_source() {
         ]
     );
 }
+
+// The exits and enters a move causes reach the elements' `on_event` as the exit and the enter,
+// each raised on its own node, before the move itself.
+#[test]
+fn on_event_receives_the_exit_and_enter_a_move_causes() {
+    let log = Log::default();
+    let (mut ui, a, b) = side_by_side(&log);
+    ui.router_pointer(PointerPhase::Enter, 10.0, 10.0);
+    log.borrow_mut().clear();
+
+    ui.router_pointer(PointerPhase::Move, 60.0, 10.0);
+
+    assert_eq!(
+        lines(&log),
+        [
+            reacted("a", "PointerExited", a),
+            reacted("b", "PointerEntered", b),
+            reacted("b", "PointerMoved", b)
+        ]
+    );
+}
