@@ -129,6 +129,9 @@ struct Handler<A> {
     call: Box<Callback<A>>,
 }
 
+/// The handlers of one event along a route in the order they run, each with its node.
+type Snapshot<A> = Vec<(NodeId, HandlerRef<Handler<A>>)>;
+
 impl<A> RoutedEvent<A> {
     /// Creates a descriptor with the given name and route.
     #[must_use]
@@ -196,7 +199,7 @@ impl<A> RoutedEvent<A> {
     /// New handlers run from the next raise. A handler whose node is freed or whose scope
     /// is disposed before its turn is skipped.
     pub fn raise(&'static self, tree: &mut UiTree, source: NodeId, args: &A) -> Handled {
-        self.dispatch(None, tree, source, args, None)
+        self.dispatch(None, tree, source, args)
     }
 
     /// Raises `preview` and then this event, each with its own routing strategy.
@@ -212,7 +215,7 @@ impl<A> RoutedEvent<A> {
         source: NodeId,
         args: &A,
     ) -> Handled {
-        self.dispatch(Some(preview), tree, source, args, None)
+        self.dispatch(Some(preview), tree, source, args)
     }
 
     /// Like [`raise_with_preview`](Self::raise_with_preview), with the preview optional and
@@ -228,7 +231,9 @@ impl<A> RoutedEvent<A> {
         args: &A,
         class: &mut Class<'_>,
     ) -> Handled {
-        self.dispatch(preview, tree, source, args, Some(class))
+        let (route, handlers, handled) = self.begin(preview, tree, source, args);
+        let stops = self.stops(&route);
+        Self::walk_classed(tree, source, args, handlers, &stops, class, handled)
     }
 
     fn dispatch(
@@ -237,8 +242,21 @@ impl<A> RoutedEvent<A> {
         tree: &mut UiTree,
         source: NodeId,
         args: &A,
-        class: Option<&mut Class<'_>>,
     ) -> Handled {
+        let (_, handlers, handled) = self.begin(preview, tree, source, args);
+        Self::walk(tree, source, args, handlers, handled)
+    }
+
+    /// The visual route of the event, its handlers and whether the preview phase handled it:
+    /// everything the main phase needs, with the preview phase already run.
+    #[inline]
+    fn begin(
+        &'static self,
+        preview: Option<&'static Self>,
+        tree: &mut UiTree,
+        source: NodeId,
+        args: &A,
+    ) -> (Vec<NodeId>, Snapshot<A>, Handled) {
         let mut route = vec![source];
         if self.strategy != RoutingStrategy::Direct
             || preview.is_some_and(|event| event.strategy != RoutingStrategy::Direct)
@@ -254,13 +272,7 @@ impl<A> RoutedEvent<A> {
             }
             None => Handled::No,
         };
-        match class {
-            Some(class) => {
-                let stops = self.stops(&route);
-                Self::walk_classed(tree, source, args, handlers, &stops, class, handled)
-            }
-            None => Self::walk(tree, source, args, handlers, handled),
-        }
+        (route, handlers, handled)
     }
 
     /// The route's nodes in the order this event visits them.
@@ -272,11 +284,7 @@ impl<A> RoutedEvent<A> {
         }
     }
 
-    fn snapshot(
-        &'static self,
-        tree: &UiTree,
-        route: &[NodeId],
-    ) -> Vec<(NodeId, HandlerRef<Handler<A>>)> {
+    fn snapshot(&'static self, tree: &UiTree, route: &[NodeId]) -> Snapshot<A> {
         let key = EventKey::of(self);
         let mut handlers = Vec::new();
         let collect = |&node| {
@@ -295,7 +303,7 @@ impl<A> RoutedEvent<A> {
         tree: &mut UiTree,
         source: NodeId,
         args: &A,
-        handlers: impl IntoIterator<Item = (NodeId, HandlerRef<Handler<A>>)>,
+        handlers: Snapshot<A>,
         mut handled: Handled,
     ) -> Handled {
         for (node, saved) in handlers {
@@ -324,7 +332,7 @@ impl<A> RoutedEvent<A> {
         tree: &mut UiTree,
         source: NodeId,
         args: &A,
-        handlers: Vec<(NodeId, HandlerRef<Handler<A>>)>,
+        handlers: Snapshot<A>,
         stops: &[NodeId],
         class: &mut Class<'_>,
         mut handled: Handled,
@@ -340,7 +348,8 @@ impl<A> RoutedEvent<A> {
                 };
                 handled = class(&mut cx);
             }
-            let here = std::iter::from_fn(|| handlers.next_if(|(node, _)| *node == stop));
+            let here: Vec<_> =
+                std::iter::from_fn(|| handlers.next_if(|(node, _)| *node == stop)).collect();
             handled = Self::walk(tree, source, args, here, handled);
         }
         handled
