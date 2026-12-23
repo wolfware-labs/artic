@@ -221,13 +221,9 @@ fn two_existing_logical_children_are_refused() {
         }
     }
 
-    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        Child::set(&mut tree, parent, Some(next));
-    }))
-    .expect_err("two existing children are refused");
     assert_eq!(
-        panic.downcast_ref::<String>().map(String::as_str),
-        Some("this element takes a single child")
+        set_refusal(&mut tree, parent, next),
+        "this element takes a single child"
     );
     assert_eq!(
         Child::push_child(&mut tree, parent, next, child_field),
@@ -262,11 +258,8 @@ fn child_set_refuses_trees_that_disagree() {
     Child::set(&mut tree, border, Some(old));
     tree.insert_child(TreeKind::Visual, border, 0, extra);
 
-    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        Child::set(&mut tree, border, Some(new))
-    }));
+    set_refusal(&mut tree, border, new);
 
-    assert!(refused.is_err());
     assert_eq!(both(&tree, border), (vec![old], vec![extra, old]));
     assert_eq!(tree.parent(TreeKind::Logical, new), None);
 }
