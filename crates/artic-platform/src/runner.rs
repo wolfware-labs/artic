@@ -73,11 +73,12 @@ impl Bound {
     }
 }
 
-/// The bound surface `surface` names, unless it is suspended: the one that takes input.
-fn live(bound: &mut [Bound], surface: SurfaceId) -> Option<&mut Bound> {
+/// The place in `bound` of the surface `surface` names, unless it is suspended: the one that
+/// takes input and frames.
+fn live(bound: &[Bound], surface: SurfaceId) -> Option<usize> {
     bound
-        .iter_mut()
-        .find(|bound| bound.id == surface && !bound.suspended)
+        .iter()
+        .position(|bound| bound.id == surface && !bound.suspended)
 }
 
 /// How the host shows a bound surface: a window the runner opened, with the description it last
@@ -556,10 +557,7 @@ impl<R: Renderer> Runner<R> {
         target: Target<'_>,
         time: Duration,
     ) -> Option<Error> {
-        let index = self
-            .bound
-            .iter()
-            .position(|bound| bound.id == surface && !bound.suspended)?;
+        let index = live(&self.bound, surface)?;
         let info = self.bound[index].info?;
         let root = self.bound[index].node;
         self.run_before_layout(cx, surface, root, &info, time);
@@ -656,9 +654,10 @@ impl<R: Renderer> AppHandler for Runner<R> {
                 }
             }
             HostEvent::Pointer { surface, pointer } => {
-                if let Some(bound) = live(&mut self.bound, surface)
-                    && let Some(info) = bound.info
+                if let Some(index) = live(&self.bound, surface)
+                    && let Some(info) = self.bound[index].info
                 {
+                    let bound = &mut self.bound[index];
                     let nodes = bound.pipeline.nodes(&self.services.types);
                     bound
                         .input
@@ -666,9 +665,10 @@ impl<R: Renderer> AppHandler for Runner<R> {
                 }
             }
             HostEvent::PointerWheel { surface, wheel } => {
-                if let Some(bound) = live(&mut self.bound, surface)
-                    && let Some(info) = bound.info
+                if let Some(index) = live(&self.bound, surface)
+                    && let Some(info) = self.bound[index].info
                 {
+                    let bound = &mut self.bound[index];
                     let nodes = bound.pipeline.nodes(&self.services.types);
                     bound
                         .input
@@ -676,14 +676,16 @@ impl<R: Renderer> AppHandler for Runner<R> {
                 }
             }
             HostEvent::Key { surface, key } => {
-                if let Some(bound) = live(&mut self.bound, surface) {
+                if let Some(index) = live(&self.bound, surface) {
+                    let bound = &mut self.bound[index];
                     bound
                         .input
                         .key(&mut self.tree, &self.services.types, bound.node, &key);
                 }
             }
             HostEvent::TextInput { surface, text } => {
-                if let Some(bound) = live(&mut self.bound, surface) {
+                if let Some(index) = live(&self.bound, surface) {
+                    let bound = &mut self.bound[index];
                     bound
                         .input
                         .text(&mut self.tree, &self.services.types, bound.node, &text);
