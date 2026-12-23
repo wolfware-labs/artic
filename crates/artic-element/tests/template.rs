@@ -12,7 +12,8 @@ use artic_core::property::{Affects, Property};
 use artic_core::reactive::{assert_no_reactive_leaks, effect, live_counts};
 use artic_core::tree::{Names, TreeKind, UiTree};
 use artic_element::{
-    ControlTemplate, ElementTypes, TemplateInstance, TemplateLimits, Templated, apply_templates,
+    ControlTemplate, ElementTypes, TemplateInstance, TemplateLimits, TemplateState, Templated,
+    apply_templates,
 };
 use controls::*;
 use pretty_assertions::assert_eq;
@@ -282,4 +283,32 @@ fn built_in_template_applies_when_unset() {
     assert!(!tree.contains(built_in.id()));
     assert_eq!(chip.get(&tree).calls.get(), 2);
     assert_eq!(chip.get(&tree).optional.get(), None);
+}
+
+// A control that leaves the hook alone still gets its instance.
+#[test]
+fn a_control_without_a_hook_applies_its_template() {
+    #[artic_macros::element]
+    #[derive(Debug)]
+    struct Quiet {
+        #[element(state)]
+        #[ui(flatten)]
+        template: TemplateState,
+    }
+
+    impl artic_element::ElementImpl for Quiet {}
+
+    let baseline = live_counts();
+    let quiet = Quiet::default();
+    quiet
+        .template()
+        .set(Some(ControlTemplate::new::<Quiet>(body)));
+    let mut tree = UiTree::new();
+    let id = tree.alloc_typed(quiet).id();
+
+    run_pass(&mut tree, id);
+
+    assert_eq!(tree.children(TreeKind::Visual, id).count(), 1);
+    tree.free(id);
+    assert_no_reactive_leaks(baseline);
 }
