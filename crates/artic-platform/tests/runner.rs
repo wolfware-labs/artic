@@ -549,14 +549,12 @@ fn failed_frame_runs_after_drain_hooks() {
 #[test]
 fn windows_keep_their_own_caches() {
     let _turn = wake_turn();
-    let mut tree = UiTree::new();
-    let left = leaf(&mut tree, 20.0);
-    let right = leaf(&mut tree, 20.0);
-    let (first_root, _) = column(&mut tree, &[left.id]);
-    let (second_root, _) = column(&mut tree, &[right.id]);
-    let (application, surfaces) =
-        application(&mut tree, &[("first", first_root), ("second", second_root)]);
-    let mut runner = Runner::new(tree, Counter::default(), Box::new(engine()), application);
+    let mut leaves = Vec::new();
+    let mut surfaces = Vec::new();
+    let mut runner = windows_with(Counter::default(), 2, |_, nodes, handles| {
+        surfaces.extend_from_slice(nodes);
+        leaves.extend_from_slice(handles);
+    });
     let log = StatsLog::attach(&mut runner);
     let mut cx = Context::default();
     let second = SurfaceId::new(2);
@@ -569,7 +567,7 @@ fn windows_keep_their_own_caches() {
         runner.frame(&mut cx, surface, target(&mut buffer), Duration::ZERO);
     }
 
-    left.color.set(0xff0000);
+    leaves[0].color.set(0xff0000);
     runner.woken(&mut cx);
     for surface in [FIRST, second] {
         runner.frame(&mut cx, surface, target(&mut buffer), Duration::ZERO);
@@ -2648,35 +2646,52 @@ fn a_gone_surface_ends_its_hovers() {
 }
 
 /// `count` windows, the first `FIRST` and the second `SECOND`, each showing one leaf, started,
-/// sized and drawn, with a pointer over each window's leaf, the mouse over the first and a touch
-/// contact over each other one, after `prepare` changed the tree. `prepare` gets the surfaces and
-/// the leaves. What the setup asked of the host is forgotten.
-fn windows_hovered(
-    count: u64,
+/// sized and drawn, after `prepare` changed the tree. `prepare` gets the surfaces and the leaves.
+fn windows_started(
+    count: usize,
     prepare: impl FnOnce(&mut UiTree, &[NodeId], &[LeafHandles]),
 ) -> (Runner<Counter>, Context) {
     let mut runner = windows_with(Counter::default(), count, prepare);
     let mut cx = Context::default();
     runner.started(&mut cx, Waker::new(|| {}));
     let mut buffer = pixels();
-    for number in 1..=count {
+    for number in 1..=count as u64 {
         let surface = SurfaceId::new(number);
         runner.surface_changed(&mut cx, surface, info(64, 64, 1.0));
         runner.frame(&mut cx, surface, target(&mut buffer), Duration::ZERO);
-        let mut enter = press(10.0, 10.0);
-        if let HostEvent::Pointer {
-            surface: to,
-            pointer,
-        } = &mut enter
-        {
-            *to = surface;
-            pointer.phase = PointerPhase::Enter;
-            if number > 1 {
-                pointer.id = PointerId(number + 5);
-                pointer.kind = PointerKind::Touch;
-            }
+    }
+    (runner, cx)
+}
+
+/// A pointer enters the leaf of window `number`, counted from 1: the mouse in the first window and
+/// a touch contact in each other one.
+fn hover_window(runner: &mut Runner<Counter>, cx: &mut Context, number: u64) {
+    let mut enter = press(10.0, 10.0);
+    if let HostEvent::Pointer {
+        surface: to,
+        pointer,
+    } = &mut enter
+    {
+        *to = SurfaceId::new(number);
+        pointer.phase = PointerPhase::Enter;
+        if number > 1 {
+            pointer.id = PointerId(number + 5);
+            pointer.kind = PointerKind::Touch;
         }
-        runner.event(&mut cx, enter);
+    }
+    runner.event(cx, enter);
+}
+
+/// `count` windows started, sized and drawn like `windows_started` has them, with a pointer over
+/// each window's leaf, after `prepare` changed the tree. What the setup asked of the host is
+/// forgotten.
+fn windows_hovered(
+    count: usize,
+    prepare: impl FnOnce(&mut UiTree, &[NodeId], &[LeafHandles]),
+) -> (Runner<Counter>, Context) {
+    let (mut runner, mut cx) = windows_started(count, prepare);
+    for number in 1..=count as u64 {
+        hover_window(&mut runner, &mut cx, number);
     }
     cx.clear();
     (runner, cx)
@@ -2841,4 +2856,57 @@ fn after_drain_hooks_run_once_in_a_settle_with_a_removal() {
     runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
 
     assert_eq!(runs.get(), 1);
+}
+
+// With a hover in the first window only, a write the exit handler makes through an effect still
+// reaches the window that stays open in the same call: the settle goes a pass beyond the one that
+// ends the hover, though no other router holds a hover.
+#[test]
+fn an_exit_handler_effect_write_with_one_hovering_window_asks_for_a_frame() {
+    let _turn = wake_turn();
+    let signal = Signal::new(0_u32);
+    let (mut runner, mut cx) = windows_started(2, |tree, _, leaves| {
+        let color = leaves[1].color;
+        effect(move || {
+            if signal.get() > 0 {
+                common::set_color(color, 0x0000ff);
+            }
+        });
+        POINTER_EXITED.subscribe(tree, leaves[0].id, move |_, _| {
+            signal.set(1);
+            Handled::No
+        });
+    });
+    hover_window(&mut runner, &mut cx, 1);
+    cx.clear();
+
+    runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
+
+    assert_eq!(cx.frames, [SECOND]);
+}
+
+// The same when the first window is lost instead: it is queued before the settle begins, so the
+// settle counts it among the routers that hold a hover.
+#[test]
+fn an_exit_handler_effect_write_during_a_gone_loss_asks_for_a_frame() {
+    let _turn = wake_turn();
+    let signal = Signal::new(0_u32);
+    let (mut runner, mut cx) = windows_started(2, |tree, _, leaves| {
+        let color = leaves[1].color;
+        effect(move || {
+            if signal.get() > 0 {
+                common::set_color(color, 0x0000ff);
+            }
+        });
+        POINTER_EXITED.subscribe(tree, leaves[0].id, move |_, _| {
+            signal.set(1);
+            Handled::No
+        });
+    });
+    hover_window(&mut runner, &mut cx, 1);
+    cx.clear();
+
+    runner.surface_lost(&mut cx, FIRST, SurfaceLoss::Gone);
+
+    assert_eq!(cx.frames, [SECOND]);
 }

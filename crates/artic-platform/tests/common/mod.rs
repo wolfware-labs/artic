@@ -375,7 +375,7 @@ pub fn one_window_with(
 /// windows' surfaces and their leaves, in order.
 pub fn windows_with(
     renderer: Counter,
-    count: u64,
+    count: usize,
     prepare: impl FnOnce(&mut UiTree, &[NodeId], &[LeafHandles]),
 ) -> Runner<Counter> {
     let mut tree = UiTree::new();
