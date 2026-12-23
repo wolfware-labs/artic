@@ -8,11 +8,14 @@
 //   cargo bench -p artic-platform --bench settle -- --save-baseline main
 //   cargo bench -p artic-platform --bench settle -- --baseline main
 //
-// `event_pointer` sends a mouse move to a drawn window. It settles without asking for a frame.
+// `event_pointer` sends a mouse move to a drawn window, whose surface has a handler for it, and
+// `event_key` a key to the same window. Both settle without asking for a frame.
 //
 // A frame settles too, whether it draws or returns early. `frame_redraw` times an OS redraw of the
 // window, which presents the last scene again and settles; `frame_suspended` times a frame for the
-// same window once it's suspended, which draws nothing and settles.
+// same window once it's suspended, which draws nothing and settles; `frame_drawn_hovering` times
+// the OS redraw again with a mouse over the window, so the drawn frame also checks what the mouse
+// is over.
 //
 // The bench checks once, before it's timed, that a settle runs the hook once and asks for no frame,
 // and that each frame runs the hook once and renders only when it redraws.
@@ -27,12 +30,18 @@ mod common;
 
 use artic_core::dispatcher::{Dispatcher, Priority};
 use artic_core::testing::ManualClock;
+use artic_core::tree::{NodeId, UiTree};
+use artic_element::Handled;
+use artic_element::events::{KEY_DOWN, POINTER_ENTERED, POINTER_MOVED};
 use artic_platform::{
-    AppHandler, HostEvent, Modifiers, PhysicalPoint, Pointer, PointerButtons, PointerId,
-    PointerKind, PointerPhase, Runner, SurfaceLoss, Waker,
+    AppHandler, Code, HostEvent, Key, KeyState, KeyValue, Modifiers, PhysicalPoint, Pointer,
+    PointerButtons, PointerId, PointerKind, PointerPhase, Runner, SurfaceLoss, Waker,
 };
 use artic_render::SurfaceId;
-use common::{Context, Counter, count_after_drain, info, one_window, pixels, target};
+use common::{
+    Context, Counter, application, column, count_after_drain, engine, info, one_window, pixels,
+    target,
+};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use std::cell::Cell;
 use std::hint::black_box;
@@ -65,8 +74,20 @@ fn after_drain(c: &mut Criterion) {
 /// A one-window runner with an after-drain hook that counts its runs, started, sized and drawn
 /// once, with its renderer and the count.
 fn drawn() -> (Runner<Counter>, Context, Counter, Rc<Cell<u64>>) {
+    drawn_with(|_, _| {})
+}
+
+/// Like [`drawn`], after `prepare` changed the tree that holds the window's surface, to subscribe
+/// handlers, for example.
+fn drawn_with(
+    prepare: impl FnOnce(&mut UiTree, NodeId),
+) -> (Runner<Counter>, Context, Counter, Rc<Cell<u64>>) {
     let renderer = Counter::default();
-    let mut runner = one_window(renderer.clone());
+    let mut tree = UiTree::new();
+    let (content, _) = column(&mut tree, &[]);
+    let (application, surfaces) = application(&mut tree, &[("main", content)]);
+    prepare(&mut tree, surfaces[0]);
+    let mut runner = Runner::new(tree, renderer.clone(), Box::new(engine()), application);
     let runs = count_after_drain(&mut runner);
     let mut cx = Context::default();
     let mut buffer = pixels();
@@ -77,31 +98,118 @@ fn drawn() -> (Runner<Counter>, Context, Counter, Rc<Cell<u64>>) {
     (runner, cx, renderer, runs)
 }
 
-/// A mouse move that settles without requesting a frame.
-fn event_pointer(c: &mut Criterion) {
-    let (mut runner, mut cx, _, runs) = drawn();
-    let pointer = Pointer {
+/// A mouse over the drawn window at a physical point inside its surface.
+fn mouse(phase: PointerPhase) -> Pointer {
+    Pointer {
         id: PointerId::MOUSE,
         kind: PointerKind::Mouse,
-        phase: PointerPhase::Move,
+        phase,
         position: PhysicalPoint { x: 12.0, y: 24.0 },
         buttons: PointerButtons::default(),
         pressure: None,
         tilt: None,
         modifiers: Modifiers::default(),
-    };
+    }
+}
+
+/// A mouse move that settles without requesting a frame, and reaches a handler on the surface.
+fn event_pointer(c: &mut Criterion) {
+    let moves = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&moves);
+    let (mut runner, mut cx, _, runs) = drawn_with(|tree, surface| {
+        POINTER_MOVED.subscribe(tree, surface, move |_, _| {
+            counted.set(counted.get() + 1);
+            Handled::No
+        });
+    });
     let event = || HostEvent::Pointer {
         surface: FIRST,
-        pointer,
+        pointer: mouse(PointerPhase::Move),
     };
     let before = runs.get();
     runner.event(&mut cx, event());
     assert_eq!(runs.get(), before + 1);
+    assert_eq!(moves.get(), 1, "the move reaches the surface's handler");
     assert!(cx.frames.is_empty(), "a mouse move asks for no frame");
 
     let mut group = c.benchmark_group("settle");
     group.bench_function("event_pointer", |b| {
         b.iter(|| runner.event(&mut cx, black_box(event())))
+    });
+    group.finish();
+}
+
+/// A key down that reaches a handler on the surface and settles without requesting a frame.
+fn event_key(c: &mut Criterion) {
+    let keys = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&keys);
+    let (mut runner, mut cx, _, runs) = drawn_with(|tree, surface| {
+        KEY_DOWN.subscribe(tree, surface, move |_, _| {
+            counted.set(counted.get() + 1);
+            Handled::No
+        });
+    });
+    let event = || HostEvent::Key {
+        surface: FIRST,
+        key: Key {
+            logical: KeyValue::Character("a".into()),
+            physical: Code::KeyA,
+            state: KeyState::Down,
+            repeat: false,
+            modifiers: Modifiers::default(),
+        },
+    };
+    let before = runs.get();
+    runner.event(&mut cx, event());
+    assert_eq!(runs.get(), before + 1);
+    assert_eq!(keys.get(), 1, "the key reaches the surface's handler");
+    assert!(cx.frames.is_empty(), "a key asks for no frame");
+
+    let mut group = c.benchmark_group("settle");
+    group.bench_function("event_key", |b| {
+        b.iter(|| runner.event(&mut cx, black_box(event())))
+    });
+    group.finish();
+}
+
+/// An OS redraw of a drawn window with a mouse over it, which presents the last scene again and
+/// checks again what the mouse is over.
+fn frame_drawn_hovering(c: &mut Criterion) {
+    let enters = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&enters);
+    let (mut runner, mut cx, renderer, runs) = drawn_with(|tree, surface| {
+        POINTER_ENTERED.subscribe(tree, surface, move |_, _| {
+            counted.set(counted.get() + 1);
+            Handled::No
+        });
+    });
+    let mut buffer = pixels();
+    runner.event(
+        &mut cx,
+        HostEvent::Pointer {
+            surface: FIRST,
+            pointer: mouse(PointerPhase::Enter),
+        },
+    );
+    assert_eq!(
+        enters.get(),
+        1,
+        "the mouse entering the window reaches the surface's handler"
+    );
+    cx.clear();
+    let (rendered, before) = (renderer.rendered.get(), runs.get());
+    runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+    assert_eq!(renderer.rendered.get(), rendered + 1);
+    assert_eq!(runs.get(), before + 1);
+    assert_eq!(
+        enters.get(),
+        1,
+        "a frame with nothing moved enters nothing again"
+    );
+
+    let mut group = c.benchmark_group("settle");
+    group.bench_function("frame_drawn_hovering", |b| {
+        b.iter(|| runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO))
     });
     group.finish();
 }
@@ -223,7 +331,9 @@ criterion_group!(
     settle,
     after_drain,
     event_pointer,
+    event_key,
     frame_redraw,
+    frame_drawn_hovering,
     frame_suspended,
     idle,
     idle_background,
