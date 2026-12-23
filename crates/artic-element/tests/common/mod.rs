@@ -225,6 +225,15 @@ impl Fixture {
             .pointer(&mut self.tree, &nodes, self.root, &pointer, scale)
     }
 
+    /// Tells the router its surface is lost, so every hover ends.
+    pub fn router_end_hovers(&mut self) {
+        let nodes = ElementNodes {
+            types: &self.types,
+            layout: &self.layout,
+        };
+        self.router.end_hovers(&mut self.tree, &nodes);
+    }
+
     /// Tells the router a frame was drawn at `scale`, so it checks what each pointer is over.
     pub fn router_refresh(&mut self, scale: f32) {
         let nodes = ElementNodes {

@@ -2594,3 +2594,53 @@ fn a_pointer_before_the_first_surface_size_raises_nothing() {
 
     assert_eq!(presses.get(), 0);
 }
+
+/// A fixture whose top leaf counts the exits of a mouse over it, with the mouse entered over it.
+fn hovering_the_top_leaf() -> (Fixture, Rc<Cell<usize>>) {
+    let exits = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&exits);
+    let mut fixture = Fixture::prepared(|tree, nodes| {
+        POINTER_EXITED.subscribe(tree, nodes.top.id, move |_, _| {
+            counted.set(counted.get() + 1);
+            Handled::No
+        });
+    });
+    let mut enter = press(10.0, 10.0);
+    if let HostEvent::Pointer { pointer, .. } = &mut enter {
+        pointer.phase = PointerPhase::Enter;
+    }
+    fixture.runner.event(&mut fixture.cx, enter);
+    (fixture, exits)
+}
+
+// A suspended surface ends the hover of every pointer: the host no longer says where they are, so
+// the leaf is exited then, and after the resume a frame exits nothing again.
+#[test]
+fn a_suspended_surface_ends_its_hovers() {
+    let _turn = wake_turn();
+    let (mut fixture, exits) = hovering_the_top_leaf();
+
+    fixture
+        .runner
+        .surface_lost(&mut fixture.cx, FIRST, SurfaceLoss::Suspended);
+    assert_eq!(exits.get(), 1);
+    fixture
+        .runner
+        .surface_changed(&mut fixture.cx, FIRST, info(64, 64, 1.0));
+    fixture.frame();
+
+    assert_eq!(exits.get(), 1);
+}
+
+// A surface that is gone ends the hover of every pointer before the runner forgets it.
+#[test]
+fn a_gone_surface_ends_its_hovers() {
+    let _turn = wake_turn();
+    let (mut fixture, exits) = hovering_the_top_leaf();
+
+    fixture
+        .runner
+        .surface_lost(&mut fixture.cx, FIRST, SurfaceLoss::Gone);
+
+    assert_eq!(exits.get(), 1);
+}

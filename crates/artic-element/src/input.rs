@@ -97,8 +97,9 @@ struct Placed {
 /// being routed. A pointer is remembered from its first event until the host ends it with a
 /// leave or a cancel, or for a touch contact its release, and an event that ends it always ends
 /// its hover, with the last position of the pointer that was finite, whatever position or scale
-/// the event comes with. A host that never ends its pointers grows the list by one small entry
-/// for each id it uses.
+/// the event comes with. [`end_hovers`](Self::end_hovers) ends every hover when the surface is
+/// lost. A host that never ends its pointers grows the list by one small entry for each id it
+/// uses.
 #[derive(Debug, Default)]
 pub struct InputRouter {
     cache: HitCache,
@@ -207,6 +208,18 @@ impl InputRouter {
             &args,
             InputEvent::TextInput,
         )
+    }
+
+    /// Ends every pointer's hover, as a surface that stops taking input does, and forgets the
+    /// pointers: `PointerExited` is raised on each chain, deepest first, for the last position of
+    /// its pointer that was finite, the pointers in the order they were first seen. After a
+    /// loss no host says where its pointers are, so the next event of each starts its hover
+    /// afresh.
+    pub fn end_hovers(&mut self, tree: &mut UiTree, nodes: &ElementNodes<'_>) {
+        while let Some(hover) = self.hovers.first() {
+            let (pointer, point) = (hover.pointer, hover.point);
+            self.exit_all(tree, nodes, 0, &pointer, point);
+        }
     }
 
     /// Checks again what each pointer is over, as a frame drawn at `scale` may have moved content

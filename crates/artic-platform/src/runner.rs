@@ -621,10 +621,13 @@ impl<R: Renderer> AppHandler for Runner<R> {
 
     fn surface_lost(&mut self, cx: &mut dyn HostContext, surface: SurfaceId, loss: SurfaceLoss) {
         self.renderer.surface_lost(surface);
-        match (
-            self.bound.iter().position(|bound| bound.id == surface),
-            loss,
-        ) {
+        let index = self.bound.iter().position(|bound| bound.id == surface);
+        if let Some(index) = index {
+            let bound = &mut self.bound[index];
+            let nodes = bound.pipeline.nodes(&self.services.types);
+            bound.input.end_hovers(&mut self.tree, &nodes);
+        }
+        match (index, loss) {
             (Some(index), SurfaceLoss::Suspended) => self.bound[index].suspended = true,
             (Some(index), SurfaceLoss::Gone) => {
                 let bound = self.bound.remove(index);

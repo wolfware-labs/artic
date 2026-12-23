@@ -974,3 +974,49 @@ fn exits_after_a_non_finite_end_carry_the_last_good_point() {
         [(Point::new(60.0, 10.0), Some(Point::new(20.0, 10.0)))]
     );
 }
+
+// A surface lost ends every pointer's hover: each chain is exited deepest first, the pointers in
+// the order they were first seen, and nothing is left for a refresh to re-target.
+#[test]
+fn end_hovers_exits_every_pointer_and_forgets_them() {
+    let log = Log::default();
+    let (mut ui, _, _) = watched(&log);
+    ui.router_pointer(PointerPhase::Enter, 10.0, 10.0);
+    ui.router_event(touch(DOWN, 60.0, 10.0));
+    log.borrow_mut().clear();
+
+    ui.router_end_hovers();
+    assert_eq!(
+        handler_lines(&log),
+        ["a exited", "root exited", "b exited", "root exited"]
+    );
+    log.borrow_mut().clear();
+    ui.router_refresh(1.0);
+    ui.router_end_hovers();
+
+    assert_eq!(handler_lines(&log), Vec::<String>::new());
+}
+
+// A pointer whose last event was not finite is exited at the last position that was.
+#[test]
+fn a_loss_after_a_non_finite_event_uses_the_last_good_point() {
+    let log = Log::default();
+    let (mut ui, _, b) = watched(&log);
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let store = Rc::clone(&seen);
+    POINTER_EXITED.subscribe(&mut ui.tree, b, move |cx, args| {
+        store
+            .borrow_mut()
+            .push((args.position, args.position_in(cx.source())));
+        Handled::No
+    });
+    ui.router_pointer(PointerPhase::Enter, 60.0, 10.0);
+    ui.router_pointer(PointerPhase::Move, f32::NAN, 10.0);
+
+    ui.router_end_hovers();
+
+    assert_eq!(
+        *seen.borrow(),
+        [(Point::new(60.0, 10.0), Some(Point::new(20.0, 10.0)))]
+    );
+}
