@@ -216,9 +216,9 @@ impl InputRouter {
     /// loss no host says where its pointers are, so the next event of each starts its hover
     /// afresh.
     pub fn end_hovers(&mut self, tree: &mut UiTree, nodes: &ElementNodes<'_>) {
-        while let Some(hover) = self.hovers.first() {
+        for hover in std::mem::take(&mut self.hovers) {
             let (pointer, point) = (hover.pointer, hover.point);
-            self.exit_all(tree, nodes, 0, &pointer, point);
+            exit_hover(tree, nodes, hover, &pointer, point);
         }
     }
 
@@ -392,27 +392,40 @@ impl InputRouter {
         point: Point,
     ) {
         let hover = self.hovers.remove(index);
-        let raw = Pointer {
-            position: if finite(pointer.position) {
-                pointer.position
-            } else {
-                hover.pointer.position
-            },
-            ..*pointer
-        };
-        let chain = hover.chain;
-        let positions = nodes.route_points(tree, &chain, point);
-        let args = PointerEventArgs::new(raw, point).with_positions(positions);
-        for &node in chain.iter().rev() {
-            raise_direct(
-                nodes.types,
-                tree,
-                node,
-                &POINTER_EXITED,
-                &args,
-                InputEvent::PointerExited,
-            );
-        }
+        exit_hover(tree, nodes, hover, pointer, point);
+    }
+}
+
+/// Raises `PointerExited` on the whole chain of `hover`, deepest first, for `pointer` at `point`.
+/// When `pointer`'s position isn't finite the args carry the hover's last raw position instead,
+/// so no handler sees one that isn't a number.
+fn exit_hover(
+    tree: &mut UiTree,
+    nodes: &ElementNodes<'_>,
+    hover: Hover,
+    pointer: &Pointer,
+    point: Point,
+) {
+    let raw = Pointer {
+        position: if finite(pointer.position) {
+            pointer.position
+        } else {
+            hover.pointer.position
+        },
+        ..*pointer
+    };
+    let chain = hover.chain;
+    let positions = nodes.route_points(tree, &chain, point);
+    let args = PointerEventArgs::new(raw, point).with_positions(positions);
+    for &node in chain.iter().rev() {
+        raise_direct(
+            nodes.types,
+            tree,
+            node,
+            &POINTER_EXITED,
+            &args,
+            InputEvent::PointerExited,
+        );
     }
 }
 
