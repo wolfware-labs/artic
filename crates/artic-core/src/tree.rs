@@ -117,7 +117,8 @@ pub struct UiTree {
     objects: Objects,
     allocation_log: Vec<NodeId>,
     record_starts: Vec<usize>,
-    owners: Vec<Option<NodeId>>,
+    build_slots: Vec<BuildSlot>,
+    stamp_counter: u64,
     scopes: Vec<BuildScope>,
     scope_log: Vec<NodeId>,
     logical: Tree,
@@ -172,11 +173,20 @@ impl Owned {
     }
 }
 
-/// One open [`UiTree::build_owned`] scope: who owns what it creates, and where its nodes start in
-/// the shared log.
+/// What the tree keeps for each slot about the build that created its node: a stamp that grows with
+/// every allocation, and the owner of the scope that was open then.
+#[derive(Debug, Clone, Copy)]
+struct BuildSlot {
+    stamp: u64,
+    owner: Option<NodeId>,
+}
+
+/// One open [`UiTree::build_owned`] scope: who owns what it creates, the first stamp it hands out,
+/// and where its nodes start in the shared log.
 #[derive(Debug)]
 struct BuildScope {
     owner: Option<NodeId>,
+    start: u64,
     log_start: usize,
 }
 
@@ -284,7 +294,8 @@ impl UiTree {
             objects: Objects::new(),
             allocation_log: Vec::new(),
             record_starts: Vec::new(),
-            owners: Vec::new(),
+            build_slots: Vec::new(),
+            stamp_counter: 0,
             scopes: Vec::new(),
             scope_log: Vec::new(),
             logical: Tree::new(),
@@ -364,10 +375,20 @@ impl UiTree {
         }
         self.listed.insert(id.0, listed);
         let index = id.0.index();
-        if index >= self.owners.len() {
-            self.owners.resize(index + 1, None);
+        if index >= self.build_slots.len() {
+            self.build_slots.resize(
+                index + 1,
+                BuildSlot {
+                    stamp: 0,
+                    owner: None,
+                },
+            );
         }
-        self.owners[index] = self.scopes.last().and_then(|scope| scope.owner);
+        self.stamp_counter += 1;
+        self.build_slots[index] = BuildSlot {
+            stamp: self.stamp_counter,
+            owner: self.scopes.last().and_then(|scope| scope.owner),
+        };
         if !self.record_starts.is_empty() {
             self.allocation_log.push(id);
         }
@@ -413,6 +434,15 @@ impl UiTree {
     ///
     /// `f`'s outcome is its value, or the payload of its panic for the caller to clean up after
     /// and resume. The scope is closed on every exit.
+    ///
+    /// While the scope is open, a structural write may name only nodes the innermost scope
+    /// created: [`add_child`](Self::add_child), [`insert_child`](Self::insert_child),
+    /// [`link`](Self::link), [`link_both`](Self::link_both), [`unlink_both`](Self::unlink_both),
+    /// [`detach`](Self::detach), [`free`](Self::free) and [`take`](Self::take) panic at the
+    /// caller's line on any other live node, before they change anything, so the tree is as it was.
+    /// A write that returns an error instead of linking changes nothing and panics in no case.
+    /// Reads, [`get_mut`](Self::get_mut), property writes, attached values, handlers and dirty
+    /// marks are not guarded: none of them changes which nodes a scope's result holds.
     pub fn build_owned<R>(
         &mut self,
         owner: Option<NodeId>,
@@ -420,6 +450,7 @@ impl UiTree {
     ) -> (std::thread::Result<R>, Owned) {
         self.scopes.push(BuildScope {
             owner,
+            start: self.stamp_counter + 1,
             log_start: self.scope_log.len(),
         });
         let result = catch_unwind(AssertUnwindSafe(|| f(self)));
@@ -438,7 +469,24 @@ impl UiTree {
     #[must_use]
     pub fn owner(&self, id: NodeId) -> Option<NodeId> {
         self.objects.get(id)?;
-        self.owners.get(id.0.index()).copied().flatten()
+        self.build_slots.get(id.0.index())?.owner
+    }
+
+    /// Panics at the caller's line when a build scope is open and one of `nodes` is live but was
+    /// not created by the innermost scope. A stale id passes: the write itself refuses it. Called
+    /// before a write changes anything.
+    #[track_caller]
+    fn guard(&self, nodes: &[NodeId]) {
+        let Some(scope) = self.scopes.last() else {
+            return;
+        };
+        for &node in nodes {
+            assert!(
+                self.objects.get(node).is_none()
+                    || self.build_slots[node.0.index()].stamp >= scope.start,
+                "structural write names {node:?}, which the open build scope did not create"
+            );
+        }
     }
 
     /// Adds `node` to the tree, as [`alloc`](UiTree::alloc) does, and returns a handle that knows
@@ -736,7 +784,9 @@ impl UiTree {
     /// # Panics
     ///
     /// Panics if either node is stale or if the link would close a cycle through any mix of
-    /// logical and visual links, including a link from a node to itself.
+    /// logical and visual links, including a link from a node to itself. Also panics when a
+    /// [`build_owned`](UiTree::build_owned) scope is open and either node is one it did not
+    /// create.
     ///
     /// # Examples
     ///
@@ -776,7 +826,8 @@ impl UiTree {
     ///
     /// # Panics
     ///
-    /// Panics on a stale node or a cycle through either or both trees, as
+    /// Panics on a stale node, a cycle through either or both trees, or a node an open
+    /// [`build_owned`](UiTree::build_owned) scope did not create, as
     /// [`add_child`](UiTree::add_child) does, and if `index` exceeds the number of children.
     #[track_caller]
     pub fn insert_child(&mut self, tree: TreeKind, parent: NodeId, index: usize, child: NodeId) {
@@ -796,6 +847,12 @@ impl UiTree {
     /// case [`insert_child`](UiTree::insert_child) panics on, in either tree. A cycle through
     /// either or both trees returns [`LinkError::Cycle`] with [`TreeKind::Logical`], the first
     /// tree checked.
+    ///
+    /// # Panics
+    ///
+    /// When a [`build_owned`](UiTree::build_owned) scope is open and the link is valid but names a
+    /// node the scope did not create. A link refused with an error panics in no case.
+    #[track_caller]
     pub fn link_both(
         &mut self,
         parent: NodeId,
@@ -820,6 +877,12 @@ impl UiTree {
     ///
     /// Every case [`insert_child`](UiTree::insert_child) panics on. A cycle through any mix of
     /// logical and visual links returns [`LinkError::Cycle`] naming `tree`. Nothing changes then.
+    ///
+    /// # Panics
+    ///
+    /// When a [`build_owned`](UiTree::build_owned) scope is open and the link is valid but names a
+    /// node the scope did not create. A link refused with an error panics in no case.
+    #[track_caller]
     pub fn link(
         &mut self,
         tree: TreeKind,
@@ -838,6 +901,12 @@ impl UiTree {
     ///
     /// [`LinkError::ChildrenDiffer`] when `parent`'s logical and visual children differ, and
     /// [`LinkError::NotAChild`] when `child` isn't `parent`'s child. Nothing changes then.
+    ///
+    /// # Panics
+    ///
+    /// When a [`build_owned`](UiTree::build_owned) scope is open and `child` is a child of
+    /// `parent` that the scope did not create.
+    #[track_caller]
     pub fn unlink_both(&mut self, parent: NodeId, child: NodeId) -> Result<(), LinkError> {
         if !self.shared(parent)?.contains(&child) {
             return Err(LinkError::NotAChild { parent, child });
@@ -866,7 +935,8 @@ impl UiTree {
     ///
     /// # Panics
     ///
-    /// Panics if `node` is stale.
+    /// Panics if `node` is stale, or if a [`build_owned`](UiTree::build_owned) scope is open and
+    /// `node` is one it did not create.
     #[track_caller]
     pub fn detach(&mut self, tree: TreeKind, node: NodeId) -> Option<NodeId> {
         let parent = self.unlink(tree, node)?;
@@ -998,7 +1068,9 @@ impl UiTree {
     ///
     /// Panics if `id` is stale: it was already freed, or never returned by this tree. In debug
     /// builds it also panics, before freeing anything, if a node handed out by
-    /// [`get_mut`](UiTree::get_mut) since the last check had a property field replaced.
+    /// [`get_mut`](UiTree::get_mut) since the last check had a property field replaced. Also
+    /// panics, before freeing anything, when a [`build_owned`](UiTree::build_owned) scope is open
+    /// and `id` is a node it did not create.
     ///
     /// # Examples
     ///
@@ -1035,7 +1107,7 @@ impl UiTree {
     ///
     /// # Panics
     ///
-    /// As [`free`](UiTree::free) does.
+    /// As [`free`](UiTree::free) does, the build scope's panic included.
     ///
     /// # Examples
     ///
@@ -1070,6 +1142,7 @@ impl UiTree {
     fn free_subtree(&mut self, id: NodeId) -> Box<dyn Object> {
         self.check_touched();
         self.check(id);
+        self.guard(&[id]);
         let mut subtree = self.subtree(id);
         for node in &subtree {
             for tree in TreeKind::ALL {
@@ -1077,7 +1150,7 @@ impl UiTree {
                     .parent(tree, *node)
                     .is_some_and(|parent| !subtree.contains(&parent))
                 {
-                    self.unlink(tree, *node);
+                    self.unlink_unchecked(tree, *node);
                 }
             }
         }
@@ -1518,8 +1591,10 @@ impl UiTree {
         }
     }
 
+    #[track_caller]
     fn place(&mut self, tree: TreeKind, parent: NodeId, index: Option<usize>, child: NodeId) {
-        self.unlink(tree, child);
+        self.guard(&[parent, child]);
+        self.unlink_unchecked(tree, child);
         let index = index.unwrap_or_else(|| self.tree(tree).children(parent).len());
         self.attach(tree, parent, index, child);
     }
@@ -1536,6 +1611,11 @@ impl UiTree {
 
     #[track_caller]
     fn unlink(&mut self, tree: TreeKind, node: NodeId) -> Option<NodeId> {
+        self.guard(&[node]);
+        self.unlink_unchecked(tree, node)
+    }
+
+    fn unlink_unchecked(&mut self, tree: TreeKind, node: NodeId) -> Option<NodeId> {
         let parent = self.tree_mut(tree).unlink(node)?;
         self.structure_generation += 1;
         self.children_changed(tree, parent);
