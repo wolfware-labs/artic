@@ -11,7 +11,7 @@ use std::ops::Range;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// The named logical keys an input adapter can report.
@@ -196,6 +196,32 @@ pub fn scripted(millis: &[u64]) -> Clock {
     })
 }
 
+/// Runs `a` and `b` in turn, `rounds` times, and returns the best time of `a` over the best time
+/// of `b`.
+///
+/// A test that bounds the work a function does compares two runs of equal work built different
+/// ways, so a load on the host reaches both sides alike. Alternating the sides and keeping each
+/// side's best round drops a burst of load that covers one round. A ratio of zero over zero is
+/// NaN, which no comparison with a limit accepts, so a check on the ratio fails closed.
+///
+/// # Panics
+///
+/// When `rounds` is zero.
+pub fn best_time_ratio(rounds: usize, mut a: impl FnMut(), mut b: impl FnMut()) -> f64 {
+    assert!(rounds > 0, "a ratio needs at least one round");
+    let timed = |run: &mut dyn FnMut()| {
+        let started = Instant::now();
+        run();
+        started.elapsed()
+    };
+    let (mut best_a, mut best_b) = (Duration::MAX, Duration::MAX);
+    for _ in 0..rounds {
+        best_a = best_a.min(timed(&mut a));
+        best_b = best_b.min(timed(&mut b));
+    }
+    best_a.div_duration_f64(best_b)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -225,6 +251,55 @@ mod tests {
         let clock = scripted(&[0]);
         assert_eq!(clock.now(), Duration::ZERO);
         let _ = clock.now();
+    }
+
+    /// Spends `millis` milliseconds of wall time on the calling thread.
+    fn spin(millis: u64) {
+        let until = Instant::now() + Duration::from_millis(millis);
+        while Instant::now() < until {
+            std::hint::black_box(());
+        }
+    }
+
+    // A closure that takes about four times as long as the other gives a ratio near four.
+    #[test]
+    fn best_time_ratio_divides_the_slow_side_by_the_fast_side() {
+        let ratio = best_time_ratio(3, || spin(40), || spin(10));
+        assert!((2.0..8.0).contains(&ratio), "{ratio}");
+    }
+
+    // Each round runs `a` then `b`, so a burst of load cannot cover one side only.
+    #[test]
+    fn best_time_ratio_alternates_the_two_sides() {
+        let log = std::cell::RefCell::new(Vec::new());
+        let _ = best_time_ratio(
+            3,
+            || log.borrow_mut().push('a'),
+            || log.borrow_mut().push('b'),
+        );
+        assert_eq!(log.into_inner(), ['a', 'b', 'a', 'b', 'a', 'b']);
+    }
+
+    // The best round of each side counts: one slow round of `a` does not move the ratio.
+    #[test]
+    fn best_time_ratio_takes_the_best_round_of_each_side() {
+        let mut round = 0;
+        let ratio = best_time_ratio(
+            3,
+            || {
+                round += 1;
+                spin(if round == 1 { 120 } else { 20 });
+            },
+            || spin(20),
+        );
+        assert!((0.5..2.0).contains(&ratio), "{ratio}");
+    }
+
+    // Nothing to time gives no ratio, rather than a ratio of nothing.
+    #[test]
+    #[should_panic(expected = "at least one round")]
+    fn best_time_ratio_refuses_zero_rounds() {
+        let _ = best_time_ratio(0, || (), || ());
     }
 
     /// Set in the children these tests run.
