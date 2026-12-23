@@ -1,0 +1,17 @@
+<!-- The same grid tracks written as text, implicit row items and an explicit column list. -->
+<StackPanel xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup">
+  <Grid x:Name="text" RowDefinitions="40,Auto,2*" ColumnDefinitions="Auto,*"/>
+  <Grid x:Name="elements">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="40"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="2*"/>
+    </Grid.RowDefinitions>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinitions>
+        <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition/>
+      </ColumnDefinitions>
+    </Grid.ColumnDefinitions>
+  </Grid>
+</StackPanel>
