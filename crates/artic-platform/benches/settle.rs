@@ -17,6 +17,10 @@
 // the OS redraw again with a mouse over the window, so the drawn frame also checks what the mouse
 // is over.
 //
+// `surface_lost_hovering` times a suspended loss of a drawn window a mouse is over, which ends the
+// mouse's hover. Each iteration builds its own runner, since the loss changes it, and drops it
+// outside the timing, as `started` does.
+//
 // The bench checks once, before it's timed, that a settle runs the hook once and asks for no frame,
 // and that each frame runs the hook once and renders only when it redraws.
 //
@@ -32,7 +36,7 @@ use artic_core::dispatcher::{Dispatcher, Priority};
 use artic_core::testing::ManualClock;
 use artic_core::tree::{NodeId, UiTree};
 use artic_element::Handled;
-use artic_element::events::{KEY_DOWN, POINTER_ENTERED, POINTER_MOVED};
+use artic_element::events::{KEY_DOWN, POINTER_ENTERED, POINTER_EXITED, POINTER_MOVED};
 use artic_platform::{
     AppHandler, HostEvent, Modifiers, PhysicalPoint, Pointer, PointerButtons, PointerId,
     PointerKind, PointerPhase, Runner, SurfaceLoss, Waker,
@@ -203,6 +207,52 @@ fn frame_drawn_hovering(c: &mut Criterion) {
     group.finish();
 }
 
+/// A window a mouse is over, drawn, with a count of the exits its surface got.
+fn hovered_window() -> (Runner<Counter>, Context, Rc<Cell<usize>>) {
+    let exits = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&exits);
+    let (mut runner, mut cx, ..) = drawn_with(|tree, surface| {
+        POINTER_EXITED.subscribe(tree, surface, move |_, _| {
+            counted.set(counted.get() + 1);
+            Handled::No
+        });
+    });
+    runner.event(
+        &mut cx,
+        HostEvent::Pointer {
+            surface: FIRST,
+            pointer: mouse(PointerPhase::Enter),
+        },
+    );
+    cx.clear();
+    (runner, cx, exits)
+}
+
+/// A suspended loss of a window with a mouse over it, which exits the hovered element.
+fn surface_lost_hovering(c: &mut Criterion) {
+    let (mut runner, mut cx, exits) = hovered_window();
+    runner.surface_lost(&mut cx, FIRST, SurfaceLoss::Suspended);
+    assert_eq!(exits.get(), 1, "the loss exits the hovered element once");
+    assert!(cx.frames.is_empty(), "the loss asks for no frame");
+    drop(runner);
+
+    let mut group = c.benchmark_group("settle");
+    group.bench_function("surface_lost_hovering", |b| {
+        b.iter_batched(
+            || {
+                let (runner, cx, _) = hovered_window();
+                (runner, cx)
+            },
+            |(mut runner, mut cx)| {
+                runner.surface_lost(&mut cx, FIRST, SurfaceLoss::Suspended);
+                (runner, cx)
+            },
+            BatchSize::PerIteration,
+        )
+    });
+    group.finish();
+}
+
 /// An OS redraw of a drawn window, which presents the last scene again and settles.
 fn frame_redraw(c: &mut Criterion) {
     let (mut runner, mut cx, renderer, runs) = drawn();
@@ -323,6 +373,7 @@ criterion_group!(
     event_key,
     frame_redraw,
     frame_drawn_hovering,
+    surface_lost_hovering,
     frame_suspended,
     idle,
     idle_background,
