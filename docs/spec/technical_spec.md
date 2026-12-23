@@ -594,7 +594,7 @@ Specificity: (id, class+pseudo+attr, type), CSS rules; later styles in the same 
 | `ItemsPanelTemplate` | `ItemsControl.ItemsPanel` | — |
 | `DataTemplates` collection | on any element; selected by `x:DataType` against the item's registered type | implicit templates |
 
-The [template pass](../design/templates.md) calls the factory for each control before layout. Each instance has its own name scope, so `x:Name` inside it cannot collide with the view's names. The XAML compiler and runtime loader will supply factories in a later change under #84.
+The [template pass](../design/templates.md) calls the factory for each control before layout. Each instance has its own name scope, so `x:Name` inside it cannot collide with the view's names. An instance owns exactly the nodes its factory created, and replacing or removing it frees only those. The control an instance was built for is the templated parent of its nodes (`templated_parent`); the `TemplatedParent` source in section 6 and the `/template/` selector boundary below rely on that relation (#85, #106). The XAML compiler and runtime loader will supply factories in a later change under #84.
 
 ### Themes
 
