@@ -76,7 +76,7 @@ A factory receives the tree and the control's ID, for reading only. It builds a 
 
 The scope does not guard reads, `get_mut`, property writes, attached values, handlers or dirty marks. None of them changes which nodes an instance holds, and leaving them unguarded keeps the hot paths of the tree as they are.
 
-After the factory returns, the pass panics if the root was not created by the call, is not live or has a parent, or if a name points to a node the call did not create or that is no longer live. The pass first removes what the attempt created.
+After the factory returns, the pass panics if the root was not created by the call, is not live or has a parent, or if a node it created is outside the root, or if a name points to a node the call did not create or that is no longer live. The pass first removes what the attempt created.
 
 The node budget is charged after the call returns, so one call is bounded by its own code. Controls built by a loaded factory are bounded by the checked document, whose size the parser's limits cap.
 
