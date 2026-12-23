@@ -44,7 +44,7 @@ A node drawn by its parent forwards its marks to that parent. Such a node cannot
 
 1. Read the property. A clone shares the same factory and compares equal, so reapplying the current value does nothing. Creating a fresh template from the same function gives a distinct value. An effective value of `None` removes the current instance.
 2. Check the control against the template's exact target type. Build in an owned scope: run the factory, owned by the control, in a fresh reactive scope. `ControlTemplate::new::<T>` takes a factory that returns an instance. `ControlTemplate::fallible::<T>` also lets the factory return a `TemplateError`.
-3. Check the result. The root and every name must point to a live node the factory created, and the root must have no parent in either tree. Link the new root as a visual child of the control. It has no logical parent.
+3. Check the result. The root and every name must point to a live node the factory created, the root must have no parent in either tree, and every live node the factory created must be the root or under it. Link the new root as a visual child of the control. It has no logical parent.
 4. Swap. Store the new instance, remove the earlier one, and call `on_apply_template` in the new scope.
 
 One removal serves a refusal, a replacement and an explicit clear. It frees the nodes the instance owns that are still live, then disposes its scope. A node the app linked under one of them after the apply is detached first and kept, with its own subtree. The instance of a control the factory created goes with that control.
