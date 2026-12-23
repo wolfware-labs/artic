@@ -86,9 +86,25 @@ struct Owner {
     next: Option<Node>,
 }
 
+/// What a reader keeps of one edge: the source, and where the reader sits in that source's
+/// subscribers. When the reader `t` has `sources[j]` equal to `Edge { node: s, at: i }`, then
+/// `s.subscribers[i]` is `t`, so the reader leaves the source's list without a search.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Edge {
+    node: Node,
+    at: u32,
+}
+
+/// The position `len` stands for in an [`Edge`].
+fn position(len: usize) -> u32 {
+    u32::try_from(len).expect("a list of edges is shorter than u32::MAX")
+}
+
 struct Slot {
     kind: Kind,
-    sources: Vec<Node>,
+    /// What the node reads, in the order of its first reads.
+    sources: Vec<Edge>,
+    /// What reads the node, in no order a caller may rely on: a reader leaves by a swap.
     subscribers: Vec<Node>,
     owner: Option<Owner>,
 }
@@ -193,27 +209,19 @@ impl Nodes {
             assert!(signal != of, "a link can't make a cycle");
             above = slots
                 .get(signal.0)
-                .and_then(|slot| slot.sources.first().copied());
+                .and_then(|slot| slot.sources.first().map(|edge| edge.node));
         }
-        let Some(mut sources) = slots
+        let Some(read) = slots
             .get_mut(of.0)
             .map(|slot| std::mem::take(&mut slot.sources))
         else {
             return;
         };
-        for read in sources.drain(..) {
-            if let Some(read) = slots.get_mut(read.0) {
-                read.subscribers.retain(|subscriber| *subscriber != of);
-            }
+        for edge in read {
+            Self::cut_subscriber(&mut slots, edge, of);
         }
-        if let Some(source) = source
-            && let Some(slot) = slots.get_mut(source.0)
-        {
-            slot.subscribers.push(of);
-            sources.push(source);
-        }
-        if let Some(slot) = slots.get_mut(of.0) {
-            slot.sources = sources;
+        if let Some(source) = source {
+            Self::connect(&mut slots, source, of);
         }
     }
 
@@ -258,9 +266,7 @@ impl Nodes {
         let mut slots = self.slots.borrow_mut();
         let mut slot = slots.free(node.0)?;
         for subscriber in std::mem::take(&mut slot.subscribers) {
-            if let Some(subscriber) = slots.get_mut(subscriber.0) {
-                subscriber.sources.retain(|source| *source != node);
-            }
+            Self::cut_source(&mut slots, subscriber, node);
         }
         let value = self.values.borrow_mut().remove(node.0);
         Some(Freed {
@@ -407,28 +413,12 @@ impl Nodes {
     /// Records that `subscriber` read `source`. A node disposed during its own run records nothing,
     /// so no live node lists a dead one.
     pub fn add_edge(&self, source: Node, subscriber: Node) {
-        let mut slots = self.slots.borrow_mut();
-        let Some(subscriber_slot) = slots.get_mut(subscriber.0) else {
-            return;
-        };
-        let reads_few = subscriber_slot.sources.len() <= FEW_SOURCES;
-        if reads_few && subscriber_slot.sources.contains(&source) {
-            return;
-        }
-        let Some(source_slot) = slots.get_mut(source.0) else {
-            return;
-        };
-        if !reads_few && source_slot.subscribers.contains(&subscriber) {
-            return;
-        }
-        source_slot.subscribers.push(subscriber);
-        if let Some(subscriber_slot) = slots.get_mut(subscriber.0) {
-            subscriber_slot.sources.push(source);
-        }
+        Self::connect(&mut self.slots.borrow_mut(), source, subscriber);
     }
 
     pub fn source_at(&self, node: Node, index: usize) -> Option<Node> {
-        self.slots.borrow().get(node.0)?.sources.get(index).copied()
+        let slots = self.slots.borrow();
+        Some(slots.get(node.0)?.sources.get(index)?.node)
     }
 
     pub fn clear_sources(&self, node: Node) {
@@ -439,10 +429,68 @@ impl Nodes {
         else {
             return;
         };
-        for source in sources {
-            if let Some(source) = slots.get_mut(source.0) {
-                source.subscribers.retain(|subscriber| *subscriber != node);
-            }
+        for edge in sources {
+            Self::cut_subscriber(&mut slots, edge, node);
+        }
+    }
+
+    /// Records the edge from `source` to `subscriber`, unless the subscriber already reads the
+    /// source or one of the two is gone. The shorter list is searched for a duplicate.
+    fn connect(slots: &mut Arena<Slot>, source: Node, subscriber: Node) {
+        let Some(subscriber_slot) = slots.get_mut(subscriber.0) else {
+            return;
+        };
+        let reads_few = subscriber_slot.sources.len() <= FEW_SOURCES;
+        if reads_few
+            && subscriber_slot
+                .sources
+                .iter()
+                .any(|edge| edge.node == source)
+        {
+            return;
+        }
+        let Some(source_slot) = slots.get_mut(source.0) else {
+            return;
+        };
+        if !reads_few && source_slot.subscribers.contains(&subscriber) {
+            return;
+        }
+        let at = position(source_slot.subscribers.len());
+        source_slot.subscribers.push(subscriber);
+        if let Some(subscriber_slot) = slots.get_mut(subscriber.0) {
+            subscriber_slot.sources.push(Edge { node: source, at });
+        }
+    }
+
+    /// Takes `reader` out of the subscribers of the source `edge` names, by a swap, and points the
+    /// edge of the reader that took its place at the new position. The caller drops `reader`'s
+    /// own edge.
+    fn cut_subscriber(slots: &mut Arena<Slot>, edge: Edge, reader: Node) {
+        let Edge { node: source, at } = edge;
+        let Some(slot) = slots.get_mut(source.0) else {
+            return;
+        };
+        debug_assert_eq!(slot.subscribers[at as usize], reader, "an edge out of step");
+        slot.subscribers.swap_remove(at as usize);
+        let Some(moved) = slot.subscribers.get(at as usize).copied() else {
+            return;
+        };
+        let moved_edge = slots
+            .get_mut(moved.0)
+            .and_then(|slot| slot.sources.iter_mut().find(|edge| edge.node == source));
+        if let Some(moved_edge) = moved_edge {
+            moved_edge.at = at;
+        }
+    }
+
+    /// Takes `source` out of `reader`'s sources, keeping the order of the others. The later
+    /// edges' positions index other nodes' subscribers, so none changes.
+    fn cut_source(slots: &mut Arena<Slot>, reader: Node, source: Node) {
+        let Some(slot) = slots.get_mut(reader.0) else {
+            return;
+        };
+        if let Some(at) = slot.sources.iter().position(|edge| edge.node == source) {
+            slot.sources.remove(at);
         }
     }
 
@@ -471,6 +519,30 @@ impl Nodes {
             }
         }
         reached
+    }
+
+    /// Checks that each source edge of every node holds the node's position in that source's
+    /// subscribers, that each subscriber entry has the edge that points back at it, and that no
+    /// edge reaches a node that is gone.
+    #[cfg(test)]
+    pub fn assert_edges_indexed(&self) {
+        let slots = self.slots.borrow();
+        for id in slots.ids() {
+            let node = Node(id);
+            let slot = slots.get(id).expect("an id of an occupied slot");
+            for edge in &slot.sources {
+                let source = slots.get(edge.node.0).expect("a source is alive");
+                assert_eq!(source.subscribers[edge.at as usize], node);
+            }
+            for (at, subscriber) in slot.subscribers.iter().enumerate() {
+                let reader = slots.get(subscriber.0).expect("a subscriber is alive");
+                let edge = Edge {
+                    node,
+                    at: u32::try_from(at).expect("a position that fits"),
+                };
+                assert!(reader.sources.contains(&edge), "a subscriber has no edge");
+            }
+        }
     }
 
     #[cfg(test)]
@@ -507,6 +579,9 @@ mod tests {
     use super::*;
     use crate::reactive::runtime::scope_store::ScopeStore;
     use pretty_assertions::assert_eq;
+    use static_assertions::const_assert_eq;
+
+    const_assert_eq!(std::mem::size_of::<Edge>(), 12);
 
     /// A signal and two observers to wire together, in their own arena.
     fn nodes() -> (Nodes, Node, Node, Node) {

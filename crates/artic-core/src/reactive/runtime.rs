@@ -120,6 +120,11 @@ impl Runtime {
     }
 
     #[cfg(test)]
+    pub fn assert_edges_indexed() {
+        RUNTIME.with(|runtime| runtime.nodes.assert_edges_indexed());
+    }
+
+    #[cfg(test)]
     pub fn clear_sources(node: Node) {
         RUNTIME.with(|runtime| runtime.nodes.clear_sources(node));
     }

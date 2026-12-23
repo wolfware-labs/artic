@@ -4,8 +4,10 @@ use crate::reactive::{
     flush_effects, live_counts,
 };
 use crate::reactive::{has_sink, link_signal, sink};
+use crate::testing::best_time_ratio;
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
+use std::hint::black_box;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
@@ -1980,4 +1982,126 @@ fn a_sink_may_use_the_runtime_in_mark() {
     count.set(3);
 
     assert_eq!(seen.get(), 3);
+}
+
+/// Makes `signals` signals, each read by `readers` observers, then clears the sources of every
+/// observer in the order it was made and checks that no signal keeps a reader.
+fn clear_readers(signals: usize, readers: usize) {
+    let before = live_counts();
+    let root = Scope::new_root();
+    let observed: Vec<(Signal<i32>, Vec<Node>)> = root.run(|| {
+        (0..signals)
+            .map(|_| {
+                let signal = Signal::new(0);
+                let observers = (0..readers)
+                    .map(|_| {
+                        observe(|| {
+                            black_box(signal.get());
+                        })
+                    })
+                    .collect();
+                (signal, observers)
+            })
+            .collect()
+    });
+    for (signal, observers) in &observed {
+        assert_eq!(Runtime::subscriber_count(signal.id()), readers);
+        observers
+            .iter()
+            .for_each(|node| Runtime::clear_sources(*node));
+        assert_eq!(Runtime::subscriber_count(signal.id()), 0);
+    }
+    root.dispose();
+    assert_no_reactive_leaks(before);
+}
+
+// Clearing the sources of the readers of a signal costs work linear in their number: all of them
+// under one signal take less than three times as long as the same number under 16 signals.
+#[test]
+fn clearing_readers_costs_the_same_under_one_signal_as_under_many() {
+    const READERS: usize = 16_384;
+    const SIGNALS: usize = 16;
+    let ratio = best_time_ratio(
+        3,
+        || clear_readers(1, READERS),
+        || clear_readers(SIGNALS, READERS / SIGNALS),
+    );
+    assert!(
+        ratio < 3.0,
+        "one signal over {SIGNALS} took {ratio:.2} times as long"
+    );
+}
+
+// After any mix of reads, re-reads, links and disposals, each source edge of a reader holds the
+// position of the reader in that source's list of subscribers, and each subscriber has an edge.
+#[test]
+fn every_edge_points_at_its_reader() {
+    let before = live_counts();
+    let root = Scope::new_root();
+    let signals: Vec<Signal<i32>> = root.run(|| (0..12).map(Signal::new).collect());
+    let unowned: Vec<Signal<i32>> = (0..3).map(Signal::new_unowned).collect();
+    let follower = root.run(|| Signal::new(0));
+    Runtime::assert_edges_indexed();
+
+    let read = signals.clone();
+    let wide = root.run(|| Memo::new(move || read.iter().map(Signal::get).sum::<i32>()));
+    assert_eq!(wide.get(), 66);
+    Runtime::assert_edges_indexed();
+
+    let readers: Vec<Scope> = (0..6)
+        .map(|index| {
+            let scope = root.child();
+            let (own, shared) = (signals[index], unowned[index % 3]);
+            scope.run(|| {
+                effect(move || {
+                    black_box((own.get(), shared.get(), wide.get(), own.get()));
+                });
+            });
+            scope
+        })
+        .collect();
+    Runtime::assert_edges_indexed();
+
+    for source in [Some(signals[0]), Some(signals[1]), None, Some(unowned[0])] {
+        link_signal(follower.id(), source.map(|source| source.id()));
+        Runtime::assert_edges_indexed();
+    }
+
+    signals
+        .iter()
+        .for_each(|signal| signal.set(signal.get() + 1));
+    unowned[1].set(5);
+    flush_effects();
+    Runtime::assert_edges_indexed();
+
+    for index in [2, 0, 5, 3] {
+        readers[index].dispose();
+        Runtime::assert_edges_indexed();
+    }
+    unowned[0].dispose();
+    Runtime::assert_edges_indexed();
+    signals[4].dispose();
+    Runtime::assert_edges_indexed();
+    unowned[1].dispose();
+    unowned[2].dispose();
+    root.dispose();
+    Runtime::assert_edges_indexed();
+    assert_no_reactive_leaks(before);
+}
+
+// A source freed while its reader lives leaves the reader's other sources in the order they were
+// read, which `sources_changed` checks them in.
+#[test]
+fn freeing_a_source_keeps_the_read_order_of_the_others() {
+    let (first, second, third) = (Signal::new(0), Signal::new(0), Signal::new(0));
+    let observer = observe(|| {
+        black_box((first.get(), second.get(), third.get()));
+    });
+
+    first.dispose();
+
+    assert_eq!(
+        Runtime::sources(observer),
+        [Node::from(second.id()), Node::from(third.id())]
+    );
 }
