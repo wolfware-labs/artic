@@ -407,7 +407,7 @@ fn exit_hover(
     point: Point,
 ) {
     let raw = Pointer {
-        position: if finite(pointer.position) {
+        position: if pointer.position.is_finite() {
             pointer.position
         } else {
             hover.pointer.position
@@ -427,11 +427,6 @@ fn exit_hover(
             InputEvent::PointerExited,
         );
     }
-}
-
-/// Whether both coordinates of `position` are finite.
-fn finite(position: PhysicalPoint) -> bool {
-    position.x.is_finite() && position.y.is_finite()
 }
 
 /// The visual nodes from `root` down to `node`.

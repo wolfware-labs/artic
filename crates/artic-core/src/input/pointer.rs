@@ -13,6 +13,15 @@ pub struct PhysicalPoint {
     pub y: f32,
 }
 
+impl PhysicalPoint {
+    /// Whether both coordinates are finite. Hosts pass non-finite values through, as the type's
+    /// doc says.
+    #[must_use]
+    pub fn is_finite(&self) -> bool {
+        self.x.is_finite() && self.y.is_finite()
+    }
+}
+
 /// Identifies a pointer across events in one interaction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PointerId(pub u64);
@@ -208,5 +217,17 @@ mod tests {
             buttons.set(button, false);
             assert_eq!(buttons, none);
         }
+    }
+
+    // A point is finite only when both coordinates are: each one alone makes it not finite.
+    #[test]
+    fn a_physical_point_is_finite_only_with_both_coordinates_finite() {
+        let at = |x, y| PhysicalPoint { x, y };
+
+        assert!(at(1.0, 2.0).is_finite());
+        assert!(!at(f32::NAN, 2.0).is_finite());
+        assert!(!at(1.0, f32::NAN).is_finite());
+        assert!(!at(f32::INFINITY, 2.0).is_finite());
+        assert!(!at(1.0, f32::NEG_INFINITY).is_finite());
     }
 }
