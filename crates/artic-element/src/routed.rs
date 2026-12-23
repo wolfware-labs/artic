@@ -232,8 +232,15 @@ impl<A> RoutedEvent<A> {
         class: &mut Class<'_>,
     ) -> Handled {
         let (route, handlers, handled) = self.begin(preview, tree, source, args);
-        let stops = self.stops(&route);
-        Self::walk_classed(tree, source, args, handlers, &stops, class, handled)
+        Self::walk_classed(
+            tree,
+            source,
+            args,
+            handlers,
+            self.order(&route),
+            class,
+            handled,
+        )
     }
 
     fn dispatch(
@@ -275,13 +282,21 @@ impl<A> RoutedEvent<A> {
         (route, handlers, handled)
     }
 
-    /// The route's nodes in the order this event visits them.
-    fn stops(&self, route: &[NodeId]) -> Vec<NodeId> {
-        match self.strategy {
-            RoutingStrategy::Tunnel => route.iter().rev().copied().collect(),
-            RoutingStrategy::Bubble => route.to_vec(),
-            RoutingStrategy::Direct => route.iter().take(1).copied().collect(),
-        }
+    /// The nodes of `route`, the source first, in the order this event visits them: the source
+    /// alone for a direct event, the route reversed for a tunnel and as it is for a bubble.
+    fn order<'r>(&self, route: &'r [NodeId]) -> impl Iterator<Item = NodeId> + 'r {
+        let visited = match self.strategy {
+            RoutingStrategy::Direct => &route[..route.len().min(1)],
+            RoutingStrategy::Tunnel | RoutingStrategy::Bubble => route,
+        };
+        let tunnel = self.strategy == RoutingStrategy::Tunnel;
+        (0..visited.len()).map(move |index| {
+            visited[if tunnel {
+                visited.len() - 1 - index
+            } else {
+                index
+            }]
+        })
     }
 
     fn snapshot(&'static self, tree: &UiTree, route: &[NodeId]) -> Snapshot<A> {
@@ -333,12 +348,12 @@ impl<A> RoutedEvent<A> {
         source: NodeId,
         args: &A,
         handlers: Snapshot<A>,
-        stops: &[NodeId],
+        stops: impl Iterator<Item = NodeId>,
         class: &mut Class<'_>,
         mut handled: Handled,
     ) -> Handled {
         let mut handlers = handlers.into_iter().peekable();
-        for &stop in stops {
+        for stop in stops {
             if handled == Handled::No {
                 let mut cx = RouteCx {
                     tree,
