@@ -124,15 +124,17 @@ fn a_factory_returning_a_linked_root_is_refused() {
     }
 }
 
-// A cycle refusal must leave the control alive.
+pub const FOREIGN_NODE: &str = "factory returned an instance holding a node it did not create";
+
+// A factory returning its own control is refused as a foreign root.
 #[test]
-fn a_factory_returning_the_control_is_refused() {
+fn a_factory_returning_its_control_is_refused_as_foreign() {
     assert_unapplied(
         ControlTemplate::new::<Chip>(|_, root| TemplateInstance {
             root,
             names: Names::default(),
         }),
-        "factory returned a root that would create a cycle",
+        FOREIGN_NODE,
     );
 }
 

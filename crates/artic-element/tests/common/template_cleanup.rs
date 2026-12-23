@@ -11,12 +11,12 @@ use pretty_assertions::assert_eq;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// Checks that a failed link leaves the earlier instance and its scope in place.
-fn reject_link(tree: &mut UiTree, chip: Handle<Chip>, template: ControlTemplate) {
+fn reject_link(tree: &mut UiTree, chip: Handle<Chip>, template: ControlTemplate, expected: &str) {
     let before = live_counts();
     let count = tree.len();
     let root = chip.get(tree).optional.get().unwrap().id();
     chip.get(tree).template().set(Some(template));
-    assert_refused("factory returned a linked root", || {
+    assert_refused(expected, || {
         run_pass(tree, chip.id());
     });
 
@@ -27,7 +27,7 @@ fn reject_link(tree: &mut UiTree, chip: Handle<Chip>, template: ControlTemplate)
     assert_eq!(live_counts(), before);
 }
 
-// A root that belongs to a different control must stay with that control.
+// Ownership takes precedence when another control's root is both foreign and linked.
 #[test]
 fn a_refusal_keeps_another_controls_live_root() {
     let baseline = live_counts();
@@ -44,6 +44,7 @@ fn a_refusal_keeps_another_controls_live_root() {
             root: part.id(),
             names: Default::default(),
         }),
+        FOREIGN_NODE,
     );
 
     assert_eq!(tree.parent(TreeKind::Visual, part.id()), Some(other.id()));
@@ -81,7 +82,7 @@ fn a_refusal_keeps_a_moved_part_of_the_earlier_instance() {
     let part = body(&mut tree, root).root;
     tree.link_both(root, None, part).unwrap();
 
-    reject_link(&mut tree, chip, moves_under_linked_root(part));
+    reject_link(&mut tree, chip, moves_under_linked_root(part), FOREIGN_NODE);
 
     assert_detached(&tree, part);
     tree.free(part);
@@ -89,11 +90,8 @@ fn a_refusal_keeps_a_moved_part_of_the_earlier_instance() {
     assert_no_reactive_leaks(baseline);
 }
 
-// The app owns the moved node, its children and the effect in their scope.
-#[test]
-fn a_refusal_keeps_a_moved_app_node() {
-    let baseline = live_counts();
-    let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
+/// Checks that the app keeps its node, its child and the effect in their scope.
+fn assert_app_survives(tree: &mut UiTree, attempt: impl FnOnce(&mut UiTree, NodeId)) {
     let owner = Scope::new_root();
     let (app, child) = owner.run(|| {
         effect(|| {});
@@ -103,17 +101,84 @@ fn a_refusal_keeps_a_moved_app_node() {
         (app, child)
     });
 
-    reject_link(&mut tree, chip, moves_under_linked_root(app));
+    let before = live_counts();
+    attempt(tree, app);
+    assert_eq!(live_counts(), before);
 
-    assert_detached(&tree, app);
+    assert_detached(tree, app);
     assert!(tree.contains(child));
     for kind in TreeKind::ALL {
         assert_eq!(tree.parent(kind, child), Some(app));
     }
     owner.run(|| tree.free(app));
     owner.dispose();
+}
+
+// The app owns the moved node, its children and the effect in their scope.
+#[test]
+fn a_refusal_keeps_a_moved_app_node() {
+    let baseline = live_counts();
+    let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
+    assert_app_survives(&mut tree, |tree, app| {
+        reject_link(tree, chip, moves_under_linked_root(app), FOREIGN_NODE);
+    });
     tree.free(chip.id());
     assert_no_reactive_leaks(baseline);
+}
+
+/// A refused first application leaves the chip without an instance or a pending request.
+fn reject_first(tree: &mut UiTree, template: ControlTemplate) {
+    let chip = tree.alloc_typed(Chip::default());
+    chip.get(tree).template().set(Some(template));
+    let count = tree.len();
+    assert_refused(FOREIGN_NODE, || run_pass(tree, chip.id()));
+
+    assert_eq!(tree.len(), count);
+    assert_eq!(chip.get(tree).calls.get(), 0);
+    assert_eq!(tree.children(TreeKind::Visual, chip.id()).next(), None);
+    assert!(!tree.dirty(chip.id()).contains(Affects::TEMPLATE));
+    tree.free(chip.id());
+}
+
+// Even a parentless root must belong to this factory call.
+#[test]
+fn a_foreign_root_is_refused() {
+    let baseline = live_counts();
+    let mut tree = UiTree::new();
+    let root = tree.alloc_typed(Body::default()).id();
+    reject_first(
+        &mut tree,
+        ControlTemplate::new::<Chip>(move |_, _| TemplateInstance {
+            root,
+            names: Default::default(),
+        }),
+    );
+
+    assert_detached(&tree, root);
+    tree.free(root);
+    assert_no_reactive_leaks(baseline);
+}
+
+// A foreign child below a fresh root in either tree still belongs to the app.
+#[test]
+fn a_moved_node_in_a_fresh_instance_is_refused() {
+    for kind in TreeKind::ALL {
+        let baseline = live_counts();
+        let mut tree = UiTree::new();
+        assert_app_survives(&mut tree, |tree, app| {
+            reject_first(
+                tree,
+                ControlTemplate::new::<Chip>(move |tree, control| {
+                    let instance = body(tree, control);
+                    let parent = body(tree, control).root;
+                    tree.link_both(instance.root, None, parent).unwrap();
+                    tree.add_child(kind, parent, app);
+                    instance
+                }),
+            );
+        });
+        assert_no_reactive_leaks(baseline);
+    }
 }
 
 // Even without a returned root, every allocation belongs to the failed attempt.
@@ -228,7 +293,7 @@ fn a_refused_replacement_keeps_the_earlier_instance() {
     assert_no_reactive_leaks(baseline);
 }
 
-// A refused replacement cannot free a linked part of the earlier instance.
+// Ownership comes before the link check for a foreign part linked to the earlier instance.
 #[test]
 fn a_rejected_link_keeps_the_previous_parts() {
     let baseline = live_counts();
@@ -241,6 +306,7 @@ fn a_rejected_link_keeps_the_previous_parts() {
         &mut tree,
         chip,
         ControlTemplate::new::<Chip>(move |_, _| part.clone()),
+        FOREIGN_NODE,
     );
 
     assert_eq!(tree.parent(TreeKind::Visual, child), Some(root));

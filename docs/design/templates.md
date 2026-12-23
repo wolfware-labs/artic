@@ -42,12 +42,12 @@ A node drawn by its parent forwards its marks to that parent. Such a node cannot
 
 1. Read the property. A clone shares the same factory and compares equal, so reapplying the current value does nothing. Creating a fresh template from the same function gives a distinct value. An effective value of `None` removes the current instance.
 2. Check the control against the template's exact target type. Run the factory in a fresh reactive scope. `ControlTemplate::new::<T>` takes a factory that returns an instance. `ControlTemplate::fallible::<T>` also lets the factory return a `TemplateError`.
-3. Check that the control and root are still live and the root has no parent in either tree. Link the new root as a visual child of the control. It has no logical parent.
+3. Check that the control and root are still live, the factory call created every node in the instance and the root has no parent in either tree. Link the new root as a visual child of the control. It has no logical parent.
 4. Store the new instance. Free the previous root if it still exists, then dispose its scope. Call `on_apply_template` in the new scope.
 
 The factory receives the tree and the control's ID. It builds a fresh subtree with its own names and leaves the root unlinked. It must not free, link or modify the control or the earlier instance. The pass uses `UiTree::record_allocations` to track the nodes the factory creates.
 
-The pass refuses a wrong target before the factory runs. The pass also refuses an instance if the factory returns an error, frees the control, returns a freed or linked root, creates a cycle or exceeds the node budget.
+The pass refuses a wrong target before the factory runs. The pass also refuses an instance if the factory returns an error, frees the control, returns a freed or linked root or exceeds the node budget. If the instance holds any node the factory call did not create, the pass refuses the instance and leaves that node alive.
 
 On refusal, the pass first detaches any pre-existing child from a parent the factory created, in each tree where they are linked. The child keeps its subtree and its owner. The pass then frees the recorded nodes in allocation order, skipping any that the factory or an earlier free already removed. Finally it disposes the new scope.
 

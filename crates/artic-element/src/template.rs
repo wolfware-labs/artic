@@ -179,7 +179,7 @@ impl TemplateLimits {
 ///
 /// In debug builds the pass panics once, after it finishes, if it refused any requests. It
 /// reports up to ten reasons. A refusal can mean a wrong target, a factory error, a freed
-/// control, a freed or linked root, a cycle or a limit exceeded.
+/// control, a freed or linked root, a node the factory did not create or a limit exceeded.
 ///
 /// If a factory panics, the pass cleans up its allocations and scope, then resumes the panic.
 /// The rest of that round's queue stays unapplied because taking it already cleared the stage.
@@ -251,10 +251,10 @@ enum Refusal {
     FreedRoot {
         control: &'static str,
     },
-    LinkedRoot {
+    ForeignNode {
         control: &'static str,
     },
-    Cycle {
+    LinkedRoot {
         control: &'static str,
     },
     NodeBudget {
@@ -282,14 +282,15 @@ impl fmt::Display for Refusal {
             Self::FreedRoot { control } => {
                 write!(f, "{control}'s template factory returned a freed root")
             }
-            Self::LinkedRoot { control } => {
-                write!(f, "{control}'s template factory returned a linked root")
-            }
-            Self::Cycle { control } => {
+            Self::ForeignNode { control } => {
                 write!(
                     f,
-                    "{control}'s template factory returned a root that would create a cycle"
+                    "{control}'s template factory returned an instance holding a node it did \
+                     not create"
                 )
+            }
+            Self::LinkedRoot { control } => {
+                write!(f, "{control}'s template factory returned a linked root")
             }
             Self::NodeBudget { origin, limit } => {
                 write!(f, "{origin} exceeded {limit} template nodes")
@@ -401,10 +402,11 @@ impl Pass<'_> {
                 scope.run(|| template.instantiate(tree, node))
             }))
         });
+        let owned: HashSet<_> = created.iter().copied().collect();
         let result = match result {
             Ok(result) => result,
             Err(panic) => {
-                discard(tree, created, scope);
+                discard(tree, created, &owned, scope);
                 resume_unwind(panic);
             }
         };
@@ -425,7 +427,7 @@ impl Pass<'_> {
                     scope,
                 };
                 applied
-                    .link(tree, node, control)
+                    .link(tree, node, control, &owned)
                     .map(|()| (applied, instance.names))
             }
         };
@@ -433,25 +435,31 @@ impl Pass<'_> {
             self.origins
                 .extend(created.into_iter().map(|id| (id, origin)));
         } else {
-            discard(tree, created, scope);
+            discard(tree, created, &owned, scope);
         }
         result
     }
 }
 
-/// Detach every edge from a new parent to an existing child before freeing any subtree.
-fn discard(tree: &mut UiTree, created: Vec<NodeId>, scope: Scope) {
-    let owned: HashSet<_> = created.iter().copied().collect();
-    for &parent in &created {
+/// Finds every edge from a node the factory created to a child it did not create.
+fn foreign_children(tree: &UiTree, owned: &HashSet<NodeId>) -> Vec<(TreeKind, NodeId)> {
+    let mut borrowed = Vec::new();
+    for &parent in owned {
         for kind in TreeKind::ALL {
-            let borrowed: Vec<_> = tree
-                .children(kind, parent)
-                .filter(|child| !owned.contains(child))
-                .collect();
-            for child in borrowed {
-                tree.detach(kind, child);
+            for child in tree.children(kind, parent) {
+                if !owned.contains(&child) {
+                    borrowed.push((kind, child));
+                }
             }
         }
+    }
+    borrowed
+}
+
+/// Detach every edge from a new parent to an existing child before freeing any subtree.
+fn discard(tree: &mut UiTree, created: Vec<NodeId>, owned: &HashSet<NodeId>, scope: Scope) {
+    for (kind, child) in foreign_children(tree, owned) {
+        tree.detach(kind, child);
     }
     for node in created {
         if tree.contains(node) {
@@ -469,12 +477,23 @@ impl Applied {
         self.scope.dispose();
     }
 
-    fn link(&self, tree: &mut UiTree, node: NodeId, control: &'static str) -> Result<(), Refusal> {
+    /// Checks the control's liveness, the root's liveness, ownership, then the root's parents.
+    /// A subtree made entirely by this call cannot contain the control that predates it.
+    fn link(
+        &self,
+        tree: &mut UiTree,
+        node: NodeId,
+        control: &'static str,
+        owned: &HashSet<NodeId>,
+    ) -> Result<(), Refusal> {
         if !tree.contains(node) {
             return Err(Refusal::FreedControl { control });
         }
         if !tree.contains(self.root) {
             return Err(Refusal::FreedRoot { control });
+        }
+        if !owned.contains(&self.root) || !foreign_children(tree, owned).is_empty() {
+            return Err(Refusal::ForeignNode { control });
         }
         if TreeKind::ALL
             .into_iter()
@@ -483,6 +502,7 @@ impl Applied {
             return Err(Refusal::LinkedRoot { control });
         }
         tree.link(TreeKind::Visual, node, None, self.root)
-            .map_err(|_| Refusal::Cycle { control })
+            .expect("an instance of created nodes cannot contain its control");
+        Ok(())
     }
 }
