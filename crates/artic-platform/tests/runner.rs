@@ -7,18 +7,20 @@ use artic_core::property::Property;
 use artic_core::reactive::{Signal, effect};
 use artic_core::testing::{ManualClock, scripted, wake_turn};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
-use artic_element::events::{KEY_DOWN, POINTER_EXITED, POINTER_PRESSED};
+use artic_element::events::{
+    KEY_DOWN, POINTER_ENTERED, POINTER_EXITED, POINTER_PRESSED, POINTER_WHEEL, TEXT_INPUT,
+};
 use artic_element::{Desktop, Handled, SizeToContent};
 use artic_layout::geometry::{Point, Size};
 use artic_platform::{
-    AppHandler, Axes, Chrome, Code, FrameStats, Key, KeyState, KeyValue, LogicalSize, Modifiers,
-    PhysicalPoint, Pointer, PointerButton, PointerButtons, PointerId, PointerKind, PointerPhase,
-    PointerWheel, Runner, StageTimes, SurfaceInfo, TextInput, Waker, WheelDelta, WindowDesc,
+    AppHandler, Axes, Chrome, FrameStats, LogicalSize, Modifiers, PhysicalPoint, Pointer,
+    PointerButton, PointerButtons, PointerId, PointerKind, PointerPhase, PointerWheel, Runner,
+    StageTimes, SurfaceInfo, TextInput, Waker, WheelDelta, WindowDesc,
 };
 use artic_render::SurfaceId;
 use common::{
     Context, Counter, Leaf, LeafHandles, Recorder, Wrap, application, column, count_after_drain,
-    engine, info, label, leaf, one_window, pixels, surface, target,
+    engine, info, key_a, label, leaf, one_window, pixels, surface, target,
 };
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
@@ -54,6 +56,7 @@ struct Nodes {
     surface: NodeId,
     content: NodeId,
     top: LeafHandles,
+    bottom: LeafHandles,
 }
 
 /// A runner with one window holding two leaves, started, sized and drawn once.
@@ -64,6 +67,7 @@ struct Fixture {
     cx: Context,
     renderer: Counter,
     top: LeafHandles,
+    bottom: LeafHandles,
     title: Property<String>,
     is_open: Property<bool>,
 }
@@ -100,6 +104,7 @@ impl Fixture {
                 surface: surfaces[0],
                 content,
                 top,
+                bottom,
             },
         );
         let (title, is_open) = (
@@ -119,6 +124,7 @@ impl Fixture {
             cx,
             renderer,
             top,
+            bottom,
             title,
             is_open,
         };
@@ -2352,17 +2358,6 @@ fn press(x: f32, y: f32) -> HostEvent {
     }
 }
 
-/// The raw event of the `a` key going down.
-fn key_a() -> Key {
-    Key {
-        logical: KeyValue::Character("a".into()),
-        physical: Code::KeyA,
-        state: KeyState::Down,
-        repeat: false,
-        modifiers: Modifiers::default(),
-    }
-}
-
 /// The `a` key going down in `surface`.
 fn key_in(surface: SurfaceId) -> HostEvent {
     HostEvent::Key {
@@ -2481,4 +2476,121 @@ fn a_drawn_frame_refreshes_what_the_pointer_is_over() {
     fixture.frame();
 
     assert_eq!(*exits.borrow(), [fixture.top.id]);
+}
+
+/// A wheel turn of one line at the physical point `x`, `y` of the window.
+fn wheel_at(x: f32, y: f32) -> HostEvent {
+    HostEvent::PointerWheel {
+        surface: FIRST,
+        wheel: PointerWheel {
+            delta: WheelDelta::Lines { x: 0.0, y: 1.0 },
+            position: PhysicalPoint { x, y },
+            modifiers: Modifiers::default(),
+        },
+    }
+}
+
+// A wheel turn reaches the element under it, with its position in logical pixels: the physical
+// point over the surface's scale.
+#[test]
+fn a_wheel_at_scale_two_reaches_the_element_under_it() {
+    let _turn = wake_turn();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let store = Rc::clone(&seen);
+    let mut fixture = Fixture::prepared(|tree, nodes| {
+        POINTER_WHEEL.subscribe(tree, nodes.content, move |cx, args| {
+            store.borrow_mut().push((cx.source(), args.position));
+            Handled::No
+        });
+    });
+    fixture
+        .runner
+        .surface_changed(&mut fixture.cx, FIRST, info(128, 128, 2.0));
+    fixture.frame();
+
+    fixture.runner.event(&mut fixture.cx, wheel_at(40.0, 20.0));
+
+    assert_eq!(*seen.borrow(), [(fixture.top.id, Point::new(20.0, 10.0))]);
+}
+
+// Entered text reaches the surface root, as a key does.
+#[test]
+fn text_input_reaches_the_surface_root() {
+    let _turn = wake_turn();
+    let seen = Rc::new(RefCell::new(String::new()));
+    let store = Rc::clone(&seen);
+    let mut fixture = Fixture::prepared(|tree, nodes| {
+        TEXT_INPUT.subscribe(tree, nodes.surface, move |_, args| {
+            store.borrow_mut().push_str(&args.input.text);
+            Handled::No
+        });
+    });
+
+    fixture.runner.event(
+        &mut fixture.cx,
+        HostEvent::TextInput {
+            surface: FIRST,
+            text: TextInput { text: "é".into() },
+        },
+    );
+
+    assert_eq!(*seen.borrow(), "é");
+}
+
+// A still pointer is re-targeted at the surface's new scale when the next frame draws: its
+// physical position reads as another logical one, over another leaf.
+#[test]
+fn a_scale_change_retargets_a_still_pointer_at_the_next_frame() {
+    let _turn = wake_turn();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let (exits, enters) = (Rc::clone(&seen), Rc::clone(&seen));
+    let mut fixture = Fixture::prepared(|tree, nodes| {
+        POINTER_EXITED.subscribe(tree, nodes.bottom.id, move |cx, _| {
+            exits.borrow_mut().push(("exited", cx.source()));
+            Handled::No
+        });
+        POINTER_ENTERED.subscribe(tree, nodes.top.id, move |cx, _| {
+            enters.borrow_mut().push(("entered", cx.source()));
+            Handled::No
+        });
+    });
+    let mut enter = press(10.0, 30.0);
+    if let HostEvent::Pointer { pointer, .. } = &mut enter {
+        pointer.phase = PointerPhase::Enter;
+    }
+    fixture.runner.event(&mut fixture.cx, enter);
+    fixture.frame();
+    assert_eq!(*seen.borrow(), []);
+
+    fixture
+        .runner
+        .surface_changed(&mut fixture.cx, FIRST, info(128, 128, 2.0));
+    fixture.frame();
+
+    assert_eq!(
+        *seen.borrow(),
+        [("exited", fixture.bottom.id), ("entered", fixture.top.id)]
+    );
+}
+
+// A pointer reported before the surface has its first size routes nothing: its scale is unknown.
+#[test]
+fn a_pointer_before_the_first_surface_size_raises_nothing() {
+    let _turn = wake_turn();
+    let mut tree = UiTree::new();
+    let (content, _) = column(&mut tree, &[]);
+    let (application, surfaces) = application(&mut tree, &[("main", content)]);
+    let presses = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&presses);
+    POINTER_PRESSED.subscribe(&mut tree, surfaces[0], move |_, _| {
+        counted.set(counted.get() + 1);
+        Handled::No
+    });
+    let mut runner = Runner::new(tree, Counter::default(), Box::new(engine()), application);
+    let mut cx = Context::default();
+    runner.started(&mut cx, Waker::new(|| {}));
+
+    runner.event(&mut cx, press(1.0, 1.0));
+
+    assert_eq!(presses.get(), 0);
 }

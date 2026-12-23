@@ -14,7 +14,8 @@ use artic_layout::text::{
 };
 use artic_layout::{ArrangeCx, Layoutable, MeasureCx};
 use artic_platform::{
-    Accessibility, Clock, DisplayId, HostContext, Runner, SurfaceInfo, Waker, WindowDesc, Windows,
+    Accessibility, Clock, Code, DisplayId, HostContext, Key, KeyState, KeyValue, Modifiers, Runner,
+    SurfaceInfo, Waker, WindowDesc, Windows,
 };
 use artic_render::{
     Color, Layers, PhysicalSize, PixelBuffer, PixelFormat, RenderError, Renderer, Scene,
@@ -353,10 +354,31 @@ pub fn application(tree: &mut UiTree, surfaces: &[(&str, NodeId)]) -> (NodeId, V
 
 /// A runner over a one-window tree drawing with `renderer`.
 pub fn one_window(renderer: Counter) -> Runner<Counter> {
+    one_window_with(renderer, |_, _| {})
+}
+
+/// Like [`one_window`], after `prepare` changed the tree that holds the window's surface, the
+/// second argument, to subscribe handlers, for example.
+pub fn one_window_with(
+    renderer: Counter,
+    prepare: impl FnOnce(&mut UiTree, NodeId),
+) -> Runner<Counter> {
     let mut tree = UiTree::new();
     let (root, _) = column(&mut tree, &[]);
-    let (application, _) = application(&mut tree, &[("main", root)]);
+    let (application, surfaces) = application(&mut tree, &[("main", root)]);
+    prepare(&mut tree, surfaces[0]);
     Runner::new(tree, renderer, Box::new(engine()), application)
+}
+
+/// The raw event of the `a` key going down.
+pub fn key_a() -> Key {
+    Key {
+        logical: KeyValue::Character("a".into()),
+        physical: Code::KeyA,
+        state: KeyState::Down,
+        repeat: false,
+        modifiers: Modifiers::default(),
+    }
 }
 
 /// Adds an after-drain hook to `runner` and returns how many times it ran.

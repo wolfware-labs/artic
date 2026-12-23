@@ -34,13 +34,12 @@ use artic_core::tree::{NodeId, UiTree};
 use artic_element::Handled;
 use artic_element::events::{KEY_DOWN, POINTER_ENTERED, POINTER_MOVED};
 use artic_platform::{
-    AppHandler, Code, HostEvent, Key, KeyState, KeyValue, Modifiers, PhysicalPoint, Pointer,
-    PointerButtons, PointerId, PointerKind, PointerPhase, Runner, SurfaceLoss, Waker,
+    AppHandler, HostEvent, Modifiers, PhysicalPoint, Pointer, PointerButtons, PointerId,
+    PointerKind, PointerPhase, Runner, SurfaceLoss, Waker,
 };
 use artic_render::SurfaceId;
 use common::{
-    Context, Counter, application, column, count_after_drain, engine, info, one_window, pixels,
-    target,
+    Context, Counter, count_after_drain, info, key_a, one_window, one_window_with, pixels, target,
 };
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use std::cell::Cell;
@@ -83,11 +82,7 @@ fn drawn_with(
     prepare: impl FnOnce(&mut UiTree, NodeId),
 ) -> (Runner<Counter>, Context, Counter, Rc<Cell<u64>>) {
     let renderer = Counter::default();
-    let mut tree = UiTree::new();
-    let (content, _) = column(&mut tree, &[]);
-    let (application, surfaces) = application(&mut tree, &[("main", content)]);
-    prepare(&mut tree, surfaces[0]);
-    let mut runner = Runner::new(tree, renderer.clone(), Box::new(engine()), application);
+    let mut runner = one_window_with(renderer.clone(), prepare);
     let runs = count_after_drain(&mut runner);
     let mut cx = Context::default();
     let mut buffer = pixels();
@@ -151,13 +146,7 @@ fn event_key(c: &mut Criterion) {
     });
     let event = || HostEvent::Key {
         surface: FIRST,
-        key: Key {
-            logical: KeyValue::Character("a".into()),
-            physical: Code::KeyA,
-            state: KeyState::Down,
-            repeat: false,
-            modifiers: Modifiers::default(),
-        },
+        key: key_a(),
     };
     let before = runs.get();
     runner.event(&mut cx, event());
