@@ -72,6 +72,8 @@ jobs:
               - '.github/actions/**'
               - '.github/scripts/**'
               - 'scripts/**'
+              # The fuzz crate, its seeds and its lock.
+              - 'fuzz/**'
               - 'codecov.yml'
               - '.gitattributes'
             # What can break a bench, or how the benches run.
@@ -88,6 +90,7 @@ jobs:
             dependencies:
               - '**/Cargo.toml'
               - 'Cargo.lock'
+              - 'fuzz/Cargo.lock'
               - 'deny.toml'
               - '.github/workflows/ci.yml'
             docs:
@@ -436,6 +439,14 @@ jobs:
         run: |
           scripts/test-check-cargo-locked.sh
           scripts/check-cargo-locked.sh
+      # cargo-fuzz has no `--locked`, so the fuzz crate's lock is held here and again first in the
+      # Fuzz job, and kept on the versions of the root lock, which the product ships.
+      - name: Fuzz lock
+        if: ${{ !cancelled() }}
+        run: |
+          cargo metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml > /dev/null
+          scripts/test-check-fuzz-lock.sh
+          scripts/check-fuzz-lock.sh
       # The facade needs no watcher without hot reload. An app with only `xaml` needs no loader.
       # Check the caller's list whenever a loader crate is added or renamed.
       - name: Check normal dependencies of the facade and the xaml caller
@@ -512,6 +523,32 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo machete
 
+  # Each fuzz target runs for a minute on the seeds, with the pinned nightly; fuzz.yml runs them
+  # longer every day. The fuzz crate's format and lints are checked here, not in Lint, so Lint does
+  # not build its dependencies a second time.
+  fuzz:
+    name: Fuzz
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.rust == 'true') }}
+    runs-on: ubuntu-latest
+    # A cold build of about 6 minutes, three minutes of fuzzing and the stable lints.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+      - uses: ./.github/actions/fuzz
+        with:
+          seconds: "60"
+      - name: Format
+        if: ${{ !cancelled() }}
+        run: cargo fmt --manifest-path fuzz/Cargo.toml --check
+      # libfuzzer-sys builds on the stable toolchain; only the instrumented run needs the nightly.
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --manifest-path fuzz/Cargo.toml --all-targets -- -D warnings
+
   # The crates app code uses must stay buildable for the web host, a v1 target (D29). The ones
   # that reach `linkme` wait for #459; docs/design/web-portability.md lists both sets.
   wasm:
@@ -580,3 +617,7 @@ jobs:
           tool: cargo-deny
       - name: Check
         run: cargo deny --locked check
+      # From the repository root, where cargo-deny finds deny.toml, which holds the one license
+      # exception the fuzz lock needs.
+      - name: Check the fuzz lock
+        run: cargo deny --locked --manifest-path fuzz/Cargo.toml check

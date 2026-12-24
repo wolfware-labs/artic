@@ -1,0 +1,36 @@
+name: Fuzz daily
+
+# Runs each fuzz target for 20 minutes every day, where CI's Fuzz job gives each one a minute on a
+# pull request. It isn't a required check: a crash it finds is reported like any failed run, and
+# its input, kept as the artifact fuzz-artifacts, becomes a regression fixture (CONTRIBUTING.md,
+# "Fuzzing").
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  fuzz:
+    name: Fuzz (daily)
+    runs-on: ubuntu-latest
+    # Three targets for 20 minutes, one build of about 6 minutes, and the tools' install.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+      - uses: ./.github/actions/fuzz
+        with:
+          seconds: "1200"

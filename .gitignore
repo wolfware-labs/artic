@@ -1,6 +1,11 @@
 # Build output, including generated view code under OUT_DIR
 target/
 
+# What a fuzz run writes: its corpus, the inputs that crash and its coverage data
+fuzz/corpus/
+fuzz/artifacts/
+fuzz/coverage/
+
 # cargo-mutants reports (mutants.out and the previous run in mutants.out.old)
 mutants.out*/
 

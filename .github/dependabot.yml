@@ -17,6 +17,22 @@ updates:
     groups:
       cargo-minor-and-patch:
         update-types: [minor, patch]
+  # The fuzz crate has a lock of its own, on the root lock's versions: only its two fuzzing crates
+  # move here, and a shared package follows the root (CONTRIBUTING.md, "Fuzzing").
+  - package-ecosystem: cargo
+    directory: /fuzz
+    schedule:
+      interval: weekly
+    # No version younger than 14 days: a fresh release has had no time to be yanked or found compromised.
+    cooldown:
+      default-days: 14
+    commit-message:
+      prefix: build
+      include: scope
+    labels: ["kind/infra", "area/workspace"]
+    allow:
+      - dependency-name: "libfuzzer-sys"
+      - dependency-name: "arbitrary"
   - package-ecosystem: github-actions
     directories: ["/", "/.github/actions/*"]
     schedule:

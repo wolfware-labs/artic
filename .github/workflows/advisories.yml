@@ -25,3 +25,5 @@ jobs:
           tool: cargo-deny
       - name: Check
         run: cargo deny --locked check advisories
+      - name: Check the fuzz lock
+        run: cargo deny --locked --manifest-path fuzz/Cargo.toml check advisories
