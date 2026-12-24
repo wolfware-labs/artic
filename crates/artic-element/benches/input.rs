@@ -187,18 +187,17 @@ fn pointer_wheel(c: &mut Criterion) {
     let (events, calls) = (Calls::default(), Calls::default());
     let (mut ui, nodes) = chain(32, &events);
     listen(&mut ui, &nodes, &PREVIEW_POINTER_WHEEL, &calls);
-    listen(&mut ui, &nodes, &POINTER_WHEEL, &calls);
-    let target = *nodes.last().expect("the chain has nodes");
+    let (target, above) = nodes.split_last().expect("the chain has nodes");
+    listen(&mut ui, above, &POINTER_WHEEL, &calls);
     let positioned = Rc::new(Cell::new(false));
-    let seen = Rc::clone(&positioned);
-    POINTER_WHEEL.subscribe(&mut ui.tree, target, move |cx, args| {
+    let (seen, counted) = (Rc::clone(&positioned), Rc::clone(&calls));
+    POINTER_WHEEL.subscribe(&mut ui.tree, *target, move |cx, args| {
+        counted.set(counted.get() + 1);
         seen.set(args.position_in(cx.source()).is_some());
         Handled::No
     });
     assert_eq!(ui.router_wheel(10.0, 10.0), Handled::No);
     assert!(positioned.get(), "a wheel handler reads its own position");
-    reset(&[&calls, &events]);
-    assert_eq!(ui.router_wheel(10.0, 10.0), Handled::No);
     assert_eq!(
         (calls.get(), events.get()),
         (64, 32),
