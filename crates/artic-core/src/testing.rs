@@ -196,30 +196,76 @@ pub fn scripted(millis: &[u64]) -> Clock {
     })
 }
 
-/// Runs `a` and `b` in turn, `rounds` times, and returns the best time of `a` over the best time
-/// of `b`.
+/// How many pairs of runs an equal-work test times: the fewest [`best_time_ratio`] takes, since a
+/// median over fewer is decided by one slow round.
+pub const EQUAL_WORK_PAIRS: usize = 5;
+
+/// The most that one side of an equal-work test may take over the other. Both sides build the same
+/// work in different ways (one view against sixteen, one parent against sixteen), so a load on the
+/// host reaches them alike, and work linear in its size gives a ratio of 1. A quadratic term above
+/// 2.46 times the linear work at the sizes the tests use (`2 / (1 - 3 / 16)`) passes this limit,
+/// and the limit leaves three times the linear ratio of 1 for noise.
+pub const EQUAL_WORK_LIMIT: f64 = 3.0;
+
+/// Runs `a` then `b`, `pairs` times, and returns the median of the pairs' ratios of the time of `a`
+/// over the time of `b`.
 ///
 /// A test that bounds the work a function does compares two runs of equal work built different
-/// ways, so a load on the host reaches both sides alike. Alternating the sides and keeping each
-/// side's best round drops a burst of load that covers one round. A ratio of zero over zero is
-/// NaN, which no comparison with a limit accepts, so a check on the ratio fails closed.
+/// ways, so a load on the host reaches both sides alike, and each pair runs its two sides back to
+/// back so a burst of load reaches both of them. The median of the pairs' ratios follows what most
+/// pairs say: one slow or fast round of one side moves one ratio, not the middle one, where the
+/// best time of each side over the other's would follow the luckiest round of either. A pair that
+/// took no time on either side has no ratio, which makes the result NaN, and no comparison with a
+/// limit accepts NaN, so a check on the result fails closed. The two sides' median times and the
+/// ratio are printed, for a test run with `--nocapture`.
 ///
 /// # Panics
 ///
-/// When `rounds` is zero.
-pub fn best_time_ratio(rounds: usize, mut a: impl FnMut(), mut b: impl FnMut()) -> f64 {
-    assert!(rounds > 0, "a ratio needs at least one round");
+/// When `pairs` is less than [`EQUAL_WORK_PAIRS`].
+pub fn best_time_ratio(pairs: usize, mut a: impl FnMut(), mut b: impl FnMut()) -> f64 {
+    assert!(
+        pairs >= EQUAL_WORK_PAIRS,
+        "a ratio needs at least {EQUAL_WORK_PAIRS} pairs"
+    );
     let timed = |run: &mut dyn FnMut()| {
         let started = Instant::now();
         run();
         started.elapsed()
     };
-    let (mut best_a, mut best_b) = (Duration::MAX, Duration::MAX);
-    for _ in 0..rounds {
-        best_a = best_a.min(timed(&mut a));
-        best_b = best_b.min(timed(&mut b));
+    let times: Vec<(Duration, Duration)> = (0..pairs)
+        .map(|_| {
+            let first = timed(&mut a);
+            (first, timed(&mut b))
+        })
+        .collect();
+    let ratio = median_ratio(&times);
+    let median = |side: fn(&(Duration, Duration)) -> Duration| {
+        let mut sorted: Vec<Duration> = times.iter().map(side).collect();
+        sorted.sort();
+        sorted[sorted.len() / 2]
+    };
+    eprintln!(
+        "equal work: a {:?}, b {:?}, ratio {ratio:.3}",
+        median(|pair| pair.0),
+        median(|pair| pair.1)
+    );
+    ratio
+}
+
+/// The median of the ratios of each pair's first time over its second, or NaN when a pair's two
+/// times are both zero.
+fn median_ratio(times: &[(Duration, Duration)]) -> f64 {
+    let mut ratios: Vec<f64> = times.iter().map(|(a, b)| a.div_duration_f64(*b)).collect();
+    if ratios.iter().any(|ratio| ratio.is_nan()) {
+        return f64::NAN;
     }
-    best_a.div_duration_f64(best_b)
+    ratios.sort_by(f64::total_cmp);
+    let middle = ratios.len() / 2;
+    if ratios.len() % 2 == 1 {
+        ratios[middle]
+    } else {
+        f64::midpoint(ratios[middle - 1], ratios[middle])
+    }
 }
 
 #[cfg(test)]
@@ -261,45 +307,78 @@ mod tests {
         }
     }
 
-    // A closure that takes about four times as long as the other gives a ratio near four.
+    // A side that spends 20 milliseconds beside one that does nothing gives a ratio far past the
+    // limit, whatever the load.
     #[test]
     fn best_time_ratio_divides_the_slow_side_by_the_fast_side() {
-        let ratio = best_time_ratio(3, || spin(40), || spin(10));
-        assert!((2.0..8.0).contains(&ratio), "{ratio}");
+        let ratio = best_time_ratio(EQUAL_WORK_PAIRS, || spin(20), || ());
+        assert!(ratio > 10.0 * EQUAL_WORK_LIMIT, "{ratio}");
     }
 
-    // Each round runs `a` then `b`, so a burst of load cannot cover one side only.
+    // Each pair runs `a` then `b`, so a burst of load cannot cover one side only.
     #[test]
     fn best_time_ratio_alternates_the_two_sides() {
         let log = std::cell::RefCell::new(Vec::new());
         let _ = best_time_ratio(
-            3,
+            EQUAL_WORK_PAIRS,
             || log.borrow_mut().push('a'),
             || log.borrow_mut().push('b'),
         );
-        assert_eq!(log.into_inner(), ['a', 'b', 'a', 'b', 'a', 'b']);
+        assert_eq!(log.into_inner(), ['a', 'b'].repeat(EQUAL_WORK_PAIRS));
     }
 
-    // The best round of each side counts: one slow round of `a` does not move the ratio.
-    #[test]
-    fn best_time_ratio_takes_the_best_round_of_each_side() {
-        let mut round = 0;
-        let ratio = best_time_ratio(
-            3,
-            || {
-                round += 1;
-                spin(if round == 1 { 120 } else { 20 });
-            },
-            || spin(20),
-        );
-        assert!((0.5..2.0).contains(&ratio), "{ratio}");
+    /// The five pairs of times of `a` and `b`, in milliseconds, that the next tests judge.
+    fn pairs(times: [(u64, u64); 5]) -> [(Duration, Duration); 5] {
+        times.map(|(a, b)| (Duration::from_millis(a), Duration::from_millis(b)))
     }
 
-    // Nothing to time gives no ratio, rather than a ratio of nothing.
+    // One pair where `b` ran fast beside four ordinary pairs makes the best time of `a` over the
+    // best time of `b` ten, past the limit, although every other pair says the two sides cost the
+    // same. The median of the pairs' ratios stays at one.
     #[test]
-    #[should_panic(expected = "at least one round")]
-    fn best_time_ratio_refuses_zero_rounds() {
-        let _ = best_time_ratio(0, || (), || ());
+    fn a_fast_round_of_one_side_does_not_move_the_median_of_the_ratios() {
+        let times = pairs([(10, 10), (10, 10), (10, 1), (10, 10), (10, 10)]);
+
+        let best_over_best = times
+            .map(|(a, _)| a)
+            .into_iter()
+            .min()
+            .unwrap()
+            .as_secs_f64()
+            / times
+                .map(|(_, b)| b)
+                .into_iter()
+                .min()
+                .unwrap()
+                .as_secs_f64();
+
+        assert!(best_over_best > EQUAL_WORK_LIMIT, "{best_over_best}");
+        assert_eq!(median_ratio(&times), 1.0);
+    }
+
+    // Two slow rounds of `a` in five move the median of the ratios, which then passes a limit of 3
+    // only when the two sides really cost the same.
+    #[test]
+    fn two_slow_rounds_of_one_side_in_five_leave_the_median_with_the_ordinary_ones() {
+        let times = pairs([(10, 10), (40, 10), (10, 10), (40, 10), (10, 10)]);
+
+        assert_eq!(median_ratio(&times), 1.0);
+    }
+
+    // A pair that took no time on either side has no ratio, and a median over it fails every
+    // comparison with a limit instead of passing one.
+    #[test]
+    fn a_pair_of_zero_times_makes_the_ratio_nan() {
+        let times = pairs([(0, 0), (10, 10), (10, 10), (10, 10), (10, 10)]);
+
+        assert!(median_ratio(&times).is_nan());
+    }
+
+    // Too few pairs give a median that one slow round decides.
+    #[test]
+    #[should_panic(expected = "at least 5 pairs")]
+    fn the_ratio_refuses_fewer_than_five_pairs() {
+        let _ = best_time_ratio(4, || (), || ());
     }
 
     /// Set in the children these tests run.

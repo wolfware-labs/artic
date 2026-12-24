@@ -1,5 +1,5 @@
 use super::{Control, nodes};
-use crate::testing::best_time_ratio;
+use crate::testing::{EQUAL_WORK_LIMIT, EQUAL_WORK_PAIRS, best_time_ratio};
 use crate::tree::{LinkError, NodeId, TreeKind, UiTree};
 use pretty_assertions::assert_eq;
 use proptest::prelude::*;
@@ -30,18 +30,19 @@ fn link_children(parents: usize, children: usize) {
 }
 
 // Linking the children of a parent through `link_both` costs work linear in their number: all of
-// them under one parent take less than three times as long as the same number under 16 parents.
+// them under one parent take less than the equal-work limit times as long as the same number under
+// 16 parents.
 #[test]
 fn linking_children_costs_the_same_under_one_parent_as_under_many() {
-    const CHILDREN: usize = 16_384;
+    const CHILDREN: usize = 65_536;
     const PARENTS: usize = 16;
     let ratio = best_time_ratio(
-        3,
+        EQUAL_WORK_PAIRS,
         || link_children(1, CHILDREN),
         || link_children(PARENTS, CHILDREN / PARENTS),
     );
     assert!(
-        ratio < 3.0,
+        ratio < EQUAL_WORK_LIMIT,
         "one parent over {PARENTS} took {ratio:.2} times as long"
     );
 }

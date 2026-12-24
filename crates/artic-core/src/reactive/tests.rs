@@ -6,7 +6,7 @@ use crate::reactive::{
     flush_effects, live_counts,
 };
 use crate::reactive::{has_sink, link_signal, sink};
-use crate::testing::best_time_ratio;
+use crate::testing::{EQUAL_WORK_LIMIT, EQUAL_WORK_PAIRS, best_time_ratio};
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
 use std::hint::black_box;
@@ -2018,18 +2018,19 @@ fn clear_readers(signals: usize, readers: usize) {
 }
 
 // Clearing the sources of the readers of a signal costs work linear in their number: all of them
-// under one signal take less than three times as long as the same number under 16 signals.
+// under one signal take less than the equal-work limit times as long as the same number under 16
+// signals.
 #[test]
 fn clearing_readers_costs_the_same_under_one_signal_as_under_many() {
     const READERS: usize = 16_384;
     const SIGNALS: usize = 16;
     let ratio = best_time_ratio(
-        3,
+        EQUAL_WORK_PAIRS,
         || clear_readers(1, READERS),
         || clear_readers(SIGNALS, READERS / SIGNALS),
     );
     assert!(
-        ratio < 3.0,
+        ratio < EQUAL_WORK_LIMIT,
         "one signal over {SIGNALS} took {ratio:.2} times as long"
     );
 }
@@ -2127,18 +2128,19 @@ fn dispose_children(parents: usize, children: usize) {
 }
 
 // Disposing the child scopes of a parent one at a time costs work linear in their number: all of
-// them under one parent take less than three times as long as the same number under 16 parents.
+// them under one parent take less than the equal-work limit times as long as the same number under
+// 16 parents.
 #[test]
 fn disposing_child_scopes_costs_the_same_under_one_parent_as_under_many() {
-    const CHILDREN: usize = 16_384;
+    const CHILDREN: usize = 65_536;
     const PARENTS: usize = 16;
     let ratio = best_time_ratio(
-        3,
+        EQUAL_WORK_PAIRS,
         || dispose_children(1, CHILDREN),
         || dispose_children(PARENTS, CHILDREN / PARENTS),
     );
     assert!(
-        ratio < 3.0,
+        ratio < EQUAL_WORK_LIMIT,
         "one parent over {PARENTS} took {ratio:.2} times as long"
     );
 }
@@ -2221,18 +2223,19 @@ fn clear_narrow_beside_wide(groups: usize, size: usize) {
 
 // Clearing the sources of narrow readers that each read a signal beside one wide reader of all of
 // them costs work linear in their number: n narrow readers beside one wide reader take less than
-// three times as long as the same number in 16 groups, each beside a wide reader of its own group.
+// the equal-work limit times as long as the same number in 16 groups, each beside a wide reader of
+// its own group.
 #[test]
 fn clearing_narrow_readers_costs_the_same_beside_one_wide_reader_as_beside_many() {
     const SIGNALS: usize = 16_384;
     const GROUPS: usize = 16;
     let ratio = best_time_ratio(
-        3,
+        EQUAL_WORK_PAIRS,
         || clear_narrow_beside_wide(1, SIGNALS),
         || clear_narrow_beside_wide(GROUPS, SIGNALS / GROUPS),
     );
     assert!(
-        ratio < 3.0,
+        ratio < EQUAL_WORK_LIMIT,
         "one group over {GROUPS} took {ratio:.2} times as long"
     );
 }

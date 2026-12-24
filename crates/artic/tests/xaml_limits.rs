@@ -3,7 +3,7 @@
 #![cfg(feature = "xaml-runtime")]
 
 use artic::core::property::Affects;
-use artic::core::testing::best_time_ratio;
+use artic::core::testing::{EQUAL_WORK_LIMIT, EQUAL_WORK_PAIRS, best_time_ratio};
 use artic::core::tree::{TreeKind, UiTree};
 use artic::layout::geometry::Size;
 use artic::view::SourceMap;
@@ -109,13 +109,6 @@ fn the_element_limit_applies_to_each_load() {
 /// How many equal pieces the count check cuts the element limit into.
 const PIECES: usize = 16;
 
-/// The most the time of one side may be over the other's. Each check compares two runs that build
-/// the same nodes in different ways, so the host's load reaches both alike. Loading and freeing a
-/// view costs work linear in its elements and independent of its depth, so both ratios sit near 1,
-/// and a quadratic term above 2.46 times the linear work at the limit (`2 / (1 - 3 / 16)`) fails the
-/// count check.
-const RATIO_LIMIT: f64 = 3.0;
-
 /// A view's text and the nodes loading it builds.
 struct View {
     text: String,
@@ -168,10 +161,11 @@ fn load_and_free(loader: &Loader, name: &str, views: &[View]) {
     }
 }
 
-/// Compares the best of three alternating runs of `a` and `b`, and prints both views' ratio.
+/// The median over pairs of runs of the time of `a` over the time of `b`, printed with the view's
+/// name.
 fn ratio_of(loader: &Loader, name: &str, a: &[View], b: &[View]) -> f64 {
     let ratio = best_time_ratio(
-        3,
+        EQUAL_WORK_PAIRS,
         || load_and_free(loader, name, a),
         || load_and_free(loader, name, b),
     );
@@ -182,7 +176,8 @@ fn ratio_of(loader: &Loader, name: &str, a: &[View], b: &[View]) -> f64 {
 // Linking children first took about 7 to 14 times as many instructions for deep views as for flat
 // ones, which the depth check catches. The count check catches a parent's children costing work
 // quadratic in their number: on main, one view of 4,096 siblings took 2.1 times the instructions of
-// 16 views of 256, and mixed text 5.5. Both ratios are 1.00 now, so a limit of 3 allows for noise.
+// 16 views of 256, and mixed text 5.5. Both ratios are 1.00 now, so the equal-work limit allows
+// for noise.
 #[test]
 fn a_view_at_the_element_limit_loads_in_linear_time() {
     let max = Limits::default().max_elements();
@@ -198,8 +193,8 @@ fn a_view_at_the_element_limit_loads_in_linear_time() {
         let by_depth = ratio_of(&loader, &format!("{shape:?} by depth"), &deep, &flat);
         let by_count = ratio_of(&loader, &format!("{shape:?} by count"), &flat, &pieces);
 
-        assert!(by_depth < RATIO_LIMIT, "{shape:?} by depth {by_depth}");
-        assert!(by_count < RATIO_LIMIT, "{shape:?} by count {by_count}");
+        assert!(by_depth < EQUAL_WORK_LIMIT, "{shape:?} by depth {by_depth}");
+        assert!(by_count < EQUAL_WORK_LIMIT, "{shape:?} by count {by_count}");
     }
 }
 
