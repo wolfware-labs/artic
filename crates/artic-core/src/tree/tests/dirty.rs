@@ -696,3 +696,34 @@ fn drawn_by_parent_follows_the_logical_parent() {
     tree.mark_dirty(run, Affects::RENDER);
     assert_eq!(tree.dirty(second), Affects::NONE, "it keeps its own marks");
 }
+
+/// A tree that holds one node, so its dirty flags have queues to ask.
+fn tree_with_queues() -> UiTree {
+    let mut tree = UiTree::new();
+    let _ = clean_label(&mut tree);
+    tree
+}
+
+// A stage that is not queued has no queue to ask, even a real one.
+#[test]
+#[should_panic(expected = "only a queued stage has a queue")]
+fn asking_the_queue_of_an_unqueued_stage_panics() {
+    let _ = tree_with_queues()
+        .dirty_flags
+        .is_queue_empty(Affects::RENDER);
+}
+
+// Two queued stages together are not one queue: neither queue answers for the pair.
+#[test]
+#[should_panic(expected = "only a queued stage has a queue")]
+fn asking_the_queue_of_two_stages_panics() {
+    let stages = Affects::LAYOUT | Affects::TEMPLATE;
+    let _ = tree_with_queues().dirty_flags.is_queue_empty(stages);
+}
+
+// No stage has no queue either.
+#[test]
+#[should_panic(expected = "only a queued stage has a queue")]
+fn asking_the_queue_of_no_stage_panics() {
+    let _ = tree_with_queues().dirty_flags.is_queue_empty(Affects::NONE);
+}

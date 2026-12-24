@@ -24,26 +24,29 @@ use crate::tree::NodeId;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
-/// Each pass drains only the stages it handles.
-const QUEUED: [Affects; 4] = [
-    Affects::LAYOUT,
-    Affects::PARENT_LAYOUT,
-    Affects::PARENT_ARRANGE,
-    Affects::TEMPLATE,
-];
+/// The stages that have a queue. Each pass drains only the stages it handles.
+const QUEUED: Affects = Affects::LAYOUT
+    .union(Affects::PARENT_LAYOUT)
+    .union(Affects::PARENT_ARRANGE)
+    .union(Affects::TEMPLATE);
 
 /// What every node's flags in one tree share: the pending flag, mark count and queues.
 #[derive(Debug, Default)]
 struct Shared {
     pending: Cell<bool>,
     marks: Cell<u64>,
-    queues: [RefCell<Vec<NodeId>>; QUEUED.len()],
+    /// One queue for each stage bit, indexed by the bit's position; the queue of a stage that
+    /// isn't in `QUEUED` stays empty.
+    queues: [RefCell<Vec<NodeId>>; QUEUED.bits().ilog2() as usize + 1],
 }
 
 impl Shared {
     fn queue(&self, stage: Affects) -> &RefCell<Vec<NodeId>> {
-        let index = QUEUED.iter().position(|queued| *queued == stage);
-        &self.queues[index.expect("only a queued stage has a queue")]
+        assert!(
+            stage.bits().is_power_of_two() && QUEUED.contains(stage),
+            "only a queued stage has a queue"
+        );
+        &self.queues[stage.bits().trailing_zeros() as usize]
     }
 }
 
@@ -86,8 +89,11 @@ impl DirtyHandle {
         self.marks.stages.set(self.marks.stages.get() | stages);
         self.shared.pending.set(true);
         self.shared.marks.set(self.shared.marks.get() + 1);
-        for stage in QUEUED.into_iter().filter(|stage| added.contains(*stage)) {
-            self.shared.queue(stage).borrow_mut().push(self.node);
+        let mut queued = added.bits() & QUEUED.bits();
+        while queued != 0 {
+            let index = queued.trailing_zeros() as usize;
+            queued &= queued - 1;
+            self.shared.queues[index].borrow_mut().push(self.node);
         }
     }
 
