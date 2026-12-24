@@ -161,6 +161,11 @@ jobs:
       - run: cargo fuzz coverage xaml_parse # flagged
       - run: cargo fuzz init # flagged
       - run: cargo fuzz # flagged
+      # Only a toolchain may come before `fuzz`: another global option can move cargo to another
+      # folder, whose lock nothing holds.
+      - run: cargo +nightly-2026-10-01 -Zunstable-options -C other fuzz run xaml_parse # flagged
+      - run: cargo -Z unstable-options -C ../other fuzz build # flagged
+      - run: cargo -q fuzz build # flagged
       # Documented false alarms: separators read before quotes, and a substitution's closing `)`.
       - run: echo "see cargo build; cargo test" # flagged
       - run: cargo --config "a;b" build # flagged
