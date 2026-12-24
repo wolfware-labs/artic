@@ -49,6 +49,9 @@ jobs:
       - run: cargo machete --version
       - run: cargo machete --help
       - run: cargo machete crates/a_b-c.d C:/work/app
+      # cargo fuzz run and build with plain target and corpus paths, then libFuzzer's own flags.
+      - run: cargo +nightly-2026-10-01 fuzz run xaml_parse fuzz/corpus/xaml_parse crates/artic-xaml/tests/fixtures -- -runs=0 -max_len=65536
+      - run: cargo +nightly-2026-10-01 fuzz build
       # Prefixes, separators, comments and quotes.
       - run: echo start && cargo run --locked -p app
       - run: cargo run --locked -p artic-examples --example smoke

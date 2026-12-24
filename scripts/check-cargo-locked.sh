@@ -9,7 +9,13 @@
 # plain paths and its switches that read no metadata: `--skip-target-dir`, `--fix`, `--no-ignore`,
 # `--version`, `--help`, where a path holds only letters, digits and `_ . / : -`, and a backtick,
 # parenthesis or brace is a word of its own; any other option or word may expand to
-# `--with-metadata`, which runs cargo metadata and has no `--locked`, so it's flagged). The flag
+# `--with-metadata`, which runs cargo metadata and has no `--locked`, so it's flagged; and
+# cargo-fuzz, which has no lock flag: only `fuzz run` or `fuzz build` followed, up to a lone `--`,
+# by words that are neither options nor expand, the target and corpus paths, with libFuzzer's own
+# flags after the `--`; every option before it (`--fuzz-dir` included) and every other fuzz
+# subcommand is flagged, and the fuzz lock itself is held by the `cargo metadata --locked
+# --manifest-path fuzz/Cargo.toml` step that runs first in the same job; `working-directory:` and
+# `cd` are not read here, as for every other case). The flag
 # counts only before any word that may expand, so write it first: an option, toolchain or subcommand
 # word with a character outside letters, digits and `_ . = + / : -` flags the call whatever follows
 # (`cargo +$TC test --locked` can run `cargo +x build -- test --locked`, and
@@ -175,6 +181,20 @@ unlocked() {
           --skip-target-dir | --fix | --no-ignore | --version | --help) ;;
           -* | *[!$path_chars]*) return 0 ;;
         esac
+      done
+      return 1
+      ;;
+    fuzz)
+      case "${words[i]:-}" in
+        run | build) ;;
+        *) return 0 ;;
+      esac
+      for word in "${words[@]:i+1}"; do
+        [ "$word" != -- ] || break
+        case "$word" in
+          -*) return 0 ;;
+        esac
+        ! expands "$word" || return 0
       done
       return 1
       ;;

@@ -151,6 +151,16 @@ jobs:
       - run: cargo machete `cat margs` # flagged
       - run: cargo machete (Get-Content margs) # flagged
       - run: cargo machete {margs} # flagged
+      # cargo fuzz resolves with no lock flag: any option before `--`, any other subcommand and any
+      # word that may expand are flagged.
+      - run: cargo +nightly-2026-10-01 fuzz run --fuzz-dir other/fuzz xaml_parse -- -runs=0 # flagged
+      - run: cargo fuzz build --release # flagged
+      - run: cargo fuzz run $TARGET # flagged
+      - run: cargo fuzz cmin xaml_parse # flagged
+      - run: cargo fuzz tmin xaml_parse crash # flagged
+      - run: cargo fuzz coverage xaml_parse # flagged
+      - run: cargo fuzz init # flagged
+      - run: cargo fuzz # flagged
       # Documented false alarms: separators read before quotes, and a substitution's closing `)`.
       - run: echo "see cargo build; cargo test" # flagged
       - run: cargo --config "a;b" build # flagged
