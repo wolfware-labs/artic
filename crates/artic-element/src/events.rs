@@ -30,38 +30,87 @@
 //!
 //! The rows are the descriptors below, in the same order; a test keeps them equal.
 
-use artic_core::input::{Key, Modifiers, Pointer, PointerWheel, TextInput, WheelDelta};
+use artic_core::input::{Key, Pointer, PointerWheel, TextInput};
 use artic_core::tree::NodeId;
 use artic_layout::geometry::Point;
 
 use crate::{RoutedEvent, RoutingStrategy};
 
-/// What the handlers of a pointer event receive.
+/// Where a pointer event happened: the position in the surface root's parent, and the position in
+/// each node the event lists, in that node's own coordinates.
+///
+/// # Examples
+///
+/// ```
+/// use artic_core::tree::UiTree;
+/// use artic_element::events::PointerLocation;
+/// use artic_layout::geometry::Point;
+/// use artic_element::Application;
+///
+/// let node = UiTree::new().alloc(Box::new(Application::default()));
+/// let location = PointerLocation::new(Point::new(10.0, 20.0));
+///
+/// assert_eq!(location.position, Point::new(10.0, 20.0));
+/// assert_eq!(location.position_in(node), None);
+/// ```
 #[derive(Debug, Clone, PartialEq)]
-pub struct PointerEventArgs {
-    /// The raw event, in device pixels, with the pointer's id, kind, buttons and modifiers.
-    pub pointer: Pointer,
+#[non_exhaustive]
+pub struct PointerLocation {
     /// The pointer's position in logical pixels, in the coordinates of the surface root's parent.
     pub position: Point,
-    positions: Vec<(NodeId, Point)>,
+    nodes: Vec<(NodeId, Point)>,
 }
 
-impl PointerEventArgs {
-    /// Arguments for `pointer` at `position`, with a position for no node yet.
+impl PointerLocation {
+    /// A location at `position` that lists no node, for code outside the crate that builds args.
     #[must_use]
-    pub fn new(pointer: Pointer, position: Point) -> Self {
+    pub fn new(position: Point) -> Self {
         Self {
-            pointer,
             position,
-            positions: Vec::new(),
+            nodes: Vec::new(),
         }
     }
 
-    /// These arguments with the pointer's position in each of `positions`' nodes, in the
-    /// coordinates of that node.
+    /// This location with the pointer's position in each of `nodes`, in the coordinates of that
+    /// node.
     #[must_use]
-    pub(crate) fn with_positions(self, positions: Vec<(NodeId, Point)>) -> Self {
-        Self { positions, ..self }
+    pub(crate) fn with_nodes(self, nodes: Vec<(NodeId, Point)>) -> Self {
+        Self { nodes, ..self }
+    }
+
+    /// Lists `nodes` after the ones already listed. A node listed twice keeps its first position.
+    pub(crate) fn extend(&mut self, nodes: impl IntoIterator<Item = (NodeId, Point)>) {
+        self.nodes.extend(nodes);
+    }
+
+    /// The pointer's position in the coordinates of `node`, or `None` for a node the event lists
+    /// no position for, or one that was freed or not arranged when the event was routed.
+    #[must_use]
+    pub fn position_in(&self, node: NodeId) -> Option<Point> {
+        self.nodes
+            .iter()
+            .find(|(listed, _)| *listed == node)
+            .map(|&(_, position)| position)
+    }
+}
+
+/// What the handlers of a pointer event receive.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct PointerEventArgs {
+    /// The raw event, with the pointer's id, kind, buttons and modifiers. Its `position` is in
+    /// physical pixels from the surface's top left.
+    pub pointer: Pointer,
+    /// Where it happened: `location.position` is in logical pixels, in the coordinates of the
+    /// surface root's parent.
+    pub location: PointerLocation,
+}
+
+impl PointerEventArgs {
+    /// Arguments for `pointer` at `location`.
+    #[must_use]
+    pub fn new(pointer: Pointer, location: PointerLocation) -> Self {
+        Self { pointer, location }
     }
 
     /// The pointer's position in the coordinates of `node`, or `None` for a node the event lists
@@ -71,48 +120,27 @@ impl PointerEventArgs {
     /// parent, reads its position in its coordinates as it is arranged now.
     #[must_use]
     pub fn position_in(&self, node: NodeId) -> Option<Point> {
-        position_of(&self.positions, node)
+        self.location.position_in(node)
     }
-}
-
-/// The position listed for `node` in `positions`, if any.
-fn position_of(positions: &[(NodeId, Point)], node: NodeId) -> Option<Point> {
-    positions
-        .iter()
-        .find(|(listed, _)| *listed == node)
-        .map(|&(_, position)| position)
 }
 
 /// What the handlers of a wheel event receive.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct PointerWheelEventArgs {
-    /// The scroll distance, as the host sent it. Positive y scrolls down.
-    pub delta: WheelDelta,
-    /// The pointer's position in logical pixels, in the coordinates of the surface root's parent.
-    pub position: Point,
-    /// The modifiers held during the event.
-    pub modifiers: Modifiers,
-    positions: Vec<(NodeId, Point)>,
+    /// The raw wheel event: the scroll distance as the host sent it (positive y scrolls down) and
+    /// the modifiers held. Its `position` is in physical pixels from the surface's top left.
+    pub wheel: PointerWheel,
+    /// Where it happened: `location.position` is in logical pixels, in the coordinates of the
+    /// surface root's parent.
+    pub location: PointerLocation,
 }
 
 impl PointerWheelEventArgs {
-    /// Arguments for `wheel` at `position`, with a position for no node yet.
+    /// Arguments for `wheel` at `location`.
     #[must_use]
-    pub fn new(wheel: PointerWheel, position: Point) -> Self {
-        Self {
-            delta: wheel.delta,
-            position,
-            modifiers: wheel.modifiers,
-            positions: Vec::new(),
-        }
-    }
-
-    /// These arguments with the pointer's position in each of `positions`' nodes, in the
-    /// coordinates of that node.
-    #[must_use]
-    pub(crate) fn with_positions(self, positions: Vec<(NodeId, Point)>) -> Self {
-        Self { positions, ..self }
+    pub fn new(wheel: PointerWheel, location: PointerLocation) -> Self {
+        Self { wheel, location }
     }
 
     /// The pointer's position in the coordinates of `node`, or `None` for a node the event lists
@@ -120,7 +148,7 @@ impl PointerWheelEventArgs {
     /// wheel lists the surface root down to its target.
     #[must_use]
     pub fn position_in(&self, node: NodeId) -> Option<Point> {
-        position_of(&self.positions, node)
+        self.location.position_in(node)
     }
 }
 
@@ -261,7 +289,9 @@ pub static LOST_FOCUS: RoutedEvent<RoutedEventArgs> =
 mod tests {
     use super::*;
     use crate::Application;
-    use artic_core::input::{PhysicalPoint, PointerButtons, PointerId, PointerKind, PointerPhase};
+    use artic_core::input::{
+        Modifiers, PhysicalPoint, PointerButtons, PointerId, PointerKind, PointerPhase,
+    };
     use artic_core::tree::UiTree;
     use pretty_assertions::assert_eq;
 
@@ -313,6 +343,42 @@ mod tests {
         assert_eq!(documented(), declared);
     }
 
+    /// Three nodes of one tree.
+    fn nodes() -> [NodeId; 3] {
+        let mut tree = UiTree::new();
+        std::array::from_fn(|_| tree.alloc(Box::new(Application::default())))
+    }
+
+    // A location answers each node it was given, and `None` for any other.
+    #[test]
+    fn a_location_lists_each_node_it_was_given() {
+        let [first, second, third] = nodes();
+        let location = PointerLocation::new(Point::new(1.0, 2.0)).with_nodes(vec![
+            (first, Point::new(3.0, 4.0)),
+            (second, Point::new(5.0, 6.0)),
+        ]);
+
+        assert_eq!(location.position_in(first), Some(Point::new(3.0, 4.0)));
+        assert_eq!(location.position_in(second), Some(Point::new(5.0, 6.0)));
+        assert_eq!(location.position_in(third), None);
+    }
+
+    // A node listed twice answers the position listed first.
+    #[test]
+    fn extending_a_location_keeps_the_first_position_of_a_node() {
+        let [first, second, _] = nodes();
+        let mut location = PointerLocation::new(Point::new(1.0, 2.0))
+            .with_nodes(vec![(first, Point::new(3.0, 4.0))]);
+
+        location.extend([
+            (first, Point::new(7.0, 8.0)),
+            (second, Point::new(9.0, 10.0)),
+        ]);
+
+        assert_eq!(location.position_in(first), Some(Point::new(3.0, 4.0)));
+        assert_eq!(location.position_in(second), Some(Point::new(9.0, 10.0)));
+    }
+
     // Arguments built with no positions have none for any node.
     #[test]
     fn position_in_is_none_when_no_positions_were_given() {
@@ -327,7 +393,7 @@ mod tests {
             tilt: None,
             modifiers: Modifiers::default(),
         };
-        let args = PointerEventArgs::new(pointer, Point::new(1.0, 2.0));
+        let args = PointerEventArgs::new(pointer, PointerLocation::new(Point::new(1.0, 2.0)));
 
         assert_eq!(args.position_in(node), None);
     }

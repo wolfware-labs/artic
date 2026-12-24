@@ -2377,7 +2377,9 @@ fn a_pointer_press_reaches_the_element_under_it() {
     let store = Rc::clone(&seen);
     let mut fixture = Fixture::prepared(|tree, nodes| {
         POINTER_PRESSED.subscribe(tree, nodes.content, move |cx, args| {
-            store.borrow_mut().push((cx.source(), args.position));
+            store
+                .borrow_mut()
+                .push((cx.source(), args.location.position));
             Handled::No
         });
     });
@@ -2544,7 +2546,9 @@ fn a_wheel_at_scale_two_reaches_the_element_under_it() {
     let store = Rc::clone(&seen);
     let mut fixture = Fixture::prepared(|tree, nodes| {
         POINTER_WHEEL.subscribe(tree, nodes.content, move |cx, args| {
-            store.borrow_mut().push((cx.source(), args.position));
+            store
+                .borrow_mut()
+                .push((cx.source(), args.location.position));
             Handled::No
         });
     });

@@ -241,7 +241,10 @@ fn positions_are_in_each_nodes_own_coordinates() {
     let store = Rc::clone(&seen);
     POINTER_PRESSED.subscribe(&mut ui.tree, leaf, move |_, args: &PointerEventArgs| {
         let at = |node| args.position_in(node);
-        *store.borrow_mut() = Some((args.position, [at(root), at(middle), at(leaf), at(sibling)]));
+        *store.borrow_mut() = Some((
+            args.location.position,
+            [at(root), at(middle), at(leaf), at(sibling)],
+        ));
         Handled::No
     });
 
@@ -1086,7 +1089,7 @@ fn exits_after_a_non_finite_end_carry_the_last_good_point() {
     let store = Rc::clone(&seen);
     POINTER_EXITED.subscribe(&mut ui.tree, b, move |cx, args| {
         store.borrow_mut().push((
-            args.position,
+            args.location.position,
             args.pointer.position,
             args.position_in(cx.source()),
         ));
@@ -1139,7 +1142,7 @@ fn a_loss_after_a_non_finite_event_uses_the_last_good_point() {
     POINTER_EXITED.subscribe(&mut ui.tree, b, move |cx, args| {
         store
             .borrow_mut()
-            .push((args.position, args.position_in(cx.source())));
+            .push((args.location.position, args.position_in(cx.source())));
         Handled::No
     });
     ui.router_pointer(PointerPhase::Enter, 60.0, 10.0);

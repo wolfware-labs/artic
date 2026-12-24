@@ -4,8 +4,8 @@ use crate::events::{
     KEY_DOWN, KEY_UP, KeyEventArgs, POINTER_ENTERED, POINTER_EXITED, POINTER_MOVED,
     POINTER_PRESSED, POINTER_RELEASED, POINTER_WHEEL, PREVIEW_KEY_DOWN, PREVIEW_KEY_UP,
     PREVIEW_POINTER_MOVED, PREVIEW_POINTER_PRESSED, PREVIEW_POINTER_RELEASED,
-    PREVIEW_POINTER_WHEEL, PREVIEW_TEXT_INPUT, PointerEventArgs, PointerWheelEventArgs, TEXT_INPUT,
-    TextInputEventArgs,
+    PREVIEW_POINTER_WHEEL, PREVIEW_TEXT_INPUT, PointerEventArgs, PointerLocation,
+    PointerWheelEventArgs, TEXT_INPUT, TextInputEventArgs,
 };
 use crate::{
     ElementNodes, ElementTypes, EventCx, Handled, HitCache, HitTarget, InputEvent, RouteCx,
@@ -79,14 +79,12 @@ struct Hover {
 
 /// Where a pointer is over a surface.
 struct Placed {
-    /// Its position in logical pixels.
-    point: Point,
+    /// Its position in logical pixels and in the own coordinates of each node of the chain.
+    location: PointerLocation,
     /// The element under it, if any.
     hit: Option<HitTarget>,
     /// The visual chain from the surface root to that element, empty with none.
     chain: Vec<NodeId>,
-    /// The position in the own coordinates of each node of the chain.
-    positions: Vec<(NodeId, Point)>,
 }
 
 /// One surface's input state: the hit cache that answers a pointer's repeated position, what each
@@ -139,10 +137,9 @@ impl InputRouter {
             self.place(tree, nodes, root, pointer.position, scale)
         };
         let Some(Placed {
-            point,
+            location,
             hit,
             chain,
-            positions,
         }) = placed
         else {
             if ends || lifts {
@@ -150,12 +147,13 @@ impl InputRouter {
             }
             return Handled::No;
         };
+        let point = location.position;
         if !lifts {
-            self.hover(tree, nodes, pointer, point, chain, &positions);
+            self.hover(tree, nodes, pointer, &location, chain);
         }
         let mut handled = Handled::No;
         if let (Some(pair), Some(hit)) = (Pair::<PointerEventArgs>::of(pointer.phase), hit) {
-            let args = PointerEventArgs::new(*pointer, point).with_positions(positions);
+            let args = PointerEventArgs::new(*pointer, location);
             handled = raise(
                 nodes.types,
                 tree,
@@ -249,12 +247,9 @@ impl InputRouter {
                 continue;
             };
             let Placed {
-                point,
-                chain,
-                positions,
-                ..
+                location, chain, ..
             } = placed;
-            self.hover(tree, nodes, &pointer, point, chain, &positions);
+            self.hover(tree, nodes, &pointer, &location, chain);
         }
     }
 
@@ -268,15 +263,14 @@ impl InputRouter {
         scale: f32,
     ) -> Handled {
         let Some(Placed {
-            point,
+            location,
             hit: Some(hit),
-            positions,
             ..
         }) = self.place(tree, nodes, root, wheel.position, scale)
         else {
             return Handled::No;
         };
-        let args = PointerWheelEventArgs::new(*wheel, point).with_positions(positions);
+        let args = PointerWheelEventArgs::new(*wheel, location);
         raise(
             nodes.types,
             tree,
@@ -299,12 +293,12 @@ impl InputRouter {
     ) -> Option<Placed> {
         let (point, hit) = self.locate(tree, nodes, root, position, scale)?;
         let chain = hit.map_or_else(Vec::new, |hit| chain(tree, root, hit.node));
-        let positions = nodes.route_points(tree, &chain, point);
+        let location =
+            PointerLocation::new(point).with_nodes(nodes.route_points(tree, &chain, point));
         Some(Placed {
-            point,
+            location,
             hit,
             chain,
-            positions,
         })
     }
 
@@ -333,17 +327,17 @@ impl InputRouter {
         self.hovers.iter().position(|hover| hover.pointer.id == id)
     }
 
-    /// Moves `pointer`'s hover to `chain`, the chain of the element under it at `point`, whose
-    /// positions are `positions`, and raises the exits and then the enters that changes.
+    /// Moves `pointer`'s hover to `chain`, the chain of the element under it at `location`, and
+    /// raises the exits and then the enters that changes.
     fn hover(
         &mut self,
         tree: &mut UiTree,
         nodes: &ElementNodes<'_>,
         pointer: &Pointer,
-        point: Point,
+        location: &PointerLocation,
         chain: Vec<NodeId>,
-        positions: &[(NodeId, Point)],
     ) {
+        let point = location.position;
         let index = self.index_of(pointer.id).unwrap_or_else(|| {
             self.hovers.push(Hover {
                 pointer: *pointer,
@@ -365,9 +359,9 @@ impl InputRouter {
         if common == old.len() && common == new.len() {
             return;
         }
-        let mut listed = positions.to_vec();
+        let mut listed = location.clone();
         listed.extend(nodes.route_points(tree, &old, point));
-        let args = PointerEventArgs::new(*pointer, point).with_positions(listed);
+        let args = PointerEventArgs::new(*pointer, listed);
         for &node in old[common..].iter().rev() {
             raise_direct(
                 nodes.types,
@@ -434,8 +428,8 @@ fn exit_hover(
         ..*pointer
     };
     let chain = hover.chain;
-    let positions = nodes.route_points(tree, &chain, point);
-    let args = PointerEventArgs::new(raw, point).with_positions(positions);
+    let location = PointerLocation::new(point).with_nodes(nodes.route_points(tree, &chain, point));
+    let args = PointerEventArgs::new(raw, location);
     for &node in chain.iter().rev() {
         raise_direct(
             nodes.types,
