@@ -4,22 +4,11 @@
 
 #![no_main]
 
-use artic_fuzz::{parse_view, view_text};
+use artic_fuzz::{markup_view, parse_view, view_text};
 use libfuzzer_sys::fuzz_target;
-
-/// The document the markup parser sees: `value` as the `Tag` attribute of a root element, with the
-/// three characters that would end or break the attribute written as entities, which the parser
-/// decodes back to the value itself.
-fn wrap(value: &str) -> String {
-    let value = value
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('"', "&quot;");
-    format!(r#"<Border xmlns="https://artic.rs/ui" Tag="{value}"/>"#)
-}
 
 fuzz_target!(|data: &[u8]| {
     if let Some(value) = view_text(data) {
-        parse_view(&wrap(value));
+        parse_view(&markup_view(value));
     }
 });

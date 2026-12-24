@@ -207,7 +207,7 @@ CI's `Fuzz` job runs each target for 60 seconds, and the `Fuzz daily` workflow (
 ### A crash becomes a fixture
 
 1. Reproduce it: `cargo +nightly-2026-10-01 fuzz run <target> fuzz/artifacts/<target>/<crash file>`.
-2. Add the input as a fixture, as [Adding a XAML conformance fixture](#adding-a-xaml-conformance-fixture) says, under `crates/artic-xaml/tests/fixtures/invalid/<construct>/` (or `valid/`) with its snapshot. A crash of `xaml_markup` is an attribute value, so its fixture is the document the target parsed: `<Border xmlns="https://artic.rs/ui" Tag="..."/>` with `&`, `<` and `"` in the value written as `&amp;`, `&lt;` and `&quot;`.
+2. Add the input as a fixture, as [Adding a XAML conformance fixture](#adding-a-xaml-conformance-fixture) says, under `crates/artic-xaml/tests/fixtures/invalid/<construct>/` (or `valid/`) with its snapshot. A crash of `xaml_markup` is an attribute value, so its fixture is the document the target parsed: `<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup" Tag="..."/>` with `&`, `<`, `"`, tab, line feed and carriage return in the value written as `&amp;`, `&lt;`, `&quot;`, `&#9;`, `&#10;` and `&#13;` (`artic_fuzz::markup_view` builds it).
 3. A timeout or out-of-memory crash also gets a test that bounds the time, beside the ones in `crates/artic-xaml/tests/limits.rs`, since a snapshot passes however slow the input is. A crash that only the loader reaches gets a test in `crates/artic/tests/xaml_load.rs` too.
 4. Run the new tests and see them fail, then fix the code, then run the target on the crash file again.
 
