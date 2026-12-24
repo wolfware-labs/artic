@@ -308,8 +308,8 @@ impl InputRouter {
         })
     }
 
-    /// `position` in logical pixels and the element under it, or `None` when it isn't finite at
-    /// `scale`.
+    /// `position` in logical pixels and the element under it, or `None` when `scale` isn't
+    /// positive and finite or the point isn't finite.
     fn locate(
         &mut self,
         tree: &UiTree,
@@ -318,6 +318,9 @@ impl InputRouter {
         position: PhysicalPoint,
         scale: f32,
     ) -> Option<(Point, Option<HitTarget>)> {
+        if !(scale.is_finite() && scale > 0.0) {
+            return None;
+        }
         let point = Point::from_physical(position, scale);
         if !point.is_finite() {
             return None;

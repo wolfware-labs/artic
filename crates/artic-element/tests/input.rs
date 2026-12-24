@@ -301,6 +301,25 @@ fn a_non_finite_scale_routes_nothing() {
     assert_eq!(handler_lines(&log), ["a exited", "b entered"]);
 }
 
+// A negative or infinite scale routes nothing either: it would mirror the point or send every
+// position to (0, 0). The hover is on `b`, which an infinite scale's (0, 0) would leave.
+#[test]
+fn a_negative_or_infinite_scale_routes_nothing() {
+    let log = Log::default();
+    let (mut ui, _, _) = watched(&log);
+    hover(&mut ui, &log, 60.0, 10.0);
+
+    for scale in [-1.0, f32::INFINITY] {
+        let moved = mouse(PointerPhase::Move, 60.0, 10.0);
+        assert_eq!(ui.router_event_at(moved, scale), Handled::No);
+        ui.router_refresh(scale);
+    }
+    assert_eq!(lines(&log), Vec::<String>::new());
+    ui.router_pointer(PointerPhase::Move, 10.0, 10.0);
+
+    assert_eq!(handler_lines(&log), ["b exited", "a entered"]);
+}
+
 // A point on no element raises nothing.
 #[test]
 fn a_point_on_no_element_raises_nothing() {
