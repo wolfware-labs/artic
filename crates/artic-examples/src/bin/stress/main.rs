@@ -1513,7 +1513,7 @@ mod tests {
     #[test]
     fn a_timeout_ends_the_child_group() {
         let mut child = Command::new("sh");
-        child.args(["-c", "sleep 30 & echo $!; wait"]);
+        child.args(["-c", "sleep 300 & echo $!; wait"]);
         let running = spawn(child).unwrap();
         let pid: u32 = running
             .lines
