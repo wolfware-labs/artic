@@ -25,6 +25,9 @@
 // tree/handlers/32 reads all 32 saved handlers, and tree/free_with_handlers/8 empties the tree
 // and invalidates all eight saved handlers.
 
+#[path = "common/mod.rs"]
+mod common;
+
 use artic_core::Object;
 use artic_core::event::EventKey;
 use artic_core::property::{
@@ -32,6 +35,7 @@ use artic_core::property::{
 };
 use artic_core::reactive::Scope;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
+use common::SCALES;
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 use std::sync::atomic::AtomicBool;
@@ -398,9 +402,6 @@ fn link(c: &mut Criterion) {
     }
     group.finish();
 }
-
-/// The sizes of a scaling group, each four times the one before.
-const SCALES: [usize; 3] = [1_024, 4_096, 16_384];
 
 /// A parent and `count` children, none yet linked, all without properties.
 fn unlinked_parts(count: usize) -> (UiTree, NodeId, Vec<NodeId>) {

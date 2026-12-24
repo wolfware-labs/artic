@@ -2,8 +2,8 @@
 // many effects directly or through a memo, memo chains read after a change and without one, a memo
 // whose value doesn't change, a diamond, a memo with many sources, a batch, a scope's whole
 // life, and reading many properties once each, beside the same number of plain cells. The
-// scaling groups, `fan_out_dispose`, `clear_wide_readers`, `dispose_sibling_scopes` and
-// `free_sources_front_first`, run 1,024, 4,096 and 16,384 and show whether a cost grows with the
+// scaling groups, `fan_out_dispose`, `clear_wide_readers`, `clear_narrow_beside_wide`,
+// `dispose_sibling_scopes` and `free_sources_front_first`, run 1,024, 4,096 and 16,384 and show whether a cost grows with the
 // count it is paid on: work linear in the count takes about four times the instructions at each
 // step.
 //
@@ -16,10 +16,14 @@
 // Every write is followed by a flush, as the dispatcher does after each event, so a bench measures
 // the whole cost of a change. Each bench checks that the measured work ran and that no node leaked.
 
+#[path = "common/mod.rs"]
+mod common;
+
 use artic_core::property::{Affects, Inheritance, Property, PropertyKey};
 use artic_core::reactive::{
     LiveCounts, Memo, Scope, Signal, batch, effect, flush_effects, live_counts,
 };
+use common::SCALES;
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
 use std::cell::Cell;
 use std::hint::black_box;
@@ -415,9 +419,6 @@ fn property_reads(c: &mut Criterion) {
     group.finish();
 }
 
-/// The sizes of a scaling group, each four times the one before.
-const SCALES: [u64; 3] = [1_024, 4_096, 16_384];
-
 /// `signals` signals that `count` effects each read in full, each effect in a root scope of its
 /// own: a scope that lists many children searches that list when one of them is disposed, which
 /// would add its own cost to what the bench measures.
@@ -429,7 +430,7 @@ struct Readers {
 
 impl Readers {
     /// Makes the signals and the effects, each of which bumps `runs` when it runs.
-    fn new(signals: usize, count: u64, runs: &Rc<Cell<u64>>) -> Self {
+    fn new(signals: usize, count: usize, runs: &Rc<Cell<u64>>) -> Self {
         let root = Scope::new_root();
         let signals: Vec<Signal<u64>> = root.run(|| (0..signals).map(|_| Signal::new(0)).collect());
         let scopes = (0..count)
@@ -460,13 +461,13 @@ impl Readers {
 
     /// Checks, outside any timing, that disposing the readers leaves nothing that a write reaches
     /// and nothing alive, and that each of the `count` effects ran once when made.
-    fn check(signals: usize, count: u64) {
+    fn check(signals: usize, count: usize) {
         let (runs, before) = (counter(), live_counts());
         let readers = Readers::new(signals, count, &runs);
-        assert_eq!(runs.get(), count, "an effect didn't run when made");
+        assert_eq!(runs.get(), count as u64, "an effect didn't run when made");
         readers.scopes.iter().for_each(Scope::dispose);
         readers.signals.iter().for_each(|signal| write(signal, 1));
-        assert_eq!(runs.get(), count, "a disposed effect ran again");
+        assert_eq!(runs.get(), count as u64, "a disposed effect ran again");
         readers.root.dispose();
         assert_no_leak(before);
     }
@@ -515,6 +516,101 @@ fn clear_wide_readers(c: &mut Criterion) {
     group.finish();
 }
 
+/// `count` signals, each read first by a narrow effect of its own and then by one wide effect that
+/// reads them all, every effect in a root scope of its own.
+struct NarrowBesideWide {
+    root: Scope,
+    signals: Vec<Signal<u64>>,
+    narrow: Vec<Scope>,
+    wide: Scope,
+}
+
+impl NarrowBesideWide {
+    /// Makes the signals and the effects, each of which bumps `runs` when it runs.
+    fn new(count: usize, runs: &Rc<Cell<u64>>) -> Self {
+        let root = Scope::new_root();
+        let signals: Vec<Signal<u64>> = root.run(|| (0..count).map(|_| Signal::new(0)).collect());
+        let narrow = signals
+            .iter()
+            .map(|signal| {
+                let (signal, runs) = (*signal, Rc::clone(runs));
+                let scope = Scope::new_root();
+                scope.run(|| {
+                    effect(move || {
+                        black_box(signal.get());
+                        bump(&runs);
+                    });
+                });
+                scope
+            })
+            .collect();
+        let wide = Scope::new_root();
+        let (read, wide_runs) = (signals.clone(), Rc::clone(runs));
+        wide.run(|| {
+            effect(move || {
+                black_box(read.iter().map(Signal::get).sum::<u64>());
+                bump(&wide_runs);
+            });
+        });
+        Self {
+            root,
+            signals,
+            narrow,
+            wide,
+        }
+    }
+
+    /// Disposes the narrow effects one at a time, in the order they were made, then the wide one
+    /// and the signals.
+    fn dispose(&self) {
+        self.narrow.iter().for_each(Scope::dispose);
+        self.wide.dispose();
+        self.root.dispose();
+    }
+
+    /// Checks, outside any timing, that each of the `count` narrow effects and the wide one ran once
+    /// when made, that once the narrow ones are disposed a write reaches the wide one alone, and
+    /// that nothing is left alive.
+    fn check(count: usize) {
+        let (runs, before) = (counter(), live_counts());
+        let readers = Self::new(count, &runs);
+        assert_eq!(
+            runs.get(),
+            count as u64 + 1,
+            "an effect didn't run when made"
+        );
+        readers.narrow.iter().for_each(Scope::dispose);
+        write(&readers.signals[0], 1);
+        assert_eq!(
+            runs.get(),
+            count as u64 + 2,
+            "a write reached other than the wide effect"
+        );
+        readers.dispose();
+        assert_no_leak(before);
+    }
+}
+
+// Disposing, one at a time, `count` narrow readers that each read a signal of their own beside one
+// wide reader of all `count` signals: each disposal takes the narrow reader out of its signal's
+// list, and the wide reader that fills its place there must not be searched for the signal.
+fn clear_narrow_beside_wide(c: &mut Criterion) {
+    let mut group = c.benchmark_group("clear_narrow_beside_wide");
+    group.sample_size(10);
+    for count in SCALES {
+        NarrowBesideWide::check(count);
+        let runs = counter();
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter_batched_ref(
+                || NarrowBesideWide::new(count, &runs),
+                |readers| readers.dispose(),
+                BatchSize::PerIteration,
+            );
+        });
+    }
+    group.finish();
+}
+
 /// A parent scope and `count` child scopes, each holding a signal.
 struct Siblings {
     parent: Scope,
@@ -522,7 +618,7 @@ struct Siblings {
 }
 
 impl Siblings {
-    fn new(count: u64) -> Self {
+    fn new(count: usize) -> Self {
         let parent = Scope::new_root();
         let children = (0..count)
             .map(|_| {
@@ -549,7 +645,7 @@ fn dispose_sibling_scopes(c: &mut Criterion) {
     for count in SCALES {
         let before = live_counts();
         let siblings = Siblings::new(count);
-        assert_eq!(live_counts().scopes, before.scopes + count as usize + 1);
+        assert_eq!(live_counts().scopes, before.scopes + count + 1);
         siblings.children.iter().for_each(Scope::dispose);
         assert_eq!(
             live_counts().scopes,
@@ -597,7 +693,7 @@ fn free_sources_front_first(c: &mut Criterion) {
         let before = live_counts();
         let (root, scopes) = setup();
         assert_eq!(runs.get(), 1, "the effect didn't run when made");
-        assert_eq!(live_counts().signals, before.signals + count as usize);
+        assert_eq!(live_counts().signals, before.signals + count);
         scopes.iter().for_each(Scope::dispose);
         flush_effects();
         assert_eq!(runs.get(), 1, "a freed source marked the effect");
@@ -632,6 +728,7 @@ criterion_group!(
     property_reads,
     fan_out_dispose,
     clear_wide_readers,
+    clear_narrow_beside_wide,
     dispose_sibling_scopes,
     free_sources_front_first
 );
