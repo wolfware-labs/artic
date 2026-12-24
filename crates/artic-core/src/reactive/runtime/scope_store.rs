@@ -1,5 +1,5 @@
 use crate::arena::{Arena, SlotId};
-use crate::reactive::runtime::Node;
+use crate::reactive::runtime::{Node, position};
 use std::cell::RefCell;
 use std::mem::take;
 
@@ -39,7 +39,7 @@ impl ScopeStore {
         });
         let scope_id = ScopeId(slots.alloc(ScopeSlot {
             parent,
-            at: u32::try_from(at).expect("a list of scopes is shorter than u32::MAX"),
+            at: position(at),
             children: Vec::new(),
             first: None,
         }));
@@ -84,7 +84,7 @@ impl ScopeStore {
             return;
         };
         if let Some(moved) = slots.get_mut(moved.0) {
-            moved.at = u32::try_from(at).expect("a position that fits");
+            moved.at = position(at);
         }
     }
 

@@ -2,8 +2,8 @@
 //! or an effect, its observer state; each signal's and memo's value in a map of its own beside it.
 
 use crate::arena::{Arena, SlotId, SlotMap};
-use crate::reactive::runtime::ScopeId;
 use crate::reactive::runtime::value_cell::ValueCell;
+use crate::reactive::runtime::{ScopeId, position};
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -87,25 +87,34 @@ struct Owner {
 }
 
 /// What a reader keeps of one edge: the source, and where the reader sits in that source's
-/// subscribers. When the reader `t` has `sources[j]` equal to `Edge { node: s, at: i }`, then
-/// `s.subscribers[i]` is `t`, so the reader leaves the source's list without a search.
+/// subscribers. When the reader `t` has `sources[j]` equal to `Some(Edge { node: s, at: i })`, then
+/// `s.subscribers[i]` is `Subscriber { node: t, at: j }`: each end holds the other's position, so
+/// an edge is reached from either end without a search.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Edge {
     node: Node,
     at: u32,
 }
 
-/// The position `len` stands for in an [`Edge`].
-fn position(len: usize) -> u32 {
-    u32::try_from(len).expect("a list of edges is shorter than u32::MAX")
+/// What a source keeps of one edge: the reader, and where the source sits in that reader's
+/// sources. The mirror of [`Edge`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Subscriber {
+    node: Node,
+    at: u32,
 }
 
 struct Slot {
     kind: Kind,
-    /// What the node reads, in the order of its first reads.
-    sources: Vec<Edge>,
-    /// What reads the node, in no order a caller may rely on: a reader leaves by a swap.
-    subscribers: Vec<Node>,
+    /// What the node reads, in the order of its first reads, each at a position that never moves
+    /// while the node lives. `None` marks a source that was freed: it carries no id, which an
+    /// arena's generations that wrap could make name another node. A run starts from an empty
+    /// list, so a position outlives only the run that made it, and the list is never longer than
+    /// the node's last run read.
+    sources: Vec<Option<Edge>>,
+    /// What reads the node, in no order a caller may rely on: a reader leaves by a swap, and the
+    /// entry that fills its place has its mirror in its reader's sources patched.
+    subscribers: Vec<Subscriber>,
     owner: Option<Owner>,
 }
 
@@ -141,7 +150,7 @@ pub struct Freed {
 /// runtime to set on the scope.
 #[must_use]
 pub struct Removed {
-    pub _freed: Freed,
+    _freed: Freed,
     pub head: Option<(ScopeId, Option<Node>)>,
 }
 
@@ -218,7 +227,8 @@ impl Nodes {
             assert!(signal != of, "a link can't make a cycle");
             above = slots
                 .get(signal.0)
-                .and_then(|slot| slot.sources.first().map(|edge| edge.node));
+                .and_then(|slot| slot.sources.iter().flatten().next())
+                .map(|edge| edge.node);
         }
         let Some(read) = slots
             .get_mut(of.0)
@@ -226,7 +236,7 @@ impl Nodes {
         else {
             return;
         };
-        for edge in read {
+        for edge in read.into_iter().flatten() {
             Self::cut_subscriber(&mut slots, edge, of);
         }
         if let Some(source) = source {
@@ -279,7 +289,7 @@ impl Nodes {
         let mut slots = self.slots.borrow_mut();
         let mut slot = slots.free(node.0)?;
         for subscriber in std::mem::take(&mut slot.subscribers) {
-            Self::cut_source(&mut slots, subscriber, node);
+            Self::tombstone(&mut slots, subscriber, node);
         }
         let value = self.values.borrow_mut().remove(node.0);
         Some(Removed {
@@ -440,7 +450,10 @@ impl Nodes {
             .get_mut(node.0)
             .map(|slot| std::mem::take(&mut slot.subscribers))
             .unwrap_or_default();
-        for subscriber in &subscribers {
+        for Subscriber {
+            node: subscriber, ..
+        } in &subscribers
+        {
             match slots.get_mut(subscriber.0).map(|slot| &mut slot.kind) {
                 Some(Kind::Observer(observer)) => observer.dirty = true,
                 Some(Kind::Signal { sink, .. }) => linked.push((*subscriber, sink.clone())),
@@ -457,7 +470,7 @@ impl Nodes {
                 let Some(slot) = slots.get(linked[index].0.0) else {
                     continue;
                 };
-                for reader in &slot.subscribers {
+                for Subscriber { node: reader, .. } in &slot.subscribers {
                     if let Some(Kind::Signal { sink, .. }) =
                         slots.get(reader.0).map(|slot| &slot.kind)
                     {
@@ -476,9 +489,22 @@ impl Nodes {
         Self::connect(&mut self.slots.borrow_mut(), source, subscriber);
     }
 
-    pub fn source_at(&self, node: Node, index: usize) -> Option<Node> {
+    /// What `node` reads at `index`: `None` past the end of its sources or for a node that is gone,
+    /// `Some(None)` for a source freed since the run that read it, which keeps its place so that
+    /// the sources after it stay at theirs.
+    pub fn source_at(&self, node: Node, index: usize) -> Option<Option<Node>> {
         let slots = self.slots.borrow();
-        Some(slots.get(node.0)?.sources.get(index)?.node)
+        let entry = slots.get(node.0)?.sources.get(index)?;
+        Some(entry.map(|edge| edge.node))
+    }
+
+    /// How many entries `node`'s sources hold, the freed ones included.
+    #[cfg(test)]
+    pub fn raw_source_count(&self, node: Node) -> usize {
+        self.slots
+            .borrow()
+            .get(node.0)
+            .map_or(0, |slot| slot.sources.len())
     }
 
     pub fn clear_sources(&self, node: Node) {
@@ -489,7 +515,7 @@ impl Nodes {
         else {
             return;
         };
-        for edge in sources {
+        for edge in sources.into_iter().flatten() {
             Self::cut_subscriber(&mut slots, edge, node);
         }
     }
@@ -505,53 +531,76 @@ impl Nodes {
             && subscriber_slot
                 .sources
                 .iter()
+                .flatten()
                 .any(|edge| edge.node == source)
         {
             return;
         }
+        let at_subscriber = position(subscriber_slot.sources.len());
         let Some(source_slot) = slots.get_mut(source.0) else {
             return;
         };
-        if !reads_few && source_slot.subscribers.contains(&subscriber) {
+        if !reads_few
+            && source_slot
+                .subscribers
+                .iter()
+                .any(|entry| entry.node == subscriber)
+        {
             return;
         }
-        let at = position(source_slot.subscribers.len());
-        source_slot.subscribers.push(subscriber);
+        let at_source = position(source_slot.subscribers.len());
+        source_slot.subscribers.push(Subscriber {
+            node: subscriber,
+            at: at_subscriber,
+        });
         if let Some(subscriber_slot) = slots.get_mut(subscriber.0) {
-            subscriber_slot.sources.push(Edge { node: source, at });
+            subscriber_slot.sources.push(Some(Edge {
+                node: source,
+                at: at_source,
+            }));
         }
     }
 
     /// Takes `reader` out of the subscribers of the source `edge` names, by a swap, and points the
-    /// edge of the reader that took its place at the new position. The caller drops `reader`'s
-    /// own edge.
+    /// edge of the reader whose entry took its place at the new position, through that entry's own
+    /// `at`: one patch, however many sources that reader has. The caller drops `reader`'s own edge.
     fn cut_subscriber(slots: &mut Arena<Slot>, edge: Edge, reader: Node) {
         let Edge { node: source, at } = edge;
         let Some(slot) = slots.get_mut(source.0) else {
             return;
         };
-        debug_assert_eq!(slot.subscribers[at as usize], reader, "an edge out of step");
+        debug_assert_eq!(
+            slot.subscribers[at as usize].node, reader,
+            "an edge out of step"
+        );
         slot.subscribers.swap_remove(at as usize);
         let Some(moved) = slot.subscribers.get(at as usize).copied() else {
             return;
         };
         let moved_edge = slots
-            .get_mut(moved.0)
-            .and_then(|slot| slot.sources.iter_mut().find(|edge| edge.node == source));
+            .get_mut(moved.node.0)
+            .and_then(|slot| slot.sources.get_mut(moved.at as usize))
+            .and_then(Option::as_mut);
         if let Some(moved_edge) = moved_edge {
             moved_edge.at = at;
         }
     }
 
-    /// Takes `source` out of `reader`'s sources, keeping the order of the others. The later
-    /// edges' positions index other nodes' subscribers, so none changes.
-    fn cut_source(slots: &mut Arena<Slot>, reader: Node, source: Node) {
-        let Some(slot) = slots.get_mut(reader.0) else {
+    /// Marks `reader`'s source at the position `subscriber` holds as freed, in its place: the
+    /// sources after it keep theirs.
+    fn tombstone(slots: &mut Arena<Slot>, subscriber: Subscriber, source: Node) {
+        let Some(entry) = slots
+            .get_mut(subscriber.node.0)
+            .and_then(|slot| slot.sources.get_mut(subscriber.at as usize))
+        else {
             return;
         };
-        if let Some(at) = slot.sources.iter().position(|edge| edge.node == source) {
-            slot.sources.remove(at);
-        }
+        debug_assert_eq!(
+            entry.map(|edge| edge.node),
+            Some(source),
+            "an edge out of step"
+        );
+        *entry = None;
     }
 
     /// The effects that `written` reaches, directly or through memos, each with its creation order.
@@ -564,7 +613,10 @@ impl Nodes {
             let Some(slot) = slots.get(node.0) else {
                 continue;
             };
-            for subscriber in &slot.subscribers {
+            for Subscriber {
+                node: subscriber, ..
+            } in &slot.subscribers
+            {
                 match slots.get(subscriber.0).map(|slot| &slot.kind) {
                     Some(Kind::Observer(observer)) => match observer.seq() {
                         Some(seq) => reached.push((seq, *subscriber)),
@@ -581,26 +633,39 @@ impl Nodes {
         reached
     }
 
-    /// Checks that each source edge of every node holds the node's position in that source's
-    /// subscribers, that each subscriber entry has the edge that points back at it, and that no
-    /// edge reaches a node that is gone.
+    /// Checks that each live source edge of every node and the subscriber entry it points at hold
+    /// each other's positions, that no edge reaches a node that is gone, and that a signal, which
+    /// only a link gives a source, holds at most one entry.
     #[cfg(test)]
     pub fn assert_edges_indexed(&self) {
         let slots = self.slots.borrow();
         for id in slots.ids() {
             let node = Node(id);
             let slot = slots.get(id).expect("an id of an occupied slot");
-            for edge in &slot.sources {
+            if matches!(slot.kind, Kind::Signal { .. }) {
+                assert!(slot.sources.len() <= 1, "a signal holds one source at most");
+            }
+            for (at, entry) in slot.sources.iter().enumerate() {
+                let Some(edge) = entry else { continue };
                 let source = slots.get(edge.node.0).expect("a source is alive");
-                assert_eq!(source.subscribers[edge.at as usize], node);
+                assert_eq!(
+                    source.subscribers[edge.at as usize],
+                    Subscriber {
+                        node,
+                        at: position(at)
+                    }
+                );
             }
             for (at, subscriber) in slot.subscribers.iter().enumerate() {
-                let reader = slots.get(subscriber.0).expect("a subscriber is alive");
-                let edge = Edge {
-                    node,
-                    at: u32::try_from(at).expect("a position that fits"),
-                };
-                assert!(reader.sources.contains(&edge), "a subscriber has no edge");
+                let reader = slots.get(subscriber.node.0).expect("a subscriber is alive");
+                assert_eq!(
+                    reader.sources[subscriber.at as usize],
+                    Some(Edge {
+                        node,
+                        at: position(at)
+                    }),
+                    "a subscriber has no edge"
+                );
             }
         }
     }
@@ -642,6 +707,8 @@ mod tests {
     use static_assertions::const_assert_eq;
 
     const_assert_eq!(std::mem::size_of::<Edge>(), 12);
+    const_assert_eq!(std::mem::size_of::<Option<Edge>>(), 12);
+    const_assert_eq!(std::mem::size_of::<Subscriber>(), 12);
 
     /// A signal and two observers to wire together, in their own arena.
     fn nodes() -> (Nodes, Node, Node, Node) {
@@ -656,6 +723,7 @@ mod tests {
     fn sources(nodes: &Nodes, node: Node) -> Vec<Node> {
         (0..)
             .map_while(|index| nodes.source_at(node, index))
+            .flatten()
             .collect()
     }
 

@@ -2182,3 +2182,120 @@ fn disposing_child_scopes_in_any_order_takes_each_out_of_the_parent() {
 
     parent.dispose();
 }
+
+/// Makes `groups` groups of `size` signals, each signal read by a narrow observer of its own and
+/// the whole group by one wide observer, then clears the sources of every narrow observer in the
+/// order they were made, and checks that each wide observer still reads its whole group.
+fn clear_narrow_beside_wide(groups: usize, size: usize) {
+    let before = live_counts();
+    let root = Scope::new_root();
+    let built: Vec<(Vec<Node>, Node)> = root.run(|| {
+        (0..groups)
+            .map(|_| {
+                let signals: Vec<Signal<i32>> = (0..size).map(|_| Signal::new(0)).collect();
+                let narrow = signals
+                    .iter()
+                    .map(|signal| {
+                        let signal = *signal;
+                        observe(move || {
+                            black_box(signal.get());
+                        })
+                    })
+                    .collect();
+                let wide = observe(move || {
+                    signals.iter().for_each(|signal| {
+                        black_box(signal.get());
+                    });
+                });
+                (narrow, wide)
+            })
+            .collect()
+    });
+    for (narrow, wide) in &built {
+        narrow.iter().for_each(|node| Runtime::clear_sources(*node));
+        assert_eq!(Runtime::sources(*wide).len(), size);
+    }
+    root.dispose();
+    assert_no_reactive_leaks(before);
+}
+
+// Clearing the sources of narrow readers that each read a signal beside one wide reader of all of
+// them costs work linear in their number: n narrow readers beside one wide reader take less than
+// three times as long as the same number in 16 groups, each beside a wide reader of its own group.
+#[test]
+fn clearing_narrow_readers_costs_the_same_beside_one_wide_reader_as_beside_many() {
+    const SIGNALS: usize = 16_384;
+    const GROUPS: usize = 16;
+    let ratio = best_time_ratio(
+        3,
+        || clear_narrow_beside_wide(1, SIGNALS),
+        || clear_narrow_beside_wide(GROUPS, SIGNALS / GROUPS),
+    );
+    assert!(
+        ratio < 3.0,
+        "one group over {GROUPS} took {ratio:.2} times as long"
+    );
+}
+
+// A source disposed while its reader's sources are checked leaves the check going: the later source
+// that changed is still found, and the reader runs again.
+#[test]
+fn a_source_disposed_during_the_check_does_not_hide_a_later_changed_one() {
+    let source = Signal::new(0);
+    let scope = Scope::new_root();
+    let killed = Rc::new(Cell::new(false));
+    let first = scope.run(|| {
+        let killed = Rc::clone(&killed);
+        Memo::new(move || {
+            source.get();
+            if killed.get() {
+                scope.dispose();
+            }
+            1
+        })
+    });
+    let second = Memo::new(move || source.get() * 2);
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let reader_seen = Rc::clone(&seen);
+    let reader_killed = Rc::clone(&killed);
+    effect(move || {
+        let first = if reader_killed.get() { 0 } else { first.get() };
+        reader_seen.borrow_mut().push((first, second.get()));
+    });
+    killed.set(true);
+
+    source.set(1);
+    flush_effects();
+
+    assert_eq!(*seen.borrow(), [(1, 0), (0, 2)]);
+}
+
+// A reader run again and again, with some of its sources freed between the runs, never holds more
+// source entries than its last run read: a freed source leaves its place empty until the next run
+// starts from a cleared list, and clearing leaves nothing.
+#[test]
+fn a_reader_run_again_holds_no_more_source_entries_than_its_last_run_read() {
+    let mut live: Vec<Signal<i32>> = (0..6).map(Signal::new).collect();
+    let observer = Runtime::create_observer();
+
+    for _ in 0..3 {
+        let reads = live.clone();
+        Runtime::run_tracked(observer, move || {
+            reads.iter().for_each(|signal| {
+                black_box(signal.get());
+            });
+        });
+        assert_eq!(Runtime::raw_source_count(observer), live.len());
+        Runtime::assert_edges_indexed();
+
+        let held = Runtime::raw_source_count(observer);
+        live.drain(..2).for_each(Signal::dispose);
+        assert_eq!(Runtime::raw_source_count(observer), held);
+        assert_eq!(Runtime::sources(observer).len(), live.len());
+        Runtime::assert_edges_indexed();
+    }
+    Runtime::clear_sources(observer);
+
+    assert_eq!(Runtime::raw_source_count(observer), 0);
+    Runtime::assert_edges_indexed();
+}

@@ -19,6 +19,12 @@ use std::rc::Rc;
 use tracking::Tracker;
 pub(crate) use value_cell::ValueCell;
 
+/// The position that a list of `len` entries gives its next entry, which an edge or a scope keeps
+/// as a `u32`: a list past `u32::MAX` entries is out of reach, as the arena's own index is a `u32`.
+pub(super) fn position(len: usize) -> u32 {
+    u32::try_from(len).expect("a list is shorter than u32::MAX")
+}
+
 thread_local! {
     static RUNTIME: Runtime  = const {
         Runtime::new()
@@ -134,8 +140,15 @@ impl Runtime {
         RUNTIME.with(|runtime| {
             (0..)
                 .map_while(|index| runtime.nodes.source_at(node, index))
+                .flatten()
                 .collect()
         })
+    }
+
+    /// How many entries `node`'s sources hold, the freed ones included.
+    #[cfg(test)]
+    pub fn raw_source_count(node: Node) -> usize {
+        RUNTIME.with(|runtime| runtime.nodes.raw_source_count(node))
     }
 
     #[cfg(test)]
