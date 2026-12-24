@@ -198,16 +198,15 @@ pub fn templated_parent(tree: &UiTree, node: NodeId) -> Option<NodeId> {
 /// reports up to ten reasons. A refusal can mean a wrong target, a factory error or a limit
 /// exceeded.
 ///
-/// A factory that breaks its contract panics in both builds, at once. It breaks it by writing
-/// a node it did not create (the build scope's panic, at the faulty call), by returning a root
-/// it did not create, that is freed or that has a parent, by leaving a node it created that is
-/// neither the root nor reachable from it through child links of either tree, or by naming a
-/// part that is not a live node it created. The pass then cleans up what the factory created
-/// and keeps the earlier instance. A factory's own panic gets the same cleanup and resumes
-/// unchanged. The rest of that round's queue stays unapplied because taking it already cleared
-/// the stage. A panic resumes at once, so refusals recorded earlier in that pass are not
-/// reported. In debug builds a control's hook can also panic on a missing required part or a
-/// part of the wrong type.
+/// A factory that breaks its contract panics in both builds, at once. It breaks it by writing a
+/// node it did not create (the build scope's panic, at the faulty call), by returning a root it did
+/// not create, that is freed or that has a parent, by leaving a node it created that is still live
+/// and neither the root nor reachable from it through child links of either tree, or by naming a
+/// part that is not a live node it created. The pass then cleans up what the factory created and
+/// keeps the earlier instance. A factory's own panic gets the same cleanup and resumes unchanged.
+/// The rest of that round's queue stays unapplied because taking it already cleared the stage. A
+/// panic resumes at once, so refusals recorded earlier in that pass are not reported. In debug
+/// builds a control's hook can also panic on a missing required part or a part of the wrong type.
 pub fn apply_templates(
     tree: &mut UiTree,
     types: &ElementTypes,
@@ -443,9 +442,9 @@ impl Pass<'_> {
 }
 
 /// What a factory's result gets wrong that its build scope could not stop: a root that is not a
-/// live, parentless node the call created, a node it created that is neither the root nor
-/// reachable from it through child links of either tree, or a name that points to a node that
-/// is not a live one it created.
+/// live, parentless node the call created, a node it created that is still live and neither the
+/// root nor reachable from it through child links of either tree, or a name that points to a node
+/// that is not a live one it created.
 fn contract_breach(tree: &UiTree, owned: &Owned, instance: &TemplateInstance) -> Option<String> {
     let created: HashSet<NodeId> = owned.as_slice().iter().copied().collect();
     if !created.contains(&instance.root) {
