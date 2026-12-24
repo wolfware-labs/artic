@@ -3,13 +3,13 @@
 #![cfg(feature = "xaml-runtime")]
 
 use artic::core::property::Affects;
+use artic::core::testing::best_time_ratio;
 use artic::core::tree::{TreeKind, UiTree};
 use artic::layout::geometry::Size;
 use artic::view::SourceMap;
 use artic::xaml::{Limits, Loader, namespaces};
 use artic_test::layout::Headless;
 use std::thread;
-use std::time::{Duration, Instant};
 
 #[path = "xaml/element_limit.rs"]
 mod element_limit;
@@ -106,62 +106,101 @@ fn the_element_limit_applies_to_each_load() {
     }
 }
 
-/// With four debug runs at once, each best flat time was at most 4.1 s after rounding.
-/// This ceiling is about 6 times the mixed text median (3.2 s) and 38 times the siblings
-/// median (0.52 s) in three runs alone, so the benchmarks still check for smaller changes.
-const FLAT_CEILING: Duration = Duration::from_secs(20);
+/// How many equal pieces the count check cuts the element limit into.
+const PIECES: usize = 16;
 
-/// Compares the best of three alternating loads and frees of the same shape at two depths.
-fn deep_to_flat_ratio(loader: &Loader, name: &str, views: [String; 2], nodes: usize) -> f64 {
-    let mut sources = SourceMap::new();
-    let [flat, deep] = views.map(|view| sources.add(name, view));
-    let measure = |file| {
-        let mut tree = UiTree::new();
-        let started = Instant::now();
-        let root = loader.load(&mut tree, &sources, file).expect(name).root;
-        assert_eq!(tree.len(), nodes, "{name}");
-        tree.free(root);
-        let elapsed = started.elapsed();
-        assert!(tree.is_empty(), "{name}");
-        elapsed
-    };
-    let mut best_flat = Duration::MAX;
-    let mut best_deep = Duration::MAX;
-    for _ in 0..3 {
-        best_flat = best_flat.min(measure(flat));
-        best_deep = best_deep.min(measure(deep));
+/// The most the time of one side may be over the other's. Each check compares two runs that build
+/// the same nodes in different ways, so the host's load reaches both alike. Loading and freeing a
+/// view costs work linear in its elements and independent of its depth, so both ratios sit near 1,
+/// and a quadratic term above 2.46 times the linear work at the limit (`2 / (1 - 3 / 16)`) fails the
+/// count check.
+const RATIO_LIMIT: f64 = 3.0;
+
+/// A view's text and the nodes loading it builds.
+struct View {
+    text: String,
+    nodes: usize,
+}
+
+/// A shape of view the element limit tests build, in as many elements and at as deep a level as a
+/// test asks for.
+#[derive(Clone, Copy, Debug)]
+enum Shape {
+    Siblings,
+    MixedText,
+}
+
+impl Shape {
+    fn view(self, elements: usize, depth: usize) -> View {
+        match self {
+            Shape::Siblings => View {
+                text: siblings(elements, depth),
+                nodes: elements,
+            },
+            Shape::MixedText => View {
+                text: mixed_text(elements, depth),
+                nodes: mixed_node_count(elements),
+            },
+        }
     }
-    let ratio = best_deep.div_duration_f64(best_flat);
-    eprintln!("{name} best flat {best_flat:?}, best deep {best_deep:?}, deep / flat {ratio:.6}");
-    assert!(
-        best_flat < FLAT_CEILING,
-        "{name} best flat took {best_flat:?}"
+}
+
+/// Loads each view into a tree of its own, keeping all of them alive until the last is loaded, then
+/// frees them one at a time.
+fn load_and_free(loader: &Loader, name: &str, views: &[View]) {
+    let mut sources = SourceMap::new();
+    let loads: Vec<_> = views
+        .iter()
+        .map(|view| (sources.add(name, view.text.as_str()), view.nodes))
+        .collect();
+    let trees: Vec<_> = loads
+        .into_iter()
+        .map(|(file, nodes)| {
+            let mut tree = UiTree::new();
+            let root = loader.load(&mut tree, &sources, file).expect(name).root;
+            assert_eq!(tree.len(), nodes, "{name}");
+            (tree, root)
+        })
+        .collect();
+    for (mut tree, root) in trees {
+        tree.free(root);
+        assert!(tree.is_empty(), "{name}");
+    }
+}
+
+/// Compares the best of three alternating runs of `a` and `b`, and prints both views' ratio.
+fn ratio_of(loader: &Loader, name: &str, a: &[View], b: &[View]) -> f64 {
+    let ratio = best_time_ratio(
+        3,
+        || load_and_free(loader, name, a),
+        || load_and_free(loader, name, b),
     );
+    eprintln!("{name} ratio {ratio:.6}");
     ratio
 }
 
-// Linking children first took about 7 to 14 times as many instructions for deep views as for
-// flat ones. The time ratios were 6.70 for siblings and 4.14 for mixed text. With parents first
-// they are near 1, so a limit of 3 allows for noise and catches the old order.
+// Linking children first took about 7 to 14 times as many instructions for deep views as for flat
+// ones, which the depth check catches. The count check catches a parent's children costing work
+// quadratic in their number: on main, one view of 4,096 siblings took 2.1 times the instructions of
+// 16 views of 256, and mixed text 5.5. Both ratios are 1.00 now, so a limit of 3 allows for noise.
 #[test]
-fn a_view_at_the_element_limit_loads_and_frees_in_time() {
+fn a_view_at_the_element_limit_loads_in_linear_time() {
     let max = Limits::default().max_elements();
+    assert_eq!(max % PIECES, 0, "the limit cuts into equal pieces");
     let loader = Loader::new(namespaces()).expect("registered types");
-    let siblings_ratio = deep_to_flat_ratio(
-        &loader,
-        "siblings.xaml",
-        [FLAT, DEEP].map(|depth| siblings(max, depth)),
-        max,
-    );
-    let mixed_ratio = deep_to_flat_ratio(
-        &loader,
-        "mixed.xaml",
-        [FLAT, DEEP].map(|depth| mixed_text(max, depth)),
-        mixed_node_count(max),
-    );
+    for shape in [Shape::Siblings, Shape::MixedText] {
+        let flat = [shape.view(max, FLAT)];
+        let deep = [shape.view(max, DEEP)];
+        let pieces: Vec<View> = (0..PIECES)
+            .map(|_| shape.view(max / PIECES, FLAT))
+            .collect();
 
-    assert!(siblings_ratio < 3.0, "siblings ratio {siblings_ratio}");
-    assert!(mixed_ratio < 3.0, "mixed text ratio {mixed_ratio}");
+        let by_depth = ratio_of(&loader, &format!("{shape:?} by depth"), &deep, &flat);
+        let by_count = ratio_of(&loader, &format!("{shape:?} by count"), &flat, &pieces);
+
+        assert!(by_depth < RATIO_LIMIT, "{shape:?} by depth {by_depth}");
+        assert!(by_count < RATIO_LIMIT, "{shape:?} by count {by_count}");
+    }
 }
 
 // The default loader refuses an oversized namespace before building a node.
