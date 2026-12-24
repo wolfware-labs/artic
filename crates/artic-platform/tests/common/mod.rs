@@ -457,6 +457,11 @@ pub fn set_color(property: Property<u32>, color: u32) {
     property.set(color);
 }
 
+/// Sets a panel's visibility, for hooks that capture the handle `column` returns.
+pub fn set_visible(property: Property<bool>, visible: bool) {
+    property.set(visible);
+}
+
 /// The text engine the pipeline and runner tests shape with: only the test font.
 pub fn engine() -> artic_text::Engine {
     artic_text::Engine::with_fonts([artic_test_fonts::REGULAR])

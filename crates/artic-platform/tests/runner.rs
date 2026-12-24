@@ -56,6 +56,7 @@ impl StatsLog {
 struct Nodes {
     surface: NodeId,
     content: NodeId,
+    content_visible: Property<bool>,
     top: LeafHandles,
     bottom: LeafHandles,
 }
@@ -98,13 +99,14 @@ impl Fixture {
         let mut tree = UiTree::new();
         let top = leaf(&mut tree, 20.0);
         let bottom = leaf(&mut tree, 20.0);
-        let (content, _) = column(&mut tree, &[top.id, bottom.id]);
+        let (content, content_visible) = column(&mut tree, &[top.id, bottom.id]);
         let (application, surfaces) = application(&mut tree, &[("main", content)]);
         prepare(
             &mut tree,
             &Nodes {
                 surface: surfaces[0],
                 content,
+                content_visible,
                 top,
                 bottom,
             },
@@ -2475,6 +2477,49 @@ fn a_drawn_frame_refreshes_what_the_pointer_is_over() {
 
     fixture.frame();
 
+    assert_eq!(*exits.borrow(), [fixture.top.id]);
+}
+
+// A write an `after_present` hook makes is hit-tested after the frame that draws it, not before:
+// hiding the column in a hook exits nothing until the next drawn frame.
+#[test]
+fn a_hook_write_after_present_is_not_hit_tested_before_it_is_drawn() {
+    let _turn = wake_turn();
+    let exits = Rc::new(RefCell::new(Vec::new()));
+    let store = Rc::clone(&exits);
+    let visible = Rc::new(Cell::new(None));
+    let handle = Rc::clone(&visible);
+    let hide = Rc::new(Cell::new(false));
+    let armed = Rc::clone(&hide);
+    let mut fixture = Fixture::build(
+        Context::default(),
+        |tree, nodes| {
+            visible.set(Some(nodes.content_visible));
+            POINTER_EXITED.subscribe(tree, nodes.top.id, move |cx, _| {
+                store.borrow_mut().push(cx.source());
+                Handled::No
+            });
+        },
+        |runner| {
+            runner.hooks().after_present(move |_, _, _| {
+                if let (true, Some(property)) = (armed.get(), handle.get()) {
+                    common::set_visible(property, false);
+                }
+            });
+        },
+    );
+    let mut enter = press(10.0, 10.0);
+    if let HostEvent::Pointer { pointer, .. } = &mut enter {
+        pointer.phase = PointerPhase::Enter;
+    }
+    fixture.runner.event(&mut fixture.cx, enter);
+    hide.set(true);
+
+    fixture.frame();
+
+    assert_eq!(*exits.borrow(), Vec::<NodeId>::new());
+    fixture.settle();
+    fixture.frame();
     assert_eq!(*exits.borrow(), [fixture.top.id]);
 }
 

@@ -497,15 +497,15 @@ impl<R: Renderer> Runner<R> {
         let failure = match drawn {
             Ok(stats) => {
                 self.bound[index].too_large = false;
-                for hook in &mut self.hooks.after_present {
-                    hook(&self.tree, root, &stats);
-                }
                 let bound = &mut self.bound[index];
                 if let Some(info) = bound.info {
                     let nodes = bound.pipeline.nodes(&self.services.types);
                     bound
                         .input
                         .refresh(&mut self.tree, &nodes, root, info.scale);
+                }
+                for hook in &mut self.hooks.after_present {
+                    hook(&self.tree, root, &stats);
                 }
                 None
             }
