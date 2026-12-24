@@ -329,6 +329,50 @@ fn released_moved_and_wheel_reach_the_target() {
     assert_eq!(lines(&log), ["released", "moved", "wheel"]);
 }
 
+// A wheel handler reads the pointer in its own coordinates, as a press handler does: the target
+// and the root are listed, and a node off the route is not.
+#[test]
+fn a_wheel_handler_reads_its_position_in_its_own_coordinates() {
+    let log = Log::default();
+    let (mut ui, a, b) = side_by_side(&log);
+    let root = ui.root;
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let store = Rc::clone(&seen);
+    POINTER_WHEEL.subscribe(&mut ui.tree, b, move |cx, args| {
+        store.borrow_mut().extend([
+            args.position_in(cx.source()),
+            args.position_in(root),
+            args.position_in(a),
+        ]);
+        Handled::No
+    });
+
+    ui.router_wheel(50.0, 10.0);
+
+    assert_eq!(
+        *seen.borrow(),
+        [
+            Some(Point::new(10.0, 10.0)),
+            Some(Point::new(50.0, 10.0)),
+            None
+        ]
+    );
+}
+
+// A wheel turn off every element, or at a point that is not finite, raises nothing.
+#[test]
+fn a_wheel_off_every_element_or_at_a_non_finite_point_raises_nothing() {
+    let log = Log::default();
+    let mut ui = laid_out(Board::default(), SIZE);
+    note(&log, &mut ui.tree, &POINTER_WHEEL, ui.root, "wheel");
+
+    let off = ui.router_wheel(500.0, 500.0);
+    let not_finite = ui.router_wheel(f32::NAN, 10.0);
+
+    assert_eq!((off, not_finite), (Handled::No, Handled::No));
+    assert_eq!(lines(&log), Vec::<String>::new());
+}
+
 // A phase that is not a press, release or move raises none of the pairs.
 #[test]
 fn other_phases_raise_no_pair() {

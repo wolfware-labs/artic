@@ -136,7 +136,7 @@ impl InputRouter {
         let placed = if ends {
             None
         } else {
-            self.place(tree, nodes, root, pointer, scale)
+            self.place(tree, nodes, root, pointer.position, scale)
         };
         let Some(Placed {
             point,
@@ -245,7 +245,7 @@ impl InputRouter {
     ) {
         let pointers: Vec<Pointer> = self.hovers.iter().map(|hover| hover.pointer).collect();
         for pointer in pointers {
-            let Some(placed) = self.place(tree, nodes, root, &pointer, scale) else {
+            let Some(placed) = self.place(tree, nodes, root, pointer.position, scale) else {
                 continue;
             };
             let Placed {
@@ -267,10 +267,16 @@ impl InputRouter {
         wheel: &PointerWheel,
         scale: f32,
     ) -> Handled {
-        let Some((point, Some(hit))) = self.locate(tree, nodes, root, wheel.position, scale) else {
+        let Some(Placed {
+            point,
+            hit: Some(hit),
+            positions,
+            ..
+        }) = self.place(tree, nodes, root, wheel.position, scale)
+        else {
             return Handled::No;
         };
-        let args = PointerWheelEventArgs::new(*wheel, point);
+        let args = PointerWheelEventArgs::new(*wheel, point).with_positions(positions);
         raise(
             nodes.types,
             tree,
@@ -282,16 +288,16 @@ impl InputRouter {
         )
     }
 
-    /// Where `pointer` is over the surface, or `None` when its position isn't finite at `scale`.
+    /// Where `position` is over the surface, or `None` when it isn't finite at `scale`.
     fn place(
         &mut self,
         tree: &UiTree,
         nodes: &ElementNodes<'_>,
         root: NodeId,
-        pointer: &Pointer,
+        position: PhysicalPoint,
         scale: f32,
     ) -> Option<Placed> {
-        let (point, hit) = self.locate(tree, nodes, root, pointer.position, scale)?;
+        let (point, hit) = self.locate(tree, nodes, root, position, scale)?;
         let chain = hit.map_or_else(Vec::new, |hit| chain(tree, root, hit.node));
         let positions = nodes.route_points(tree, &chain, point);
         Some(Placed {

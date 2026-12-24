@@ -9,7 +9,7 @@ Input arrives from the host as raw events in physical pixels. This document fixe
 | Piece | Crate | What it is |
 | --- | --- | --- |
 | `PointerPressed`, `KeyDown` and the rest, as `static RoutedEvent<A>` | `artic-element` (`events`) | One descriptor per event, named as the spec writes it. The module's rustdoc lists each with its strategy |
-| `PointerEventArgs`, `PointerWheelEventArgs`, `KeyEventArgs`, `TextInputEventArgs`, `RoutedEventArgs` | `artic-element` (`events`) | What a handler receives. The raw `Pointer`, `Key` or `TextInput` is kept whole inside |
+| `PointerEventArgs`, `PointerWheelEventArgs`, `KeyEventArgs`, `TextInputEventArgs`, `RoutedEventArgs` | `artic-element` (`events`) | What a handler receives. The raw `Pointer`, `Key` or `TextInput` is kept whole inside; the wheel args hold its `delta`, its `modifiers`, the logical position and the per-node positions |
 | `InputEvent<'a>` | `artic-element` | What `Element::on_event` receives: one variant per input event, each borrowing its args. It replaces the placeholder in `artic-core`, since the args hold layout types |
 | `EventCx` | `artic-element` | The element's input context: its node and the event's source |
 | `InputRouter` | `artic-element` | Per-surface input state: the hit cache and each pointer's hover. It turns a raw event into routed ones |
@@ -44,7 +44,7 @@ Each input event comes as a pair: a `Preview*` event that tunnels from the surfa
 
 Focus events bubble, as in WPF, so a container can watch the focus move inside it. They are declared here so every args type and descriptor lives in one module; nothing raises them until #78 adds the focus manager.
 
-`PointerEventArgs` holds the raw `Pointer` (its position in physical pixels, id, kind, buttons and modifiers) and `position`, the point in logical pixels in the coordinates of the surface root's parent. A handler on any node of the route also gets the point in that node's own coordinates through `position_in(node)`, since no handler can compute it: the layout lives in the pipeline, not in the tree. `position_in` is `None` for a node that is not on the event's list, was freed, or is no longer arranged. The event's source is not repeated in the args: `RouteCx::source` and `EventCx::source` give it.
+`PointerEventArgs` holds the raw `Pointer` (its position in physical pixels, id, kind, buttons and modifiers) and `position`, the point in logical pixels in the coordinates of the surface root's parent. A handler on any node of the route also gets the point in that node's own coordinates through `position_in(node)`, since no handler can compute it: the layout lives in the pipeline, not in the tree. `position_in` is `None` for a node that is not on the event's list, was freed, or is no longer arranged. `PointerWheelEventArgs` carries the same per-node positions, read with its own `position_in`. The event's source is not repeated in the args: `RouteCx::source` and `EventCx::source` give it.
 
 ## 3. Class handling
 
@@ -83,7 +83,7 @@ A `Leave` or `Cancel` for a pointer the router never saw does nothing. A `Down` 
 
 **Refresh.** Content can move under a pointer that does not. After each drawn frame, the router converts each hovering pointer's stored physical position with the surface's current scale, so a scale change counts, hit-tests again and raises the same diff, with the stored raw event as the args. The user chose "Re-check after each drawn frame (Recommended)" (2026-12-22). The args are the last event's data: no device event caused the diff, which the rustdoc says. The hit cache answers an unchanged tree from its key.
 
-**The wheel** takes the same path without hover changes, and only its position decides the target. Its delta reaches handlers as the host sent it.
+**The wheel** takes the same path without hover changes, and only its position decides the target. Its delta reaches handlers as the host sent it. Its args carry a position in each node from the surface root to the target, as a press's do, so a handler that zooms at the cursor reads its point in its own coordinates.
 
 ## 5. Keys and text
 

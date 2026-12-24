@@ -71,11 +71,16 @@ impl PointerEventArgs {
     /// parent, reads its position in its coordinates as it is arranged now.
     #[must_use]
     pub fn position_in(&self, node: NodeId) -> Option<Point> {
-        self.positions
-            .iter()
-            .find(|(listed, _)| *listed == node)
-            .map(|&(_, position)| position)
+        position_of(&self.positions, node)
     }
+}
+
+/// The position listed for `node` in `positions`, if any.
+fn position_of(positions: &[(NodeId, Point)], node: NodeId) -> Option<Point> {
+    positions
+        .iter()
+        .find(|(listed, _)| *listed == node)
+        .map(|&(_, position)| position)
 }
 
 /// What the handlers of a wheel event receive.
@@ -88,17 +93,34 @@ pub struct PointerWheelEventArgs {
     pub position: Point,
     /// The modifiers held during the event.
     pub modifiers: Modifiers,
+    positions: Vec<(NodeId, Point)>,
 }
 
 impl PointerWheelEventArgs {
-    /// Arguments for `wheel` at `position`.
+    /// Arguments for `wheel` at `position`, with a position for no node yet.
     #[must_use]
     pub fn new(wheel: PointerWheel, position: Point) -> Self {
         Self {
             delta: wheel.delta,
             position,
             modifiers: wheel.modifiers,
+            positions: Vec::new(),
         }
+    }
+
+    /// These arguments with the pointer's position in each of `positions`' nodes, in the
+    /// coordinates of that node.
+    #[must_use]
+    pub(crate) fn with_positions(self, positions: Vec<(NodeId, Point)>) -> Self {
+        Self { positions, ..self }
+    }
+
+    /// The pointer's position in the coordinates of `node`, or `None` for a node the event lists
+    /// no position for, or one that was freed or not arranged before the wheel was routed. A
+    /// wheel lists the surface root down to its target.
+    #[must_use]
+    pub fn position_in(&self, node: NodeId) -> Option<Point> {
+        position_of(&self.positions, node)
     }
 }
 
