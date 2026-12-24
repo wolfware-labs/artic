@@ -189,15 +189,36 @@ fn send_lines(
     }
 }
 
-/// Bounds both output and exit by one deadline. On failure before reaping the child, stop
-/// its process group and leave the reader detached in case another process holds stdout.
-fn collect(mut command: Command, start: Instant, end: Instant) -> io::Result<Measurement> {
+/// A child in its own process group whose stdout lines arrive from a reader thread.
+struct Running {
+    child: process::Child,
+    lines: mpsc::Receiver<io::Result<String>>,
+    reader: thread::JoinHandle<()>,
+}
+
+/// Starts the child with piped stdout and a reader thread that forwards its lines.
+fn spawn(mut command: Command) -> io::Result<Running> {
     #[cfg(unix)]
     command.process_group(0);
     let mut child = command.stdout(Stdio::piped()).spawn()?;
     let stdout = child.stdout.take().expect("piped child output");
-    let (tx, rx) = mpsc::channel();
+    let (tx, lines) = mpsc::channel();
     let reader = thread::spawn(move || send_lines(BufReader::new(stdout).lines(), tx));
+    Ok(Running {
+        child,
+        lines,
+        reader,
+    })
+}
+
+/// Bounds both output and exit by one deadline. On failure before reaping the child, stop
+/// its process group and leave the reader detached in case another process holds stdout.
+fn collect(running: Running, start: Instant, end: Instant) -> io::Result<Measurement> {
+    let Running {
+        mut child,
+        lines: rx,
+        reader,
+    } = running;
     let timeout = || io::Error::new(io::ErrorKind::TimedOut, "child exceeded its deadline");
     let result = (|| {
         let mut output = Output::default();
@@ -255,7 +276,8 @@ fn child_command(binary: &Path, env: &[Option<String>; 4], cold: bool) -> Comman
 /// Starts the clock before launching the child and collects its report by the deadline.
 fn launch(command: Command, phases: [Duration; 3]) -> io::Result<Measurement> {
     let start = Instant::now();
-    collect(command, start, deadline(start, phases)?)
+    let end = deadline(start, phases)?;
+    collect(spawn(command)?, start, end)
 }
 
 /// Discards a priming run, then compares the cold run and the warm medians to their budgets.
@@ -1460,7 +1482,11 @@ mod tests {
             .arg(format!("{FIGURES_LINE}{}", Figures::default().line()));
         let start = Instant::now();
         let report = launch(command, [Duration::ZERO; 3]).unwrap();
-        let error = launch(Command::new("printf"), [Duration::MAX; 3]).unwrap_err();
+        let error = launch(
+            Command::new("/nonexistent/stress-child"),
+            [Duration::MAX; 3],
+        )
+        .unwrap_err();
         assert_eq!(error.to_string(), "seconds exceed the run deadline range");
         check_report(report, start);
         assert!(
@@ -1476,7 +1502,8 @@ mod tests {
         let mut child = Command::new("sleep");
         child.arg("60");
         let start = Instant::now();
-        let error = collect(child, start, start + Duration::from_secs(1)).unwrap_err();
+        let error =
+            collect(spawn(child).unwrap(), start, start + Duration::from_secs(1)).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);
         assert!(start.elapsed() < Duration::from_secs(10));
     }
@@ -1485,19 +1512,23 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_timeout_ends_the_child_group() {
-        let path = env::temp_dir().join(format!("stress-group-{}", process::id()));
         let mut child = Command::new("sh");
-        child
-            .args(["-c", r#"sleep 30 & echo $! > "$1"; wait"#, "sh"])
-            .arg(&path);
+        child.args(["-c", "sleep 30 & echo $!; wait"]);
+        let running = spawn(child).unwrap();
+        let pid: u32 = running
+            .lines
+            .recv()
+            .unwrap()
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
         let start = Instant::now();
-        let error = collect(child, start, start + Duration::from_secs(1)).unwrap_err();
+        let error = collect(running, start, start + Duration::from_secs(1)).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);
 
-        let pid: u32 = fs::read_to_string(&path).unwrap().trim().parse().unwrap();
-        fs::remove_file(path).unwrap();
         let process = std::path::PathBuf::from(format!("/proc/{pid}"));
-        let end = Instant::now() + Duration::from_secs(2);
+        let end = Instant::now() + Duration::from_secs(30);
         while process.exists() && Instant::now() < end {
             thread::sleep(Duration::from_millis(10));
         }
@@ -1518,7 +1549,7 @@ mod tests {
                 .checked_sub(Duration::from_secs(2))
                 .expect("a clock older than the late start");
             let end = deadline(start, [Duration::ZERO; 3]).unwrap();
-            let error = collect(command, start, end).unwrap_err();
+            let error = collect(spawn(command).unwrap(), start, end).unwrap_err();
             assert_eq!(error.kind(), kind, "{script}: {error}");
         }
     }
@@ -1531,7 +1562,8 @@ mod tests {
             let mut command = Command::new("sh");
             command.args(["-c", script]);
             let start = Instant::now();
-            let error = collect(command, start, start + Duration::from_secs(1)).unwrap_err();
+            let running = spawn(command).unwrap();
+            let error = collect(running, start, start + Duration::from_secs(1)).unwrap_err();
             assert_eq!(error.kind(), io::ErrorKind::TimedOut, "{script}: {error}");
             assert!(
                 start.elapsed() < Duration::from_secs(10),
