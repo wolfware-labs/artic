@@ -45,9 +45,10 @@ CI runs these on every pull request. Run them locally before pushing:
 | Docs | `cargo doc --workspace --no-deps` and `cargo doc -p artic --no-deps --all-features`, with `RUSTDOCFLAGS=-D warnings` | Docs |
 | Code in documents | `cargo test -p docs-check` | Docs |
 | Links in documents | `lychee --offline --include-fragments --root-dir "$PWD" '*.md' 'docs/**/*.md'` | Docs |
-| Fuzz targets (each target runs for a minute on the seeds, and daily for 20 minutes in `fuzz.yml`; see [Fuzzing](#fuzzing)) | `cargo +nightly-2026-10-01 fuzz run <target> ...` | Fuzz |
+| Fuzz targets (each target runs for a minute on the seeds, and daily for 20 minutes in `fuzz.yml`; see [Fuzzing](#fuzzing)) | `cargo +<pinned nightly> fuzz run <target> ...` (see [Fuzzing](#fuzzing)) | Fuzz |
 | Fuzz crate format and lints | `cargo fmt --manifest-path fuzz/Cargo.toml --check` and `cargo clippy --locked --manifest-path fuzz/Cargo.toml --all-targets -- -D warnings` | Fuzz |
-| Fuzz lock (up to date, and on the versions of the root lock for every package both locks hold) | `cargo metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml > /dev/null`, `scripts/check-fuzz-lock.sh` and its self-test, `scripts/test-check-fuzz-lock.sh` | Lint, Fuzz |
+| Fuzz lock (up to date, and on the versions of the root lock for every package both locks hold) | `cargo metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml > /dev/null`, `scripts/test-check-fuzz-lock.sh` (the self-test) | Lint, Fuzz |
+| Fuzz lock on the versions of the root lock (runs daily, not on a pull request: a root dependency bump may leave the fuzz lock behind until the refresh steps in [Fuzzing](#the-fuzz-lock) run) | `scripts/check-fuzz-lock.sh` | Fuzz daily |
 | Dependency policy | `cargo deny check`, then `cargo deny --manifest-path fuzz/Cargo.toml check` for the fuzz lock, both from the repository root so `deny.toml` applies | Deny |
 | Mutation testing | `git diff origin/main... > pr.diff`, then `cargo mutants --in-diff pr.diff --in-place`, with `ARTIC_REQUIRE_GPU=1` and `ARTIC_REQUIRE_DISPLAY=1` on a machine with a GPU or lavapipe and an X server (Xvfb or XWayland), since a skipped golden or window test catches no mutant. On a private Xvfb, also set `ARTIC_PRIVATE_DISPLAY=$DISPLAY` for the mutation run so the window test checks keyboard delivery. | petri/mutants |
 
@@ -182,7 +183,7 @@ tree diff or both diagnostic texts. Review any parser and compiler snapshots the
 
 ## Fuzzing
 
-`fuzz/` is a [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) crate with three targets over untrusted XAML. `xaml_parse` feeds bytes to `artic_xaml::parse` and renders what it reports. `xaml_markup` writes the bytes into one attribute value of a fixed root, so every value that starts with `{` reaches the markup extension parser. `xaml_load` loads the bytes with `artic::xaml::Loader` over the real controls, and checks that a failed load leaves the tree empty and reports at most the capped number of problems. The crate is a workspace of its own, built with `nightly-2026-10-01`, so `rust-toolchain.toml` stays on the stable toolchain. Each target reads only UTF-8 bytes, as every entry point takes `&str`, and the loader target never sets a base directory, so no input makes it read a file.
+`fuzz/` is a [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) crate with three targets over untrusted XAML. `xaml_parse` feeds bytes to `artic_xaml::parse` and renders what it reports. `xaml_markup` writes the bytes into one attribute value of a fixed root, so every value that starts with `{` reaches the markup extension parser. `xaml_load` loads the bytes with `artic::xaml::Loader` over the real controls, and checks that a failed load leaves the tree empty and reports at most the capped number of problems. The crate is a workspace of its own, built with `nightly-2026-10-01`, so `rust-toolchain.toml` stays on the stable toolchain. Each target reads only UTF-8 bytes, as every entry point takes `&str`, and the loader target loads text it already holds through `Loader::load` and calls no API that reads a file, so no input makes it read one.
 
 Install the tools once:
 
@@ -206,16 +207,18 @@ CI's `Fuzz` job runs each target for 60 seconds, and the `Fuzz daily` workflow (
 
 ### A crash becomes a fixture
 
+A crash in the parser or the loader is a security problem. Report it through [SECURITY.md](SECURITY.md)'s private vulnerability report, the repository's Security tab and "Report a vulnerability", never in a public issue or pull request. The fixture and the fix go in the advisory's temporary private fork, and the steps below run there.
+
 1. Reproduce it: `cargo +nightly-2026-10-01 fuzz run <target> fuzz/artifacts/<target>/<crash file>`.
 2. Add the input as a fixture, as [Adding a XAML conformance fixture](#adding-a-xaml-conformance-fixture) says, under `crates/artic-xaml/tests/fixtures/invalid/<construct>/` (or `valid/`) with its snapshot. A crash of `xaml_markup` is an attribute value, so its fixture is the document the target parsed: `<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup" Tag="..."/>` with `&`, `<`, `"`, tab, line feed and carriage return in the value written as `&amp;`, `&lt;`, `&quot;`, `&#9;`, `&#10;` and `&#13;` (`artic_fuzz::markup_view` builds it).
 3. A timeout or out-of-memory crash also gets a test that bounds the time, beside the ones in `crates/artic-xaml/tests/limits.rs`, since a snapshot passes however slow the input is. A crash that only the loader reaches gets a test in `crates/artic/tests/xaml_load.rs` too.
 4. Run the new tests and see them fail, then fix the code, then run the target on the crash file again.
 
-When `Fuzz` fails on a pull request that did not touch the parser or the loader, download `fuzz-artifacts` from the run and follow these steps in that pull request, or file an issue with the artifact and say so in the pull request.
+When `Fuzz` fails on a pull request that did not touch the parser or the loader, download `fuzz-artifacts` from the run before it expires, after 5 days, and report the input privately as above. Never attach it to a public issue or pull request.
 
 ### The fuzz lock
 
-cargo-fuzz has no `--locked`, so `fuzz/Cargo.lock` is held in two ways. `cargo metadata --locked --manifest-path fuzz/Cargo.toml` fails when the lock is stale, in Lint and as the first cargo step of the `Fuzz` job and of `fuzz.yml`, before any `cargo fuzz`. `scripts/check-fuzz-lock.sh` fails when a package both locks hold is at a version the root lock lacks, so the fuzzer tests the versions the product ships. Dependabot moves only `libfuzzer-sys` and `arbitrary` in the fuzz lock.
+cargo-fuzz has no `--locked`, so `fuzz/Cargo.lock` is held in two ways. `cargo metadata --locked --manifest-path fuzz/Cargo.toml` fails when the lock is stale, in Lint and as the first cargo step of the `Fuzz` job and of `fuzz.yml`, before any `cargo fuzz`. `scripts/check-fuzz-lock.sh` fails when a package both locks hold is at a version or a source the root lock lacks, so the fuzzer tests the versions the product ships. It runs in the `Fuzz daily` workflow, with its self-test in Lint, so a pull request that bumps a shared crate on the root lock passes, and the fuzz lock may stay behind until the refresh steps below run. Dependabot moves only `libfuzzer-sys` and `arbitrary` in the fuzz lock.
 
 After a change to the root `Cargo.lock`, refresh the fuzz lock:
 
@@ -225,7 +228,7 @@ After a change to the root `Cargo.lock`, refresh the fuzz lock:
 
 ### Bumping the pins
 
-Dependabot moves neither the nightly nor cargo-fuzz. To bump one, change the nightly date or the cargo-fuzz version in `.github/actions/fuzz/action.yml` (the install step and the three runs) and in this section together, after running each target on its seeds with `-runs=0` on the new pair.
+Dependabot moves neither the nightly nor cargo-fuzz. To bump one, change the nightly date or the cargo-fuzz version in `.github/actions/fuzz/action.yml` (the install step and the three runs) and in this section (the install commands, the example run and the reproduce step) together, after running each target on its seeds with `-runs=0` on the new pair.
 
 ## Errors
 

@@ -13,7 +13,8 @@ runs:
       with:
         workspaces: fuzz
         save-if: ${{ github.ref == 'refs/heads/main' }}
-    # To bump either pin, change it here and in CONTRIBUTING.md, "Fuzzing", together.
+    # To bump either pin, change it here (this step and the three runs below) and in CONTRIBUTING.md,
+    # "Fuzzing" (the install commands, the example run and the reproduce step), together.
     - name: Install cargo-fuzz and the pinned nightly
       shell: bash
       run: |
