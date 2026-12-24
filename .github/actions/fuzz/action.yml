@@ -22,33 +22,80 @@ runs:
     # cargo-fuzz has no `--locked`: this check comes first, so no cargo-fuzz command resolves a
     # stale lock (scripts/check-cargo-locked.sh reads the cargo fuzz steps below on that basis).
     - name: Hold the fuzz lock
+      id: lock
       shell: bash
       run: cargo metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml > /dev/null
     # cargo-fuzz stops when a corpus folder it is given does not exist.
     - name: Make the corpus folders
+      if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
       shell: bash
       run: mkdir -p fuzz/corpus/xaml_parse fuzz/corpus/xaml_markup fuzz/corpus/xaml_load
+    # Each target starts from the corpus the last run on main saved, newest entry first. The key
+    # holds the run id, so every save is a new entry and the restore key's prefix finds the latest.
+    - name: Restore the parser corpus
+      if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: fuzz/corpus/xaml_parse
+        key: fuzz-corpus-xaml_parse-${{ github.run_id }}
+        restore-keys: fuzz-corpus-xaml_parse-
+    - name: Restore the markup extension parser corpus
+      if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: fuzz/corpus/xaml_markup
+        key: fuzz-corpus-xaml_markup-${{ github.run_id }}
+        restore-keys: fuzz-corpus-xaml_markup-
+    - name: Restore the loader corpus
+      if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: fuzz/corpus/xaml_load
+        key: fuzz-corpus-xaml_load-${{ github.run_id }}
+        restore-keys: fuzz-corpus-xaml_load-
     # Each run has its own step, so one crash does not hide the others. The limits: an input of at
     # most 64 KiB (above the element limit), 10 s per input, 2 GiB of memory, and one allocation
     # over 512 MiB is a crash.
     - name: Fuzz the parser
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
       shell: bash
       env:
         FUZZ_SECONDS: ${{ inputs.seconds }}
       run: cargo +nightly-2026-10-01 fuzz run xaml_parse fuzz/corpus/xaml_parse crates/artic-xaml/tests/fixtures crates/artic-xaml-lang/tests/fixtures -- -max_total_time="$FUZZ_SECONDS" -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=512
     - name: Fuzz the markup extension parser
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
       shell: bash
       env:
         FUZZ_SECONDS: ${{ inputs.seconds }}
       run: cargo +nightly-2026-10-01 fuzz run xaml_markup fuzz/corpus/xaml_markup fuzz/seeds/xaml_markup -- -max_total_time="$FUZZ_SECONDS" -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=512
     - name: Fuzz the loader
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
       shell: bash
       env:
         FUZZ_SECONDS: ${{ inputs.seconds }}
       run: cargo +nightly-2026-10-01 fuzz run xaml_load fuzz/corpus/xaml_load crates/artic-xaml/tests/fixtures crates/artic-xaml-lang/tests/fixtures -- -max_total_time="$FUZZ_SECONDS" -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=512
+    # Only a run on main saves, so a pull request never writes the corpus that main and the daily
+    # run start from.
+    - name: Save the parser corpus
+      if: ${{ !cancelled() && steps.lock.outcome == 'success' && github.ref == 'refs/heads/main' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: fuzz/corpus/xaml_parse
+        key: fuzz-corpus-xaml_parse-${{ github.run_id }}
+    - name: Save the markup extension parser corpus
+      if: ${{ !cancelled() && steps.lock.outcome == 'success' && github.ref == 'refs/heads/main' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: fuzz/corpus/xaml_markup
+        key: fuzz-corpus-xaml_markup-${{ github.run_id }}
+    - name: Save the loader corpus
+      if: ${{ !cancelled() && steps.lock.outcome == 'success' && github.ref == 'refs/heads/main' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: fuzz/corpus/xaml_load
+        key: fuzz-corpus-xaml_load-${{ github.run_id }}
+    # Kept for 5 days: a crashing input in a public repository's artifact is public, so the
+    # maintainer moves it into a private report (CONTRIBUTING.md, "Fuzzing") before it expires.
     - name: Keep the crashing inputs
       if: failure()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -56,3 +103,4 @@ runs:
         name: fuzz-artifacts
         path: fuzz/artifacts/
         if-no-files-found: ignore
+        retention-days: 5

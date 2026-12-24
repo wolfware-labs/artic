@@ -440,13 +440,13 @@ jobs:
           scripts/test-check-cargo-locked.sh
           scripts/check-cargo-locked.sh
       # cargo-fuzz has no `--locked`, so the fuzz crate's lock is held here and again first in the
-      # Fuzz job, and kept on the versions of the root lock, which the product ships.
+      # Fuzz job. The check that it keeps the root lock's versions runs in fuzz.yml: a dependency
+      # bump on the root lock must not fail every pull request until the fuzz lock is refreshed.
       - name: Fuzz lock
         if: ${{ !cancelled() }}
         run: |
           cargo metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml > /dev/null
           scripts/test-check-fuzz-lock.sh
-          scripts/check-fuzz-lock.sh
       # The facade needs no watcher without hot reload. An app with only `xaml` needs no loader.
       # Check the caller's list whenever a loader crate is added or renamed.
       - name: Check normal dependencies of the facade and the xaml caller
@@ -548,6 +548,9 @@ jobs:
       - name: Clippy
         if: ${{ !cancelled() }}
         run: cargo clippy --locked --manifest-path fuzz/Cargo.toml --all-targets -- -D warnings
+      - name: Test the fuzz crate
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --manifest-path fuzz/Cargo.toml --lib
 
   # The crates app code uses must stay buildable for the web host, a v1 target (D29). The ones
   # that reach `linkme` wait for #459; docs/design/web-portability.md lists both sets.

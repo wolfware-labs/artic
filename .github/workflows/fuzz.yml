@@ -1,9 +1,14 @@
 name: Fuzz daily
 
 # Runs each fuzz target for 20 minutes every day, where CI's Fuzz job gives each one a minute on a
-# pull request. It isn't a required check: a crash it finds is reported like any failed run, and
-# its input, kept as the artifact fuzz-artifacts, becomes a regression fixture (CONTRIBUTING.md,
-# "Fuzzing").
+# pull request. It isn't a required check. A crash in the parser or the loader is a security
+# report: its input, kept for 5 days as the artifact fuzz-artifacts, goes through SECURITY.md's
+# private vulnerability report, never a public issue or pull request, and becomes a regression
+# fixture in the advisory's private fork (CONTRIBUTING.md, "Fuzzing").
+#
+# It also checks that the fuzz lock keeps the root lock's versions, which a pull request's checks do
+# not: a root dependency bump leaves the fuzz lock behind until it is refreshed, and a failure here
+# says so without stopping the fuzzing.
 on:
   workflow_dispatch:
   schedule:
@@ -34,3 +39,6 @@ jobs:
       - uses: ./.github/actions/fuzz
         with:
           seconds: "1200"
+      - name: Check the fuzz lock against the root lock
+        if: ${{ !cancelled() }}
+        run: scripts/check-fuzz-lock.sh
