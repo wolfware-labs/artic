@@ -1,7 +1,7 @@
 //! Controls and factories shared by the debug and release template tests.
 
-use artic_core::property::Affects;
-use artic_core::reactive::{assert_no_reactive_leaks, effect, live_counts};
+use artic_core::property::{Affects, AttachedKey, Inheritance};
+use artic_core::reactive::{Scope, assert_no_reactive_leaks, effect, live_counts};
 use artic_core::tree::{Handle, Names, NodeId, TreeKind, UiTree};
 use artic_element::{
     ControlTemplate, ElementImpl, ElementTypes, OverrideDefaults, TemplateCx, TemplateError,
@@ -12,6 +12,7 @@ use pretty_assertions::assert_eq;
 use std::any::type_name;
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
 
 /// A control that records the parts it finds when a template is applied.
 #[element]
@@ -359,4 +360,78 @@ fn a_node_outside_any_instance_has_none() {
 
     assert_eq!(templated_parent(&tree, chip.id()), None);
     assert_eq!(templated_parent(&tree, app), None);
+}
+
+static ACCENT: AttachedKey<i32> =
+    AttachedKey::new("Accent", Affects::RENDER, Inheritance::Replace, || 0);
+
+// A disabled control disables the parts of its instance, whatever they set themselves.
+#[test]
+fn a_disabled_control_disables_its_parts() {
+    let (tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
+    let part = chip.get(&tree).optional.get().unwrap();
+    assert!(part.get(&tree).interaction.is_enabled.get());
+
+    chip.get(&tree).interaction.is_enabled.set(false);
+
+    assert!(!part.get(&tree).interaction.is_enabled.get());
+}
+
+// An attached value set above the control reaches a part that holds the same key.
+#[test]
+fn an_inherited_attached_value_reaches_the_parts() {
+    let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
+    let part = chip.get(&tree).optional.get().unwrap();
+    let held = tree.attached_property(part.id(), &ACCENT);
+    let host = tree.alloc_typed(Body::default()).id();
+    tree.add_child(TreeKind::Logical, host, chip.id());
+
+    tree.attached_property(host, &ACCENT).set(5);
+
+    assert_eq!(held.get(), 5);
+    assert_eq!(tree.attached(part.id(), &ACCENT), 5);
+}
+
+// A replacement instance follows the control as the first one did.
+#[test]
+fn replacing_the_template_keeps_inheritance() {
+    let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
+    chip.get(&tree).interaction.is_enabled.set(false);
+
+    chip.get(&tree)
+        .template()
+        .set(Some(ControlTemplate::new::<Chip>(unnamed)));
+    run_pass(&mut tree, chip.id());
+
+    let root = tree.children(TreeKind::Visual, chip.id()).next().unwrap();
+    let part = tree.handle::<Body>(root).unwrap();
+    assert!(!part.get(&tree).interaction.is_enabled.get());
+}
+
+// Removing an instance frees its parts without re-running what read their inherited values.
+#[test]
+fn replacing_or_clearing_the_template_runs_no_effect_on_the_old_parts() {
+    for clear in [false, true] {
+        let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
+        let part = chip.get(&tree).optional.get().unwrap();
+        let enabled = part.get(&tree).interaction.is_enabled;
+        let runs = Rc::new(Cell::new(0));
+        let seen = runs.clone();
+        let scope = Scope::new_root();
+        scope.run(|| {
+            effect(move || {
+                enabled.get();
+                seen.set(seen.get() + 1);
+            });
+        });
+        assert_eq!(runs.get(), 1);
+
+        let next = (!clear).then(|| ControlTemplate::new::<Chip>(unnamed));
+        chip.get(&tree).template().set(next);
+        run_pass(&mut tree, chip.id());
+
+        assert_eq!(runs.get(), 1, "clear: {clear}");
+        scope.dispose();
+        tree.free(chip.id());
+    }
 }
