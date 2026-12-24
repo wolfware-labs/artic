@@ -54,8 +54,9 @@ impl Walk<'_> {
     /// Makes each inheritable property of `root` and its inheritance descendants, fields and
     /// attached values alike, follow its nearest inheritance ancestor.
     pub(super) fn relink(&self, root: NodeId) {
-        let mut stack = vec![root];
-        while let Some(node) = stack.pop() {
+        let mut stack = Vec::new();
+        let mut next = Some(root);
+        while let Some(node) = next {
             let mut follow = |property: AnyProperty<'_>| {
                 if property.inherits() {
                     self.inherit_from_nearest_ancestor(node, property);
@@ -71,6 +72,7 @@ impl Walk<'_> {
                     .rev()
                     .filter(|child| self.bridge(**child) == Some(node)),
             );
+            next = stack.pop();
         }
     }
 
