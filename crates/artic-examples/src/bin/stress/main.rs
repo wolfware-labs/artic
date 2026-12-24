@@ -1504,21 +1504,35 @@ mod tests {
         assert!(!process.exists(), "grandchild {pid} survived the deadline");
     }
 
-    // The deadline covers an early EOF and a grandchild that keeps stdout open.
+    // A child that ends on its own is judged by how it ended, even when it starts late.
     #[cfg(unix)]
     #[test]
     fn child_status() {
         for (script, kind) in [
-            ("exec 1>&-; exec sleep 60", io::ErrorKind::TimedOut),
             ("exit 3", io::ErrorKind::Other),
             ("exit 0", io::ErrorKind::UnexpectedEof),
-            ("sleep 20 & exit 0", io::ErrorKind::TimedOut),
         ] {
+            let mut command = Command::new("sh");
+            command.args(["-c", script]);
+            let start = Instant::now()
+                .checked_sub(Duration::from_secs(2))
+                .expect("a clock older than the late start");
+            let end = deadline(start, [Duration::ZERO; 3]).unwrap();
+            let error = collect(command, start, end).unwrap_err();
+            assert_eq!(error.kind(), kind, "{script}: {error}");
+        }
+    }
+
+    // The deadline covers an early EOF and a grandchild that keeps stdout open.
+    #[cfg(unix)]
+    #[test]
+    fn unfinished_child_times_out() {
+        for script in ["exec 1>&-; exec sleep 60", "sleep 20 & exit 0"] {
             let mut command = Command::new("sh");
             command.args(["-c", script]);
             let start = Instant::now();
             let error = collect(command, start, start + Duration::from_secs(1)).unwrap_err();
-            assert_eq!(error.kind(), kind, "{script}: {error}");
+            assert_eq!(error.kind(), io::ErrorKind::TimedOut, "{script}: {error}");
             assert!(
                 start.elapsed() < Duration::from_secs(10),
                 "late return for {script}"
