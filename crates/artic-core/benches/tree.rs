@@ -212,6 +212,32 @@ fn build_tree(c: &mut Criterion) {
     group.finish();
 }
 
+// Link an instance root, built for a control, under it and cut it again: each change relinks the
+// instance's inheriting nodes to the control, or away from it.
+fn template_root(c: &mut Criterion) {
+    let mut group = c.benchmark_group("inherit/template_root");
+    for count in [100, 1000] {
+        let mut tree = UiTree::new();
+        let enabled = Property::new(&ENABLED, true);
+        let control = tree.alloc(Box::new(Toggle { enabled }));
+        enabled.set(false);
+        let (built, _) = tree.build_owned(Some(control), |tree| build(tree, count));
+        let (_, nodes) = built.unwrap();
+        let (root, deepest) = (nodes[0], nodes[count]);
+        tree.add_child(TreeKind::Visual, control, root);
+        assert!(!tree.get_as::<Toggle>(deepest).unwrap().enabled.get());
+        tree.detach(TreeKind::Visual, root);
+        assert!(tree.get_as::<Toggle>(deepest).unwrap().enabled.get());
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter(|| {
+                tree.add_child(TreeKind::Visual, control, root);
+                tree.detach(TreeKind::Visual, root);
+            });
+        });
+    }
+    group.finish();
+}
+
 // Read and format every field and attached value in a tree of inheriting nodes.
 fn visit_properties(c: &mut Criterion) {
     let mut group = c.benchmark_group("tree/visit_properties");
@@ -599,6 +625,7 @@ criterion_group!(
     alloc_templated,
     build_owned,
     build_tree,
+    template_root,
     handle,
     typed,
     visit_properties,

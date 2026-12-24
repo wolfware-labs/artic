@@ -742,6 +742,51 @@ impl UiTree {
         self.tree(tree).parent(id)
     }
 
+    /// Returns the node `id` takes inherited values from, or `None` if it takes none, or `id` is
+    /// stale.
+    ///
+    /// This is its logical parent. When it has none, it is its visual parent if that is the node
+    /// recorded as `id`'s [`owner`](UiTree::owner); otherwise it has none. So a node built with
+    /// [`build_owned`](UiTree::build_owned) for a node `X` and linked only visually under `X`
+    /// inherits from `X`, and a node linked visually under any other node inherits nothing.
+    ///
+    /// Every walk that finds a value above a node follows this function: an inheritable property,
+    /// field or attached value, and the lookup of a resource in the nodes above one. A visual link
+    /// alone is never followed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use artic_core::Object;
+    /// use artic_core::property::PropertyVisitor;
+    /// use artic_core::tree::{TreeKind, UiTree};
+    ///
+    /// #[derive(Debug)]
+    /// struct Control;
+    /// impl Object for Control {
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    /// }
+    ///
+    /// let mut tree = UiTree::new();
+    /// let host = tree.alloc(Box::new(Control));
+    /// let control = tree.alloc(Box::new(Control));
+    /// tree.add_child(TreeKind::Logical, host, control);
+    /// let (root, _) = tree.build_owned(Some(control), |tree| tree.alloc(Box::new(Control)));
+    /// let root = root.unwrap();
+    /// let stranger = tree.alloc(Box::new(Control));
+    ///
+    /// tree.add_child(TreeKind::Visual, control, root);
+    /// tree.add_child(TreeKind::Visual, control, stranger);
+    ///
+    /// assert_eq!(tree.inheritance_parent(control), Some(host));
+    /// assert_eq!(tree.inheritance_parent(root), Some(control));
+    /// assert_eq!(tree.inheritance_parent(stranger), None);
+    /// ```
+    #[must_use]
+    pub fn inheritance_parent(&self, id: NodeId) -> Option<NodeId> {
+        self.walk().parent(id)
+    }
+
     /// Makes `child` the last child of `parent` in `tree`.
     ///
     /// If `child` already has a parent in `tree`, it leaves that parent first, so a node is never
@@ -905,9 +950,10 @@ impl UiTree {
     /// `node` is one it did not create.
     #[track_caller]
     pub fn detach(&mut self, tree: TreeKind, node: NodeId) -> Option<NodeId> {
+        let bridged = tree == TreeKind::Visual && self.walk().bridge(node).is_some();
         let parent = self.unlink(tree, node)?;
-        if tree == TreeKind::Logical {
-            inheritance::relink(&self.objects, &self.attached_values, &self.logical, node);
+        if tree == TreeKind::Logical || bridged {
+            self.walk().relink(node);
         }
         Some(parent)
     }
@@ -1275,7 +1321,7 @@ impl UiTree {
             .key()
             .inherits()
             .then(|| {
-                self.logical
+                self.walk()
                     .ancestors(node)
                     .find_map(|ancestor| self.held(ancestor, key))
             })
@@ -1339,7 +1385,7 @@ impl UiTree {
         marking(AnyProperty::new(&property), &self.dirty_flags.shared(node));
         self.attached_values.insert(node, Box::new(property));
         if key.key().inherits() {
-            inheritance::relink(&self.objects, &self.attached_values, &self.logical, node);
+            self.walk().relink(node);
         }
         property
     }
@@ -1560,9 +1606,13 @@ impl UiTree {
     #[track_caller]
     fn place(&mut self, tree: TreeKind, parent: NodeId, index: Option<usize>, child: NodeId) {
         self.guard(&[parent, child]);
+        let bridged = tree == TreeKind::Visual && self.walk().bridge(child).is_some();
         self.unlink_unchecked(tree, child);
         let index = index.unwrap_or_else(|| self.tree(tree).children(parent).len());
         self.attach(tree, parent, index, child);
+        if bridged && self.walk().bridge(child).is_none() {
+            self.walk().relink(child);
+        }
     }
 
     fn attach(&mut self, tree: TreeKind, parent: NodeId, index: usize, child: NodeId) {
@@ -1570,8 +1620,21 @@ impl UiTree {
         self.structure_generation += 1;
         self.children_changed(tree, parent);
         if tree == TreeKind::Logical {
-            inheritance::relink(&self.objects, &self.attached_values, &self.logical, child);
+            self.walk().relink(child);
             self.redraw_parent(child, Some(parent), parent);
+        } else if self.walk().bridge(child) == Some(parent) {
+            self.walk().relink(child);
+        }
+    }
+
+    /// The links and values an inheritance walk reads.
+    fn walk(&self) -> inheritance::Walk<'_> {
+        inheritance::Walk {
+            objects: &self.objects,
+            attached: &self.attached_values,
+            logical: &self.logical,
+            visual: &self.visual,
+            slots: &self.build_slots,
         }
     }
 
