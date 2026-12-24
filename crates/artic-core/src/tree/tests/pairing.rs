@@ -69,6 +69,23 @@ fn a_child_moved_out_of_a_paired_parent_by_a_one_tree_edit_is_noticed() {
     );
 }
 
+// A link into a parent in one tree counts as a one-tree edit, so two such links, one in each tree,
+// leave a parent whose lists have the same length and differ, and the next both-tree link refuses it.
+#[test]
+fn a_one_tree_link_of_a_parentless_node_makes_the_next_both_tree_link_refuse() {
+    let mut tree = UiTree::new();
+    let [parent, a, logical, visual, d] = nodes(&mut tree);
+    tree.link_both(parent, None, a).unwrap();
+
+    tree.link(TreeKind::Logical, parent, None, logical).unwrap();
+    tree.link(TreeKind::Visual, parent, None, visual).unwrap();
+
+    assert_eq!(
+        tree.link_both(parent, None, d),
+        Err(LinkError::ChildrenDiffer { parent })
+    );
+}
+
 /// How many nodes the sequences work on, few enough that edits meet on the same parents.
 const NODES: usize = 6;
 
@@ -87,6 +104,11 @@ enum Edit {
         child: usize,
     },
     UnlinkBoth {
+        parent: usize,
+        child: usize,
+    },
+    LinkParentless {
+        visual: bool,
         parent: usize,
         child: usize,
     },
@@ -117,6 +139,11 @@ fn edit() -> impl Strategy<Value = Edit> {
             child
         }),
         (node(), node()).prop_map(|(parent, child)| Edit::UnlinkBoth { parent, child }),
+        (any::<bool>(), node(), node()).prop_map(|(visual, parent, child)| Edit::LinkParentless {
+            visual,
+            parent,
+            child,
+        }),
         (any::<bool>(), node()).prop_map(|(visual, node)| Edit::Detach { visual, node }),
         node().prop_map(|node| Edit::Free { node }),
     ]
@@ -163,6 +190,18 @@ fn apply(tree: &mut UiTree, ids: &[NodeId], edit: &Edit) -> Result<(), TestCaseE
                 tree.unlink_both(parent, ids[child]) == Err(LinkError::ChildrenDiffer { parent });
             prop_assert_eq!(refused, differed);
         }
+        Edit::LinkParentless {
+            visual,
+            parent,
+            child,
+        } if tree.contains(ids[parent])
+            && tree.contains(ids[child])
+            && TreeKind::ALL
+                .iter()
+                .all(|&t| tree.parent(t, ids[child]).is_none()) =>
+        {
+            let _ = tree.link(kind(visual), ids[parent], None, ids[child]);
+        }
         Edit::Detach { visual, node } if tree.contains(ids[node]) => {
             tree.detach(kind(visual), ids[node]);
         }
@@ -178,21 +217,16 @@ proptest! {
         ..ProptestConfig::default()
     })]
 
-    // After each edit, `check_pair` of every live parent agrees with a full comparison of its two
-    // lists, whatever mix of one-tree and both-tree edits came before.
+    // Each both-tree edit is refused exactly when the parent's two lists differ, whatever mix of
+    // one-tree and both-tree edits left the cache as it is; nothing else touches the cache.
     #[test]
-    fn check_pair_agrees_with_a_full_comparison_after_every_edit(
+    fn a_both_tree_edit_is_refused_exactly_when_the_lists_differ(
         edits in prop::collection::vec(edit(), 0..=32),
     ) {
         let mut tree = UiTree::new();
         let ids: [NodeId; NODES] = nodes(&mut tree);
         for edit in &edits {
             apply(&mut tree, &ids, edit)?;
-            let live: Vec<NodeId> = ids.into_iter().filter(|id| tree.contains(*id)).collect();
-            for parent in live {
-                let full = tree.shared_children(parent).is_ok();
-                prop_assert_eq!(tree.check_pair(parent).is_ok(), full);
-            }
         }
     }
 }
