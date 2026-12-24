@@ -216,7 +216,7 @@ fn spawn(mut command: Command) -> io::Result<Running> {
 fn collect(running: Running, start: Instant, end: Instant) -> io::Result<Measurement> {
     let Running {
         mut child,
-        lines: rx,
+        lines,
         reader,
     } = running;
     let timeout = || io::Error::new(io::ErrorKind::TimedOut, "child exceeded its deadline");
@@ -226,7 +226,7 @@ fn collect(running: Running, start: Instant, end: Instant) -> io::Result<Measure
             let left = end
                 .checked_duration_since(Instant::now())
                 .ok_or_else(timeout)?;
-            match rx.recv_timeout(left) {
+            match lines.recv_timeout(left) {
                 Ok(line) => output.push(&line?, start)?,
                 Err(mpsc::RecvTimeoutError::Timeout) => return Err(timeout()),
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
