@@ -89,7 +89,7 @@ const _: () = {
         fn on_event(
             &mut self,
             cx: &mut __artic::EventCx<'_>,
-            event: &__artic::InputEvent,
+            event: &__artic::InputEvent<'_>,
         ) -> __artic::Handled {
             if !self.interaction.accepts_input() {
                 return __artic::Handled::No;

@@ -7,6 +7,9 @@
 //! - [`HasState`] gives a control's state structs to the traits built on them.
 //! - [`RoutedEvent`] declares an event and [`RoutingStrategy`] sets its route. Each handler
 //!   receives a [`RouteCx`].
+//! - [`events`] declares the routed events raised for input, with their arguments, and
+//!   [`InputEvent`] is what [`Element::on_event`] receives. [`InputRouter`] turns the raw input of
+//!   a surface into those events on the elements they are for.
 //! - [`ElementTypes`] finds a node's `Element` from its `Box<dyn Object>`; each element type adds
 //!   itself with [`element_type!`].
 //! - [`Layout`], [`Appearance`], [`Interaction`] and
@@ -25,7 +28,9 @@ mod classes;
 mod context;
 mod create;
 mod element;
+pub mod events;
 mod hit;
+mod input;
 mod nodes;
 mod properties;
 mod routed;
@@ -38,7 +43,9 @@ pub use children::{Child, Children};
 pub use classes::Classes;
 pub use context::{AccessCx, EventCx, Handled, HitTestCx, HitTestResult, RenderCx};
 pub use element::{Element, ElementImpl, ElementKind, HasState};
+pub use events::InputEvent;
 pub use hit::{HitCache, HitTarget};
+pub use input::InputRouter;
 pub use nodes::ElementNodes;
 pub use properties::{
     Appearance, AppearanceMethods, Identity, IdentityMethods, Interaction, InteractionMethods,
@@ -56,11 +63,10 @@ pub mod __private {
     pub use crate::create::create_view;
     pub use crate::{
         AccessCx, Appearance, Child, ELEMENT_TYPES, Element, ElementImpl, ElementKind, ElementType,
-        EventCx, Handled, HasState, HitTestCx, HitTestResult, Identity, Interaction, Layout,
-        RenderCx, Visibility, element_type,
+        EventCx, Handled, HasState, HitTestCx, HitTestResult, Identity, InputEvent, Interaction,
+        Layout, RenderCx, Visibility, element_type,
     };
     pub use accesskit;
-    pub use artic_core::input::InputEvent;
     pub use artic_layout::geometry::{Point, Rect, Size};
     pub use artic_layout::{ArrangeCx, Layoutable, MeasureCx};
     pub use artic_macros::UiType;

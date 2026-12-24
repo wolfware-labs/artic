@@ -145,7 +145,7 @@ pub fn expand_struct(mut item: ItemStruct, kind: Option<TokenStream>) -> syn::Re
                     self.interaction.hit_test(cx, self.appearance.visibility.get(), point)
                 }
 
-                fn on_event(&mut self, cx: &mut __artic::EventCx<'_>, event: &__artic::InputEvent) -> __artic::Handled {
+                fn on_event(&mut self, cx: &mut __artic::EventCx<'_>, event: &__artic::InputEvent<'_>) -> __artic::Handled {
                     if !self.interaction.accepts_input() {
                         return __artic::Handled::No;
                     }

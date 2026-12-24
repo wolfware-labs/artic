@@ -14,7 +14,8 @@ use artic_layout::text::{
 };
 use artic_layout::{ArrangeCx, Layoutable, MeasureCx};
 use artic_platform::{
-    Accessibility, Clock, DisplayId, HostContext, Runner, SurfaceInfo, Waker, WindowDesc, Windows,
+    Accessibility, Clock, Code, DisplayId, HostContext, Key, KeyState, KeyValue, Modifiers, Runner,
+    SurfaceInfo, Waker, WindowDesc, Windows,
 };
 use artic_render::{
     Color, Layers, PhysicalSize, PixelBuffer, PixelFormat, RenderError, Renderer, Scene,
@@ -353,10 +354,55 @@ pub fn application(tree: &mut UiTree, surfaces: &[(&str, NodeId)]) -> (NodeId, V
 
 /// A runner over a one-window tree drawing with `renderer`.
 pub fn one_window(renderer: Counter) -> Runner<Counter> {
+    one_window_with(renderer, |_, _| {})
+}
+
+/// Like [`one_window`], after `prepare` changed the tree that holds the window's surface, the
+/// second argument, to subscribe handlers, for example.
+pub fn one_window_with(
+    renderer: Counter,
+    prepare: impl FnOnce(&mut UiTree, NodeId),
+) -> Runner<Counter> {
     let mut tree = UiTree::new();
     let (root, _) = column(&mut tree, &[]);
-    let (application, _) = application(&mut tree, &[("main", root)]);
+    let (application, surfaces) = application(&mut tree, &[("main", root)]);
+    prepare(&mut tree, surfaces[0]);
     Runner::new(tree, renderer, Box::new(engine()), application)
+}
+
+/// A runner over a tree with `count` windows, each showing one leaf, drawing with `renderer`,
+/// after `prepare` changed the tree, to subscribe handlers, for example. `prepare` gets the
+/// windows' surfaces and their leaves, in order.
+pub fn windows_with(
+    renderer: Counter,
+    count: usize,
+    prepare: impl FnOnce(&mut UiTree, &[NodeId], &[LeafHandles]),
+) -> Runner<Counter> {
+    let mut tree = UiTree::new();
+    let leaves: Vec<LeafHandles> = (0..count).map(|_| leaf(&mut tree, 20.0)).collect();
+    let roots: Vec<(NodeId, String)> = leaves
+        .iter()
+        .enumerate()
+        .map(|(number, leaf)| (column(&mut tree, &[leaf.id]).0, format!("window {number}")))
+        .collect();
+    let contents: Vec<(&str, NodeId)> = roots
+        .iter()
+        .map(|(root, title)| (title.as_str(), *root))
+        .collect();
+    let (application, surfaces) = application(&mut tree, &contents);
+    prepare(&mut tree, &surfaces, &leaves);
+    Runner::new(tree, renderer, Box::new(engine()), application)
+}
+
+/// The raw event of the `a` key going down.
+pub fn key_a() -> Key {
+    Key {
+        logical: KeyValue::Character("a".into()),
+        physical: Code::KeyA,
+        state: KeyState::Down,
+        repeat: false,
+        modifiers: Modifiers::default(),
+    }
 }
 
 /// Adds an after-drain hook to `runner` and returns how many times it ran.
@@ -409,6 +455,11 @@ pub fn target(pixels: &mut [u8]) -> Target<'_> {
 /// Sets `property`, for hooks that capture a property handle.
 pub fn set_color(property: Property<u32>, color: u32) {
     property.set(color);
+}
+
+/// Sets a panel's visibility, for hooks that capture the handle `column` returns.
+pub fn set_visible(property: Property<bool>, visible: bool) {
+    property.set(visible);
 }
 
 /// The text engine the pipeline and runner tests shape with: only the test font.

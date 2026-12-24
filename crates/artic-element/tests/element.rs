@@ -2,13 +2,15 @@
 // work, its defaults apply when it's created, and it reaches the cast table without a
 // registration call.
 
-use artic_core::input::InputEvent;
+#[path = "common/key.rs"]
+mod key;
+
 use artic_core::property::{Precedence, Property};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_element as element_crate;
 use artic_element::{
     AccessCx, Cursor, Element, ElementImpl, ElementTypes, EventCx, Handled, HasState, HitTestCx,
-    HitTestResult, OverrideDefaults, RenderCx, Visibility,
+    HitTestResult, InputEvent, OverrideDefaults, RenderCx, Visibility,
 };
 use artic_layout::geometry::{Point, Rect, Size, Thickness};
 use artic_layout::{ArrangeCx, LayoutManager, MeasureCx, PixelGrid};
@@ -16,6 +18,7 @@ use artic_macros::element;
 use artic_registry::UiType;
 use artic_render::{SceneBuilder, Shape};
 use artic_text::Engine;
+use key::key_down;
 use pretty_assertions::assert_eq;
 use std::cell::Cell;
 
@@ -44,7 +47,7 @@ impl ElementImpl for Tile {
         self.rendered.set(self.rendered.get() + 1);
     }
 
-    fn on_event(&mut self, _cx: &mut EventCx<'_>, _event: &InputEvent) -> Handled {
+    fn on_event(&mut self, _cx: &mut EventCx<'_>, _event: &InputEvent<'_>) -> Handled {
         self.events += 1;
         Handled::Yes
     }
@@ -58,13 +61,16 @@ impl ElementImpl for Tile {
     }
 }
 
-/// Sends one default input event to `node` through the cast table.
+/// Sends one key press to `node` through the cast table.
 fn send(tree: &mut UiTree, node: NodeId) -> Handled {
     let types = ElementTypes::from_link_time();
     let element = types
         .element_mut(tree.get_mut(node).unwrap())
         .expect("Tile is registered");
-    element.on_event(&mut EventCx::new(node), &InputEvent::default())
+    element.on_event(
+        &mut EventCx::new(node, node),
+        &InputEvent::KeyDown(&key_down()),
+    )
 }
 
 // The Tile is found through the cast table and laid out with its margin around its

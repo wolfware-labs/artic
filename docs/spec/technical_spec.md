@@ -429,7 +429,7 @@ pub trait Element: Object + Layoutable {          // Layoutable (§7 Layout prot
     fn render(&self, cx: &mut RenderCx, scene: &mut SceneBuilder);
     fn is_hit_test_visible(&self) -> bool { true }
     fn hit_test(&self, cx: &HitTestCx, point: Point) -> HitTestResult { cx.bounds_test(point) }
-    fn on_event(&mut self, cx: &mut EventCx, event: &InputEvent) -> Handled { Handled::No }
+    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent<'_>) -> Handled { Handled::No }
     fn accessibility(&self, cx: &AccessCx) -> accesskit::Node;
     fn layers(&self, size: Size) -> Layers { Layers::default() }   // transform and opacity around the node and its children, visibility, z-index
     fn clip(&self, size: Size) -> Option<Shape> { None }           // clip around the children
@@ -438,7 +438,7 @@ pub trait ElementImpl {                           // what a control writes; #[el
     fn measure_override(&self, cx: &mut MeasureCx, available: Size) -> Size { cx.measure_children(available) }   // by default the children share one box
     fn arrange_override(&self, cx: &mut ArrangeCx, size: Size) { cx.arrange_children(Rect::new(0.0, 0.0, size.width, size.height)) }
     fn render(&self, cx: &mut RenderCx, scene: &mut SceneBuilder) {}
-    fn on_event(&mut self, cx: &mut EventCx, event: &InputEvent) -> Handled { Handled::No }   // not called while disabled
+    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent<'_>) -> Handled { Handled::No }   // first at its node while the event is unhandled; not called while disabled
     fn accessibility(&self, cx: &AccessCx, node: &mut accesskit::Node) {}   // adds to the default node
     fn clip(&self, size: Size) -> Option<Shape> { None }                   // clips the element's descendants, not its own drawing
     fn on_apply_template(&mut self, cx: &mut TemplateCx) {}   // per-control hooks live here, defaulted; added with TemplateCx in #84
@@ -618,7 +618,8 @@ Input becomes routed events (tunnel then bubble through the visual tree, as in W
 
 - `RoutedEvent<A>` is a static descriptor with a name, an argument type `A` and one routing strategy. `raise` follows the visual tree from root to target (`Tunnel`, used by `Preview*` events), from target to root (`Bubble`) or visits the target alone (`Direct`). `raise_with_preview` runs a preview and its pair over one route, each with its own strategy. The second phase starts with the preview's handled state.
 - The tree stores handlers per node, keyed by event. A handler returns `Handled::Yes` to skip later normal handlers, even on the same node. `subscribe_including_handled` registers a handler that also sees handled events. The route and subscriptions for both phases are fixed before the first handler runs. A handler added during a raise runs from the next raise. A handler whose node is freed or whose scope is disposed before its turn is skipped.
-- Core events (all `Preview*` variants exist for tunnel): `PointerPressed/Released/Moved/Entered/Exited/Wheel`, `Tapped`, `DoubleTapped`, `LongPressed` (touch long-press), `KeyDown/KeyUp`, `TextInput`, `GotFocus/LostFocus`, `Loaded/Unloaded`, `AttachedToVisualTree/Detached`, `SizeChanged`.
+- Core events: `PointerPressed/Released/Moved/Entered/Exited/Wheel`, `Tapped`, `DoubleTapped`, `LongPressed` (touch long-press), `KeyDown/KeyUp`, `TextInput`, `GotFocus/LostFocus`, `Loaded/Unloaded`, `AttachedToVisualTree/Detached`, `SizeChanged`. `PointerPressed`, `PointerReleased`, `PointerMoved`, `PointerWheel`, `KeyDown`, `KeyUp` and `TextInput` each have a `Preview*` event that tunnels before them; `PointerEntered`, `PointerExited`, the lifecycle events and `SizeChanged` are direct, and `GotFocus` and `LostFocus` bubble; the `artic_element::events` rustdoc lists each with its strategy.
+- Class handling: on the main phase of an input event, `Element::on_event` runs at each node of the route before that node's handlers, only while the event is unhandled. Handling it skips the node's handlers and the rest of the route. A disabled element skips only its own `on_event`; its handlers still run. A control's own requests (raising an event, capture, focus) apply right after `on_event` returns, before the node's handlers ([input events design](../design/input-events.md) section 3).
 - Gesture recognition (`Tapped`, `DoubleTapped`, `LongPressed`, pan/pinch via `GestureRecognizer` attached collection) runs on raw pointer events in the platform layer and raises the gesture event at the hit-test target, so mouse and touch produce the same high-level events.
 - Hosts report raw input in web-standard vocabulary (W3C Pointer Events, UI Events `key`/`code`, the Standard Gamepad mapping), in physical pixels. artic maps keys and gamepad buttons to actions (`Next`/`Previous`, `Up`/`Down`/`Left`/`Right`, `Activate`, `Cancel`, `Menu`) and moves focus directionally from layout geometry, so a gamepad-driven device needs no adapter-side navigation ([backend design](../design/backends.md) §5).
 - Control-level events (`Button.Click`, `SelectionChanged`, `TextChanged`, `Checked`) are ordinary routed events raised by the control.
@@ -866,6 +867,7 @@ Accessibility, text editing, and input are cross-cutting: every control implemen
 | Keyboard | `Key{ logical, physical, state, repeat, modifiers }`, `TextInput{ text }` |
 
 - Hit testing walks the visual tree in reverse paint order, honoring `IsHitTestVisible`, clips, transforms and `ZIndex`. `HitCache` reuses the last answer for the same root and point while `UiTree::structure_generation`, `UiTree::dirty_generation` and `LayoutManager::arrange_generation` match.
+- Hover is tracked per pointer id as the chain of elements from the surface root to the one under the pointer. When the chain changes, `PointerExited` is raised on each element that left it, deepest first, then `PointerEntered` on each that joined it, outermost first, so an element is entered when the pointer is over it or any of its descendants, as `:pointerover` expects. A touch contact stops hovering when it is lifted, after its release is raised, and any pointer when it leaves the surface or is canceled ([input events design](../design/input-events.md) section 4).
 - Pointer capture (`cx.capture_pointer()`) routes subsequent events to the capturing element until release; required for `Slider` and `ScrollViewer` drags.
 - Touch targets: when the input mode artic tracks (the most recently used input) is touch, `TouchInflate` (default 8 px) expands hit rects of `Focusable` elements; the touch theme variant (§8) raises minimum sizes.
 - Scrolling: `ScrollViewer` handles wheel, precise trackpad deltas, touch pan with inertia and overscroll bounce (iOS style, off by default on desktop), and keyboard.
