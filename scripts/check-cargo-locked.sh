@@ -12,10 +12,11 @@
 # `--with-metadata`, which runs cargo metadata and has no `--locked`, so it's flagged; and
 # cargo-fuzz, which has no lock flag: only `fuzz run` or `fuzz build`, with nothing but a
 # toolchain before `fuzz`, followed, up to a lone `--`, by words that are neither options nor
-# expand, the target and corpus paths, with libFuzzer's own flags after the `--`; every option before it (`--fuzz-dir` included) and every other fuzz
-# subcommand is flagged, and the fuzz lock itself is held by the `cargo metadata --locked
-# --manifest-path fuzz/Cargo.toml` step that runs first in the same job; `working-directory:`, `cd`
-# and `env -C` are not read here, as for every other case). The flag
+# expand, the target and corpus paths, with libFuzzer's own flags after the `--`; every option
+# before it (`--fuzz-dir` included) and every other fuzz subcommand is flagged, and the fuzz lock
+# itself is held by the `cargo metadata --locked --manifest-path fuzz/Cargo.toml` step that runs
+# first in the same job; `working-directory:`, `cd` and `env -C` are not read here, as for every
+# other case). The flag
 # counts only before any word that may expand, so write it first: an option, toolchain or subcommand
 # word with a character outside letters, digits and `_ . = + / : -` flags the call whatever follows
 # (`cargo +$TC test --locked` can run `cargo +x build -- test --locked`, and
