@@ -53,6 +53,8 @@ jobs:
       - run: cargo +nightly-2026-10-01 fuzz run xaml_parse fuzz/corpus/xaml_parse crates/artic-xaml/tests/fixtures -- -runs=0 -max_len=65536
       - run: cargo +nightly-2026-10-01 fuzz build
       - run: cargo fuzz build
+      # A run whose output goes to a file, and whose failure keeps its exit status.
+      - run: cargo +nightly-2026-10-01 fuzz run xaml_parse fuzz/corpus/xaml_parse -- -runs=0 > fuzz/artifacts/xaml_parse.log 2>&1 || { code=$?; exit "$code"; }
       # Prefixes, separators, comments and quotes.
       - run: echo start && cargo run --locked -p app
       - run: cargo run --locked -p artic-examples --example smoke

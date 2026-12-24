@@ -4,7 +4,8 @@ name: Fuzz daily
 # pull request. It isn't a required check. A crash in the parser or the loader is a security
 # report: its input, kept for 5 days as the artifact fuzz-artifacts, goes through SECURITY.md's
 # private vulnerability report, never a public issue or pull request, and becomes a regression
-# fixture in the advisory's private fork (CONTRIBUTING.md, "Fuzzing").
+# fixture in the advisory's private fork (CONTRIBUTING.md, "Fuzzing"). The job log is public, so it
+# shows only each run's result; the input and the full output of every run are in that artifact.
 #
 # It also checks that the fuzz lock keeps the root lock's versions, which a pull request's checks do
 # not: a root dependency bump leaves the fuzz lock behind until it is refreshed, and a failure here

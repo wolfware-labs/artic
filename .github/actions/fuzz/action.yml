@@ -13,8 +13,9 @@ runs:
       with:
         workspaces: fuzz
         save-if: ${{ github.ref == 'refs/heads/main' }}
-    # To bump either pin, change it here (this step and the three runs below) and in CONTRIBUTING.md,
-    # "Fuzzing" (the install commands, the example run and the reproduce step), together.
+    # To bump either pin, change it here (this step, the build and the three runs below) and in
+    # CONTRIBUTING.md, "Fuzzing" (the install commands, the example run and the reproduce step),
+    # together.
     - name: Install cargo-fuzz and the pinned nightly
       shell: bash
       run: |
@@ -26,11 +27,12 @@ runs:
       id: lock
       shell: bash
       run: cargo metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml > /dev/null
-    # cargo-fuzz stops when a corpus folder it is given does not exist.
+    # cargo-fuzz stops when a corpus folder it is given does not exist, and the shell opens each
+    # run's log file before cargo-fuzz creates fuzz/artifacts.
     - name: Make the corpus folders
       if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
       shell: bash
-      run: mkdir -p fuzz/corpus/xaml_parse fuzz/corpus/xaml_markup fuzz/corpus/xaml_load
+      run: mkdir -p fuzz/corpus/xaml_parse fuzz/corpus/xaml_markup fuzz/corpus/xaml_load fuzz/artifacts
     # Each target starts from the corpus the last run on main saved, newest entry first. The key
     # holds the run id, so every save is a new entry and the restore key's prefix finds the latest.
     - name: Restore the parser corpus
@@ -54,27 +56,35 @@ runs:
         path: fuzz/corpus/xaml_load
         key: fuzz-corpus-xaml_load-${{ github.run_id }}
         restore-keys: fuzz-corpus-xaml_load-
-    # Each run has its own step, so one crash does not hide the others. The limits: an input of at
-    # most 64 KiB (above the element limit), 10 s per input, 2 GiB of memory, and one allocation
-    # over 512 MiB is a crash.
+    # The build has its own step, so a compile error stays in the job log; a build prints no fuzz
+    # input.
+    - name: Build the fuzz targets
+      if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
+      shell: bash
+      run: cargo +nightly-2026-10-01 fuzz build
+    # Each run has its own step, so one crash does not hide the others. A run's output, the input
+    # that crashed it included, goes to fuzz/artifacts/<target>.log, which the failure upload below
+    # keeps, and the job log shows only which run failed and its exit status, since the log of a
+    # public repository is public. The limits: an input of at most 64 KiB (above the element
+    # limit), 10 s per input, 2 GiB of memory, and one allocation over 512 MiB is a crash.
     - name: Fuzz the parser
       if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
       shell: bash
       env:
         FUZZ_SECONDS: ${{ inputs.seconds }}
-      run: cargo +nightly-2026-10-01 fuzz run xaml_parse fuzz/corpus/xaml_parse crates/artic-xaml/tests/fixtures crates/artic-xaml-lang/tests/fixtures -- -max_total_time="$FUZZ_SECONDS" -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=512
+      run: cargo +nightly-2026-10-01 fuzz run xaml_parse fuzz/corpus/xaml_parse crates/artic-xaml/tests/fixtures crates/artic-xaml-lang/tests/fixtures -- -max_total_time="$FUZZ_SECONDS" -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=512 > fuzz/artifacts/xaml_parse.log 2>&1 || { code=$?; echo "::error::xaml_parse failed with exit $code; its output and input are in the fuzz-artifacts artifact (5 days)"; exit "$code"; }
     - name: Fuzz the markup extension parser
       if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
       shell: bash
       env:
         FUZZ_SECONDS: ${{ inputs.seconds }}
-      run: cargo +nightly-2026-10-01 fuzz run xaml_markup fuzz/corpus/xaml_markup fuzz/seeds/xaml_markup -- -max_total_time="$FUZZ_SECONDS" -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=512
+      run: cargo +nightly-2026-10-01 fuzz run xaml_markup fuzz/corpus/xaml_markup fuzz/seeds/xaml_markup -- -max_total_time="$FUZZ_SECONDS" -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=512 > fuzz/artifacts/xaml_markup.log 2>&1 || { code=$?; echo "::error::xaml_markup failed with exit $code; its output and input are in the fuzz-artifacts artifact (5 days)"; exit "$code"; }
     - name: Fuzz the loader
       if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
       shell: bash
       env:
         FUZZ_SECONDS: ${{ inputs.seconds }}
-      run: cargo +nightly-2026-10-01 fuzz run xaml_load fuzz/corpus/xaml_load crates/artic-xaml/tests/fixtures crates/artic-xaml-lang/tests/fixtures -- -max_total_time="$FUZZ_SECONDS" -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=512
+      run: cargo +nightly-2026-10-01 fuzz run xaml_load fuzz/corpus/xaml_load crates/artic-xaml/tests/fixtures crates/artic-xaml-lang/tests/fixtures -- -max_total_time="$FUZZ_SECONDS" -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=512 > fuzz/artifacts/xaml_load.log 2>&1 || { code=$?; echo "::error::xaml_load failed with exit $code; its output and input are in the fuzz-artifacts artifact (5 days)"; exit "$code"; }
     # Only a run on main saves, so a pull request never writes the corpus that main and the daily
     # run start from.
     - name: Save the parser corpus
