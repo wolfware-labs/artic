@@ -3,6 +3,8 @@
 
 use crate::{AccessCx, Child, Children, ElementImpl};
 use artic_core::property::Property;
+use artic_layout::MeasureCx;
+use artic_layout::geometry::Size;
 use artic_macros::{UiEnum, UiType, element};
 
 /// The root of an app's tree. Its logical children are the [`Surface`]s the host presents, and a
@@ -19,8 +21,10 @@ pub struct Application {
 
 impl ElementImpl for Application {}
 
-/// A root the host presents: a window on a desktop, the whole screen on a phone. Its content
-/// fills it.
+/// A root the host presents as a window on a desktop or the whole screen on a phone.
+///
+/// The optional content fills the surface and determines its desired size. Overlays are visual
+/// children only. They follow the content and share the surface's layout box.
 ///
 /// Only an [`Application`]'s logical children are presented. Settings that mean something to one
 /// platform family are attached properties of that family's owner, such as [`Desktop`].
@@ -40,6 +44,30 @@ pub struct Surface {
 }
 
 impl ElementImpl for Surface {
+    fn measure_override(&self, cx: &mut MeasureCx<'_>, available: Size) -> Size {
+        let content = Child::get(cx.tree(), cx.node());
+        let mut children = cx.children().peekable();
+        let desired = children
+            .next_if(|child| Some(*child) == content)
+            .map_or(Size::ZERO, |child| cx.measure(child, available));
+        let overlay_space = Size::new(
+            if available.width.is_infinite() {
+                desired.width
+            } else {
+                available.width
+            },
+            if available.height.is_infinite() {
+                desired.height
+            } else {
+                available.height
+            },
+        );
+        for child in children {
+            cx.measure(child, overlay_space);
+        }
+        desired
+    }
+
     fn accessibility(&self, _cx: &AccessCx<'_>, node: &mut accesskit::Node) {
         node.set_role(accesskit::Role::Window);
         node.set_label(self.title.get());

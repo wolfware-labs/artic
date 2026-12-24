@@ -9,7 +9,7 @@ Some of the contract is built and some comes with XAML's back ends. Each section
 | Name | What it is | Not to be confused with |
 | --- | --- | --- |
 | UI type | A Rust type a language can name, described by a `TypeInfo`. `#[derive(UiType)]` implements the `UiType` trait | `UiTree`, the tree of nodes a language builds |
-| `UI_TYPES` | The link-time list of every UI type in the binary | `ELEMENT_TYPES`, which layout and rendering use to find a node's element |
+| `UI_TYPES` | The link-time list of registered UI types in the binary | `ELEMENT_TYPES`, which layout and rendering use to find a node's element |
 | namespace | The crate a type is defined in | a Rust module; an XML namespace URI, which is XAML's alias for one or more namespaces |
 | value provider | A type that computes a property's value when the UI is built, such as a binding | a value object, a type written as a property's value ([value objects](../design/value-objects.md)) |
 | attached property | A property one type declares and other nodes hold, such as `Grid.Row` | a property group, such as `Layout`, which a type embeds as its own |

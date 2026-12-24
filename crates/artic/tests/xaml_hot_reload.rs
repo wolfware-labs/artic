@@ -487,7 +487,7 @@ fn is_duration(text: &str) -> bool {
 }
 
 // Each load is logged at debug level: a view that loads with its file and the time it took, and a
-// view that fails with its file, its problem count and the time it took. The log escapes the
+// view that fails with its file, its diagnostic count and the time it took. The log escapes the
 // watched folder and both file paths.
 #[test]
 fn loads_are_logged_with_their_file_count_and_time() {
@@ -496,8 +496,8 @@ fn loads_are_logged_with_their_file_count_and_time() {
         ("views/card.xaml", &card(8)),
         ("views/broken.xaml", "<Border"),
     ]);
-    let problems = Rc::new(Cell::new(None));
-    let reported = Rc::clone(&problems);
+    let diagnostic_count = Rc::new(Cell::new(None));
+    let reported = Rc::clone(&diagnostic_count);
     let mut tree = UiTree::new();
     HotReload::start(namespaces(), Some(&views), move |_, reload| {
         reported.set(reload.result.err().map(|diagnostics| diagnostics.len()));
@@ -508,6 +508,15 @@ fn loads_are_logged_with_their_file_count_and_time() {
     reload_due(&mut tree);
     report_due(broken.clone());
     reload_due(&mut tree);
+    assert_eq!(diagnostic_count.get(), Some(1));
+
+    save(
+        &broken,
+        r#"<Border xmlns="https://artic.rs/ui" Bad="1" Worse="2"/>"#,
+    );
+    report_due(broken.clone());
+    reload_due(&mut tree);
+    assert_eq!(diagnostic_count.get(), Some(2));
 
     let [card, broken] =
         [card, broken].map(|file| escape_for_display(&file.to_string_lossy()).into_owned());
@@ -518,27 +527,21 @@ fn loads_are_logged_with_their_file_count_and_time() {
         escape_for_display(&watched_folder(&views).to_string_lossy())
     );
     assert!(lines.contains(&(Level::Debug, watching)), "{lines:?}");
-    let loaded: Vec<&str> = lines
-        .iter()
-        .filter(|(level, _)| *level == Level::Debug)
-        .filter_map(|(_, line)| line.strip_prefix(&format!("loaded {card} in ")))
-        .collect();
-    assert!(
-        matches!(loaded.as_slice(), [time] if is_duration(time)),
-        "{lines:?}"
-    );
-    let count = problems.get().expect("the broken view's problems");
-    let failed: Vec<&str> = lines
-        .iter()
-        .filter(|(level, _)| *level == Level::Debug)
-        .filter_map(|(_, line)| {
-            line.strip_prefix(&format!("{broken} has {count} problems, found in "))
-        })
-        .collect();
-    assert!(
-        matches!(failed.as_slice(), [time] if is_duration(time)),
-        "{lines:?}"
-    );
+    for prefix in [
+        format!("loaded {card} in "),
+        format!("{broken} has 1 diagnostic, found in "),
+        format!("{broken} has 2 diagnostics, found in "),
+    ] {
+        let times: Vec<&str> = lines
+            .iter()
+            .filter(|(level, _)| *level == Level::Debug)
+            .filter_map(|(_, line)| line.strip_prefix(&prefix))
+            .collect();
+        assert!(
+            matches!(times.as_slice(), [time] if is_duration(time)),
+            "{prefix:?} in {lines:?}"
+        );
+    }
 }
 
 // Starting with no views folder says why hot reload is off, at debug level.

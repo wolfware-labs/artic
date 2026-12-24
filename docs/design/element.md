@@ -16,7 +16,7 @@ Every control has the same body: a size, a margin, an alignment, a visibility, a
 | `ElementNodes`, `HitTarget`, `HitCache` | `artic-element` | The visual tree walk, its answer and the optional cache |
 | `EventCx`, `RenderCx`, `AccessCx`, `Handled` | `artic-element` | Contexts for input, drawing and accessibility, and whether an element or a routed event's handler handled an event |
 | `RoutedEvent`, `RoutingStrategy`, `RouteCx` | `artic-element` | A routed event's descriptor, its route and what its handlers receive |
-| `InputEvent` | `artic-core` | Placeholder input data, named to avoid `Event<A>`, the field type |
+| `InputEvent` | `artic-element` | One routed input event, borrowing its args from [`events`](input-events.md), named to avoid `Event<A>`, the field type |
 | `Layout`, `Appearance`, `Interaction`, `Identity`, `Visibility`, `Cursor`, `Classes` | `artic-element` | The properties every control has, in four groups |
 | `#[element]`, `#[derive(UiProperties)]` | `artic-macros` | The element attribute and the group derive |
 
@@ -27,7 +27,7 @@ pub trait Element: Object + Layoutable {
     fn render(&self, cx: &mut RenderCx<'_>, scene: &mut SceneBuilder);
     fn is_hit_test_visible(&self) -> bool { true }
     fn hit_test(&self, cx: &HitTestCx<'_>, point: Point) -> HitTestResult { cx.bounds_test(point) }
-    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent) -> Handled { Handled::No }
+    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent<'_>) -> Handled { Handled::No }
     fn accessibility(&self, cx: &AccessCx<'_>) -> accesskit::Node;
     /// The node's layers in composition for its arranged `size`: transform, opacity, visibility,
     /// z-index. The clip comes from `clip`.
@@ -51,7 +51,7 @@ pub trait ElementImpl {
         cx.arrange_children(Rect::new(0.0, 0.0, size.width, size.height))
     }
     fn render(&self, cx: &mut RenderCx<'_>, scene: &mut SceneBuilder) {}
-    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent) -> Handled { Handled::No }
+    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent<'_>) -> Handled { Handled::No }
     /// Adds the control's role, name, value and actions to the default node built from the groups.
     fn accessibility(&self, cx: &AccessCx<'_>, node: &mut accesskit::Node) {}
     /// Clips the element and its descendants, in its own coordinates, for its arranged `size`.
@@ -81,7 +81,7 @@ Each control can override `ElementImpl::on_apply_template` to find named parts t
 | `render` | | `ElementImpl::render`; a hidden subtree is skipped by composition (section 7) |
 | `is_hit_test_visible` | Reads `interaction.is_hit_test_visible` to decide whether to visit the subtree | |
 | `hit_test` | Calls `cx.bounds_test(point)` when `appearance.visibility` is `Visible` and `interaction.is_hit_test_visible` is true. Otherwise returns `HitTestResult::Miss` | |
-| `on_event` | `interaction.is_enabled` false (own AND ancestors'): `Handled::No`, the control isn't called | `ElementImpl::on_event` |
+| `on_event` | `interaction.is_enabled` false (own AND ancestors'): `Handled::No`, the control isn't called | `ElementImpl::on_event`, which runs first at its node on the main phase of an input event while it is unhandled, before the node's own handlers ([input events](input-events.md) section 3) |
 | `on_apply_template` | | `ElementImpl::on_apply_template` inside the new instance's scope |
 | `state_dyn_mut` | Finds the state field with the requested `TypeId`, or returns `None` | |
 | `accessibility` | builds the default node (section 7) | `ElementImpl::accessibility`, which adds to it |
@@ -267,7 +267,7 @@ A disabled element is different: it gets no input, but it still blocks it. Hit t
 
 | PR | Contents | Done when |
 | --- | --- | --- |
-| A | `artic-element`: `Element`, `ElementImpl`, `HasState`, `ElementType` and `element_type!`, the placeholder contexts; `InputEvent` in `artic-core` | a hand-written element is laid out through `LayoutManager` by way of the cast table |
+| A | `artic-element`: `Element`, `ElementImpl`, `HasState`, `ElementType` and `element_type!`, the placeholder contexts and `InputEvent` | a hand-written element is laid out through `LayoutManager` by way of the cast table |
 | B | `ElementBase` (now the property groups) with its 20 properties and `#[derive(UiProperties)]`, the enums, `FromStr` for the alignments and `Transform`, `#[ui(flatten)]` in `derive(UiType)`, `PropertyGroupInfo`, `ArrangeCx::set_bounds`, `Duplicate::Property`, the measure and arrange outline, `LayoutManager` forgetting unmeasured children | `element_base_properties_registered` (now `groups_registered`), `margin_and_alignment_layout`, `min_max_clamp_desired_size`, `collapsed_takes_no_space` (including a child made dirty after its parent collapsed), a registry test where a control property clashes with a group's |
 | B2 | the four property groups in `artic-element`, replacing `CommonProperties`; `Property::set_default` | `groups_registered`, `set_default_loses_to_every_other_level` |
 | C | `#[element]`: the four fields and their reserved names, the `UiType` output with `#[ui(override_defaults)]` calling `OverrideDefaults` from `Default`, `__private` in `artic-element` re-exporting what that output names, the outline from section 3, `#[element(state)]` and its duplicate-state error, `crate_root` taking each macro's candidate crates | the trybuild cases: a field with a reserved name, a struct that also derives `UiType`, a tuple struct, two fields of one state type, an unknown setting in a field's `#[element(...)]`; a control built by `Default` and by `TypeInfo.new` has its overridden defaults (`knob_overrides_group_defaults`); a test-only state giving a test trait through a blanket impl; a control whose `OverrideDefaults` makes it focusable, with a style setter winning over that default; a unit test that a disabled element's hook isn't called |

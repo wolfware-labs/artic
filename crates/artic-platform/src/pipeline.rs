@@ -229,6 +229,16 @@ impl Pipeline {
         self.access.request_full();
     }
 
+    /// The elements as this pipeline laid them out, read with `types`: what routes input to the
+    /// element under a point.
+    #[must_use]
+    pub fn nodes<'a>(&'a self, types: &'a ElementTypes) -> ElementNodes<'a> {
+        ElementNodes {
+            types,
+            layout: &self.layout,
+        }
+    }
+
     /// Measures `root`'s visual subtree in `available` without arranging it, as before its window
     /// opens or when its window's description is rebuilt, and returns the size it wants. The next
     /// [`prepare`](Pipeline::prepare) in the same available size answers from the cache.

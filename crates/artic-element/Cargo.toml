@@ -39,6 +39,10 @@ name = "template"
 harness = false
 
 [[bench]]
+name = "input"
+harness = false
+
+[[bench]]
 name = "routed"
 harness = false
 

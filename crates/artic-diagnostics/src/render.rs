@@ -4,6 +4,18 @@ use std::fmt::Write;
 use std::ops::Range;
 
 impl Diagnostic {
+    /// Returns the first line of the formatted diagnostic. Line breaks in the path and
+    /// message appear as escapes. See [`Self::render`] for the complete diagnostic.
+    #[must_use]
+    pub fn headline(&self, sources: &SourceMap) -> String {
+        format!(
+            "{}: {}: {}",
+            position(sources, self.span),
+            self.severity,
+            escape_for_display(&self.message)
+        )
+    }
+
     /// Renders the diagnostic as plain text, with positions and source lines from `sources`.
     ///
     /// The first line is `path:line:col: severity: message`, the format build output and editors
@@ -46,14 +58,7 @@ impl Diagnostic {
             })
             .max()
             .unwrap_or(1);
-        let mut output = String::new();
-        let _ = write!(
-            output,
-            "{}: {}: {}",
-            position(sources, self.span),
-            self.severity,
-            escape_for_display(&self.message)
-        );
+        let mut output = self.headline(sources);
         snippet(
             &mut output,
             sources,

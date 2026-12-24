@@ -7,18 +7,21 @@ use artic_core::property::Property;
 use artic_core::reactive::{Signal, effect};
 use artic_core::testing::{ManualClock, scripted, wake_turn};
 use artic_core::tree::{Handle, NodeId, TreeKind, UiTree};
+use artic_element::events::{
+    KEY_DOWN, POINTER_ENTERED, POINTER_EXITED, POINTER_PRESSED, POINTER_WHEEL, TEXT_INPUT,
+};
 use artic_element::testing::TemplateHost;
-use artic_element::{Desktop, SizeToContent, Templated};
-use artic_layout::geometry::Size;
+use artic_element::{Desktop, Handled, SizeToContent, Templated};
+use artic_layout::geometry::{Point, Size};
 use artic_platform::{
-    AppHandler, Axes, Chrome, Code, FrameStats, Key, KeyState, KeyValue, LogicalSize, Modifiers,
-    PhysicalPoint, Pointer, PointerButtons, PointerId, PointerKind, PointerPhase, PointerWheel,
-    Runner, StageTimes, SurfaceInfo, TextInput, Waker, WheelDelta, WindowDesc,
+    AppHandler, Axes, Chrome, FrameStats, LogicalSize, Modifiers, PhysicalPoint, Pointer,
+    PointerButton, PointerButtons, PointerId, PointerKind, PointerPhase, PointerWheel, Runner,
+    StageTimes, SurfaceInfo, TextInput, Waker, WheelDelta, WindowDesc,
 };
 use artic_render::SurfaceId;
 use common::{
     Context, Counter, Leaf, LeafHandles, Recorder, Wrap, application, column, count_after_drain,
-    engine, info, label, leaf, one_window, pixels, surface, target,
+    engine, info, key_a, label, leaf, one_window, pixels, surface, target, windows_with,
 };
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
@@ -29,6 +32,7 @@ use std::time::Duration;
 use artic_platform::{Error, Host, HostEvent, SurfaceLoss, run};
 use artic_render::{PhysicalSize, RenderError, TargetKind};
 const FIRST: SurfaceId = SurfaceId::new(1);
+const SECOND: SurfaceId = SurfaceId::new(2);
 
 /// Each surface's last frame stats, recorded through the `after_present` hook.
 #[derive(Clone, Default)]
@@ -49,6 +53,15 @@ impl StatsLog {
     }
 }
 
+/// The nodes of the window a [`Fixture`] starts.
+struct Nodes {
+    surface: NodeId,
+    content: NodeId,
+    content_visible: Property<bool>,
+    top: LeafHandles,
+    bottom: LeafHandles,
+}
+
 /// A runner with one window holding two leaves, started, sized and drawn once.
 struct Fixture {
     runner: Runner<Counter>,
@@ -57,6 +70,7 @@ struct Fixture {
     cx: Context,
     renderer: Counter,
     top: LeafHandles,
+    bottom: LeafHandles,
     title: Property<String>,
     is_open: Property<bool>,
 }
@@ -67,12 +81,37 @@ impl Fixture {
     }
 
     /// Starts the window with the given host capabilities.
-    fn start(mut cx: Context, configure: impl FnOnce(&mut Runner<Counter>)) -> Fixture {
+    fn start(cx: Context, configure: impl FnOnce(&mut Runner<Counter>)) -> Fixture {
+        Self::build(cx, |_, _| {}, configure)
+    }
+
+    /// Starts the window like [`start`](Self::start) after `prepare` changed the tree, which
+    /// has the window's `Surface` and its leaves, to subscribe handlers, for example.
+    fn prepared(prepare: impl FnOnce(&mut UiTree, &Nodes)) -> Fixture {
+        Self::build(Context::default(), prepare, |_| {})
+    }
+
+    /// Starts the window like [`start`](Self::start), with `prepare` called on the tree first.
+    fn build(
+        mut cx: Context,
+        prepare: impl FnOnce(&mut UiTree, &Nodes),
+        configure: impl FnOnce(&mut Runner<Counter>),
+    ) -> Fixture {
         let mut tree = UiTree::new();
         let top = leaf(&mut tree, 20.0);
         let bottom = leaf(&mut tree, 20.0);
-        let (content, _) = column(&mut tree, &[top.id, bottom.id]);
+        let (content, content_visible) = column(&mut tree, &[top.id, bottom.id]);
         let (application, surfaces) = application(&mut tree, &[("main", content)]);
+        prepare(
+            &mut tree,
+            &Nodes {
+                surface: surfaces[0],
+                content,
+                content_visible,
+                top,
+                bottom,
+            },
+        );
         let (title, is_open) = (
             surface(&tree, surfaces[0]).title,
             surface(&tree, surfaces[0]).is_open,
@@ -90,6 +129,7 @@ impl Fixture {
             cx,
             renderer,
             top,
+            bottom,
             title,
             is_open,
         };
@@ -562,14 +602,12 @@ fn failed_frame_runs_after_drain_hooks() {
 #[test]
 fn windows_keep_their_own_caches() {
     let _turn = wake_turn();
-    let mut tree = UiTree::new();
-    let left = leaf(&mut tree, 20.0);
-    let right = leaf(&mut tree, 20.0);
-    let (first_root, _) = column(&mut tree, &[left.id]);
-    let (second_root, _) = column(&mut tree, &[right.id]);
-    let (application, surfaces) =
-        application(&mut tree, &[("first", first_root), ("second", second_root)]);
-    let mut runner = Runner::new(tree, Counter::default(), Box::new(engine()), application);
+    let mut leaves = Vec::new();
+    let mut surfaces = Vec::new();
+    let mut runner = windows_with(Counter::default(), 2, |_, nodes, handles| {
+        surfaces.extend_from_slice(nodes);
+        leaves.extend_from_slice(handles);
+    });
     let log = StatsLog::attach(&mut runner);
     let mut cx = Context::default();
     let second = SurfaceId::new(2);
@@ -582,7 +620,7 @@ fn windows_keep_their_own_caches() {
         runner.frame(&mut cx, surface, target(&mut buffer), Duration::ZERO);
     }
 
-    left.color.set(0xff0000);
+    leaves[0].color.set(0xff0000);
     runner.woken(&mut cx);
     for surface in [FIRST, second] {
         runner.frame(&mut cx, surface, target(&mut buffer), Duration::ZERO);
@@ -1209,6 +1247,15 @@ fn titled(titles: &[&str]) -> (UiTree, NodeId, Vec<NodeId>) {
         .collect();
     let (application, surfaces) = application(&mut tree, &contents);
     (tree, application, surfaces)
+}
+
+// The runner exposes the application whose surfaces it presents.
+#[test]
+fn runner_returns_its_application() {
+    let (tree, application, _) = titled(&["main"]);
+    let runner = Runner::new(tree, Counter::default(), Box::new(engine()), application);
+
+    assert_eq!(runner.application(), application);
 }
 
 // Settings on the Application reach every Surface through inheritance, and a Surface's own value
@@ -2187,16 +2234,7 @@ fn input_events_only_settle() {
                 modifiers,
             },
         },
-        HostEvent::Key {
-            surface: FIRST,
-            key: Key {
-                logical: KeyValue::Character("a".into()),
-                physical: Code::KeyA,
-                state: KeyState::Down,
-                repeat: false,
-                modifiers,
-            },
-        },
+        key_in(FIRST),
         HostEvent::TextInput {
             surface: FIRST,
             text: TextInput { text: "a".into() },
@@ -2363,4 +2401,607 @@ fn a_background_write_requests_a_frame() {
 
     assert_eq!(fixture.runner.idle(&mut fixture.cx), None);
     assert_eq!(fixture.cx.frames, [FIRST]);
+}
+
+/// A press of the primary mouse button at the physical point `x`, `y` of the window.
+fn press(x: f32, y: f32) -> HostEvent {
+    HostEvent::Pointer {
+        surface: FIRST,
+        pointer: Pointer {
+            id: PointerId::MOUSE,
+            kind: PointerKind::Mouse,
+            phase: PointerPhase::Down(PointerButton::Primary),
+            position: PhysicalPoint { x, y },
+            buttons: PointerButtons::default(),
+            pressure: None,
+            tilt: None,
+            modifiers: Modifiers::default(),
+        },
+    }
+}
+
+/// The `a` key going down in `surface`.
+fn key_in(surface: SurfaceId) -> HostEvent {
+    HostEvent::Key {
+        surface,
+        key: key_a(),
+    }
+}
+
+// A press reaches the element under it, and the handler sees its position in logical pixels: the
+// physical point over the surface's scale.
+#[test]
+fn a_pointer_press_reaches_the_element_under_it() {
+    let _turn = wake_turn();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let store = Rc::clone(&seen);
+    let mut fixture = Fixture::prepared(|tree, nodes| {
+        POINTER_PRESSED.subscribe(tree, nodes.content, move |cx, args| {
+            store
+                .borrow_mut()
+                .push((cx.source(), args.location.position));
+            Handled::No
+        });
+    });
+    fixture
+        .runner
+        .surface_changed(&mut fixture.cx, FIRST, info(128, 128, 2.0));
+    fixture.frame();
+
+    fixture.runner.event(&mut fixture.cx, press(40.0, 20.0));
+
+    assert_eq!(*seen.borrow(), [(fixture.top.id, Point::new(20.0, 10.0))]);
+}
+
+// A key reaches the surface's root with no frame drawn and no surface size reported.
+#[test]
+fn a_key_reaches_the_surface_root_before_any_frame() {
+    let _turn = wake_turn();
+    let mut tree = UiTree::new();
+    let (content, _) = column(&mut tree, &[]);
+    let (application, surfaces) = application(&mut tree, &[("main", content)]);
+    let keys = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&keys);
+    KEY_DOWN.subscribe(&mut tree, surfaces[0], move |_, _| {
+        counted.set(counted.get() + 1);
+        Handled::No
+    });
+    let mut runner = Runner::new(tree, Counter::default(), Box::new(engine()), application);
+    let mut cx = Context::default();
+    runner.started(&mut cx, Waker::new(|| {}));
+
+    runner.event(&mut cx, key_in(FIRST));
+
+    assert_eq!(keys.get(), 1);
+}
+
+// Input for a surface the runner doesn't know, or one that is suspended, is dropped.
+#[test]
+fn input_for_an_unknown_or_suspended_surface_is_dropped() {
+    let _turn = wake_turn();
+    let calls = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&calls);
+    let mut fixture = Fixture::prepared(|tree, nodes| {
+        KEY_DOWN.subscribe(tree, nodes.surface, move |_, _| {
+            counted.set(counted.get() + 1);
+            Handled::No
+        });
+    });
+    fixture
+        .runner
+        .event(&mut fixture.cx, key_in(SurfaceId::new(9)));
+    fixture
+        .runner
+        .surface_lost(&mut fixture.cx, FIRST, SurfaceLoss::Suspended);
+
+    fixture.runner.event(&mut fixture.cx, key_in(FIRST));
+
+    assert_eq!(calls.get(), 0);
+}
+
+// A write a handler makes asks for a frame in the same call.
+#[test]
+fn a_handler_write_asks_for_a_frame() {
+    let _turn = wake_turn();
+    let mut fixture = Fixture::prepared(|tree, nodes| {
+        let color = nodes.top.color;
+        KEY_DOWN.subscribe(tree, nodes.surface, move |_, _| {
+            common::set_color(color, 0x00ff00);
+            Handled::No
+        });
+    });
+
+    fixture.runner.event(&mut fixture.cx, key_in(FIRST));
+
+    assert_eq!(fixture.cx.frames, [FIRST]);
+}
+
+// A drawn frame checks again what a still pointer is over: an element that shrank away from it is
+// exited.
+#[test]
+fn a_drawn_frame_refreshes_what_the_pointer_is_over() {
+    let _turn = wake_turn();
+    let exits = Rc::new(RefCell::new(Vec::new()));
+    let store = Rc::clone(&exits);
+    let mut fixture = Fixture::prepared(|tree, nodes| {
+        POINTER_EXITED.subscribe(tree, nodes.top.id, move |cx, _| {
+            store.borrow_mut().push(cx.source());
+            Handled::No
+        });
+    });
+    let mut enter = press(10.0, 10.0);
+    if let HostEvent::Pointer { pointer, .. } = &mut enter {
+        pointer.phase = PointerPhase::Enter;
+    }
+    fixture.runner.event(&mut fixture.cx, enter);
+    fixture.top.height.set(0.0);
+    fixture.settle();
+
+    fixture.frame();
+
+    assert_eq!(*exits.borrow(), [fixture.top.id]);
+}
+
+// A write an `after_present` hook makes is hit-tested after the frame that draws it, not before:
+// hiding the column in a hook exits nothing until the next drawn frame.
+#[test]
+fn a_hook_write_after_present_is_not_hit_tested_before_it_is_drawn() {
+    let _turn = wake_turn();
+    let exits = Rc::new(RefCell::new(Vec::new()));
+    let store = Rc::clone(&exits);
+    let visible = Rc::new(Cell::new(None));
+    let handle = Rc::clone(&visible);
+    let hide = Rc::new(Cell::new(false));
+    let armed = Rc::clone(&hide);
+    let mut fixture = Fixture::build(
+        Context::default(),
+        |tree, nodes| {
+            visible.set(Some(nodes.content_visible));
+            POINTER_EXITED.subscribe(tree, nodes.top.id, move |cx, _| {
+                store.borrow_mut().push(cx.source());
+                Handled::No
+            });
+        },
+        |runner| {
+            runner.hooks().after_present(move |_, _, _| {
+                if let (true, Some(property)) = (armed.get(), handle.get()) {
+                    common::set_visible(property, false);
+                }
+            });
+        },
+    );
+    let mut enter = press(10.0, 10.0);
+    if let HostEvent::Pointer { pointer, .. } = &mut enter {
+        pointer.phase = PointerPhase::Enter;
+    }
+    fixture.runner.event(&mut fixture.cx, enter);
+    hide.set(true);
+
+    fixture.frame();
+
+    assert_eq!(*exits.borrow(), Vec::<NodeId>::new());
+    fixture.settle();
+    fixture.frame();
+    assert_eq!(*exits.borrow(), [fixture.top.id]);
+}
+
+/// A wheel turn of one line at the physical point `x`, `y` of the window.
+fn wheel_at(x: f32, y: f32) -> HostEvent {
+    HostEvent::PointerWheel {
+        surface: FIRST,
+        wheel: PointerWheel {
+            delta: WheelDelta::Lines { x: 0.0, y: 1.0 },
+            position: PhysicalPoint { x, y },
+            modifiers: Modifiers::default(),
+        },
+    }
+}
+
+// A wheel turn reaches the element under it, with its position in logical pixels: the physical
+// point over the surface's scale.
+#[test]
+fn a_wheel_at_scale_two_reaches_the_element_under_it() {
+    let _turn = wake_turn();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let store = Rc::clone(&seen);
+    let mut fixture = Fixture::prepared(|tree, nodes| {
+        POINTER_WHEEL.subscribe(tree, nodes.content, move |cx, args| {
+            store
+                .borrow_mut()
+                .push((cx.source(), args.location.position));
+            Handled::No
+        });
+    });
+    fixture
+        .runner
+        .surface_changed(&mut fixture.cx, FIRST, info(128, 128, 2.0));
+    fixture.frame();
+
+    fixture.runner.event(&mut fixture.cx, wheel_at(40.0, 20.0));
+
+    assert_eq!(*seen.borrow(), [(fixture.top.id, Point::new(20.0, 10.0))]);
+}
+
+// Entered text reaches the surface root, as a key does.
+#[test]
+fn text_input_reaches_the_surface_root() {
+    let _turn = wake_turn();
+    let seen = Rc::new(RefCell::new(String::new()));
+    let store = Rc::clone(&seen);
+    let mut fixture = Fixture::prepared(|tree, nodes| {
+        TEXT_INPUT.subscribe(tree, nodes.surface, move |_, args| {
+            store.borrow_mut().push_str(&args.input.text);
+            Handled::No
+        });
+    });
+
+    fixture.runner.event(
+        &mut fixture.cx,
+        HostEvent::TextInput {
+            surface: FIRST,
+            text: TextInput { text: "é".into() },
+        },
+    );
+
+    assert_eq!(*seen.borrow(), "é");
+}
+
+// A still pointer is re-targeted at the surface's new scale when the next frame draws: its
+// physical position reads as another logical one, over another leaf.
+#[test]
+fn a_scale_change_retargets_a_still_pointer_at_the_next_frame() {
+    let _turn = wake_turn();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let (exits, enters) = (Rc::clone(&seen), Rc::clone(&seen));
+    let mut fixture = Fixture::prepared(|tree, nodes| {
+        POINTER_EXITED.subscribe(tree, nodes.bottom.id, move |cx, _| {
+            exits.borrow_mut().push(("exited", cx.source()));
+            Handled::No
+        });
+        POINTER_ENTERED.subscribe(tree, nodes.top.id, move |cx, _| {
+            enters.borrow_mut().push(("entered", cx.source()));
+            Handled::No
+        });
+    });
+    let mut enter = press(10.0, 30.0);
+    if let HostEvent::Pointer { pointer, .. } = &mut enter {
+        pointer.phase = PointerPhase::Enter;
+    }
+    fixture.runner.event(&mut fixture.cx, enter);
+    fixture.frame();
+    assert_eq!(*seen.borrow(), []);
+
+    fixture
+        .runner
+        .surface_changed(&mut fixture.cx, FIRST, info(128, 128, 2.0));
+    fixture.frame();
+
+    assert_eq!(
+        *seen.borrow(),
+        [("exited", fixture.bottom.id), ("entered", fixture.top.id)]
+    );
+}
+
+// A pointer reported before the surface has its first size routes nothing: its scale is unknown.
+#[test]
+fn a_pointer_before_the_first_surface_size_raises_nothing() {
+    let _turn = wake_turn();
+    let mut tree = UiTree::new();
+    let (content, _) = column(&mut tree, &[]);
+    let (application, surfaces) = application(&mut tree, &[("main", content)]);
+    let presses = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&presses);
+    POINTER_PRESSED.subscribe(&mut tree, surfaces[0], move |_, _| {
+        counted.set(counted.get() + 1);
+        Handled::No
+    });
+    let mut runner = Runner::new(tree, Counter::default(), Box::new(engine()), application);
+    let mut cx = Context::default();
+    runner.started(&mut cx, Waker::new(|| {}));
+
+    runner.event(&mut cx, press(1.0, 1.0));
+
+    assert_eq!(presses.get(), 0);
+}
+
+/// A fixture whose top leaf counts the exits of a mouse over it, with the mouse entered over it.
+fn hovering_the_top_leaf() -> (Fixture, Rc<Cell<usize>>) {
+    let exits = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&exits);
+    let mut fixture = Fixture::prepared(|tree, nodes| {
+        POINTER_EXITED.subscribe(tree, nodes.top.id, move |_, _| {
+            counted.set(counted.get() + 1);
+            Handled::No
+        });
+    });
+    let mut enter = press(10.0, 10.0);
+    if let HostEvent::Pointer { pointer, .. } = &mut enter {
+        pointer.phase = PointerPhase::Enter;
+    }
+    fixture.runner.event(&mut fixture.cx, enter);
+    (fixture, exits)
+}
+
+// A suspended surface ends the hover of every pointer: the host no longer says where they are, so
+// the leaf is exited then, and after the resume a frame exits nothing again.
+#[test]
+fn a_suspended_surface_ends_its_hovers() {
+    let _turn = wake_turn();
+    let (mut fixture, exits) = hovering_the_top_leaf();
+
+    fixture
+        .runner
+        .surface_lost(&mut fixture.cx, FIRST, SurfaceLoss::Suspended);
+    assert_eq!(exits.get(), 1);
+    fixture
+        .runner
+        .surface_changed(&mut fixture.cx, FIRST, info(64, 64, 1.0));
+    fixture.frame();
+
+    assert_eq!(exits.get(), 1);
+}
+
+// A surface that is gone ends the hover of every pointer before the runner forgets it.
+#[test]
+fn a_gone_surface_ends_its_hovers() {
+    let _turn = wake_turn();
+    let (mut fixture, exits) = hovering_the_top_leaf();
+
+    fixture
+        .runner
+        .surface_lost(&mut fixture.cx, FIRST, SurfaceLoss::Gone);
+
+    assert_eq!(exits.get(), 1);
+}
+
+/// `count` windows, the first `FIRST` and the second `SECOND`, each showing one leaf, started,
+/// sized and drawn, after `prepare` changed the tree. `prepare` gets the surfaces and the leaves.
+fn windows_started(
+    count: usize,
+    prepare: impl FnOnce(&mut UiTree, &[NodeId], &[LeafHandles]),
+) -> (Runner<Counter>, Context) {
+    let mut runner = windows_with(Counter::default(), count, prepare);
+    let mut cx = Context::default();
+    runner.started(&mut cx, Waker::new(|| {}));
+    let mut buffer = pixels();
+    for number in 1..=count as u64 {
+        let surface = SurfaceId::new(number);
+        runner.surface_changed(&mut cx, surface, info(64, 64, 1.0));
+        runner.frame(&mut cx, surface, target(&mut buffer), Duration::ZERO);
+    }
+    (runner, cx)
+}
+
+/// A pointer enters the leaf of window `number`, counted from 1: the mouse in the first window and
+/// a touch contact in each other one.
+fn hover_window(runner: &mut Runner<Counter>, cx: &mut Context, number: u64) {
+    let mut enter = press(10.0, 10.0);
+    if let HostEvent::Pointer {
+        surface: to,
+        pointer,
+    } = &mut enter
+    {
+        *to = SurfaceId::new(number);
+        pointer.phase = PointerPhase::Enter;
+        if number > 1 {
+            pointer.id = PointerId(number + 5);
+            pointer.kind = PointerKind::Touch;
+        }
+    }
+    runner.event(cx, enter);
+}
+
+/// `count` windows started, sized and drawn like `windows_started` has them, with a pointer over
+/// each window's leaf, after `prepare` changed the tree. What the setup asked of the host is
+/// forgotten.
+fn windows_hovered(
+    count: usize,
+    prepare: impl FnOnce(&mut UiTree, &[NodeId], &[LeafHandles]),
+) -> (Runner<Counter>, Context) {
+    let (mut runner, mut cx) = windows_started(count, prepare);
+    for number in 1..=count as u64 {
+        hover_window(&mut runner, &mut cx, number);
+    }
+    cx.clear();
+    (runner, cx)
+}
+
+// A window the runner stops showing ends its hovers first: the leaf a mouse is over is exited
+// when the window closes, and the other window's leaf is not.
+#[test]
+fn closing_a_hovered_window_exits_its_hovered_elements() {
+    let _turn = wake_turn();
+    let exits = Rc::new(RefCell::new(Vec::new()));
+    let (first, second) = (Rc::clone(&exits), Rc::clone(&exits));
+    let (mut runner, mut cx) = windows_hovered(2, |tree, _, leaves| {
+        POINTER_EXITED.subscribe(tree, leaves[0].id, move |cx, _| {
+            first.borrow_mut().push(cx.source());
+            Handled::No
+        });
+        POINTER_EXITED.subscribe(tree, leaves[1].id, move |cx, _| {
+            second.borrow_mut().push(cx.source());
+            Handled::No
+        });
+    });
+
+    runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
+
+    assert_eq!(cx.closed, [FIRST]);
+    assert_eq!(exits.borrow().len(), 1);
+}
+
+// A write an exit handler makes while its window closes reaches the window that stays open in the
+// same call, though the closing runs after the settle has read the pending flag.
+#[test]
+fn an_exit_handler_write_during_a_close_asks_for_a_frame() {
+    let _turn = wake_turn();
+    let (mut runner, mut cx) = windows_hovered(2, |tree, _, leaves| {
+        let color = leaves[1].color;
+        POINTER_EXITED.subscribe(tree, leaves[0].id, move |_, _| {
+            common::set_color(color, 0x00ff00);
+            Handled::No
+        });
+    });
+
+    runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
+
+    assert_eq!(cx.frames, [SECOND]);
+}
+
+// An exit handler that closes another window doesn't wait for a later call: the window goes in
+// the same settle, on the loop's next pass.
+#[test]
+fn an_exit_handler_closing_another_window_removes_it_in_the_same_settle() {
+    let _turn = wake_turn();
+    let (mut runner, mut cx) = windows_hovered(2, |tree, surfaces, leaves| {
+        let is_open = surface(tree, surfaces[1]).is_open;
+        POINTER_EXITED.subscribe(tree, leaves[0].id, move |_, _| {
+            is_open.set(false);
+            Handled::No
+        });
+    });
+
+    runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
+
+    assert_eq!(cx.closed, [FIRST, SECOND]);
+}
+
+// An exit handler that frees another window's Surface doesn't stop the runner: the next pass of
+// the settle loop lists the surfaces again and takes that window down in the same call.
+#[test]
+fn an_exit_handler_freeing_another_window_does_not_stop_the_runner() {
+    let _turn = wake_turn();
+    let exits = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&exits);
+    let (mut runner, mut cx) = windows_hovered(2, |tree, surfaces, leaves| {
+        let second = surfaces[1];
+        POINTER_EXITED.subscribe(tree, leaves[0].id, move |route, _| {
+            counted.set(counted.get() + 1);
+            route.tree_mut().free(second);
+            Handled::No
+        });
+    });
+
+    runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
+
+    assert_eq!(exits.get(), 1);
+    assert_eq!(cx.closed, [FIRST, SECOND]);
+}
+
+/// A `prepare` step for two windows: an exit handler on the first leaf sets `signal`, and an effect
+/// that watches it repaints the second leaf.
+fn exit_repaints_second_window(
+    signal: Signal<u32>,
+) -> impl FnOnce(&mut UiTree, &[NodeId], &[LeafHandles]) {
+    move |tree, _, leaves| {
+        let color = leaves[1].color;
+        effect(move || {
+            if signal.get() > 0 {
+                common::set_color(color, 0x0000ff);
+            }
+        });
+        POINTER_EXITED.subscribe(tree, leaves[0].id, move |_, _| {
+            signal.set(1);
+            Handled::No
+        });
+    }
+}
+
+// A write an exit handler makes through an effect is drained before the window that stays open is
+// marked, so that window gets its frame request in the same call.
+#[test]
+fn an_exit_handler_effect_write_asks_for_a_frame_in_the_same_call() {
+    let _turn = wake_turn();
+    let signal = Signal::new(0_u32);
+    let (mut runner, mut cx) = windows_hovered(2, exit_repaints_second_window(signal));
+
+    runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
+
+    assert_eq!(cx.frames, [SECOND]);
+}
+
+// A handler that frees the very leaf it is subscribed on is harmless: the close goes on.
+#[test]
+fn an_exit_handler_freeing_its_own_leaf_is_harmless() {
+    let _turn = wake_turn();
+    let exits = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&exits);
+    let (mut runner, mut cx) = windows_hovered(2, |tree, _, leaves| {
+        POINTER_EXITED.subscribe(tree, leaves[0].id, move |route, _| {
+            counted.set(counted.get() + 1);
+            let own = route.source();
+            route.tree_mut().free(own);
+            Handled::No
+        });
+    });
+
+    runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
+
+    assert_eq!(exits.get(), 1);
+    assert_eq!(cx.closed, [FIRST]);
+}
+
+// Each of three windows has a hovering pointer, and each one's exit handler closes the next window:
+// one close request takes all three down in the same call, in order. That takes the settle loop
+// one pass for each hovering router and a last one that finds nothing, its bound.
+#[test]
+fn handlers_closing_every_next_window_end_the_settle_at_the_bound() {
+    let _turn = wake_turn();
+    let (mut runner, mut cx) = windows_hovered(3, |tree, surfaces, leaves| {
+        for number in 0..2 {
+            let is_open = surface(tree, surfaces[number + 1]).is_open;
+            POINTER_EXITED.subscribe(tree, leaves[number].id, move |_, _| {
+                is_open.set(false);
+                Handled::No
+            });
+        }
+    });
+
+    runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
+
+    assert_eq!(cx.closed, [FIRST, SECOND, SurfaceId::new(3)]);
+}
+
+// The after-drain hooks run once for a call from the host, though closing a hovered window takes
+// the settle two passes.
+#[test]
+fn after_drain_hooks_run_once_in_a_settle_with_a_removal() {
+    let _turn = wake_turn();
+    let (mut runner, mut cx) = windows_hovered(2, |_, _, _| {});
+    let runs = count_after_drain(&mut runner);
+
+    runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
+
+    assert_eq!(runs.get(), 1);
+}
+
+// With a hover in the first window only, a write the exit handler makes through an effect still
+// reaches the window that stays open in the same call: the settle goes a pass beyond the one that
+// ends the hover, though no other router holds a hover.
+#[test]
+fn an_exit_handler_effect_write_with_one_hovering_window_asks_for_a_frame() {
+    let _turn = wake_turn();
+    let signal = Signal::new(0_u32);
+    let (mut runner, mut cx) = windows_started(2, exit_repaints_second_window(signal));
+    hover_window(&mut runner, &mut cx, 1);
+    cx.clear();
+
+    runner.event(&mut cx, HostEvent::CloseRequested { surface: FIRST });
+
+    assert_eq!(cx.frames, [SECOND]);
+}
+
+// The same when the first window is lost instead: it is queued before the settle begins, so the
+// settle counts it among the routers that hold a hover.
+#[test]
+fn an_exit_handler_effect_write_during_a_gone_loss_asks_for_a_frame() {
+    let _turn = wake_turn();
+    let signal = Signal::new(0_u32);
+    let (mut runner, mut cx) = windows_started(2, exit_repaints_second_window(signal));
+    hover_window(&mut runner, &mut cx, 1);
+    cx.clear();
+
+    runner.surface_lost(&mut cx, FIRST, SurfaceLoss::Gone);
+
+    assert_eq!(cx.frames, [SECOND]);
 }

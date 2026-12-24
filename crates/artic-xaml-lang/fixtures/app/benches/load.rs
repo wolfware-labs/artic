@@ -33,6 +33,8 @@
 // that each failed load leaves the tree empty, and that `create` builds the code type with as many
 // nodes as the load.
 
+mod common;
+
 use artic::UiType as _;
 use artic::controls::{Border, TextBlock};
 use artic::core::property::Precedence;
@@ -42,8 +44,9 @@ use artic::xaml::Loader;
 use artic_xaml_compiler_fixture_app::namespaces;
 use artic_xaml_compiler_fixture_app::views::{login::LoginView, swatches, values};
 use artic_xaml_compiler_fixture_docking::Swatches;
+use common::bench_build;
 use criterion::measurement::WallTime;
-use criterion::{BatchSize, Bencher, BenchmarkGroup, Criterion, criterion_group, criterion_main};
+use criterion::{BenchmarkGroup, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 
 const LOGIN: &str = include_str!("../src/views/login.xaml");
@@ -156,18 +159,6 @@ fn bench_refusal(
     group.bench_function(name, |b| {
         bench_build(b, |tree| load(tree).expect_err(name));
     });
-}
-
-/// Times a loaded or compiled view with a fresh tree for each build.
-fn bench_build<T>(b: &mut Bencher<'_>, build: impl Fn(&mut UiTree) -> T) {
-    b.iter_batched(
-        UiTree::new,
-        |mut tree| {
-            black_box(build(&mut tree));
-            tree
-        },
-        BatchSize::SmallInput,
-    );
 }
 
 /// The login and values views built from compiled code.

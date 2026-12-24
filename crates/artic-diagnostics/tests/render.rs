@@ -66,3 +66,37 @@ fn a_secondary_label_gets_its_own_window_on_the_same_line() {
     assert_eq!(displayed_line(lines[2]).trim_start(), "^^^");
     assert_eq!(displayed_line(lines[5]), "--- first");
 }
+
+// The headline keeps the position, severity and message without the labels, source lines or help.
+#[test]
+fn headline_matches_the_first_rendered_line() {
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.ui", "first\nsecond");
+    let diagnostic = Diagnostic::error(Span::new(file, 6, 12), "duplicate name")
+        .with_label("duplicate")
+        .with_secondary(Span::new(file, 0, 5), "first use")
+        .with_help("choose another name");
+
+    let headline = diagnostic.headline(&sources);
+
+    assert_eq!(headline, "view.ui:2:1: error: duplicate name");
+    assert_eq!(
+        diagnostic.render(&sources).lines().next(),
+        Some(headline.as_str())
+    );
+}
+
+// Both the headline and the full rendering escape line breaks in the message.
+#[test]
+fn multiline_message_stays_on_one_display_line() {
+    let mut sources = SourceMap::new();
+    let file = sources.add("view.ui", "x");
+    let diagnostic = Diagnostic::error(Span::new(file, 0, 1), "first\r\nsecond");
+
+    let headline = r"view.ui:1:1: error: first\r\nsecond";
+    assert_eq!(diagnostic.headline(&sources), headline);
+    assert_eq!(
+        diagnostic.render(&sources),
+        format!("{headline}\n1 | x\n  | ^")
+    );
+}

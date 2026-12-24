@@ -4,8 +4,8 @@
 
 use crate::TemplateCx;
 use crate::context::{AccessCx, EventCx, Handled, HitTestCx, HitTestResult, RenderCx};
+use crate::events::InputEvent;
 use artic_core::Object;
-use artic_core::input::InputEvent;
 use artic_layout::geometry::{Point, Rect, Size};
 use artic_layout::{ArrangeCx, Layoutable, MeasureCx};
 use artic_render::{Layers, SceneBuilder, Shape};
@@ -33,7 +33,7 @@ pub trait Element: Object + Layoutable {
     }
 
     /// Handles one input event. By default, nothing is handled.
-    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent) -> Handled {
+    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent<'_>) -> Handled {
         let _ = (cx, event);
         Handled::No
     }
@@ -106,7 +106,7 @@ pub trait ElementImpl {
 
     /// Handles one input event. Not called while the element is disabled. By default, nothing is
     /// handled.
-    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent) -> Handled {
+    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent<'_>) -> Handled {
         let _ = (cx, event);
         Handled::No
     }
@@ -149,7 +149,12 @@ pub fn state_mut<S: 'static>(element: &mut dyn Element) -> Option<&mut S> {
 }
 
 #[cfg(test)]
+#[path = "../tests/common/key.rs"]
+mod key;
+
+#[cfg(test)]
 mod tests {
+    use super::key::key_down;
     use super::*;
     use artic_core::property::PropertyVisitor;
     use artic_core::tree::UiTree;
@@ -196,7 +201,10 @@ mod tests {
         let node = UiTree::new().alloc(Box::new(Leaf));
 
         assert_eq!(
-            leaf.on_event(&mut EventCx::new(node), &InputEvent::default()),
+            leaf.on_event(
+                &mut EventCx::new(node, node),
+                &InputEvent::KeyDown(&key_down())
+            ),
             Handled::No
         );
         assert_eq!(leaf.layers(Size::new(10.0, 10.0)), Layers::default());
@@ -210,7 +218,10 @@ mod tests {
         let mut spacer = Spacer;
 
         assert_eq!(
-            spacer.on_event(&mut EventCx::new(node), &InputEvent::default()),
+            spacer.on_event(
+                &mut EventCx::new(node, node),
+                &InputEvent::KeyDown(&key_down())
+            ),
             Handled::No
         );
         assert_eq!(spacer.clip(Size::new(10.0, 10.0)), None);

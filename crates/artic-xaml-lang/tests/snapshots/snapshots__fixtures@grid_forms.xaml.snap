@@ -1,0 +1,114 @@
+---
+source: crates/artic-xaml-lang/tests/snapshots.rs
+expression: rust
+input_file: crates/artic-xaml-lang/tests/fixtures/grid_forms.xaml
+---
+// Generated from grid_forms.xaml.
+
+use ::artic::core::tree::{Handle, UiTree};
+use ::artic::controls as _;
+use ::artic::core as _;
+use ::artic::element as _;
+use ::artic::layout as _;
+use ::artic::render as _;
+/// The type the view's code is, which takes the root's place, as the view names it.
+#[allow(dead_code, reason = "only a code type's macro reads it")]
+pub const CODE_TYPE: Option<&str> = None;
+/// The nodes of `grid_forms.xaml`: its root and one handle per named element.
+#[derive(Clone, Copy, Debug)]
+pub struct View {
+    /// The view's root.
+    pub root: Handle<::artic::controls::StackPanel>,
+    /// The element named `text`.
+    pub text: Handle<::artic::controls::Grid>,
+    /// The element named `elements`.
+    pub elements: Handle<::artic::controls::Grid>,
+}
+/// Builds `grid_forms.xaml` in `tree` and returns its nodes.
+pub fn build(tree: &mut UiTree) -> View {
+    // grid_forms.xaml:3:4
+    let __e0 = ::artic::controls::Grid::new()
+        .row_definitions(::artic::controls::RowDefinitions {
+            items: ::std::sync::Arc::from([
+                ::artic::controls::RowDefinition {
+                    height: ::artic::layout::GridLength::Fixed(40.0_f32),
+                },
+                ::artic::controls::RowDefinition {
+                    height: ::artic::layout::GridLength::Auto,
+                },
+                ::artic::controls::RowDefinition {
+                    height: ::artic::layout::GridLength::Star(2.0_f32),
+                },
+            ]),
+        })
+        .column_definitions(::artic::controls::ColumnDefinitions {
+            items: ::std::sync::Arc::from([
+                ::artic::controls::ColumnDefinition {
+                    width: ::artic::layout::GridLength::Auto,
+                },
+                ::artic::controls::ColumnDefinition {
+                    width: ::artic::layout::GridLength::Star(1.0_f32),
+                },
+            ]),
+        })
+        .build(tree);
+    // grid_forms.xaml:4:4
+    let __e1 = ::artic::controls::Grid::new()
+        .row_definitions(
+            #[allow(
+                clippy::field_reassign_with_default,
+                reason = "markup sets only the fields it writes"
+            )]
+            {
+                let mut __value: ::artic::controls::RowDefinitions = ::core::default::Default::default();
+                __value.items = [
+                    {
+                        let mut __value: ::artic::controls::RowDefinition = ::core::default::Default::default();
+                        __value.height = ::artic::layout::GridLength::Fixed(40.0_f32);
+                        __value
+                    },
+                    {
+                        let mut __value: ::artic::controls::RowDefinition = ::core::default::Default::default();
+                        __value.height = ::artic::layout::GridLength::Auto;
+                        __value
+                    },
+                    {
+                        let mut __value: ::artic::controls::RowDefinition = ::core::default::Default::default();
+                        __value.height = ::artic::layout::GridLength::Star(2.0_f32);
+                        __value
+                    },
+                ]
+                    .into();
+                __value
+            },
+        )
+        .column_definitions(
+            #[allow(
+                clippy::field_reassign_with_default,
+                reason = "markup sets only the fields it writes"
+            )]
+            {
+                let mut __value: ::artic::controls::ColumnDefinitions = ::core::default::Default::default();
+                __value.items = [
+                    {
+                        let mut __value: ::artic::controls::ColumnDefinition = ::core::default::Default::default();
+                        __value.width = ::artic::layout::GridLength::Auto;
+                        __value
+                    },
+                    <::artic::controls::ColumnDefinition as ::core::default::Default>::default(),
+                ]
+                    .into();
+                __value
+            },
+        )
+        .build(tree);
+    // grid_forms.xaml:2:2
+    let __e2 = ::artic::controls::StackPanel::new()
+        .children([__e0.id(), __e1.id()])
+        .build(tree);
+    View {
+        root: __e2,
+        text: __e0,
+        elements: __e1,
+    }
+}

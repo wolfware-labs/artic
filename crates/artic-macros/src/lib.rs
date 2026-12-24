@@ -35,6 +35,8 @@ pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
 ///   space instead of nothing, as between a text's inlines.
 /// - `code_type_root`: a view's code type can take the type's place at the root of the view. A
 ///   collection content must then be a `Child` or `Children` field.
+/// - `unregistered`: the type keeps its `TYPE_INFO` descriptor and skips link-time registration.
+///   A view's code type must be registered, so this cannot be combined with `view`.
 /// - `view = module`: the type is the code type of the compiled view in `module`. With
 ///   artic-registry's `access` feature, its `TypeInfo::from_view` fills `module::View` with the
 ///   view's named nodes through `View::from_nodes` and creates the type with `new`, so its only
@@ -111,10 +113,11 @@ pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
 ///
 /// The derive implements `Default`, `Object` (with `visit_properties`) and `UiType`, writes the
 /// type's `TypeInfo` with its property, event, attached property and value provider descriptors,
-/// and adds it to `UI_TYPES`. So the struct derives `Debug` but not `Default`, and a crate's types
-/// only reach the registry if the crate is linked (see `UI_TYPES`). A type with a required field
-/// has no `Default`, and its `TypeInfo::new` is `None`, since nothing can create it from its
-/// defaults alone. A value type gets neither the `Default` nor the builder below.
+/// and adds it to `UI_TYPES` unless the type is marked `#[ui(unregistered)]`. The struct derives
+/// `Debug` but not `Default`. Only linked crates contribute types to the registry (see `UI_TYPES`).
+/// A type with a required field has no `Default`, and its `TypeInfo::new` is `None`, since nothing
+/// can create it from its defaults alone. A value type gets neither the `Default` nor the
+/// builder below.
 ///
 /// It also writes the builder from the builder design: `new()`, the `Default`, or
 /// `new(required, ...)` for a type with required fields; one method per

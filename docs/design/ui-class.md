@@ -37,7 +37,7 @@ impl LoginView {
 let login: Handle<LoginView> = LoginView::create(&mut tree);
 ```
 
-`ViewCx`, `RoutedEventArgs` and the `Click="on_click"` wiring come with #82; the sample shows where they go.
+`RoutedEventArgs` exists since #76; `ViewCx` and the `Click="on_click"` wiring come with #82, and the sample shows where they go.
 
 ## The code type is the element
 

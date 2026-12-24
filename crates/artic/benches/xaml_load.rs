@@ -10,6 +10,9 @@
 // run loads into a tree of its own. `xaml_load/new_loader` times building that loader: the
 // registry of every linked type and the XAML language over artic's namespaces.
 //
+// xaml_load/refused/fatal_after_cap checks that a fatal error after 100 whitespace errors
+// leaves a summary of the error it displaced before timing the load.
+//
 // The render cases include a line near the file size limit with duplicate attributes spread
 // along it. Each duplicate shows its own location and the first assignment. A separate case
 // times the first render of duplicates on short lines, with a fresh source map each time.
@@ -348,8 +351,16 @@ fn refusal_cases(group: &mut BenchmarkGroup<'_, WallTime>) {
     kept.extend((0..99).map(|i| format!("`Border` has no property `Unknown{i}`")));
     kept.push("51 more problems not shown".to_owned());
     let expected: Vec<_> = kept.iter().map(String::as_str).collect();
-    let cases: [(&str, &str, Limits, &[&str]); 8] = [
+    let children = r#"<Border xml:space="bad"/>"#.repeat(100);
+    let unclosed = format!(r#"<Border xmlns="https://artic.rs/ui">{children}"#);
+    let mut fatal = vec![space_error; 99];
+    fatal.extend([
+        "at least 1 more problem not shown",
+        "`<Border>` is never closed",
+    ]);
+    let cases: [(&str, &str, Limits, &[&str]); 9] = [
         ("refused/too_many_problems", &problems, defaults, &expected),
+        ("refused/fatal_after_cap", &unclosed, defaults, &fatal),
         (
             "refused/too_large",
             plain,

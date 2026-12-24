@@ -449,7 +449,7 @@ jobs:
           scripts/check-normal-deps.sh Cargo.toml artic xaml-runtime,testing notify log || failed=1
           scripts/check-normal-deps.sh Cargo.toml artic-xaml-hot-reload-caller '' artic-view-loader artic-xaml-lang notify || failed=1
           exit "$failed"
-      # The facade built for release with `xaml-hot-reload` alone holds none of the service.
+      # Release omits the watcher and overlay. Debug with xaml-runtime alone also omits the overlay.
       - name: Hot reload compiled out of release builds
         if: ${{ !cancelled() }}
         run: |

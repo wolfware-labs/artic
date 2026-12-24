@@ -1950,3 +1950,19 @@ fn an_optional_property_takes_a_staged_value() {
         Err(ValueError::WrongNode)
     );
 }
+
+#[derive(Debug, UiType)]
+#[ui(unregistered)]
+struct LocalType;
+
+// A type can keep its descriptor without registering it for lookup.
+#[test]
+fn unregistered_type_keeps_its_descriptor() {
+    let info = LocalType::TYPE_INFO;
+    assert_eq!(info.rust_path, concat!(module_path!(), "::LocalType"));
+    assert!(
+        !artic_registry::UI_TYPES
+            .iter()
+            .any(|ty| ty.rust_path == info.rust_path)
+    );
+}

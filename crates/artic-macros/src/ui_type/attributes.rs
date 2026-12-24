@@ -15,6 +15,7 @@ pub struct TypeAttributes {
     pub value_provider: Option<Vec<Ident>>,
     pub override_defaults: bool,
     pub code_type_root: bool,
+    pub unregistered: bool,
     /// `view = <module>`: the type is the code type of the compiled view in `module`, built from
     /// the view's named nodes.
     pub view: Option<Path>,
@@ -60,6 +61,7 @@ pub fn parse_type_attributes(input: &DeriveInput) -> syn::Result<TypeAttributes>
     let mut value_provider = None;
     let mut override_defaults = false;
     let mut code_type_root = false;
+    let mut unregistered = false;
     let mut view = None;
     let mut value = None;
     let mut text = None;
@@ -92,6 +94,8 @@ pub fn parse_type_attributes(input: &DeriveInput) -> syn::Result<TypeAttributes>
                 override_defaults = true;
             } else if meta.path.is_ident("code_type_root") {
                 code_type_root = true;
+            } else if meta.path.is_ident("unregistered") {
+                unregistered = true;
             } else if meta.path.is_ident("view") {
                 view = Some(meta.value()?.parse::<Path>()?);
             } else if meta.path.is_ident("value") {
@@ -102,7 +106,7 @@ pub fn parse_type_attributes(input: &DeriveInput) -> syn::Result<TypeAttributes>
                 return Err(unknown_key(
                     &meta,
                     "`whitespace`, `crate`, `attached`, `value_provider`, \
-                     `override_defaults`, `code_type_root`, \
+                     `override_defaults`, `code_type_root`, `unregistered`, \
                      `view`, `value` or `text`",
                 ));
             }
@@ -116,6 +120,7 @@ pub fn parse_type_attributes(input: &DeriveInput) -> syn::Result<TypeAttributes>
         value_provider,
         override_defaults,
         code_type_root,
+        unregistered,
         view,
         value,
         text,

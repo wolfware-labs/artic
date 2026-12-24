@@ -1,4 +1,4 @@
-use artic_diagnostics::{SourceMap, Span};
+use artic_diagnostics::{Severity, SourceMap, Span};
 use artic_xaml::{Limits, parse, parse_with};
 use std::time::{Duration, Instant};
 
@@ -139,31 +139,48 @@ fn with_max_size_sets_the_limit() {
     );
 }
 
-// The parser keeps the first two errors and places its summary at the second.
-#[test]
-fn parsing_stops_after_max_errors() {
-    let source =
-        r#"<R xmlns="urn:ui"><A xml:space="one"/><B xml:space="two"/><C xml:space="three"/></R>"#;
+/// Checks the message and source text of each error in order.
+fn assert_capped_errors(source: &str, limits: Limits, expected: &[(&str, &str)]) {
     let mut sources = SourceMap::new();
     let file = sources.add("view.xaml", source);
-    let errors = parse_with(&sources, file, &Limits::default().with_max_errors(2))
-        .expect_err("invalid whitespace modes");
-    let messages: Vec<_> = errors
+    let errors = parse_with(&sources, file, &limits).expect_err("invalid input");
+    let entries: Vec<_> = errors
         .iter()
         .map(|error| {
+            assert_eq!(error.severity, Severity::Error);
             (
                 error.message.as_str(),
                 &source[error.span.start..error.span.end],
             )
         })
         .collect();
-    assert_eq!(
-        messages,
-        [
+    assert_eq!(entries, expected);
+}
+
+// The parser keeps the first two errors and places its summary at the second.
+#[test]
+fn parsing_stops_after_max_errors() {
+    let source =
+        r#"<R xmlns="urn:ui"><A xml:space="one"/><B xml:space="two"/><C xml:space="three"/></R>"#;
+
+    assert_capped_errors(
+        source,
+        Limits::default().with_max_errors(2),
+        &[
             ("`xml:space` must be `default` or `preserve`", "one"),
             ("`xml:space` must be `default` or `preserve`", "two"),
             ("too many errors; parsing stopped after 2", "two"),
-        ]
+        ],
+    );
+}
+
+// At zero the recoverable stop ends the parse before it can notice the unclosed root.
+#[test]
+fn a_zero_cap_stops_before_a_later_fatal_error() {
+    assert_capped_errors(
+        r#"<R xmlns="urn:ui" xml:space="bad">"#,
+        Limits::default().with_max_errors(0),
+        &[("too many errors; parsing stopped after 0", "bad")],
     );
 }
 
@@ -658,34 +675,40 @@ fn the_first_error_location_survives_other_errors_on_the_same_tag() {
     );
 }
 
-// A fatal limit occupies the last retained slot even when earlier diagnostics filled the cap.
+// A depth failure displaces the only kept error and follows its summary.
 #[test]
 fn fatal_limit_at_error_cap_is_preserved() {
-    let mut sources = SourceMap::new();
-    let file = sources.add("view.xaml", r#"<R xmlns="u" xml:space="bad"><S/></R>"#);
-    let limits = Limits::default().with_max_errors(1).with_max_depth(1);
-    let errors = parse_with(&sources, file, &limits).unwrap_err();
-    assert_eq!(errors.len(), 1);
-    assert_eq!(
-        errors.iter().next().unwrap().message,
-        "elements are nested more than 1 deep"
+    assert_capped_errors(
+        r#"<R xmlns="u" xml:space="bad"><S/></R>"#,
+        Limits::default().with_max_errors(1).with_max_depth(1),
+        &[
+            ("at least 1 more problem not shown", "bad"),
+            ("elements are nested more than 1 deep", "S"),
+        ],
+    );
+}
+
+// At a full cap the summary points to the first error displaced by the unclosed root.
+#[test]
+fn a_fatal_stop_accounts_for_the_displaced_error() {
+    assert_capped_errors(
+        r#"<R xmlns="urn:ui"><A xml:space="one"/><B xml:space="two"/>"#,
+        Limits::default().with_max_errors(2),
+        &[
+            ("`xml:space` must be `default` or `preserve`", "one"),
+            ("at least 1 more problem not shown", "two"),
+            ("`<R>` is never closed", ""),
+        ],
     );
 }
 
 // Malformed XML that stops parsing at the exact cap gets its own diagnostic.
 #[test]
 fn fatal_xml_at_error_cap_has_no_summary() {
-    let mut sources = SourceMap::new();
-    let file = sources.add("view.xaml", "<R></Mismatch>");
-    let errors = parse_with(&sources, file, &Limits::default().with_max_errors(1)).unwrap_err();
-    assert_eq!(errors.len(), 1);
-    assert!(
-        !errors
-            .iter()
-            .next()
-            .unwrap()
-            .message
-            .contains("too many errors")
+    assert_capped_errors(
+        r#"<R xmlns="u"></Mismatch>"#,
+        Limits::default().with_max_errors(1),
+        &[("expected `</R>`, found `</Mismatch>`", "</Mismatch>")],
     );
 }
 

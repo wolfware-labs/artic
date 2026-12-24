@@ -54,7 +54,8 @@ impl Hooks {
 
     /// Runs `hook` at the end of every call from the host, frames included, once the tasks queued
     /// before it have run, with the tree. Its writes ask for frames, and the tasks it posts run, in
-    /// the same call.
+    /// the same call. It runs once for a call, in the first pass of the settle, though the settle
+    /// goes round again for the exits of a surface that went.
     pub fn after_drain(&mut self, hook: impl FnMut(&mut UiTree) + 'static) {
         self.after_drain.push(Box::new(hook));
     }

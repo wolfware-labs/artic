@@ -122,15 +122,17 @@ impl<'a> HitTestCx<'a> {
 #[derive(Debug)]
 pub struct EventCx<'a> {
     node: NodeId,
+    source: NodeId,
     marker: PhantomData<&'a mut ()>,
 }
 
 impl EventCx<'_> {
-    /// A context for sending input to `node`.
+    /// A context for sending input to `node`, an event raised on `source`.
     #[must_use]
-    pub fn new(node: NodeId) -> Self {
+    pub fn new(node: NodeId, source: NodeId) -> Self {
         Self {
             node,
+            source,
             marker: PhantomData,
         }
     }
@@ -139,6 +141,12 @@ impl EventCx<'_> {
     #[must_use]
     pub fn node(&self) -> NodeId {
         self.node
+    }
+
+    /// The node the event was raised on, which is the node itself when the event is its own.
+    #[must_use]
+    pub fn source(&self) -> NodeId {
+        self.source
     }
 }
 
@@ -195,13 +203,16 @@ mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
 
+    /// A node with nothing in it, for contexts that need one.
+    #[derive(Debug)]
+    struct Leaf;
+
+    impl artic_core::Object for Leaf {
+        fn visit_properties(&self, _visitor: &mut artic_core::property::PropertyVisitor<'_>) {}
+    }
+
     /// A tree with one node, for contexts that need one.
     fn one_node() -> (UiTree, NodeId) {
-        #[derive(Debug)]
-        struct Leaf;
-        impl artic_core::Object for Leaf {
-            fn visit_properties(&self, _visitor: &mut artic_core::property::PropertyVisitor<'_>) {}
-        }
         let mut tree = UiTree::new();
         let node = tree.alloc(Box::new(Leaf));
         (tree, node)
@@ -246,6 +257,18 @@ mod tests {
         let access = AccessCx::new(&tree, node, size);
         assert!(std::ptr::eq(access.tree(), &tree));
         assert_eq!(access.size(), size);
+    }
+
+    // An event context hands back the node it sends input to and, apart from it, the node the
+    // event was raised on.
+    #[test]
+    fn event_cx_hands_back_its_node_and_source() {
+        let (mut tree, node) = one_node();
+        let source = tree.alloc(Box::new(Leaf));
+        let cx = EventCx::new(node, source);
+
+        assert_eq!(cx.node(), node);
+        assert_eq!(cx.source(), source);
     }
 
     // The container an access context starts from has the node's size at its own origin.

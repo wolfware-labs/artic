@@ -120,10 +120,17 @@ enum Sees {
 
 type Callback<A> = dyn Fn(&mut RouteCx<'_>, &A) -> Handled;
 
+/// What an element does at a stop of the main phase before the stop's handlers, such as running
+/// its own `on_event`. Its `node` is the stop.
+pub(crate) type Class<'a> = dyn FnMut(&mut RouteCx<'_>) -> Handled + 'a;
+
 struct Handler<A> {
     sees: Sees,
     call: Box<Callback<A>>,
 }
+
+/// The handlers of one event along a route in the order they run, each with its node.
+type Snapshot<A> = Vec<(NodeId, HandlerRef<Handler<A>>)>;
 
 impl<A> RoutedEvent<A> {
     /// Creates a descriptor with the given name and route.
@@ -211,6 +218,31 @@ impl<A> RoutedEvent<A> {
         self.dispatch(Some(preview), tree, source, args)
     }
 
+    /// Like [`raise_with_preview`](Self::raise_with_preview), with the preview optional and
+    /// `class` called at each stop of this event's route, before that stop's handlers, while the
+    /// event is unhandled. A stop with no handlers is still a stop. When `class` returns
+    /// [`Handled::Yes`] the stop's normal handlers and the rest of the route are skipped, as for
+    /// any handler.
+    pub(crate) fn raise_classed(
+        &'static self,
+        preview: Option<&'static Self>,
+        tree: &mut UiTree,
+        source: NodeId,
+        args: &A,
+        class: &mut Class<'_>,
+    ) -> Handled {
+        let (route, handlers, handled) = self.begin(preview, tree, source, args);
+        Self::walk_classed(
+            tree,
+            source,
+            args,
+            handlers,
+            self.order(&route),
+            class,
+            handled,
+        )
+    }
+
     fn dispatch(
         &'static self,
         preview: Option<&'static Self>,
@@ -218,6 +250,20 @@ impl<A> RoutedEvent<A> {
         source: NodeId,
         args: &A,
     ) -> Handled {
+        let (_, handlers, handled) = self.begin(preview, tree, source, args);
+        Self::walk(tree, source, args, handlers, handled)
+    }
+
+    /// The visual route of the event, its handlers and whether the preview phase handled it:
+    /// everything the main phase needs, with the preview phase already run.
+    #[inline]
+    fn begin(
+        &'static self,
+        preview: Option<&'static Self>,
+        tree: &mut UiTree,
+        source: NodeId,
+        args: &A,
+    ) -> (Vec<NodeId>, Snapshot<A>, Handled) {
         let mut route = vec![source];
         if self.strategy != RoutingStrategy::Direct
             || preview.is_some_and(|event| event.strategy != RoutingStrategy::Direct)
@@ -233,14 +279,27 @@ impl<A> RoutedEvent<A> {
             }
             None => Handled::No,
         };
-        Self::walk(tree, source, args, handlers, handled)
+        (route, handlers, handled)
     }
 
-    fn snapshot(
-        &'static self,
-        tree: &UiTree,
-        route: &[NodeId],
-    ) -> Vec<(NodeId, HandlerRef<Handler<A>>)> {
+    /// The nodes of `route`, the source first, in the order this event visits them: the source
+    /// alone for a direct event, the route reversed for a tunnel and as it is for a bubble.
+    fn order<'r>(&self, route: &'r [NodeId]) -> impl Iterator<Item = NodeId> + 'r {
+        let visited = match self.strategy {
+            RoutingStrategy::Direct => &route[..route.len().min(1)],
+            RoutingStrategy::Tunnel | RoutingStrategy::Bubble => route,
+        };
+        let tunnel = self.strategy == RoutingStrategy::Tunnel;
+        (0..visited.len()).map(move |index| {
+            visited[if tunnel {
+                visited.len() - 1 - index
+            } else {
+                index
+            }]
+        })
+    }
+
+    fn snapshot(&'static self, tree: &UiTree, route: &[NodeId]) -> Snapshot<A> {
         let key = EventKey::of(self);
         let mut handlers = Vec::new();
         let collect = |&node| {
@@ -259,7 +318,7 @@ impl<A> RoutedEvent<A> {
         tree: &mut UiTree,
         source: NodeId,
         args: &A,
-        handlers: Vec<(NodeId, HandlerRef<Handler<A>>)>,
+        handlers: Snapshot<A>,
         mut handled: Handled,
     ) -> Handled {
         for (node, saved) in handlers {
@@ -278,6 +337,35 @@ impl<A> RoutedEvent<A> {
             if (handler.call)(&mut cx, args) == Handled::Yes {
                 handled = Handled::Yes;
             }
+        }
+        handled
+    }
+
+    /// Like [`walk`](Self::walk), with `class` called first at each of `stops` while unhandled.
+    /// `handlers` is in the order of `stops`, each node's together.
+    fn walk_classed(
+        tree: &mut UiTree,
+        source: NodeId,
+        args: &A,
+        handlers: Snapshot<A>,
+        stops: impl Iterator<Item = NodeId>,
+        class: &mut Class<'_>,
+        mut handled: Handled,
+    ) -> Handled {
+        let mut handlers = handlers.into_iter().peekable();
+        for stop in stops {
+            if handled == Handled::No {
+                let mut cx = RouteCx {
+                    tree,
+                    source,
+                    node: stop,
+                    handled,
+                };
+                handled = class(&mut cx);
+            }
+            let here: Vec<_> =
+                std::iter::from_fn(|| handlers.next_if(|(node, _)| *node == stop)).collect();
+            handled = Self::walk(tree, source, args, here, handled);
         }
         handled
     }
