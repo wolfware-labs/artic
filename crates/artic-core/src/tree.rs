@@ -755,9 +755,9 @@ impl UiTree {
     /// [`build_owned`](UiTree::build_owned) for a node `X` and linked only visually under `X`
     /// inherits from `X`, and a node linked visually under any other node inherits nothing.
     ///
-    /// Every walk that finds a value above a node follows this function: an inheritable property,
-    /// field or attached value, and the lookup of a resource in the nodes above one. A visual link
-    /// alone is never followed.
+    /// Every walk that finds an inheritable property above a node, field or attached value,
+    /// follows this function. Resource lookup does not exist yet; when it lands it is to use this
+    /// function too. A visual link alone is never followed.
     ///
     /// # Examples
     ///
