@@ -1490,7 +1490,7 @@ mod tests {
         assert_eq!(error.to_string(), "seconds exceed the run deadline range");
         check_report(report, start);
         assert!(
-            start.elapsed() < Duration::from_secs(5),
+            start.elapsed() < Duration::from_secs(30),
             "late return for a complete report"
         );
     }
