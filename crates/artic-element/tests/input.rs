@@ -505,10 +505,11 @@ fn enter_and_exit_come_before_the_move() {
 #[test]
 fn a_handled_enter_or_exit_leaves_the_pointer_event_unhandled() {
     let log = Log::default();
-    let (mut ui, a, _) = watched(&log);
+    let (mut ui, a, b) = watched(&log);
     for event in [&POINTER_ENTERED, &POINTER_EXITED] {
         event.subscribe(&mut ui.tree, a, |_, _| Handled::Yes);
     }
+    POINTER_EXITED.subscribe(&mut ui.tree, b, |_, _| Handled::Yes);
 
     let entered = ui.router_pointer(PointerPhase::Enter, 10.0, 10.0);
     let moved = ui.router_pointer(PointerPhase::Move, 60.0, 10.0);
