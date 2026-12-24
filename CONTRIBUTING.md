@@ -38,19 +38,22 @@ CI runs these on every pull request. Run them locally before pushing:
 | Layering | `cargo test -p docs-check --test layers` and `cargo deny check bans` | Docs, Test, Deny |
 | UI-language neutral | `scripts/check-ui-neutral.sh` and its self-test, `scripts/test-check-ui-neutral.sh` | Lint |
 | Checkout credentials (every `actions/checkout` sets `persist-credentials: false`; needs [yq](https://github.com/mikefarah/yq)) | `scripts/check-checkout-credentials.sh` and its self-test, `scripts/test-check-checkout-credentials.sh` | Lint |
-| Locked cargo and token permissions (every cargo call in a `.github` `run:` passes `--locked`, mutants as `--cargo-arg=--locked`, before any word with a character outside letters, digits and `_ . = + / : -` (a safe-character allowlist: variables, quotes, globs and splats may expand), so write it first (`cargo +${{ matrix.rust }} build --locked` is flagged, since an expanding word can move the flag past a `--`), and for run (and its alias `r`), rustc and rustdoc, alone or under a wrapper (`cargo llvm-cov --lcov r`, `cargo hack rustc`), before the program's first argument, unless it never resolves: fmt, version, help, cargo with only a toolchain of letters, digits and `_ . -`, `--version`, `-V`, `--help` or `-h`, and `cargo machete` with only plain paths (letters, digits, `_ . / : -`) and its `--skip-target-dir`, `--fix`, `--no-ignore`, `--version` or `--help` (any other option may be `--with-metadata`, which has no `--locked`, so it's flagged); any call with an option, toolchain or subcommand word holding characters outside letters, digits and `_ . = + / : -` is flagged, exempt subcommands too; every workflow has a top-level `permissions:` that grants only read (`{}`, `read-all`, or `read` and `none` scopes), and a job widens what it needs; a cargo call inside quotes or a heredoc, and scripts a step calls, aren't read (except a quoted cargo word after `;`, `|`, `&` or `(`, which is flagged though the shell never runs it), and some shell forms are misread (the script's header lists them); needs [yq](https://github.com/mikefarah/yq)) | `scripts/check-cargo-locked.sh` and its self-test, `scripts/test-check-cargo-locked.sh` | Lint |
+| Locked cargo and token permissions (every cargo call in a `.github` `run:` passes `--locked`, mutants as `--cargo-arg=--locked`, before any word with a character outside letters, digits and `_ . = + / : -` (a safe-character allowlist: variables, quotes, globs and splats may expand), so write it first (`cargo +${{ matrix.rust }} build --locked` is flagged, since an expanding word can move the flag past a `--`), and for run (and its alias `r`), rustc and rustdoc, alone or under a wrapper (`cargo llvm-cov --lcov r`, `cargo hack rustc`), before the program's first argument, unless it never resolves: fmt, version, help, cargo with only a toolchain of letters, digits and `_ . -`, `--version`, `-V`, `--help` or `-h`, and `cargo machete` with only plain paths (letters, digits, `_ . / : -`) and its `--skip-target-dir`, `--fix`, `--no-ignore`, `--version` or `--help` (any other option may be `--with-metadata`, which has no `--locked`, so it's flagged), and `cargo fuzz run` or `cargo fuzz build` with only plain target and corpus paths before its lone `--` (cargo-fuzz has no lock flag, so any option before the `--`, `--fuzz-dir` included, any other `fuzz` subcommand and any word that may expand is flagged, and the Fuzz job holds the fuzz lock before its first `cargo fuzz` step); any call with an option, toolchain or subcommand word holding characters outside letters, digits and `_ . = + / : -` is flagged, exempt subcommands too; every workflow has a top-level `permissions:` that grants only read (`{}`, `read-all`, or `read` and `none` scopes), and a job widens what it needs; a cargo call inside quotes or a heredoc, and scripts a step calls, aren't read (except a quoted cargo word after `;`, `|`, `&` or `(`, which is flagged though the shell never runs it), and some shell forms are misread (the script's header lists them); needs [yq](https://github.com/mikefarah/yq)) | `scripts/check-cargo-locked.sh` and its self-test, `scripts/test-check-cargo-locked.sh` | Lint |
 | Hot reload dependencies (the facade's normal dependencies, for every target, with `--no-default-features --features xaml-runtime,testing`, hold neither `notify` nor `log`) | `scripts/check-normal-deps.sh Cargo.toml artic xaml-runtime,testing notify log` and its self-test, `scripts/test-check-normal-deps.sh` | Lint |
 | Hot-reload build gates (release with `xaml-hot-reload` alone omits the watcher name `artic-hot-reload` and the overlay name `artic-reload-overlay`. Adding `testing` retains both. Debug with `xaml-runtime` alone omits the overlay name.) | `scripts/check-hot-reload-release.sh` and its self-test, `scripts/test-check-hot-reload-release.sh`, and the stand-in it compiles in the service's place linted with `cargo clippy --release -p artic --features xaml-hot-reload -- -D warnings` and tested with `cargo test --release -p artic-xaml-compiler-fixture-app --no-default-features --features artic/xaml-hot-reload --test release` (a view's `create` uses its compiled `build`) | Lint, Test (Ubuntu) |
 | Unused dependencies (a dependency only generated code or a document's code block names goes in `[package.metadata.cargo-machete] ignored`, with the reason) | `cargo machete` ([cargo-machete](https://github.com/bnjbvr/cargo-machete)) | Lint |
 | Docs | `cargo doc --workspace --no-deps` and `cargo doc -p artic --no-deps --all-features`, with `RUSTDOCFLAGS=-D warnings` | Docs |
 | Code in documents | `cargo test -p docs-check` | Docs |
 | Links in documents | `lychee --offline --include-fragments --root-dir "$PWD" '*.md' 'docs/**/*.md'` | Docs |
-| Dependency policy | `cargo deny check` | Deny |
+| Fuzz targets (each target runs for a minute on the seeds, and daily for 20 minutes in `fuzz.yml`; see [Fuzzing](#fuzzing)) | `cargo +nightly-2026-10-01 fuzz run <target> ...` | Fuzz |
+| Fuzz crate format and lints | `cargo fmt --manifest-path fuzz/Cargo.toml --check` and `cargo clippy --locked --manifest-path fuzz/Cargo.toml --all-targets -- -D warnings` | Fuzz |
+| Fuzz lock (up to date, and on the versions of the root lock for every package both locks hold) | `cargo metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml > /dev/null`, `scripts/check-fuzz-lock.sh` and its self-test, `scripts/test-check-fuzz-lock.sh` | Lint, Fuzz |
+| Dependency policy | `cargo deny check`, then `cargo deny --manifest-path fuzz/Cargo.toml check` for the fuzz lock, both from the repository root so `deny.toml` applies | Deny |
 | Mutation testing | `git diff origin/main... > pr.diff`, then `cargo mutants --in-diff pr.diff --in-place`, with `ARTIC_REQUIRE_GPU=1` and `ARTIC_REQUIRE_DISPLAY=1` on a machine with a GPU or lavapipe and an X server (Xvfb or XWayland), since a skipped golden or window test catches no mutant. On a private Xvfb, also set `ARTIC_PRIVATE_DISPLAY=$DISPLAY` for the mutation run so the window test checks keyboard delivery. | petri/mutants |
 
 On Windows PowerShell, set the docs flag with `$env:RUSTDOCFLAGS="-D warnings"` before running `cargo doc`.
 
-The required status checks for `main` are `Test (windows-latest)`, `Test (macos-latest)`, `Test (ubuntu-latest)`, `Lint`, `Wasm`, `Docs`, `Deny`, `Benches`, `Coverage gate`, `petri/mutants` and `Socket Security: Pull Request Alerts`. The XAML conformance suite runs in each of the three required `Test` jobs. `Wasm` checks that the crates app code uses still build for `wasm32-unknown-unknown`, the web host's target ([web portability](docs/design/web-portability.md)). Socket checks the dependencies a pull request adds or changes for known vulnerabilities and supply-chain risks. `petri/mutants` comes from petri, which mutates the lines a pull request changes on its own runners and fails when a mutant survives, that is when no test fails with it; a mutant that makes the tests hang is listed and passes. On a pull request from a fork, petri runs nothing until an organization admin or a code owner comments `/petri run <full head sha>` naming the head, and then runs it without any token of the repository. A weekly workflow, `mutants-full.yml`, mutates the whole workspace on GitHub's runners. The Ubuntu job's `Test` step runs on lavapipe, a Vulkan driver on the CPU, and Xvfb, a virtual X server, with `ARTIC_REQUIRE_GPU=1` and `ARTIC_REQUIRE_DISPLAY=1`, so the goldens and the window test run there instead of skipping. The Windows job runs the goldens on lavapipe too, from Mesa's Windows build, since vello refuses the runners' WARP adapter; the macOS job runs them on the runners' Metal adapter. On Ubuntu the host examples run under Xvfb and again under weston, a Wayland compositor with no screen, where `smoke`'s log must name the display server it got and `frames`' the lavapipe adapter.
+The required status checks for `main` are `Test (windows-latest)`, `Test (macos-latest)`, `Test (ubuntu-latest)`, `Lint`, `Wasm`, `Docs`, `Deny`, `Fuzz`, `Benches`, `Coverage gate`, `petri/mutants` and `Socket Security: Pull Request Alerts`. The XAML conformance suite runs in each of the three required `Test` jobs. `Fuzz` runs each fuzz target for a minute on the pinned nightly ([Fuzzing](#fuzzing)). `Wasm` checks that the crates app code uses still build for `wasm32-unknown-unknown`, the web host's target ([web portability](docs/design/web-portability.md)). Socket checks the dependencies a pull request adds or changes for known vulnerabilities and supply-chain risks. `petri/mutants` comes from petri, which mutates the lines a pull request changes on its own runners and fails when a mutant survives, that is when no test fails with it; a mutant that makes the tests hang is listed and passes. On a pull request from a fork, petri runs nothing until an organization admin or a code owner comments `/petri run <full head sha>` naming the head, and then runs it without any token of the repository. A weekly workflow, `mutants-full.yml`, mutates the whole workspace on GitHub's runners. The Ubuntu job's `Test` step runs on lavapipe, a Vulkan driver on the CPU, and Xvfb, a virtual X server, with `ARTIC_REQUIRE_GPU=1` and `ARTIC_REQUIRE_DISPLAY=1`, so the goldens and the window test run there instead of skipping. The Windows job runs the goldens on lavapipe too, from Mesa's Windows build, since vello refuses the runners' WARP adapter; the macOS job runs them on the runners' Metal adapter. On Ubuntu the host examples run under Xvfb and again under weston, a Wayland compositor with no screen, where `smoke`'s log must name the display server it got and `frames`' the lavapipe adapter.
 
 ## Load measurements
 
@@ -176,6 +179,53 @@ add its path to `SKIPS` with the reason.
 
 Run `cargo test -p artic-xaml-conformance`. A mismatch shows the fixture path and either a unified
 tree diff or both diagnostic texts. Review any parser and compiler snapshots the fixture changes.
+
+## Fuzzing
+
+`fuzz/` is a [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) crate with three targets over untrusted XAML. `xaml_parse` feeds bytes to `artic_xaml::parse` and renders what it reports. `xaml_markup` writes the bytes into one attribute value of a fixed root, so every value that starts with `{` reaches the markup extension parser. `xaml_load` loads the bytes with `artic::xaml::Loader` over the real controls, and checks that a failed load leaves the tree empty and reports at most the capped number of problems. The crate is a workspace of its own, built with `nightly-2026-10-01`, so `rust-toolchain.toml` stays on the stable toolchain. Each target reads only UTF-8 bytes, as every entry point takes `&str`, and the loader target never sets a base directory, so no input makes it read a file.
+
+Install the tools once:
+
+```sh
+rustup toolchain install nightly-2026-10-01 --profile minimal
+cargo install --locked cargo-fuzz@0.13.2
+```
+
+Run a target from the repository root. cargo-fuzz stops when a corpus folder it is given does not exist, so make it first. The fixture folders are read-only seeds behind the writable `fuzz/corpus/<target>` folder, and `fuzz/seeds/xaml_markup` holds the markup target's seeds, attribute values copied from the fixtures:
+
+```sh
+mkdir -p fuzz/corpus/xaml_parse
+cargo +nightly-2026-10-01 fuzz run xaml_parse fuzz/corpus/xaml_parse \
+  crates/artic-xaml/tests/fixtures crates/artic-xaml-lang/tests/fixtures \
+  -- -max_total_time=60 -max_len=65536 -timeout=10 -rss_limit_mb=2048 -malloc_limit_mb=512
+```
+
+`xaml_load` takes the same folders with `fuzz/corpus/xaml_load`, and `xaml_markup` takes `fuzz/corpus/xaml_markup` and `fuzz/seeds/xaml_markup`. CI uses these limits for every run: an input of at most 64 KiB, 10 seconds per input, 2 GiB of memory, and one allocation over 512 MiB is a crash. New fixtures under the two fixture folders become seeds with no other change. `fuzz/corpus/`, `fuzz/artifacts/` and `fuzz/coverage/` are ignored by git.
+
+CI's `Fuzz` job runs each target for 60 seconds, and the `Fuzz daily` workflow (`fuzz.yml`, not required) for 20 minutes. When a run fails, the inputs that crashed are the artifact `fuzz-artifacts`.
+
+### A crash becomes a fixture
+
+1. Reproduce it: `cargo +nightly-2026-10-01 fuzz run <target> fuzz/artifacts/<target>/<crash file>`.
+2. Add the input as a fixture, as [Adding a XAML conformance fixture](#adding-a-xaml-conformance-fixture) says, under `crates/artic-xaml/tests/fixtures/invalid/<construct>/` (or `valid/`) with its snapshot. A crash of `xaml_markup` is an attribute value, so its fixture is the document the target parsed: `<Border xmlns="https://artic.rs/ui" Tag="..."/>` with `&`, `<` and `"` in the value written as `&amp;`, `&lt;` and `&quot;`.
+3. A timeout or out-of-memory crash also gets a test that bounds the time, beside the ones in `crates/artic-xaml/tests/limits.rs`, since a snapshot passes however slow the input is. A crash that only the loader reaches gets a test in `crates/artic/tests/xaml_load.rs` too.
+4. Run the new tests and see them fail, then fix the code, then run the target on the crash file again.
+
+When `Fuzz` fails on a pull request that did not touch the parser or the loader, download `fuzz-artifacts` from the run and follow these steps in that pull request, or file an issue with the artifact and say so in the pull request.
+
+### The fuzz lock
+
+cargo-fuzz has no `--locked`, so `fuzz/Cargo.lock` is held in two ways. `cargo metadata --locked --manifest-path fuzz/Cargo.toml` fails when the lock is stale, in Lint and as the first cargo step of the `Fuzz` job and of `fuzz.yml`, before any `cargo fuzz`. `scripts/check-fuzz-lock.sh` fails when a package both locks hold is at a version the root lock lacks, so the fuzzer tests the versions the product ships. Dependabot moves only `libfuzzer-sys` and `arbitrary` in the fuzz lock.
+
+After a change to the root `Cargo.lock`, refresh the fuzz lock:
+
+1. Run `cargo metadata --manifest-path fuzz/Cargo.toml > /dev/null`, which adds and removes packages in `fuzz/Cargo.lock`.
+2. Run `scripts/check-fuzz-lock.sh`. For each package it names, run `cargo update --manifest-path fuzz/Cargo.toml -p <crate>@<fuzz version> --precise <root version>`.
+3. Run the script again, and commit `fuzz/Cargo.lock`.
+
+### Bumping the pins
+
+Dependabot moves neither the nightly nor cargo-fuzz. To bump one, change the nightly date or the cargo-fuzz version in `.github/actions/fuzz/action.yml` (the install step and the three runs) and in this section together, after running each target on its seeds with `-runs=0` on the new pair.
 
 ## Errors
 
