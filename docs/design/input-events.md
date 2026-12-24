@@ -64,6 +64,8 @@ This change adds no request: `EventCx` records nothing yet, and #77, #78 and #87
 
 The router converts the raw position to logical pixels with the surface's scale and hit-tests it under the surface root, through the surface's `HitCache`. The target is the element the hit test finds. A position that isn't finite, or a scale that isn't positive and finite, ends a press, a move, an enter, a release of a mouse or pen and a wheel turn without raising anything, and the hover state stays as it was. The events that end a hover are the exception: a `Leave`, a `Cancel` and the `Up` of a touch contact always end it, and raise the exits with the last position of the pointer that was finite, which the hover keeps beside its last raw event, so no handler sees a position that isn't a number. A point on no element has no target, so no pair is raised, and every element the pointer was over is exited.
 
+The router returns only the result of the event's own pair: an enter, a leave and a cancel raise no pair and return `Handled::No`, and a handled `PointerEntered` or `PointerExited` does not make the event handled, since a direct event has no route left to stop and its `Handled::Yes` already skipped the node's own handlers. The return lets a host pass unhandled input on; no host reads it yet.
+
 The router keeps one hover entry per `PointerId`: the pointer's last raw event, its last finite position and the chain of nodes from the surface root to its target. A mouse and each finger hover apart.
 
 Order within one event, as the W3C Pointer Events order has it:

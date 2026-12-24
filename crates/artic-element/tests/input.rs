@@ -500,6 +500,26 @@ fn enter_and_exit_come_before_the_move() {
     assert_eq!(handler_lines(&log), ["a exited", "b entered", "moved"]);
 }
 
+// A handled PointerEntered or PointerExited does not make the pointer event handled: only the
+// event's own pair counts, and an enter, a leave and a cancel have none.
+#[test]
+fn a_handled_enter_or_exit_leaves_the_pointer_event_unhandled() {
+    let log = Log::default();
+    let (mut ui, a, _) = watched(&log);
+    for event in [&POINTER_ENTERED, &POINTER_EXITED] {
+        event.subscribe(&mut ui.tree, a, |_, _| Handled::Yes);
+    }
+
+    let entered = ui.router_pointer(PointerPhase::Enter, 10.0, 10.0);
+    let moved = ui.router_pointer(PointerPhase::Move, 60.0, 10.0);
+    let left = ui.router_pointer(PointerPhase::Leave, 60.0, 10.0);
+
+    assert_eq!(
+        (entered, moved, left),
+        (Handled::No, Handled::No, Handled::No)
+    );
+}
+
 // A pointer that leaves the surface exits the whole chain once, and is forgotten.
 #[test]
 fn leave_exits_the_whole_chain() {

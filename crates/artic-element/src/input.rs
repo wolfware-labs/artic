@@ -106,7 +106,10 @@ pub struct InputRouter {
 
 impl InputRouter {
     /// Routes a pointer event over the surface whose root is `root`, laid out at `scale` device
-    /// pixels per logical pixel, and returns whether a handler or an element handled it.
+    /// pixels per logical pixel, and returns whether the event's own pair was handled, by a handler
+    /// or an element. An enter, a leave and a cancel raise no pair and return `Handled::No`, and a
+    /// handled `PointerEntered` or `PointerExited` does not make the event handled: a direct event
+    /// has no route left to stop.
     ///
     /// A press, release or move raises its `Preview` event and then the event on the element
     /// under the pointer, with the position of the pointer in each node of the route in the
