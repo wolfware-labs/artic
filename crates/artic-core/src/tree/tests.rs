@@ -9,6 +9,7 @@ mod links;
 mod node_map;
 mod objects;
 mod outside;
+mod pairing;
 mod property;
 mod structure;
 mod wiring;
