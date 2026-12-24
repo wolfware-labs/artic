@@ -644,6 +644,21 @@ fn refresh_uses_the_current_scale() {
     assert_eq!(handler_lines(&log), ["b exited", "a entered"]);
 }
 
+// A refresh re-targets each hovering pointer from its own position: a scale change that takes
+// the touch contact off the board exits what it was over, and leaves the mouse where it is.
+#[test]
+fn refresh_retargets_each_pointer_from_its_own_position() {
+    let log = Log::default();
+    let (mut ui, _, _) = watched(&log);
+    ui.router_event_at(common::mouse(PointerPhase::Enter, 10.0, 10.0), 2.0);
+    ui.router_event_at(touch(DOWN, 100.0, 10.0), 2.0);
+    log.borrow_mut().clear();
+
+    ui.router_refresh(1.0);
+
+    assert_eq!(handler_lines(&log), ["b exited", "root exited"]);
+}
+
 // With nothing moved a refresh raises nothing.
 #[test]
 fn refresh_raises_nothing_when_nothing_moved() {
