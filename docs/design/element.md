@@ -166,7 +166,7 @@ The properties every control has come in four groups, each in the field `#[eleme
 | `appearance` | `Opacity` | `f32`; the property keeps any value, and the renderer makes it drawable (section 7) | `1` | render | |
 | `appearance` | `RenderTransform` | `Option<Transform>` | `None` | render | |
 | `appearance` | `ZIndex` | `i32`: draw and hit-test order among siblings | `0` | render | |
-| `interaction` | `IsEnabled` | `bool` | `true` | render | yes, ANDed with its ancestors' (`inherits = and`) |
+| `interaction` | `IsEnabled` | `bool` | `true` | render | yes, ANDed with its inheritance ancestors' (`inherits = and`): logical ancestors, and the control of a template instance for the instance's root |
 | `interaction` | `Cursor` | `Cursor` | `Arrow` | | |
 | `interaction` | `Focusable` | `bool` | `false` | render (clears cached hit tests: touch inflates focusable targets, §12) | |
 | `interaction` | `IsHitTestVisible` | `bool` | `true` | render (clears cached hit tests, §12) | |
@@ -261,7 +261,7 @@ At each node the walk undoes the layout offset and then the centered render tran
 
 `HitCache::hit_test` saves the last hit or miss for one tree and layout manager. It reuses that answer only for the same root and point while `UiTree::structure_generation`, `UiTree::dirty_generation` and `LayoutManager::arrange_generation` all match. Even a resize without a dirty mark can move a node. Use the uncached walk if a custom test reads state that can change without a dirty mark or a layout change.
 
-A disabled element is different: it gets no input, but it still blocks it. Hit testing finds it as usual, so a click on a disabled button lands on the button and doesn't fall through to what's behind it, as with HTML's `<button disabled>`. `#[element]`'s `on_event` then returns `Handled::No` without calling `ElementImpl::on_event` when `IsEnabled` is false, so no control has to check it. `IsEnabled` combines with its ancestors through `inherit::and`, so a disabled panel disables everything inside it, for pointer, keyboard and every other input. A child's own `true`, from a UI language or a binding, can't re-enable it: its effective value is its own AND its parent's, and `Property::own` still reads what it asks for. Focus navigation (#78) skips disabled elements. Tooltips come from the pipeline's hover tracking rather than `on_event`, so a disabled control can still show one.
+A disabled element is different: it gets no input, but it still blocks it. Hit testing finds it as usual, so a click on a disabled button lands on the button and doesn't fall through to what's behind it, as with HTML's `<button disabled>`. `#[element]`'s `on_event` then returns `Handled::No` without calling `ElementImpl::on_event` when `IsEnabled` is false, so no control has to check it. `IsEnabled` combines with its inheritance ancestors through `inherit::and` (the logical ancestors, and for a template instance's root the control it was built for), so a disabled panel or control disables everything inside it, for pointer, keyboard and every other input. A child's own `true`, from a UI language or a binding, can't re-enable it: its effective value is its own AND its parent's, and `Property::own` still reads what it asks for. Focus navigation (#78) skips disabled elements. Tooltips come from the pipeline's hover tracking rather than `on_event`, so a disabled control can still show one.
 
 ## 8. Pull requests
 

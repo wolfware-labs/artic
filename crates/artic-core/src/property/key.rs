@@ -49,7 +49,8 @@ pub struct PropertyKey<T> {
     not_const: AtomicBool,
 }
 
-/// How a property takes part in inheritance from its logical ancestors.
+/// How a property takes part in inheritance along
+/// [`UiTree::inheritance_parent`](crate::tree::UiTree::inheritance_parent).
 pub enum Inheritance<T> {
     /// It doesn't inherit.
     None,
@@ -64,10 +65,10 @@ pub enum Inheritance<T> {
 
 impl<T> Inheritance<T> {
     /// Calls `function` with the effective value of a property of this kind, from its own value
-    /// (its highest set level, if any), its default and what it inherits from its nearest logical
-    /// ancestor, if any. `default` is called only when the default is part of the result. `None`
-    /// folds as `Replace` does: what keeps a property of a kind that doesn't inherit from following
-    /// an ancestor is that the tree never links one.
+    /// (its highest set level, if any), its default and what it inherits from its nearest
+    /// inheritance ancestor, if any. `default` is called only when the default is part of the
+    /// result. `None` folds as `Replace` does: what keeps a property of a kind that doesn't inherit
+    /// from following an ancestor is that the tree never links one.
     pub(crate) fn resolve<D, R>(
         self,
         own: Option<&T>,
@@ -111,8 +112,9 @@ impl<T> PropertyKey<T> {
     /// Creates the key for a property kind named `name`.
     ///
     /// `affects` lists the frame stages a change to the property's effective value has to redo.
-    /// `inheritance` says whether the property takes part in inheritance from the nearest logical
-    /// ancestor that has the same key, and how.
+    /// `inheritance` says whether the property takes part in inheritance from the nearest ancestor
+    /// along [`UiTree::inheritance_parent`](crate::tree::UiTree::inheritance_parent) that has the
+    /// same key, and how.
     #[must_use]
     pub const fn new(name: &'static str, affects: Affects, inheritance: Inheritance<T>) -> Self {
         Self {

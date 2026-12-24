@@ -401,6 +401,11 @@ impl UiTree {
     /// `f`'s outcome is its value, or the payload of its panic for the caller to clean up after
     /// and resume. The scope is closed on every exit.
     ///
+    /// Code that creates nodes for an owner after the owner's instance was applied, such as a
+    /// presenter's generated content, builds them with `build_owned(Some(<the node that owns
+    /// them>), ..)` so they belong to that instance and go with it. A node built outside a scope
+    /// and linked in stays its creator's to free.
+    ///
     /// While the scope is open, a structural write may name only nodes the innermost scope
     /// created: [`add_child`](Self::add_child), [`insert_child`](Self::insert_child),
     /// [`link`](Self::link), [`link_both`](Self::link_both), [`unlink_both`](Self::unlink_both),
@@ -1300,7 +1305,8 @@ impl UiTree {
     }
 
     /// Returns `node`'s value of the attached property `key`: the value it holds, or for an
-    /// inheriting key the value of its nearest logical ancestor that holds one, as an attached
+    /// inheriting key the value of its nearest ancestor along
+    /// [`inheritance_parent`](UiTree::inheritance_parent) that holds one, as an attached
     /// value or a field sharing the key, or the key's default. Reading never stores anything on the
     /// node.
     ///
@@ -1337,9 +1343,10 @@ impl UiTree {
     /// Returns `node`'s property for the attached property `key`: a field that shares the key, or
     /// its attached value, created at the key's default the first time. A new property is connected
     /// to the node's dirty flags like any of its fields, and its levels let a style value and a
-    /// local value compete as usual. An inheriting property follows its nearest logical ancestor
-    /// that holds the key, and the node's descendants that hold it follow the new one. The value
-    /// implements [`Debug`] so a property visitor can inspect it without knowing its type.
+    /// local value compete as usual. An inheriting property follows its nearest ancestor along
+    /// [`inheritance_parent`](UiTree::inheritance_parent) that holds the key, and the node's
+    /// descendants that hold it follow the new one. The value implements [`Debug`] so a property
+    /// visitor can inspect it without knowing its type.
     ///
     /// # Panics
     ///

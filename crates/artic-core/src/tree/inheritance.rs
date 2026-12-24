@@ -1,13 +1,17 @@
-//! How inheritable properties take their value from the logical tree.
+//! How inheritable properties take their value from the nodes above them.
 //!
 //! A property whose key inherits, such as `FontSize`, follows the same property on its nearest
-//! logical ancestor that has one, as a field or an attached value: that ancestor's value fills its
-//! `Inherited` level. This file finds that ancestor for every inheritable property of a subtree,
-//! and is run again whenever a logical edit moves the subtree, so each property follows its new
-//! ancestor. Nodes without the property are skipped, and inheritance never follows the visual tree.
+//! inheritance ancestor that has one, as a field or an attached value: that ancestor's value fills
+//! its `Inherited` level. A node's inheritance parent is its logical parent; a node with none whose
+//! visual parent is the node recorded as its owner (a template instance's root, built for its
+//! control) takes that visual parent, the bridge. Any other visual link is never followed. This
+//! file finds the ancestor for every inheritable property of a subtree, and is run again whenever
+//! an edit moves the subtree or forms or ends a bridge, so each property follows its new ancestor.
+//! Nodes without the property are skipped. Resource lookup, names, routed events and layout are not
+//! part of it.
 //!
-//! It holds no state of its own: it reads the objects, their attached values and the logical
-//! tree's links. [`with_property`], the lookup of a node's property by key it walks with, also
+//! It holds no state of its own: it reads the objects, their attached values, both trees' links and
+//! the owner column. [`with_property`], the lookup of a node's property by key it walks with, also
 //! serves [`UiTree::attached`](super::UiTree::attached).
 
 use crate::object::for_each_property;

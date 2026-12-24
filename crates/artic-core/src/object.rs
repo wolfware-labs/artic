@@ -18,7 +18,8 @@ use std::fmt::Debug;
 ///
 /// Its one method, [`visit_properties`](Object::visit_properties), lists the node's
 /// [`Property`](crate::property::Property) fields, so the tree can mark the node dirty when one of
-/// them changes and make inheritable ones follow the same property on a logical ancestor. A node
+/// them changes and make inheritable ones follow the same property on an ancestor along
+/// [`UiTree::inheritance_parent`](crate::tree::UiTree::inheritance_parent). A node
 /// type without properties implements it with an empty body.
 ///
 /// # Examples

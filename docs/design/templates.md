@@ -22,6 +22,8 @@ A control can change its appearance without changing the code that handles input
 
 The property holds an `Option<ControlTemplate>`. An instance owns exactly the nodes its factory created. `templated_parent` returns the control an instance was built for, for each of those nodes, and `None` for a node built outside any instance. A built-in template uses a Rust factory function in the control's crate. The factory uses the builder API to create the subtree. Mark the control with `#[ui(override_defaults)]` and call `self.template().set_default(Some(template))` in `OverrideDefaults::override_defaults`. A local value takes precedence over that default. The first built-in controls to use templates follow in #87. Styles (#109) and the theme (#117) can then supply templates at higher levels.
 
+**Inheritance.** A part inherits from its control. The root of an instance is linked only visually under the control, and the tree takes the control as the root's inheritance parent because it is the node the root was built for (`UiTree::inheritance_parent`). Parts reach the root through their logical links as usual. So `IsEnabled`, fonts and every other inheritable property, field or attached value, flow from the control or from its logical ancestors into the instance, and a replacement instance follows the control the same way. Resource lookup does not follow the bridge yet; it will call the same function.
+
 ## 2. Before layout
 
 The template property affects `Affects::TEMPLATE`. The tree queues a node with that property when it allocates the node, so even a built-in template runs on the first frame. A later write queues it when the effective value changes. Plain nodes skip this stage.
@@ -48,6 +50,8 @@ A node drawn by its parent forwards its marks to that parent. Such a node cannot
 4. Swap. Store the new instance, remove the earlier one, and call `on_apply_template` in the new scope.
 
 One removal serves a refusal, a replacement and an explicit clear. It frees the nodes the instance owns that are still live, then disposes its scope. A node the app linked under one of them after the apply is detached first and kept, with its own subtree. The instance of a control the factory created goes with that control.
+
+Code that creates nodes for an instance after the apply, such as a presenter's generated content, builds them with `build_owned(Some(<the node that owns them>), ..)` so they belong to the instance and go with it. A node built outside a scope and linked in stays its creator's to free.
 
 Four outcomes are refusals: a wrong target, which the pass finds before the factory runs; an error from a fallible factory; a node budget exceeded; and the round limit. A refusal removes only what the attempt created, consumes the request and keeps the earlier instance and its scope. A first refusal leaves the control without an instance. After the pass finishes, debug builds panic once if it refused any requests. The message gives the total, lists the first ten reasons and counts any others. Release builds drop the list.
 
