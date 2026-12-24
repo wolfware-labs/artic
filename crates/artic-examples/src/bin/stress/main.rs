@@ -1554,6 +1554,23 @@ mod tests {
         }
     }
 
+    // A child that closes stdout before it exits is judged by its exit status.
+    #[cfg(unix)]
+    #[test]
+    fn a_child_alive_at_eof_is_judged_by_its_exit() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "exec 1>&-; sleep 0.2; exit 3"]);
+        let start = Instant::now();
+        let end = deadline(start, [Duration::ZERO; 3]).unwrap();
+        let error = collect(spawn(command).unwrap(), start, end).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Other);
+        assert_eq!(error.to_string(), "child exited with exit status: 3");
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "late return for a child alive at EOF"
+        );
+    }
+
     // The deadline covers an early EOF and a grandchild that keeps stdout open.
     #[cfg(unix)]
     #[test]
