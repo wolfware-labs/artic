@@ -727,3 +727,45 @@ fn asking_the_queue_of_two_stages_panics() {
 fn asking_the_queue_of_no_stage_panics() {
     let _ = tree_with_queues().dirty_flags.is_queue_empty(Affects::NONE);
 }
+
+/// The stages that have a queue.
+const QUEUED_STAGES: [Affects; 4] = [
+    Affects::LAYOUT,
+    Affects::PARENT_LAYOUT,
+    Affects::PARENT_ARRANGE,
+    Affects::TEMPLATE,
+];
+
+/// How many nodes each queued stage's queue holds, in `QUEUED_STAGES` order.
+fn queue_lengths(tree: &UiTree) -> [usize; 4] {
+    QUEUED_STAGES.map(|stage| queued(tree, stage))
+}
+
+// Rendering has no queue, so marking it queues the node for no stage.
+#[test]
+fn a_render_mark_queues_nothing() {
+    let mut tree = UiTree::new();
+    let (node, _, _) = clean_label(&mut tree);
+    let before = queue_lengths(&tree);
+
+    tree.mark_dirty(node, Affects::RENDER);
+
+    assert_eq!(queue_lengths(&tree), before);
+}
+
+// A mark with a stage and rendering together puts the node in that stage's queue once and in no
+// other.
+#[test]
+fn each_stage_marks_only_its_own_queue() {
+    for (index, stage) in QUEUED_STAGES.into_iter().enumerate() {
+        let mut tree = UiTree::new();
+        let (node, _, _) = clean_label(&mut tree);
+        let before = queue_lengths(&tree);
+
+        tree.mark_dirty(node, stage | Affects::RENDER);
+
+        let mut expected = before;
+        expected[index] += 1;
+        assert_eq!(queue_lengths(&tree), expected, "{stage:?}");
+    }
+}

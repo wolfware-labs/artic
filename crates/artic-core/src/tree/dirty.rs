@@ -35,9 +35,14 @@ const QUEUED: Affects = Affects::LAYOUT
 struct Shared {
     pending: Cell<bool>,
     marks: Cell<u64>,
-    /// One queue for each stage bit, indexed by the bit's position; the queue of a stage that
-    /// isn't in `QUEUED` stays empty.
-    queues: [RefCell<Vec<NodeId>>; QUEUED.bits().ilog2() as usize + 1],
+    /// One queue for each stage in `QUEUED`, lowest stage first.
+    queues: [RefCell<Vec<NodeId>>; QUEUED.bits().count_ones() as usize],
+}
+
+/// The index of the queue of the stage whose bit is `bit`: how many queued stages are below it.
+/// `bit` is a single bit that is in `QUEUED`.
+const fn slot(bit: u8) -> usize {
+    (QUEUED.bits() & (bit - 1)).count_ones() as usize
 }
 
 impl Shared {
@@ -46,7 +51,7 @@ impl Shared {
             stage.bits().is_power_of_two() && QUEUED.contains(stage),
             "only a queued stage has a queue"
         );
-        &self.queues[stage.bits().trailing_zeros() as usize]
+        &self.queues[slot(stage.bits())]
     }
 }
 
@@ -91,9 +96,9 @@ impl DirtyHandle {
         self.shared.marks.set(self.shared.marks.get() + 1);
         let mut queued = added.bits() & QUEUED.bits();
         while queued != 0 {
-            let index = queued.trailing_zeros() as usize;
-            queued &= queued - 1;
-            self.shared.queues[index].borrow_mut().push(self.node);
+            let bit = queued.isolate_lowest_one();
+            queued &= !bit;
+            self.shared.queues[slot(bit)].borrow_mut().push(self.node);
         }
     }
 
