@@ -25,7 +25,7 @@ use artic::core::tree::{Handle, LinkError, NodeId, TreeKind, UiTree};
 use artic::element::Application;
 use artic::render::{Brush, Color, SurfaceId, TargetKind};
 use artic::xaml::testing::{
-    DEADLINE, Debounce, QUIET, capture_logs, changed_views, logged, recorded, reload_due,
+    DEADLINE, Debounce, QUIET, capture_logs, changed_views, failing, logged, recorded, reload_due,
     report_due, reported_path, save, watched_folder, write_in_place, write_rapidly,
 };
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -197,6 +197,337 @@ fn warnings() -> Vec<(Level, String)> {
 fn reload(tree: &mut UiTree, views: &Path, name: &str) {
     report_due(reported_path(views, name));
     reload_due(tree);
+}
+
+/// The headlines delivered to the callback, rendered against that reload's sources.
+fn headlines(reload: &Reload) -> Vec<String> {
+    reload
+        .result
+        .as_ref()
+        .err()
+        .into_iter()
+        .flat_map(|errors| errors.iter())
+        .map(|diagnostic| diagnostic.headline(&reload.sources))
+        .collect()
+}
+
+// A failed save shows the callback's exact headlines and a good save clears the file.
+#[test]
+fn failing_saves_record_their_headlines_until_fixed() {
+    let (_root, views) = folder(&[("card.xaml", plain())]);
+    let reports = start_noting(&views, headlines);
+    let file = views.join("card.xaml");
+    std::fs::write(
+        &file,
+        "<Border xmlns=\"https://artic.rs/ui\" Odd\u{200d}Name=\"1\"/>",
+    )
+    .unwrap();
+    let mut tree = UiTree::new();
+    reload(&mut tree, &views, "card.xaml");
+    let lines = failing();
+    assert_eq!(lines, reports.borrow()[0]);
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].contains(r"Odd\u{200d}Name"));
+    assert!(!lines[0].contains('\u{200d}'));
+
+    std::fs::write(&file, plain()).unwrap();
+    reload(&mut tree, &views, "card.xaml");
+    assert!(failing().is_empty());
+}
+
+// Both a failed create and a later successful create update the record without a save report.
+#[test]
+fn failing_creates_clear_when_a_later_create_loads() {
+    let (_root, views) = folder(&[("login.xaml", login("first"))]);
+    let reports = start_noting(&views, headlines);
+    let file = views.join("login.xaml");
+    std::fs::write(&file, with_bad_margin()).unwrap();
+    let mut tree = UiTree::new();
+    let _ = LoginView::create(&mut tree);
+    assert!(!failing().is_empty());
+    assert_eq!(failing(), reports.borrow()[0]);
+    std::fs::write(&file, login("fixed")).unwrap();
+
+    let built = LoginView::create(&mut tree);
+
+    assert_eq!(status(&tree, built), "fixed");
+    assert!(failing().is_empty());
+}
+
+// A file renamed away after becoming due has no remaining diagnostics.
+#[test]
+fn failing_due_file_clears_when_gone() {
+    let (_root, views) = folder(&[("bad.xaml", "<".to_owned())]);
+    start(&views);
+    let mut tree = UiTree::new();
+    reload(&mut tree, &views, "bad.xaml");
+    assert!(!failing().is_empty());
+    report_due(reported_path(&views, "bad.xaml"));
+    std::fs::rename(views.join("bad.xaml"), views.join("saved.txt")).unwrap();
+
+    reload_due(&mut tree);
+    assert!(failing().is_empty());
+}
+
+// A failure is recorded while its callback is lent out, before queued delivery.
+#[test]
+fn failing_create_is_visible_before_queued_delivery() {
+    let (_root, views) = folder(&[("login.xaml", login("first")), ("plain.xaml", plain())]);
+    let calls = Rc::new(Cell::new(0));
+    let seen = Rc::clone(&calls);
+    HotReload::start(namespaces(), Some(&views), move |tree, _| {
+        let n = seen.get();
+        seen.set(n + 1);
+        if n == 0 {
+            let _ = LoginView::create(tree);
+            assert_eq!(seen.get(), 1);
+            assert!(!failing().is_empty());
+        }
+    });
+    std::fs::write(views.join("login.xaml"), with_bad_margin()).unwrap();
+
+    reload(&mut UiTree::new(), &views, "plain.xaml");
+    assert_eq!(calls.get(), 2);
+}
+
+// Restarting the service clears the record even when the same folder still has the bad file.
+#[test]
+fn failing_records_start_empty_after_restart() {
+    let (_root, views) = folder(&[("bad.xaml", "<".to_owned())]);
+    start(&views);
+    reload(&mut UiTree::new(), &views, "bad.xaml");
+    assert!(!failing().is_empty());
+
+    start(&views);
+    assert!(failing().is_empty());
+}
+
+// The link and the real path share a failure record, so fixing through either clears it.
+#[cfg(unix)]
+#[test]
+fn failing_links_refer_to_one_file() {
+    let (_root, views) = folder_with_a_link("real.xaml", "alias.xaml");
+    start(&views);
+    let mut tree = UiTree::new();
+    std::fs::write(views.join("real.xaml"), with_bad_margin()).unwrap();
+    reload(&mut tree, &views, "alias.xaml");
+    let count = failing().len();
+    assert!(count > 0);
+    reload(&mut tree, &views, "real.xaml");
+    assert_eq!(failing().len(), count);
+
+    std::fs::write(views.join("real.xaml"), login("fixed")).unwrap();
+    reload(&mut tree, &views, "alias.xaml");
+    assert!(failing().is_empty());
+}
+
+/// Builds a view with one unknown attribute per requested diagnostic.
+fn invalid_attributes(count: usize) -> String {
+    let attributes: String = (0..count).map(|i| format!(" Unknown{i}=\"1\"")).collect();
+    format!("<Border xmlns=\"https://artic.rs/ui\"{attributes}/>")
+}
+
+/// Leaves the root open after one error per child so a test can choose how parsing stops.
+fn invalid_spaces(count: usize) -> String {
+    let children = r#"<Border xml:space="x"/>"#.repeat(count);
+    format!(r#"<Border xmlns="https://artic.rs/ui">{children}"#)
+}
+
+/// Checks that a single failing file shows the callback's report in full.
+fn failure_lines_for(source: String) -> Vec<String> {
+    let (_root, views) = folder(&[("bad.xaml", source)]);
+    let reports = start_noting(&views, headlines);
+    reload(&mut UiTree::new(), &views, "bad.xaml");
+    let lines = failing();
+    assert_eq!(lines, reports.borrow()[0]);
+    lines
+}
+
+// All twenty headlines fit without a summary.
+#[test]
+fn failing_lines_at_the_cap_show_every_headline() {
+    let lines = failure_lines_for(invalid_attributes(20));
+    assert_eq!(lines.len(), 20);
+    assert!(lines[19].ends_with("`Border` has no property `Unknown19`"));
+}
+
+// The loader writes a singular summary for the first excess attribute.
+#[test]
+fn failing_lines_keep_the_singular_summary() {
+    let lines = failure_lines_for(invalid_attributes(21));
+    assert_eq!(lines.len(), 21);
+    assert!(lines[20].ends_with("1 more problem not shown"));
+}
+
+// The callback and the overlay get the same twenty problems and the loader's summary.
+#[test]
+fn failing_lines_keep_the_loader_summary() {
+    let lines = failure_lines_for(invalid_attributes(150));
+    assert_eq!(lines.len(), 21);
+    assert!(lines[20].ends_with("130 more problems not shown"));
+}
+
+// The parser's stop explains why it did not read the rest of the file.
+#[test]
+fn failing_lines_keep_the_recoverable_stop() {
+    let lines = failure_lines_for(invalid_spaces(21) + "</Border>");
+    assert_eq!(lines.len(), 21);
+    assert!(lines[20].ends_with("too many errors; parsing stopped after 20"));
+}
+
+// A displaced error gets its summary before the fatal error.
+#[test]
+fn failing_lines_keep_the_fatal_stop_last() {
+    let lines = failure_lines_for(invalid_spaces(20));
+    assert_eq!(lines.len(), 21);
+    for line in &lines[..19] {
+        assert!(line.ends_with("`xml:space` must be `default` or `preserve`"));
+    }
+    assert!(lines[19].ends_with("at least 1 more problem not shown"));
+    assert!(lines[20].ends_with("`<Border>` is never closed"));
+}
+
+// Saving the same failure again brings that file back into full view.
+#[test]
+fn failing_lines_show_the_last_save_in_full() {
+    let (_root, views) = folder(&[
+        ("a.xaml", invalid_attributes(4)),
+        ("b.xaml", invalid_attributes(150)),
+    ]);
+    let reports = start_noting(&views, headlines);
+    let mut tree = UiTree::new();
+    reload(&mut tree, &views, "a.xaml");
+    reload(&mut tree, &views, "b.xaml");
+
+    let lines = failing();
+    assert_eq!(lines.len(), 22);
+    assert_eq!(lines[..21], reports.borrow()[1]);
+    assert_eq!(lines[21], reports.borrow()[0][0]);
+
+    reload(&mut tree, &views, "a.xaml");
+
+    let lines = failing();
+    assert_eq!(lines.len(), 5);
+    assert_eq!(lines[..4], reports.borrow()[0]);
+    assert_eq!(lines[4], reports.borrow()[1][0]);
+}
+
+/// Checks that one file appears in full and the other contributes just its first headline.
+fn assert_pair(full: &[String], other: &[String]) {
+    let lines = failing();
+    assert_eq!(lines.len(), full.len() + 1);
+    assert_eq!(lines[..full.len()], *full);
+    assert_eq!(lines.last(), other.first());
+}
+
+/// Two files that fail independently, one on save and the other on create.
+fn broken_card_and_login() -> (TempDir, PathBuf) {
+    folder(&[
+        ("a.xaml", invalid_attributes(4)),
+        ("login.xaml", with_bad_margin()),
+    ])
+}
+
+// A first failed create cannot displace a file that failed on save.
+#[test]
+fn failing_lines_keep_a_save_ahead_of_a_first_create() {
+    let (_root, views) = broken_card_and_login();
+    let reports = start_noting(&views, headlines);
+    let mut tree = UiTree::new();
+    reload(&mut tree, &views, "a.xaml");
+    let _ = LoginView::create(&mut tree);
+
+    assert_eq!(reports.borrow()[0].len(), 4);
+    assert_pair(&reports.borrow()[0], &reports.borrow()[1]);
+
+    reload(&mut tree, &views, "login.xaml");
+    let _ = LoginView::create(&mut tree);
+    assert_pair(&reports.borrow()[3], &reports.borrow()[0]);
+}
+
+// A repeated create refreshes the headline without taking priority over a later save.
+#[test]
+fn failing_lines_keep_a_save_ahead_of_a_repeated_create() {
+    let (_root, views) = broken_card_and_login();
+    let reports = start_noting(&views, headlines);
+    let mut tree = UiTree::new();
+    let _ = LoginView::create(&mut tree);
+    reload(&mut tree, &views, "a.xaml");
+    assert_pair(&reports.borrow()[1], &reports.borrow()[0]);
+
+    std::fs::write(views.join("login.xaml"), with_many_problems()).unwrap();
+    let _ = LoginView::create(&mut tree);
+
+    let reports = reports.borrow();
+    assert_ne!(reports[0][0], reports[2][0]);
+    assert_pair(&reports[1], &reports[2]);
+}
+
+// Without a failed save, the most recent first create wins until the next save.
+#[test]
+fn failing_lines_order_creates_by_the_first_failure() {
+    let (_root, views) = folder(&[
+        ("login.xaml", with_many_problems()),
+        ("app.xaml", APP.replace("Title=", "Unknown=")),
+    ]);
+    let reports = start_noting(&views, headlines);
+    let mut tree = UiTree::new();
+    let _ = LoginView::create(&mut tree);
+    let _ = FixtureApp::create(&mut tree);
+    assert_pair(&reports.borrow()[1], &reports.borrow()[0]);
+    let _ = LoginView::create(&mut tree);
+    assert_pair(&reports.borrow()[1], &reports.borrow()[2]);
+
+    reload(&mut tree, &views, "login.xaml");
+    let _ = FixtureApp::create(&mut tree);
+    assert_pair(&reports.borrow()[3], &reports.borrow()[4]);
+}
+
+// Four earlier files get one headline each, then the number of files still out of view.
+#[test]
+fn failing_lines_limit_other_files_in_path_order() {
+    let names = [
+        "f1.xaml", "f2.xaml", "f3.xaml", "f4.xaml", "f5.xaml", "f6.xaml", "f7.xaml",
+    ];
+    let (_root, views) = folder(&names.map(|name| (name, invalid_attributes(2))));
+    let reports = start_noting(&views, headlines);
+    let mut tree = UiTree::new();
+    for name in &names[..6] {
+        reload(&mut tree, &views, name);
+    }
+    assert_eq!(failing().last().unwrap(), "and 1 more file with problems");
+
+    reload(&mut tree, &views, names[6]);
+
+    let lines = failing();
+    let reports = reports.borrow();
+    assert_eq!(lines.len(), 7);
+    assert_eq!(lines[..2], reports[6]);
+    for i in 0..4 {
+        assert_eq!(lines[i + 2], reports[i][0]);
+    }
+    assert_eq!(lines[6], "and 2 more files with problems");
+}
+
+// Fixing the most recent failure promotes the previous one.
+#[test]
+fn failing_lines_promote_the_next_most_recent_failure() {
+    let names = ["a.xaml", "b.xaml", "c.xaml"];
+    let (_root, views) = folder(&names.map(|name| (name, invalid_attributes(2))));
+    let reports = start_noting(&views, headlines);
+    let mut tree = UiTree::new();
+    for name in names {
+        reload(&mut tree, &views, name);
+    }
+    assert_eq!(failing()[..2], reports.borrow()[2]);
+
+    std::fs::write(views.join("c.xaml"), plain()).unwrap();
+    reload(&mut tree, &views, "c.xaml");
+
+    let lines = failing();
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[..2], reports.borrow()[1]);
+    assert_eq!(lines[2], reports.borrow()[0][0]);
 }
 
 // A code type builds from the file that names it, whatever the file is called: the service maps the
@@ -1135,16 +1466,16 @@ fn with_many_problems() -> String {
 
 /// Checks every retained property and the summary, before any live view's own problem.
 fn assert_capped(messages: &[String]) {
-    for (i, message) in messages[..100].iter().enumerate() {
+    for (i, message) in messages[..20].iter().enumerate() {
         assert_eq!(
             message,
             &format!("`UserControl` has no property `Unknown{i}`")
         );
     }
-    assert_eq!(messages[100], "50 more problems not shown");
+    assert_eq!(messages[20], "130 more problems not shown");
 }
 
-// Even without a live view the file's problems share the default cap.
+// Even without a live view the file's problems share the hot reload cap.
 #[test]
 fn a_reload_without_a_live_view_caps_the_file_problems() {
     let (_root, views) = folder(&[("signin.xaml", login("From file"))]);
@@ -1157,7 +1488,7 @@ fn a_reload_without_a_live_view_caps_the_file_problems() {
     let heard = heard.borrow();
     assert_eq!(heard.len(), 1);
     let messages = &heard[0].1;
-    assert_eq!(messages.len(), 101);
+    assert_eq!(messages.len(), 21);
     assert_capped(messages);
     assert!(tree.is_empty());
 }
@@ -1203,10 +1534,10 @@ fn a_second_live_view_that_refuses_changes_neither_view() {
 #[test]
 fn a_reload_appends_the_view_problem_after_the_capped_file_problems() {
     let messages = reload_with_bad_view(with_many_problems());
-    assert_eq!(messages.len(), 102);
+    assert_eq!(messages.len(), 22);
     assert_capped(&messages);
     assert_eq!(
-        messages[101],
+        messages[21],
         "the node to build the view into holds different logical and visual children"
     );
 }
@@ -1604,6 +1935,156 @@ impl<F: FnOnce(Box<dyn AppHandler>)> Host for Scripted<F> {
         (self.script)(Box::new(app));
         Ok(())
     }
+}
+
+/// A check made in the runner's hook after hot reload has handled the host call.
+type Visit = Box<dyn FnOnce(&mut UiTree, Handle<FixtureApp>)>;
+
+/// A windowless fixture app with editable views and a hook for inspecting reloads.
+struct OverlayApp {
+    app: Box<dyn AppHandler>,
+    visit: Rc<RefCell<Option<Visit>>>,
+    views: PathBuf,
+}
+
+impl OverlayApp {
+    /// Writes the view and marks it due for reload.
+    fn save(&self, name: &str, content: &str) {
+        std::fs::write(self.views.join(name), content).expect("a fixture view");
+        report_due(reported_path(&self.views, name));
+    }
+
+    /// Runs the check after the next drain and returns its result.
+    fn inspect<T: 'static>(
+        &mut self,
+        check: impl FnOnce(&mut UiTree, Handle<FixtureApp>) -> T + 'static,
+    ) -> T {
+        let result = Rc::new(RefCell::new(None));
+        let checked = Rc::clone(&result);
+        *self.visit.borrow_mut() = Some(Box::new(move |tree, app| {
+            checked.replace(Some(check(tree, app)));
+        }));
+        self.app.woken(&mut Idle);
+        result.take().expect("the hook checked the tree")
+    }
+}
+
+/// Drives the reload hook on a windowless host. Saving restart.xaml restarts it in the callback.
+fn run_overlay_app(script: impl FnOnce(&mut OverlayApp) + 'static) {
+    let _turn = wake_turn();
+    let (_root, views) = folder(&[
+        ("app.xaml", app("Hello")),
+        ("card.xaml", plain()),
+        ("restart.xaml", plain()),
+    ]);
+    let watched = views.clone();
+    HotReload::start(namespaces(), Some(&views), move |_, reload| {
+        if reload.file.ends_with("restart.xaml") {
+            start(&watched);
+        }
+    });
+    let mut tree = UiTree::new();
+    let fixture = FixtureApp::create(&mut tree);
+    let mut runner = artic_platform::Runner::new(
+        tree,
+        Blank,
+        Box::new(artic_test::text::engine()),
+        fixture.id(),
+    );
+    artic::xaml::testing::register(&mut runner);
+    let visit = Rc::new(RefCell::new(None::<Visit>));
+    let pending = Rc::clone(&visit);
+    runner.hooks().after_drain(move |tree| {
+        if let Some(check) = pending.take() {
+            check(tree, fixture);
+        }
+    });
+    let host = Scripted {
+        script: move |app| script(&mut OverlayApp { app, visit, views }),
+    };
+    host.run(runner).unwrap();
+}
+
+/// Pairs each surface with its overlay text, in logical child order.
+fn surface_alerts(tree: &UiTree, app: Handle<FixtureApp>) -> Vec<(NodeId, Option<String>)> {
+    tree.children(TreeKind::Logical, app.id())
+        .map(|id| (id, artic::xaml::testing::overlay_text(tree, id)))
+        .collect()
+}
+
+// A bad save keeps the displayed view and all of its nodes. The next good save removes the alert.
+#[test]
+fn overlay_keeps_the_view_until_the_next_good_save() {
+    run_overlay_app(|running| {
+        let before = running.inspect(|tree, app| tree.subtree(app.id()));
+        running.save("app.xaml", "<");
+        running.inspect(move |tree, app| {
+            assert!(before.iter().all(|id| tree.contains(*id)));
+            assert_eq!(greeting(tree, app), "Hello");
+            let alerts = surface_alerts(tree, app);
+            assert_eq!(alerts.len(), 1);
+            let text = alerts[0].1.as_deref().expect("the failure is visible");
+            assert_eq!(text, failing().join("\n"));
+            assert!(text.contains("app.xaml:") && text.contains("error:"));
+        });
+        running.save("app.xaml", &app("Fixed"));
+        running.inspect(|tree, app| {
+            assert_eq!(greeting(tree, app), "Fixed");
+            assert!(surface_alerts(tree, app)[0].1.is_none());
+        });
+    });
+}
+
+// A replacement application surface shows the other file's failure until that file is fixed.
+#[test]
+fn overlay_tracks_multiple_files_across_an_application_swap() {
+    run_overlay_app(|running| {
+        running.save("card.xaml", "<");
+        running.save("app.xaml", "<");
+        let old = running.inspect(|tree, app| {
+            let alerts = surface_alerts(tree, app);
+            let text = alerts[0].1.as_ref().expect("two failed files");
+            assert!(text.contains("app.xaml:") && text.contains("card.xaml:"));
+            alerts[0].0
+        });
+        running.save("app.xaml", &app("New"));
+        running.inspect(move |tree, app| {
+            let alerts = surface_alerts(tree, app);
+            assert_ne!(alerts[0].0, old);
+            let text = alerts[0].1.as_ref().expect("card is still broken");
+            assert!(text.contains("card.xaml:") && !text.contains("app.xaml:"));
+        });
+        running.save("card.xaml", &plain());
+        running.inspect(|tree, app| assert!(surface_alerts(tree, app)[0].1.is_none()));
+    });
+}
+
+// A new window gets the current alert, and a service restart in on_reload clears both windows.
+#[test]
+fn overlay_reaches_new_surfaces_and_clears_on_restart() {
+    run_overlay_app(|running| {
+        running.save("card.xaml", "<");
+        running.inspect(|tree, app| {
+            assert!(surface_alerts(tree, app)[0].1.is_some());
+            let extra = artic::element::Surface::new().build(tree).id();
+            artic::element::Children::add(tree, app.id(), extra);
+        });
+        running.inspect(|tree, app| {
+            let alerts = surface_alerts(tree, app);
+            assert_eq!(alerts.len(), 2);
+            assert!(alerts[0].1.is_some());
+            assert_eq!(alerts[0].1, alerts[1].1);
+        });
+        running.save("restart.xaml", &plain());
+        running.inspect(|tree, app| {
+            assert!(failing().is_empty());
+            assert!(
+                surface_alerts(tree, app)
+                    .iter()
+                    .all(|(_, text)| text.is_none())
+            );
+        });
+    });
 }
 
 /// An app whose build closure calls `build`, then makes an application its root.

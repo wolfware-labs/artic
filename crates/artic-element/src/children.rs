@@ -2,7 +2,7 @@
 //! the same element.
 
 use artic_core::error::Chain;
-use artic_core::tree::{NodeId, TreeKind, UiTree};
+use artic_core::tree::{LinkError, NodeId, TreeKind, UiTree};
 use artic_registry::{UiCollection, ValueError};
 
 /// Marks an element's children, as a UI language writes them: they become its logical and visual
@@ -10,20 +10,29 @@ use artic_registry::{UiCollection, ValueError};
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Children;
 
-/// Marks an element's single child, as a UI language writes it: its only logical and visual child.
+/// Marks an element's single content child. It is the only logical child and the first visual
+/// child. Extra visual children may follow it, as in a surface's overlay layer.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Child;
 
 fn current(tree: &UiTree, parent: NodeId) -> Result<Option<NodeId>, ValueError> {
-    match tree
-        .shared_children(parent)
-        .map_err(ValueError::InvalidChild)?
-        .as_slice()
-    {
-        [] => Ok(None),
-        [child] => Ok(Some(*child)),
-        _ => Err(ValueError::OneChildOnly),
+    let mut logical = tree.children(TreeKind::Logical, parent);
+    let content = logical.next();
+    if logical.next().is_some() {
+        return Err(ValueError::OneChildOnly);
     }
+    if content.is_some() && tree.children(TreeKind::Visual, parent).next() != content {
+        return Err(ValueError::InvalidChild(LinkError::ChildrenDiffer {
+            parent,
+        }));
+    }
+    Ok(content)
+}
+
+/// Inserting first is valid in both trees. The first link checks both nodes and all mixed cycles.
+fn link_content(tree: &mut UiTree, parent: NodeId, child: NodeId) -> Result<(), LinkError> {
+    tree.link(TreeKind::Logical, parent, Some(0), child)?;
+    tree.link(TreeKind::Visual, parent, Some(0), child)
 }
 
 impl Children {
@@ -78,15 +87,15 @@ impl Child {
     /// The child of `parent`, if it has one.
     #[must_use]
     pub fn get(tree: &UiTree, parent: NodeId) -> Option<NodeId> {
-        tree.children(TreeKind::Visual, parent).next()
+        tree.children(TreeKind::Logical, parent).next()
     }
 
-    /// Replaces the child: checks that both trees hold the same single child, or none, and that
-    /// `child` can be linked in both, then links `child` and detaches the old child.
+    /// Replaces the logical child in both trees, keeping it first among the visual children.
     ///
     /// # Panics
     ///
-    /// When a check fails; nothing has changed then.
+    /// When the logical content is invalid, missing from the first visual position, or the
+    /// new child cannot be linked. A failed check preserves the existing links.
     pub fn set(tree: &mut UiTree, parent: NodeId, child: Option<NodeId>) {
         let old = match current(tree, parent) {
             Ok(old) => old,
@@ -96,13 +105,14 @@ impl Child {
             return;
         }
         if let Some(child) = child
-            && let Err(error) = tree.link_both(parent, None, child)
+            && let Err(error) = link_content(tree, parent, child)
         {
             panic!("{error}");
         }
         if let Some(old) = old {
-            tree.unlink_both(parent, old)
-                .expect("the old child is still a shared child of the parent");
+            for kind in TreeKind::ALL {
+                tree.detach(kind, old);
+            }
         }
     }
 }
@@ -118,7 +128,6 @@ impl UiCollection for Child {
         if current(tree, owner)?.is_some() {
             return Err(ValueError::OneChildOnly);
         }
-        tree.link_both(owner, None, child)
-            .map_err(ValueError::InvalidChild)
+        link_content(tree, owner, child).map_err(ValueError::InvalidChild)
     }
 }

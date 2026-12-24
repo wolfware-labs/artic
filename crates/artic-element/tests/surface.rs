@@ -100,7 +100,7 @@ fn surface_lays_out_its_content() {
     let inner = tree.get_as::<Surface>(content).expect("a surface");
     inner.layout.min_width.set(40.0);
     inner.layout.min_height.set(30.0);
-    tree.add_child(TreeKind::Visual, surface, content);
+    tree.link_both(surface, None, content).unwrap();
     let mut layout = LayoutManager::default();
 
     layout.run(
@@ -161,4 +161,37 @@ fn surface_builder_takes_one_child() {
 fn application_can_be_a_code_type_root() {
     assert!(<Application as UiType>::TYPE_INFO.code_type_root);
     assert!(!<Surface as UiType>::TYPE_INFO.code_type_root);
+}
+
+// Overlay children fill the surface, but the content alone determines its desired size.
+#[test]
+fn surface_overlay_fills_the_box_without_sizing_it() {
+    let mut tree = UiTree::new();
+    let (_, surface) = application(&mut tree);
+    let [content, overlay] = [Size::new(40.0, 30.0), Size::new(80.0, 70.0)].map(|size| {
+        let child = Surface::default();
+        child.layout.min_width.set(size.width);
+        child.layout.min_height.set(size.height);
+        tree.alloc(Box::new(child))
+    });
+    tree.link_both(surface, None, content).unwrap();
+    tree.add_child(TreeKind::Visual, surface, overlay);
+    let mut layout = LayoutManager::default();
+
+    layout.run(
+        &mut tree,
+        &ElementTypes::from_link_time(),
+        surface,
+        Size::new(200.0, 100.0),
+        PixelGrid {
+            scale: 1.0,
+            snap: false,
+        },
+        &mut Engine::without_fonts(),
+    );
+
+    assert_eq!(layout.desired(surface), Some(Size::new(40.0, 30.0)));
+    for child in [content, overlay] {
+        assert_eq!(layout.rect(child), Some(Rect::new(0.0, 0.0, 200.0, 100.0)));
+    }
 }

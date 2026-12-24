@@ -10,15 +10,15 @@
 //! The watcher thread holds only paths. It sends each file whose writes have stopped for
 //! [`INTERVAL`] to its service, through a channel the service owns, and posts a task with
 //! [`Dispatcher::post`] that only wakes the UI thread, when nothing it sent waits there yet, so a
-//! burst of files wakes it once. The runner's after-drain hook, [`reload_due`], takes what the
-//! channel holds, then loads each due file, swaps the live views of the code type it names in
-//! place, which the service records as `create` builds them, and hands the result to the app's
-//! `on_reload`. A service that stops takes its channel with it, and whatever its thread sent: a
-//! wake that reaches the service that replaced it finds that service's channel empty, so a save
-//! sent before a restart doesn't load in the new service. A folder that appears under the folder,
-//! created or renamed there, waits like a file, and once due counts each view under it as written,
-//! since the watcher names only the folder: scanned then, it holds the views written into it before
-//! the watcher watched it, as on Linux, whose watcher watches a new folder only after reporting it.
+//! burst of files wakes it once. The runner's after-drain hook calls [`reload_due`] to read the
+//! channel, swap live views in place and deliver the results to the app's `on_reload`. The hook
+//! then updates each window's overlay from the service active after those callbacks.
+//! Stopping a service drops its channel and any pending messages. A wake posted before a
+//! restart reads from the new service's channel and cannot replay an earlier save.
+//! A folder created or renamed under the watched folder waits like a file. Once due, it
+//! counts each view under it as written, since the watcher names only the folder. Scanning
+//! then finds views written before the watcher began watching the folder. On Linux the
+//! watcher reports a new folder before it starts watching it.
 //! A view that still waits on writes the watcher reported for it, or for a subfolder above it, is
 //! left out, and loads once they stop, so a burst of writes loads it once. When the watcher asks
 //! for a rescan, since it lost events, the folder waits the same way, and every view under it
@@ -27,9 +27,12 @@
 //! folder again, which the hook answers before it loads, since a subfolder made meanwhile may be
 //! unwatched.
 
+#[path = "xaml_hot_reload_overlay.rs"]
+mod overlay;
+
 use super::Reload;
 use crate::view::{Diagnostics, LoadedView, RegistryError, SourceId, SourceMap, TypeInfo};
-use crate::xaml::{Loader, NamespaceMap};
+use crate::xaml::{Limits, Loader, NamespaceMap};
 use artic_core::dispatcher::Dispatcher;
 use artic_core::error::Chain;
 use artic_core::tree::{Handle, NodeId, UiTree};
@@ -44,7 +47,7 @@ use notify::event::{ModifyKind, RenameMode};
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -123,17 +126,31 @@ pub(super) fn start(
     );
 }
 
-/// Registers [`reload_due`] as `runner`'s after-drain hook, taking over `build`'s hold. When the
-/// app's build closure started hot reload, or a start outside any app did before it (as in `main`
-/// before `run`), the runner becomes its owner, so dropping it ends the service then current: the
-/// one started, or any that replaced it while the runner ran. Otherwise the runner holds nothing.
-/// Hot reload started while a runner runs, as by `on_reload`, stays with the runner that holds it,
-/// or with none when none does, since every runner's hook clears the record of the start.
+/// Registers an after-drain hook that calls [`reload_due`] and then updates the overlays.
+///
+/// The runner takes ownership if hot reload started in the app's build closure or before
+/// `run` outside any app. Dropping that runner stops the current service, even if a callback
+/// replaced the original one. Otherwise the runner owns no service. Each hook invocation
+/// clears the start record so the next runner never takes over a start from this app.
 pub(crate) fn register<R: Renderer>(runner: &mut Runner<R>, build: BuildGuard) {
     let owner = build.into_owner();
+    let application = runner.application();
+    let mut overlay = overlay::Overlay::default();
     runner.hooks().after_drain(move |tree| {
         let _ = &owner;
         reload_due(tree);
+        let revision = SERVICE.with_borrow(|service| {
+            service
+                .as_ref()
+                .map(|s| overlay::Revision::new(s.id, s.revision))
+        });
+        overlay.sync(tree, application, revision, || {
+            SERVICE.with_borrow(|service| {
+                service
+                    .as_ref()
+                    .map_or_else(String::new, |s| s.overlay_lines().join("\n"))
+            })
+        });
         STARTED.set(false);
     });
 }
@@ -236,8 +253,7 @@ impl Outbox {
     }
 }
 
-/// The task a watcher thread posts: it only wakes the UI thread, whose after-drain hook,
-/// [`reload_due`], takes what was sent to the service current then.
+/// Wakes the UI thread so [`reload_due`] can read the current service's channel after the drain.
 fn wake() {}
 
 /// A service's side of the channel its watcher thread sends on, with the [`Outbox`] it hands the
@@ -266,17 +282,39 @@ impl Inbox {
     }
 }
 
+/// The loader's error limit and the overlay's budget for problems in one report.
+const MAX_LINES: usize = 20;
+
+/// How many other failing files get a headline below the full report.
+const MAX_OTHER_FILES: usize = 4;
+
+/// A failed save outranks a failed create. Within each group the highest revision wins.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum FailureOrder {
+    Created(u64),
+    Saved(u64),
+}
+
+/// One file's current report, ordered by its last failed save or its first failed create.
+#[derive(Debug)]
+struct Failure {
+    headlines: Vec<String>,
+    seq: FailureOrder,
+}
+
 /// The UI thread's hot reload: its id, the watched folder, its loader, the view file of each code
-/// type, the roots of the views `create` built while it ran, by code type, the files due, what its
-/// watcher thread sent, the app's `on_reload` (none while it's lent out) and the reports made
-/// meanwhile, and the watcher, which a rescan watches the folder with again, and whose drop ends
-/// its thread.
+/// type, the roots of the views `create` built while it ran, by code type, the last reload
+/// failures by file and their revision, the files due, what its watcher thread sent, the app's
+/// `on_reload` (none while it's lent out) and the reports made meanwhile, and the watcher, which
+/// a rescan watches the folder with again, and whose drop ends its thread.
 struct Service {
     id: u64,
     dir: PathBuf,
     loader: Loader,
     code_types: CodeTypes,
     views: HashMap<&'static str, Vec<NodeId>>,
+    failures: BTreeMap<PathBuf, Failure>,
+    revision: u64,
     due: Vec<PathBuf>,
     inbox: Inbox,
     on_reload: Option<OnReload>,
@@ -295,7 +333,8 @@ impl Service {
         on_reload: OnReload,
     ) -> Result<Service, StartError> {
         let dir = canonical(dir);
-        let loader = Loader::new(namespaces)?;
+        let loader =
+            Loader::new(namespaces)?.with_limits(Limits::default().with_max_errors(MAX_LINES));
         let (sender, events) = mpsc::channel();
         let mut watcher =
             RecommendedWatcher::new(sender, Config::default().with_follow_symlinks(false))?;
@@ -328,12 +367,69 @@ impl Service {
             loader,
             code_types,
             views: HashMap::new(),
+            failures: BTreeMap::new(),
+            revision: 0,
             due: Vec::new(),
             inbox,
             on_reload: Some(on_reload),
             pending: VecDeque::new(),
             watcher,
         })
+    }
+
+    /// Records the result before the reload goes to the app, even while its callback is lent out.
+    fn note(
+        &mut self,
+        file: &Path,
+        sources: &SourceMap,
+        problems: Option<&Diagnostics>,
+        seq: FailureOrder,
+    ) {
+        let Some(problems) = problems else {
+            self.clear(file);
+            return;
+        };
+        let failure = self.failures.entry(canonical(file)).or_insert(Failure {
+            headlines: Vec::new(),
+            seq,
+        });
+        if matches!(seq, FailureOrder::Saved(_)) {
+            failure.seq = seq;
+        }
+        failure.headlines.clear();
+        failure.headlines.extend(
+            problems
+                .iter()
+                .map(|diagnostic| diagnostic.headline(sources)),
+        );
+        self.revision += 1;
+    }
+
+    fn clear(&mut self, file: &Path) {
+        if !self.failures.is_empty() && self.failures.remove(&canonical(file)).is_some() {
+            self.revision += 1;
+        }
+    }
+
+    /// Shows the last failed save in full, falling back to a create if no saved file failed.
+    fn overlay_lines(&self) -> Vec<String> {
+        let Some(latest) = self.failures.values().max_by_key(|failure| failure.seq) else {
+            return Vec::new();
+        };
+        let mut lines = latest.headlines.clone();
+        lines.extend(
+            self.failures
+                .values()
+                .filter(|failure| failure.seq != latest.seq)
+                .take(MAX_OTHER_FILES)
+                .filter_map(|failure| failure.headlines.first().cloned()),
+        );
+        match self.failures.len().saturating_sub(1 + MAX_OTHER_FILES) {
+            0 => {}
+            1 => lines.push("and 1 more file with problems".to_owned()),
+            more => lines.push(format!("and {more} more files with problems")),
+        }
+        lines
     }
 
     /// Loads `file`, a view's path under the folder, into `tree` as the code type at `expected`,
@@ -350,6 +446,12 @@ impl Service {
                 checked.build(tree, Some(expected))
             });
         log_load(&file, result.as_ref().map(|_| ()), started);
+        self.note(
+            &file,
+            &sources,
+            result.as_ref().err(),
+            FailureOrder::Created(self.revision),
+        );
         match result {
             Ok(view) => Loaded::View(view),
             Err(problems) => Loaded::Failed(Reload {
@@ -377,6 +479,12 @@ impl Service {
             .read_file(&mut sources, &file)
             .and_then(|source| self.swap_views(tree, &sources, source, &file));
         log_load(&file, result.as_ref(), started);
+        self.note(
+            &file,
+            &sources,
+            result.as_ref().err(),
+            FailureOrder::Saved(self.revision),
+        );
         Reload {
             file,
             sources,
@@ -386,8 +494,8 @@ impl Service {
 
     /// Swaps the views of the code type the view `source` of `sources`, read from `file`, names,
     /// as [`swap`](Service::swap) says. Returns the roots swapped or the loader's report of up
-    /// to `max_errors` problems with the file, then a summary of any others. If a live view fails
-    /// its check, its reason follows even the summary, for at most `max_errors + 2` entries.
+    /// to 20 problems with the file (hot reload's `max_errors`) and a summary of any others.
+    /// If a live view fails its check, its reason follows the report, for at most 22 entries.
     fn swap_views(
         &mut self,
         tree: &mut UiTree,
@@ -456,17 +564,23 @@ enum Loaded {
     Failed(Reload),
 }
 
-/// Logs a load of `file` started at `started` at debug level: its time when it built, `Ok`, or how
-/// many problems it has.
+/// Logs the load time for `file` at debug level and the diagnostic count if the load failed.
 fn log_load<T>(file: &Path, result: Result<T, &Diagnostics>, started: Instant) {
     match result {
         Ok(_) => log::debug!("loaded {} in {:?}", shown(file), started.elapsed()),
-        Err(diagnostics) => log::debug!(
-            "{} has {} problems, found in {:?}",
-            shown(file),
-            diagnostics.len(),
-            started.elapsed()
-        ),
+        Err(diagnostics) => {
+            let count = diagnostics.len();
+            let noun = if count == 1 {
+                "diagnostic"
+            } else {
+                "diagnostics"
+            };
+            log::debug!(
+                "{} has {count} {noun}, found in {:?}",
+                shown(file),
+                started.elapsed()
+            );
+        }
     }
 }
 
@@ -740,12 +854,11 @@ fn with_service<R>(id: u64, f: impl FnOnce(&mut Service) -> R) -> Option<R> {
     })
 }
 
-/// The runner's after-drain hook: takes what the watcher thread sent the current service, then
-/// loads each file due, once however many of its paths were reported, by the first reported,
-/// mapping the others to it, swaps the live views of the code type it names (`Service::swap`),
-/// and hands the result to `on_reload`, which may create views itself, since the service lends it
-/// out meanwhile. Once `on_reload` stops hot reload or starts it again, the files still due load no
-/// more: they belong to the service the batch came from.
+/// Processes the current service's pending files without updating the window overlays.
+/// Loads each file once by its first reported path, maps the other paths to it, swaps the live
+/// views of its code type and calls `on_reload`. A path that no longer names a file skips the
+/// callback and clears any matching failure. If the callback stops or replaces the service,
+/// the remaining files in that batch belong to the old service and are skipped.
 pub fn reload_due(tree: &mut UiTree) {
     let taken = SERVICE.with(|service| {
         let mut service = service.borrow_mut();
@@ -763,6 +876,7 @@ pub fn reload_due(tree: &mut UiTree) {
     let mut loaded = HashSet::new();
     for file in due {
         if !file.is_file() {
+            with_service(id, |service| service.clear(&file));
             continue;
         }
         let resolved = canonical(&file);
@@ -912,13 +1026,11 @@ impl Debounce {
     }
 }
 
-/// The service's parts, for the facade's own tests and benches and an app's: the watcher thread's,
-/// with its debounce interval, what it sends the current service, the folder it watches, the path
-/// it reports for a view, the ways an editor saves one, how long a test waits for a reload, the
-/// after-drain hook, the views it recorded, how many watcher threads run, and the log lines a
-/// thread wrote. Not part of the stable API.
+/// Helpers for tests and benchmarks that drive the watcher, process reloads, inspect recorded
+/// views and logs, and exercise the runner's overlay updates. Outside the stable API.
 #[cfg(feature = "testing")]
 pub mod testing {
+    pub use super::overlay::{Overlay, Revision, overlay_text, show_overlay};
     use super::{
         NamespaceMap, Outbox, Reload, Renderer, Runner, SERVICE, UiTree, UiType, start_service,
     };
@@ -973,6 +1085,16 @@ pub mod testing {
         if let Some(outbox) = outbox() {
             outbox.rescan();
         }
+    }
+
+    /// The diagnostic lines the current service has to show in each window.
+    pub fn failing() -> Vec<String> {
+        SERVICE.with(|service| {
+            service
+                .borrow()
+                .as_ref()
+                .map_or_else(Vec::new, super::Service::overlay_lines)
+        })
     }
 
     /// How many views of the code type `T` the current service has recorded: each view `create`

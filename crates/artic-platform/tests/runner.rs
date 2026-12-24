@@ -1160,6 +1160,15 @@ fn titled(titles: &[&str]) -> (UiTree, NodeId, Vec<NodeId>) {
     (tree, application, surfaces)
 }
 
+// The runner exposes the application whose surfaces it presents.
+#[test]
+fn runner_returns_its_application() {
+    let (tree, application, _) = titled(&["main"]);
+    let runner = Runner::new(tree, Counter::default(), Box::new(engine()), application);
+
+    assert_eq!(runner.application(), application);
+}
+
 // Settings on the Application reach every Surface through inheritance, and a Surface's own value
 // wins: the window opens at the Desktop size with the inherited chrome, resizable on both axes.
 #[test]

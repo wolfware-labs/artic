@@ -4,7 +4,7 @@ mod memory;
 
 use artic_render::Renderer as _;
 use artic_test::{golden, require, scenes};
-use artic_vello::{Renderer, Settings};
+use artic_vello::{Renderer, Settings, testing};
 use std::io::Write;
 use std::time::Duration;
 
@@ -42,7 +42,7 @@ fn timing_is_opt_in() {
 #[test]
 fn timed_pixels_report_the_gpu_work() {
     let settings = Settings::default().with_gpu_timing(true);
-    let mut renderer = match common::start(Renderer::with_settings(settings)) {
+    let mut renderer = match testing::start(Renderer::with_settings(settings)) {
         Ok(renderer) => renderer,
         Err(reason) => return require::no_gpu(reason),
     };

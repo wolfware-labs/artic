@@ -11,6 +11,7 @@
 // - `create_unwatched`: `FixtureApp::create`, which no file in the folder names: the service's
 //   lookup finds nothing and the view builds through its compiled `build`, so what hot reload adds
 //   to a compiled view. Both also time the service recording the view, which a reload swaps.
+// - `create_failed`: a watched login fails again while a failed save stays in full.
 // - `swap`: a reload of the login view's file with one live login view: the file sent through the
 //   service's channel as its watcher thread sends it, then the after-drain hook, which loads the
 //   file, checks the view, builds the file into it in place of its content
@@ -32,19 +33,21 @@
 // and that the swap swaps the live view, which then says what the saved file says, with as many
 // nodes in the tree as before.
 
-#[path = "../tests/common/mod.rs"]
 mod common;
+#[path = "../tests/common/mod.rs"]
+mod views;
 
 use artic::core::tree::UiTree;
 use artic::xaml::{namespaces, testing};
 use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
 use artic_xaml_compiler_fixture_app::views::login::LoginView;
-use common::{COMPILED, login_status, status};
-use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
+use common::bench_build;
+use criterion::{Criterion, criterion_group, criterion_main};
 use std::cell::RefCell;
 use std::hint::black_box;
 use std::path::Path;
 use std::rc::Rc;
+use views::{COMPILED, login_status, status};
 
 const LOGIN: &str = include_str!("../src/views/login.xaml");
 const CARD: &str = include_str!("../src/views/card.xaml");
@@ -113,26 +116,32 @@ fn create(c: &mut Criterion) {
     assert!(tree.get_as::<FixtureApp>(app.id()).is_some());
 
     let mut group = c.benchmark_group("hot_reload");
-    group.bench_function("create_watched", |b| {
-        b.iter_batched(
-            UiTree::new,
-            |mut tree| {
-                black_box(LoginView::create(&mut tree));
-                tree
-            },
-            BatchSize::SmallInput,
-        );
-    });
-    group.bench_function("create_unwatched", |b| {
-        b.iter_batched(
-            UiTree::new,
-            |mut tree| {
-                black_box(FixtureApp::create(&mut tree));
-                tree
-            },
-            BatchSize::SmallInput,
-        );
-    });
+    group.bench_function("create_watched", |b| bench_build(b, LoginView::create));
+    group.bench_function("create_unwatched", |b| bench_build(b, FixtureApp::create));
+
+    std::fs::write(
+        root.path().join("login.xaml"),
+        LOGIN.replace("Margin=", "Unknown="),
+    )
+    .expect("a broken login");
+    let card = testing::reported_path(root.path(), "card.xaml");
+    std::fs::write(
+        &card,
+        r#"<Border xmlns="https://artic.rs/ui" Bad="1" Worse="2"/>"#,
+    )
+    .expect("a broken card");
+    testing::start(namespaces(), Some(root.path()), |_, _| {});
+    testing::report_due(card);
+    testing::reload_due(&mut UiTree::new());
+    let saved = testing::failing();
+    assert_eq!(saved.len(), 2);
+    for _ in 0..2 {
+        assert_eq!(login_status(), COMPILED);
+        let lines = testing::failing();
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[..2], saved);
+    }
+    group.bench_function("create_failed", |b| bench_build(b, LoginView::create));
     group.finish();
 }
 

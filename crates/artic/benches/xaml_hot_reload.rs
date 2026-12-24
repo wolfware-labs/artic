@@ -9,6 +9,9 @@
 //   a card names no code type and swaps no view, and hands the result to `on_reload`.
 // - `reload_unknown_code_type`: a card naming an unregistered code type, whose lookup problem
 //   reaches `on_reload` after the problem with using a border as a code type root.
+// - `reload_failed` and `reload_failed_capped`: save a card with 12 or 150 unknown properties
+//   and settle the runner so its window shows the report.
+// - `reload_failed_many_files`: save one of seven failing cards per settle, in rotation.
 // - `reload_reported_twice`: the plain card sent twice before the settle, as two saves the
 //   watcher thread sends before the UI thread drains, so the second posts no wake and the hook
 //   loads the card once and maps the second path to it.
@@ -233,6 +236,91 @@ fn reload(c: &mut Criterion) {
             heard.set(heard.get() + 1);
         });
     });
+}
+
+/// Saves and settles the card with a failure record and a real surface to display it on.
+fn overlay(c: &mut Criterion) {
+    let (folder, card) = card_folder(BORDER);
+    testing::start(namespaces(), Some(folder.path()), |_, _| {});
+    let mut tree = UiTree::new();
+    let window = artic::element::Surface::new().build(&mut tree);
+    let app = Application::new().surfaces([window]).build(&mut tree);
+    let mut runner = Runner::new(
+        tree,
+        Blank,
+        Box::new(artic_text::Engine::without_fonts()),
+        app.id(),
+    );
+    testing::register(&mut runner);
+    runner.started(&mut Idle, Waker::new(|| {}));
+    let invalid = |count| {
+        let attributes: String = (0..count)
+            .map(|index| format!(" Unknown{index}=\"1\""))
+            .collect();
+        format!("<Border xmlns=\"https://artic.rs/ui\"{attributes}/>")
+    };
+    let bad = invalid(12);
+    let capped = invalid(150);
+    let save = |runner: &mut Runner<Blank>, file: &Path, content: &str| {
+        std::fs::write(file, content).expect("the card was saved");
+        report_due(file.to_owned());
+        runner.woken(&mut Idle);
+    };
+    let mut group = c.benchmark_group("xaml_hot_reload");
+    for (name, source, count) in [
+        ("reload_failed", &bad, 12),
+        ("reload_failed_capped", &capped, 21),
+    ] {
+        save(&mut runner, &card, source);
+        let lines = testing::failing();
+        assert_eq!(lines.len(), count);
+        if count == 12 {
+            assert!(lines.iter().all(|line| !line.ends_with("not shown")));
+        } else {
+            assert!(lines[20].ends_with("130 more problems not shown"));
+        }
+        save(&mut runner, &card, BORDER);
+        assert!(testing::failing().is_empty());
+
+        group.bench_function(name, |b| {
+            b.iter_custom(|iterations| {
+                let mut duration = Duration::ZERO;
+                for _ in 0..iterations {
+                    save(&mut runner, &card, BORDER);
+                    let start = Instant::now();
+                    save(&mut runner, &card, source);
+                    duration += start.elapsed();
+                }
+                duration
+            });
+        });
+    }
+    group.bench_function("reload_fixed", |b| {
+        b.iter(|| {
+            save(&mut runner, &card, &bad);
+            save(&mut runner, &card, BORDER);
+        });
+    });
+    save(&mut runner, &card, &bad);
+    group.bench_function("idle_settle_overlay", |b| {
+        b.iter(|| runner.woken(&mut Idle));
+    });
+
+    let mut cards = vec![card];
+    for index in 1..7 {
+        let file = reported_path(folder.path(), &format!("card{index}.xaml"));
+        save(&mut runner, &file, &bad);
+        cards.push(file);
+    }
+    assert_eq!(
+        testing::failing().last().map(String::as_str),
+        Some("and 2 more files with problems")
+    );
+    let mut next = cards.iter().cycle();
+    group.bench_function("reload_failed_many_files", |b| {
+        b.iter(|| save(&mut runner, next.next().unwrap(), &bad));
+    });
+    group.finish();
 }
 
 /// A reload of the card sent twice before the settle, which loads it once.
@@ -524,6 +612,7 @@ criterion_group!(
     benches,
     idle_settle,
     reload,
+    overlay,
     reload_reported_twice,
     reload_rescanned,
     rewatch,

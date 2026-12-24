@@ -86,8 +86,8 @@ pub fn compile_dir(
 /// The default [`Limits`] allow 1 MiB of source text, 4,096 elements (including the root and
 /// property elements), 64 levels of nesting, 256 attributes per element (including namespace
 /// declarations), 32 nested markup extensions and 256 UTF-8 bytes per decoded namespace URI
-/// (including any `using:` prefix). A failed load shows up to 100 diagnostics before a summary.
-/// Set different bounds with [`Loader::with_limits`].
+/// (including any `using:` prefix). A failed load reports up to 100 problems and a summary of
+/// any others. Set different bounds with [`Loader::with_limits`].
 ///
 /// Use [`Loader::read_file`] to bound the read before adding a file to the [`SourceMap`].
 /// If you read untrusted text another way, read at most `max_size + 1` bytes, for example
@@ -140,7 +140,7 @@ impl Loader {
         })
     }
 
-    /// Sets the parsing limits and how many problems each load reports before its summary.
+    /// Sets the parsing limits and how many problems each load reports individually.
     #[must_use]
     pub fn with_limits(mut self, limits: Limits) -> Loader {
         self.xaml = self.xaml.with_limits(limits);
@@ -212,7 +212,8 @@ impl Loader {
     ///
     /// # Errors
     ///
-    /// Returns parsing problems in the order the parser reports them, with its summary last.
+    /// Returns parsing problems in the order the parser reports them. If a fatal error
+    /// displaces earlier errors, their summary comes just before the fatal error.
     /// If parsing succeeds, returns the view's problems in source order, including a declared
     /// `x:Class`. Its refusal comes with all checker problems before looking up the code type
     /// or building any node. A summary counts problems beyond the limit. A failed load leaves
@@ -347,8 +348,8 @@ macro_rules! __hot_reload {
 /// path of the machine it was built on.
 ///
 /// The service swaps each live view of a saved file in place before `on_reload` hears of it, and
-/// owns every node it built: `on_reload` gets the views swapped, or every problem the file has, as
-/// `Reload::result` says, and frees nothing. The example only shows the problems.
+/// owns every node it built. The `on_reload` callback gets the views swapped or the loader's
+/// capped report, as `Reload::result` says, and frees nothing. The example only shows the problems.
 ///
 /// Without the `xaml-hot-reload` feature it evaluates `namespaces` and does nothing else, so an
 /// app builds with the feature off and every view compiled. `on_reload` isn't compiled then, since

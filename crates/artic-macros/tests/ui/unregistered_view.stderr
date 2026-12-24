@@ -1,0 +1,5 @@
+error: a view's code type must be registered
+ --> tests/ui/unregistered_view.rs:4:27
+  |
+4 | #[ui(unregistered, view = views)]
+  |                           ^^^^^

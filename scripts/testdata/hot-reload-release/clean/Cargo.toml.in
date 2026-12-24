@@ -4,5 +4,6 @@ version = "0.0.0"
 edition = "2021"
 
 [features]
-xaml-hot-reload = []
+xaml-runtime = []
+xaml-hot-reload = ["xaml-runtime"]
 testing = []

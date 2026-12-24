@@ -210,6 +210,12 @@ impl<R: Renderer> Runner<R> {
         }
     }
 
+    /// The application whose surfaces this runner presents.
+    #[must_use]
+    pub fn application(&self) -> NodeId {
+        self.application
+    }
+
     /// The hooks each frame runs.
     pub fn hooks(&mut self) -> &mut Hooks {
         &mut self.hooks

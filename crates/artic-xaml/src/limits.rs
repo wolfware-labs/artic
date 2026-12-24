@@ -21,7 +21,8 @@ use artic_diagnostics::{Diagnostic, Span};
 /// size, depth or element limit rules out every document. An attribute limit of zero permits
 /// a tag without attributes but rules out even namespace declarations. A namespace length of zero
 /// rules out every nonempty namespace declaration. Zero markup depth still allows plain text.
-/// A zero error limit accepts valid files and reports one diagnostic for a failed parse.
+/// A zero error limit accepts valid files and preserves the location of the first error.
+/// A fatal error recorded after that first error follows the summary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     max_size: usize,
@@ -132,8 +133,12 @@ impl Limits {
         self.max_errors
     }
 
-    /// Sets the maximum number of errors to keep after the file size check. At zero, valid
-    /// files parse normally. A failure returns the fatal error or a summary at the first error.
+    /// Sets the maximum number of errors to keep after the file size check. A summary of
+    /// omitted problems can add one entry. A fatal error takes the last error slot and follows
+    /// the summary if it displaced earlier errors.
+    ///
+    /// At zero, valid files parse normally. The first recoverable error stops the parse with a
+    /// summary at its location. A fatal error always retains its own diagnostic.
     #[must_use]
     pub const fn with_max_errors(mut self, max: usize) -> Self {
         self.max_errors = max;

@@ -14,7 +14,7 @@
 
 use artic_controls::{Border, StackPanel};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
-use artic_element::ElementTypes;
+use artic_element::{Child, ElementTypes, Surface};
 use artic_layout::geometry::Size;
 use artic_layout::text::TextEngine;
 use artic_layout::{LayoutManager, LayoutStats, Orientation, PixelGrid};
@@ -162,5 +162,56 @@ fn one_leaf(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, cold, unchanged, relayout, one_leaf);
+// Measure and arrange a surface's content and a visual-only overlay together.
+fn surface_overlay(c: &mut Criterion) {
+    let mut tree = UiTree::new();
+    let root = tree.alloc(Box::new(Surface::default()));
+    let content = tree.alloc(Box::new(Border::default()));
+    let overlay = tree.alloc(Box::new(Border::default()));
+    Child::set(&mut tree, root, Some(content));
+    tree.add_child(TreeKind::Visual, root, overlay);
+    let mut services = Services::new();
+    assert_eq!(
+        services
+            .run(&mut LayoutManager::default(), &mut tree, root)
+            .measured,
+        3
+    );
+    c.bench_function("controls/surface_overlay", |b| {
+        b.iter(|| services.run(&mut LayoutManager::default(), &mut tree, root));
+    });
+}
+
+// Replace content in both trees each time, with and without an overlay following it.
+fn child_set(c: &mut Criterion) {
+    let mut group = c.benchmark_group("controls/child_set");
+    for (name, overlay) in [("content", false), ("with_overlay", true)] {
+        let mut tree = UiTree::new();
+        let root = tree.alloc(Box::new(Surface::default()));
+        let mut current = tree.alloc(Box::new(Border::default()));
+        let mut next = tree.alloc(Box::new(Border::default()));
+        Child::set(&mut tree, root, Some(current));
+        if overlay {
+            let layer = tree.alloc(Box::new(Border::default()));
+            tree.add_child(TreeKind::Visual, root, layer);
+        }
+        group.bench_function(name, |b| {
+            b.iter(|| {
+                Child::set(&mut tree, root, Some(next));
+                std::mem::swap(&mut current, &mut next);
+            });
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    cold,
+    unchanged,
+    relayout,
+    one_leaf,
+    surface_overlay,
+    child_set
+);
 criterion_main!(benches);

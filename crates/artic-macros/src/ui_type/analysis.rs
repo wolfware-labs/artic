@@ -104,9 +104,14 @@ fn check_code_type_root(attributes: &TypeAttributes, members: &Members) -> syn::
 }
 
 /// Rejects `view` on a type whose required fields aren't `ui` alone: its thunk creates the type
-/// with `new` from the view's named nodes and nothing else.
+/// with `new` from the view's named nodes and nothing else. It also rejects `view` on an
+/// `unregistered` type because a view's code type must be registered.
 fn check_view(attributes: &TypeAttributes, members: &Members) -> syn::Result<()> {
     match (&attributes.view, &members.required[..]) {
+        (Some(view), _) if attributes.unregistered => Err(Error::new_spanned(
+            view,
+            "a view's code type must be registered",
+        )),
         (Some(view), required) if !matches!(required, [field] if field.ident == "ui") => {
             Err(Error::new_spanned(
                 view,

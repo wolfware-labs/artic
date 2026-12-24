@@ -17,8 +17,8 @@ mod service;
 pub use service::testing;
 pub(crate) use service::{BuildGuard, create_view, register};
 
-/// A view file loaded again after it changed, and the views it swapped, as the app's `on_reload`
-/// hears of it.
+/// The result of reloading a file, or a load failure when `create` builds a new view.
+/// The app's `on_reload` callback receives the loader's capped report for this file.
 #[derive(Debug)]
 pub struct Reload {
     /// The file's path under the watched folder, where the watcher or the start scan found it: a
@@ -27,10 +27,10 @@ pub struct Reload {
     /// The file's source, which the diagnostics render against.
     pub sources: SourceMap,
     /// The roots of the views the file was swapped into, in the order `create` built them. An error
-    /// holds up to `max_errors` problems with the file, then a summary of any others. If a live
-    /// view fails its check, the reason follows the file's report, including any summary, for at
-    /// most `max_errors + 2` entries. On error no view changed and the tree holds no node the
-    /// load made.
+    /// holds up to 20 problems with the file and a summary of any others. If a fatal error
+    /// displaces earlier errors, their summary comes just before the fatal error. If a live
+    /// view fails its check, the reason follows the file's report, for at most 22 entries.
+    /// On error no view changed and the tree holds no node the load made.
     /// Each root is a live view of the code type the file names, which kept its node while its
     /// content was built from the file again ([`HotReload`] says what a swap keeps), so these are
     /// the app's hook to set again what its code set inside them. A file that names no code type,
@@ -50,10 +50,28 @@ pub struct Reload {
 /// file names, or two files do, and a view whose file fails to load, builds through its compiled
 /// `build`.
 ///
-/// Hot reload reads files with the default [`Limits`](crate::xaml::Limits), even if the
-/// compiler used higher limits. An over-limit file found during the initial scan leaves the
-/// view on its compiled `build`. If a load or a save exceeds a limit, `on_reload` receives the
-/// problem. A new view uses its compiled `build` and live views stay unchanged.
+/// Hot reload uses the default [`Limits`](crate::xaml::Limits) except for `max_errors`, which
+/// is 20, the alert's budget for one file. This applies even if the compiler used higher
+/// limits. An over-limit file found during the initial scan leaves the view on its compiled
+/// `build`. If a load or a save exceeds a limit, `on_reload` receives the problem. A new view
+/// uses its compiled `build` and live views stay unchanged.
+///
+/// After processing reloads and their callbacks, the runner updates the alert in each window
+/// from the current service. The alert shows the last saved file that still fails in full,
+/// with all headlines in report order, including any summary. A failed save takes priority
+/// over a failed `create`. If only creates have failed, the file whose first failure was most
+/// recent appears in full. Another `create` refreshes its report without changing its place.
+///
+/// The alert then shows the first headline from each of up to four other failing files in
+/// path order and counts any files left out. When the first file loads successfully, the
+/// same rule picks its replacement. A headline can wrap.
+/// The alert takes no focus or pointer input. Its accessible name is the displayed text.
+///
+/// The service groups and sorts failures by resolved path, using the reported path if resolution
+/// fails. A successful load clears that file's entry. Removing a file alone schedules no load.
+/// If a file disappears while a reload is pending, the service clears the entry for the path
+/// it can still determine. A removed link can leave its target's entry until a successful load
+/// of that target or a restart. The alert disappears when the current service has no failures.
 ///
 /// The watcher runs on a thread of its own and holds only paths; each burst of writes to a
 /// `.xaml` file, once 100 ms pass with no other, sends the file to the service, which wakes the UI
@@ -106,11 +124,10 @@ impl HotReload {
     /// or the watcher can't be made, nothing is watched, the reason is logged, and every view
     /// builds through its compiled `build`.
     ///
-    /// It runs in debug builds only: in a release build `start` watches nothing, as with no `dir`.
-    /// That's the facade's own build, which Cargo builds with the app's profile; a custom profile
-    /// that turns `debug_assertions` on for the app and off for its dependencies, or the reverse,
-    /// follows the facade's. A facade built for release holds no hot reload code at all, and
-    /// `start` only logs that it's off, unless its `testing` feature is on.
+    /// This method watches files only when the facade has debug assertions enabled. In a
+    /// custom profile the app and the facade can differ. The `hot_reload!` macro checks the
+    /// app's debug assertions before calling this method. Without debug assertions the facade
+    /// omits the watcher and overlay unless `testing` is enabled for tests and benchmarks.
     pub fn start(
         namespaces: NamespaceMap,
         dir: Option<impl AsRef<Path>>,
