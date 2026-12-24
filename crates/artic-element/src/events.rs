@@ -67,7 +67,8 @@ impl PointerEventArgs {
     /// The pointer's position in the coordinates of `node`, or `None` for a node the event lists
     /// no position for, or one that was freed or is no longer arranged. An event lists the
     /// surface root down to its source, and for an enter or an exit the chain the pointer left
-    /// too.
+    /// too. A node on both lists of an enter or an exit, one moved under another
+    /// parent, reads its position in its coordinates as it is arranged now.
     #[must_use]
     pub fn position_in(&self, node: NodeId) -> Option<Point> {
         self.positions

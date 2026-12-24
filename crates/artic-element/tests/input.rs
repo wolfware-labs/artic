@@ -851,6 +851,46 @@ fn a_node_moved_under_another_parent_is_exited_and_entered_again() {
     assert_eq!(*seen.borrow(), [None]);
 }
 
+// A leaf moved under its sibling that is still under the pointer is on both chains: it is exited
+// and entered again, and its exit reads the position in its coordinates as it is arranged now.
+#[test]
+fn a_moved_node_still_under_the_pointer_reads_its_current_position_on_exit() {
+    let log = Log::default();
+    let mut ui = laid_out(Board::default(), SIZE);
+    let narrow = Reacting::named(&log, "a", false);
+    narrow.layout.width.set(Some(20.0));
+    narrow
+        .layout
+        .horizontal_alignment
+        .set(HorizontalAlignment::Left);
+    let wide = Reacting::named(&log, "b", false);
+    wide.layout.width.set(Some(40.0));
+    wide.layout
+        .horizontal_alignment
+        .set(HorizontalAlignment::Right);
+    let (a, b) = (ui.add(ui.root, narrow), ui.add(ui.root, wide));
+    ui.run(SIZE);
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let store = Rc::clone(&seen);
+    POINTER_EXITED.subscribe(&mut ui.tree, a, move |cx, args| {
+        store.borrow_mut().push(args.position_in(cx.source()));
+        Handled::No
+    });
+    note(&log, &mut ui.tree, &POINTER_EXITED, a, "a exited");
+    note(&log, &mut ui.tree, &POINTER_ENTERED, a, "a entered");
+    note(&log, &mut ui.tree, &POINTER_ENTERED, b, "b entered");
+    ui.router_pointer(PointerPhase::Enter, 10.0, 10.0);
+    Children::remove(&mut ui.tree, ui.root, a);
+    Children::add(&mut ui.tree, b, a);
+    ui.run(SIZE);
+    log.borrow_mut().clear();
+
+    ui.router_pointer(PointerPhase::Move, 50.0, 10.0);
+
+    assert_eq!(handler_lines(&log), ["a exited", "b entered", "a entered"]);
+    assert_eq!(*seen.borrow(), [Some(Point::new(10.0, 10.0))]);
+}
+
 // `on_event` is told which event it got and which node it was raised on, for every path the
 // router raises: the pointer's events and the wheel on a leaf.
 #[test]
