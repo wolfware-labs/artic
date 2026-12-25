@@ -9,14 +9,15 @@
 # plain paths and its switches that read no metadata: `--skip-target-dir`, `--fix`, `--no-ignore`,
 # `--version`, `--help`, where a path holds only letters, digits and `_ . / : -`, and a backtick,
 # parenthesis or brace is a word of its own; any other option or word may expand to
-# `--with-metadata`, which runs cargo metadata and has no `--locked`, so it's flagged; and
-# cargo-fuzz, which has no lock flag: only `fuzz run` or `fuzz build`, with nothing but a
-# toolchain before `fuzz`, followed, up to a lone `--`, by words that are neither options nor
-# expand, the target and corpus paths, with libFuzzer's own flags after the `--`; every option
-# before it (`--fuzz-dir` included) and every other fuzz subcommand is flagged, and the fuzz lock
-# itself is held by the `cargo metadata --locked --manifest-path fuzz/Cargo.toml` step that runs
-# first in the same job; `working-directory:`, `cd` and `env -C` are not read here, as for every
-# other case). The flag
+# `--with-metadata`, which runs cargo metadata and has no `--locked`, so it's flagged). cargo-fuzz
+# has no lock flag, so `cargo fuzz` passes only as one whole line, read before the text is split at
+# `;`, `&` and `|`: once its blanks are squeezed it must match `fuzz_line`: `cargo`, at most one
+# `+toolchain`, `fuzz run` or `fuzz build`, plain target and corpus words, optionally ` -- ` and
+# single-dash libFuzzer flags whose value is plain or one quoted `"$NAME"`, and optionally the
+# redirect to `fuzz/artifacts/<name>.log` with the `|| { code=$?; echo "::error::..."; exit
+# "$code"; }` group. Any other `cargo fuzz` is flagged. The fuzz lock is held by the
+# `cargo metadata --locked --manifest-path fuzz/Cargo.toml` step that runs first in the same job;
+# `working-directory:`, `cd` and `env -C` are not read here, as for every other case. The flag
 # counts only before any word that may expand, so write it first: an option, toolchain or subcommand
 # word with a character outside letters, digits and `_ . = + / : -` flags the call whatever follows
 # (`cargo +$TC test --locked` can run `cargo +x build -- test --locked`, and
@@ -129,6 +130,27 @@ toolchain_chars='A-Za-z0-9_.-'
 path_chars='A-Za-z0-9_./:-'
 option_chars='A-Za-z0-9_.=+/:-'
 
+# The one shape of a whole line that runs `cargo fuzz` without being flagged: see the header. The
+# redirect and the group are the composite action's own, whose text holds no quote, backtick,
+# backslash or variable but `$code`.
+fuzz_line='^cargo( \+[A-Za-z0-9_.-]+)? fuzz (run|build)( [A-Za-z0-9_./][A-Za-z0-9_./-]*)*( --( -[A-Za-z_]+(=([A-Za-z0-9_.]+|"\$[A-Z_]+"))?)*)?( > fuzz/artifacts/[a-z_]+\.log 2>&1 \|\| \{ code=\$\?; echo "::error::[A-Za-z0-9_ .,;:()-]*\$code[A-Za-z0-9_ .,;:()-]*"; exit "\$code"; \})?$'
+
+# Prints the lines of `$1` that are not a whole `cargo fuzz` line of the fixed shape, after the
+# blanks of each are squeezed to one space and its ends trimmed. A line that matches is a complete
+# known call, so the splitter never reads it; every other line goes on as written.
+drop_fuzz_lines() {
+  local line squeezed
+  while IFS= read -r line; do
+    squeezed=${line//$'\t'/ }
+    while [[ $squeezed == *"  "* ]]; do
+      squeezed=${squeezed//  / }
+    done
+    squeezed=${squeezed# }
+    squeezed=${squeezed% }
+    [[ $squeezed =~ $fuzz_line ]] || printf '%s\n' "$line"
+  done <<<"$1"
+}
+
 # Whether a word after the subcommand may stand for other words once a shell reads it: it holds a
 # character outside `option_chars`, so a variable, quote, glob, splat or redirection is never taken
 # as plain. A flag after such a word may not reach cargo.
@@ -185,30 +207,7 @@ unlocked() {
       done
       return 1
       ;;
-    fuzz)
-      if [ "$((i - 1))" -ge 1 ]; then
-        [ "$((i - 1))" = 1 ] || return 0
-        case "${words[0]}" in
-          +?*) ;;
-          *) return 0 ;;
-        esac
-        case "${words[0]#+}" in
-          *[!$toolchain_chars]*) return 0 ;;
-        esac
-      fi
-      case "${words[i]:-}" in
-        run | build) ;;
-        *) return 0 ;;
-      esac
-      for word in "${words[@]:i+1}"; do
-        [ "$word" != -- ] || break
-        case "$word" in
-          -*) return 0 ;;
-        esac
-        ! expands "$word" || return 0
-      done
-      return 1
-      ;;
+    fuzz) return 0 ;;
     mutants)
       while [ "$i" -lt "${#words[@]}" ] && [ "${words[i]}" != -- ]; do
         ! expands "${words[i]}" || return 0
@@ -269,6 +268,7 @@ while IFS=$'\t' read -r file line encoded; do
   [ -n "$file" ] || continue
   text=$(printf '%s' "$encoded" | base64 -d)
   text=$(printf '%s\n' "$text" | strip_comments | sed -e ':a' -e '/\\$/{N;s/\\\n/ /;ba' -e '}')
+  text=$(drop_fuzz_lines "$text")
   commands=$(printf '%s\n' "$text" | sed -e 's/&&/\n/g' -e 's/||/\n/g' -e 's/[;|&]/\n/g' -e 's/[(){}`]/ & /g')
   while IFS= read -r command; do
     read -r -a words <<<"$command"

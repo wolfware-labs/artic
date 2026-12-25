@@ -166,6 +166,28 @@ jobs:
       - run: cargo +nightly-2026-10-01 -Zunstable-options -C other fuzz run xaml_parse # flagged
       - run: cargo -Z unstable-options -C ../other fuzz build # flagged
       - run: cargo -q fuzz build # flagged
+      # A fuzz line passes only whole and in the fixed shape; a toolchain word of another shape, a
+      # redirect that the splitter cuts at, a quote, an escape, a chain, a prefix or a second command
+      # leave it to the lint, which flags every cargo fuzz it still reads.
+      - run: cargo +a+b fuzz build # flagged
+      - run: cargo + fuzz build # flagged
+      - run: cargo +nightly +stable fuzz build # flagged
+      - run: cargo +nightly-2026-10-01 fuzz run xaml_parse &>log --fuzz-dir other # flagged
+      - run: cargo fuzz build &>>log --fuzz-dir ../other # flagged
+      - run: cargo fuzz run xaml_parse 2>log --fuzz-dir other # flagged
+      - run: cargo fuzz run xaml_parse "fuzz/corpus/xaml_parse" # flagged
+      - run: cargo fuzz run xaml\ parse # flagged
+      - run: cargo fuzz run x -- -runs=0 > fuzz/artifacts/x.log 2>&1 || { cargo fuzz cmin x; } # flagged
+      - run: cargo fuzz run x -- -runs=0 > fuzz/artifacts/x.log 2>&1 || { code=$?; exit "$code"; } # flagged
+      - run: cargo fuzz run x && cargo fuzz cmin x # flagged
+      - run: cargo fuzz run x; echo done # flagged
+      - run: cargo fuzz run x -- -runs=$N # flagged
+      - run: cargo fuzz run x -- --fuzz-dir y # flagged
+      - run: cargo fuzz run x -- -runs=0 > /tmp/x.log 2>&1 # flagged
+      - run: timeout 60 cargo fuzz run x # flagged
+      - run: | # flagged
+          cargo fuzz run x \
+            --fuzz-dir y
       # Documented false alarms: separators read before quotes, and a substitution's closing `)`.
       - run: echo "see cargo build; cargo test" # flagged
       - run: cargo --config "a;b" build # flagged
