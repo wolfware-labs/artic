@@ -175,9 +175,10 @@ fn ratio_of(loader: &Loader, name: &str, a: &[View], b: &[View]) -> f64 {
 
 // Linking children first took about 7 to 14 times as many instructions for deep views as for flat
 // ones, which the depth check catches. The count check catches a quadratic term in the number of
-// children that is above 2.46 times the linear work at the limit. Before #545 mixed text came to
-// 3.17 and the siblings sat at 1.77, below it, so the core equal-work tests guard each fixed site
-// (9.7, 11.1 and 22.7 times before the fixes).
+// children that is above 2.46 times the linear work at the limit. Before #545, by the median of
+// five paired CPU-time ratios, mixed text came to 3.05 to 3.18 against the limit of 3, so the check
+// catches it with little margin, and the siblings to 1.49 to 1.53, so the check does not catch
+// theirs. The core equal-work tests guard each fixed site.
 #[test]
 fn a_view_at_the_element_limit_loads_in_linear_time() {
     let max = Limits::default().max_elements();
