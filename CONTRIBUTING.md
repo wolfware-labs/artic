@@ -45,7 +45,9 @@ CI runs these on every pull request. Run them locally before pushing:
 | Docs | `cargo doc --workspace --no-deps` and `cargo doc -p artic --no-deps --all-features`, with `RUSTDOCFLAGS=-D warnings` | Docs |
 | Code in documents | `cargo test -p docs-check` | Docs |
 | Links in documents | `lychee --offline --include-fragments --root-dir "$PWD" '*.md' 'docs/**/*.md'` | Docs |
-| Fuzz targets (each target runs for a minute on the seeds, and daily for 20 minutes in `fuzz.yml`; see [Fuzzing](#fuzzing)) | `cargo +<pinned nightly> fuzz run <target> ...` (see [Fuzzing](#fuzzing)) | Fuzz |
+| Fuzz targets (each target runs for a minute on the seeds, and daily for 20 minutes in `fuzz.yml`; the job runs `scripts/fuzz-ci.sh`, and the commands in [Fuzzing](#fuzzing) run one by hand) | `cargo +<pinned nightly> fuzz run <target> ...` (see [Fuzzing](#fuzzing)) | Fuzz |
+| The fuzz script, under stubs (a clean run, a crash, a missing key, a stale lock, a deadline, a TERM, and every failure of the encrypt step; needs `setpriv` from util-linux and `timeout` from GNU coreutils) | `scripts/test-fuzz-ci.sh` | Lint |
+| The workflow files hold no fuzz output (no `fuzz run`, `fuzz/artifacts` or `artifact_prefix` under `.github`, and no `always()` or bare `cancelled()` around the fuzz action) | `scripts/check-fuzz-workflows.sh` and its self-test, `scripts/test-check-fuzz-workflows.sh` | Lint |
 | Fuzz crate format, lints and tests | `cargo fmt --manifest-path fuzz/Cargo.toml --check`, `cargo clippy --locked --manifest-path fuzz/Cargo.toml --all-targets -- -D warnings` and `cargo test --locked --manifest-path fuzz/Cargo.toml --lib` | Fuzz |
 | Fuzz lock is up to date, and the self-test of the drift check | `cargo metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml > /dev/null`, `scripts/test-check-fuzz-lock.sh` (the self-test) | Lint, Fuzz |
 | Fuzz lock on the versions of the root lock (runs daily, not on a pull request: a root dependency bump may leave the fuzz lock behind until the refresh steps in [Fuzzing](#the-fuzz-lock) run) | `scripts/check-fuzz-lock.sh` | Fuzz daily |
@@ -203,22 +205,42 @@ cargo +nightly-2026-10-01 fuzz run xaml_parse fuzz/corpus/xaml_parse \
 
 `xaml_load` takes the same folders with `fuzz/corpus/xaml_load`, and `xaml_markup` takes `fuzz/corpus/xaml_markup` and `fuzz/seeds/xaml_markup`. CI uses these limits for every run: an input of at most 64 KiB, 10 seconds per input, 2 GiB of memory, and one allocation over 512 MiB is a crash. New fixtures under the two fixture folders become seeds with no other change. `fuzz/corpus/`, `fuzz/artifacts/` and `fuzz/coverage/` are ignored by git.
 
-CI's `Fuzz` job runs each target for 60 seconds, and the `Fuzz daily` workflow (`fuzz.yml`, not required) for 20 minutes. When a run fails, the inputs that crashed are the artifact `fuzz-artifacts`.
+CI's `Fuzz` job runs each target for 60 seconds, and the `Fuzz daily` workflow (`fuzz.yml`, not required) for 20 minutes. When a run fails, the inputs that crashed are in the artifact `fuzz-artifacts`, encrypted to the maintainers' keys ([Decrypting a crash](#decrypting-a-crash)).
 
 ### A crash becomes a fixture
 
-A crash in the parser or the loader is a security problem. The job log of a failed run shows only which target failed and its exit status. The input and the full output are in the artifact `fuzz-artifacts` for 5 days: the crashing inputs in `fuzz/artifacts/<target>/` and each run's output in `fuzz/artifacts/<target>.log`. Report it through [SECURITY.md](SECURITY.md)'s private vulnerability report, the repository's Security tab and "Report a vulnerability", never in a public issue or pull request. The fixture and the fix go in the advisory's temporary private fork, and the steps below run there.
+A crash in the parser or the loader is a security problem. The job log of a failed run shows only which target failed and its exit status. The input and the full output are in the artifact `fuzz-artifacts` for 5 days, encrypted to the maintainers' keys: the crashing inputs in `fuzz/artifacts/<target>/` and each run's output in `fuzz/artifacts/<target>.log`, in one archive. A maintainer [decrypts it](#decrypting-a-crash) and reports it through [SECURITY.md](SECURITY.md)'s private vulnerability report, the repository's Security tab and "Report a vulnerability", never in a public issue or pull request. The fixture and the fix go in the advisory's temporary private fork, and the steps below run there.
 
 1. Reproduce it: `cargo +nightly-2026-10-01 fuzz run <target> fuzz/artifacts/<target>/<crash file>`.
 2. Add the input as a fixture, as [Adding a XAML conformance fixture](#adding-a-xaml-conformance-fixture) says, under `crates/artic-xaml/tests/fixtures/invalid/<construct>/` (or `valid/`) with its snapshot. A crash of `xaml_markup` is an attribute value, so its fixture is the document the target parsed: `<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup" Tag="..."/>` with `&`, `<`, `"`, tab, line feed and carriage return in the value written as `&amp;`, `&lt;`, `&quot;`, `&#9;`, `&#10;` and `&#13;` (`artic_fuzz::markup_view` builds it).
 3. A timeout or out-of-memory crash also gets a test that bounds the time, beside the ones in `crates/artic-xaml/tests/limits.rs`, since a snapshot passes however slow the input is. A crash that only the loader reaches gets a test in `crates/artic/tests/xaml_load.rs` too.
 4. Run the new tests and see them fail, then fix the code, then run the target on the crash file again.
 
-When `Fuzz` fails on a pull request that did not touch the parser or the loader, download `fuzz-artifacts` from the run before it expires, after 5 days, since the job log shows only which target failed and its exit status, and report the input privately as above. Never attach it to a public issue or pull request.
+When `Fuzz` fails on a pull request, the job log shows only which target failed and its exit code. Name the failed run in the pull request, or in a private report, and never attach an input to a public issue or pull request. A maintainer decrypts the artifact within its 5 days, reproduces the crash and replies privately.
+
+### Decrypting a crash
+
+CI runs `scripts/fuzz-ci.sh`, which writes the runs' output to files, encrypts them when a run fails, and deletes the plaintext before any later step. A failed run packs `fuzz/artifacts` and encrypts the archive with [age](https://github.com/FiloSottile/age) to the public keys in `.github/actions/fuzz/recipients.txt`, so only a maintainer can read the artifact. A maintainer installs age from the distribution (`apt install age` on Ubuntu) and makes a key pair with `age-keygen`, which prints the public key line. Keep the private key in a password manager, never in the repository, a log or a chat.
+
+To read a crash:
+
+1. Download the artifact of a run of this repository's own workflows, and no other: `gh run download <run id> -n fuzz-artifacts`.
+2. Decrypt it into a fresh, empty folder outside the checkout, with your vault, item and field in place of `VAULT`, `ITEM` and `FIELD`:
+
+   ```sh
+   folder=$(mktemp -d)
+   age -d -i <(op read 'op://VAULT/ITEM/FIELD') -o "$folder/fuzz-artifacts.tar.gz" fuzz-artifacts.tar.gz.age
+   ```
+
+   The `<( )` is process substitution, which hands age the key without writing a file. Never use zsh's `=( )`, which writes a temporary file.
+3. List the archive with `tar -tzf "$folder/fuzz-artifacts.tar.gz"`, then extract it into that folder with `tar -xzf "$folder/fuzz-artifacts.tar.gz" -C "$folder"`.
+4. The crash files are under `"$folder/artifacts/<target>/"`, named `crash-...`. Reproduce the crash from a checkout of the commit the run tested, with `cargo +<pinned nightly> fuzz run <target> "$folder/artifacts/<target>/<crash file>"`, as step 1 of [A crash becomes a fixture](#a-crash-becomes-a-fixture) says, and report it as that section says.
+
+To add a maintainer, append their public key line to `recipients.txt` in a pull request that a maintainer merges. A change to `recipients.txt` needs the maintainer's merge, since it decides who can read the artifacts. With no key in the file, every `Fuzz` run fails at its start with an `::error::` line. The encryption binds the runs of reviewed code on `main`: pushes and the `Fuzz daily` workflow. A pull request's run executes the pull request's own code before the encrypt step, with its build scripts, proc macros and fuzz crate, so its artifact is only as trustworthy as its author. Handle it as untrusted input: decrypt it into a fresh folder and list it with `tar -tzf` before you extract anything.
 
 ### The fuzz lock
 
-cargo-fuzz has no `--locked`, so `fuzz/Cargo.lock` is held in two ways. `cargo metadata --locked --manifest-path fuzz/Cargo.toml` fails when the lock is stale, in Lint and as the first cargo step of the `Fuzz` job and of `fuzz.yml`, before any `cargo fuzz`. `scripts/check-fuzz-lock.sh` fails when a package both locks hold is at a version or a source the root lock lacks, so the fuzzer tests the versions the product ships. It runs in the `Fuzz daily` workflow, with its self-test in Lint, so a pull request that bumps a shared crate on the root lock passes, and the fuzz lock may stay behind until the refresh steps below run. Dependabot moves only `libfuzzer-sys` and `arbitrary` in the fuzz lock.
+cargo-fuzz has no `--locked`, so `fuzz/Cargo.lock` is held in two ways. `cargo metadata --locked --manifest-path fuzz/Cargo.toml` fails when the lock is stale, in Lint and as the first call of `scripts/fuzz-ci.sh`, before any `cargo fuzz`. `scripts/check-fuzz-lock.sh` fails when a package both locks hold is at a version or a source the root lock lacks, so the fuzzer tests the versions the product ships. It runs in the `Fuzz daily` workflow, with its self-test in Lint, so a pull request that bumps a shared crate on the root lock passes, and the fuzz lock may stay behind until the refresh steps below run. Dependabot moves only `libfuzzer-sys` and `arbitrary` in the fuzz lock.
 
 After a change to the root `Cargo.lock`, refresh the fuzz lock:
 
@@ -228,7 +250,7 @@ After a change to the root `Cargo.lock`, refresh the fuzz lock:
 
 ### Bumping the pins
 
-Dependabot moves neither the nightly nor cargo-fuzz. To bump one, change the nightly date or the cargo-fuzz version in `.github/actions/fuzz/action.yml` (the install step, the build and the three runs) and in this section (the install commands, the example run and the reproduce step) together, after running each target on its seeds with `-runs=0` on the new pair.
+Dependabot moves neither the nightly nor cargo-fuzz. To bump one, change the nightly date or the cargo-fuzz version in `.github/actions/fuzz/action.yml` (the install step) and `scripts/fuzz-ci.sh` (the build and the three runs), and in this section (the install commands, the example run and the reproduce step) together, after running each target on its seeds with `-runs=0` on the new pair.
 
 ## Errors
 
