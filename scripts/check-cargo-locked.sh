@@ -269,7 +269,7 @@ while IFS=$'\t' read -r file line encoded; do
   text=$(printf '%s' "$encoded" | base64 -d)
   text=$(printf '%s\n' "$text" | strip_comments | sed -e ':a' -e '/\\$/{N;s/\\\n/ /;ba' -e '}')
   text=$(drop_fuzz_lines "$text")
-  commands=$(printf '%s\n' "$text" | sed -e 's/&&/\n/g' -e 's/||/\n/g' -e 's/[;|&]/\n/g' -e 's/[(){}`]/ & /g')
+  commands=$(printf '%s\n' "$text" | sed -e 's/&&/\n/g' -e 's/||/\n/g' -e 's/&>/>/g' -e 's/>&/>/g' -e 's/[;|&]/\n/g' -e 's/[(){}`]/ & /g')
   while IFS= read -r command; do
     read -r -a words <<<"$command"
     i=0
