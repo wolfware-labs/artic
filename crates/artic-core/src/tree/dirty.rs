@@ -255,3 +255,26 @@ impl DirtyFlags {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{QUEUED, SLOTS, slots};
+    use pretty_assertions::assert_eq;
+
+    // The table maps each queued bit position to the next dense slot and every other one to MAX.
+    #[test]
+    fn the_slot_table_numbers_queued_stages_densely() {
+        let mut expected = [u8::MAX; 8];
+        let mut next = 0;
+        for (position, entry) in expected.iter_mut().enumerate() {
+            if QUEUED.bits() >> position & 1 == 1 {
+                *entry = next;
+                next += 1;
+            }
+        }
+
+        assert_eq!(slots(), expected);
+        assert_eq!(SLOTS, expected);
+        assert_eq!(usize::from(next), QUEUED.bits().count_ones() as usize);
+    }
+}
