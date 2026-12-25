@@ -1,0 +1,8 @@
+# A workflow whose job step runs the fuzz target directly.
+name: workflow
+on: push
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - run: cargo +nightly-2026-10-01 fuzz run xaml_parse fuzz/corpus/xaml_parse -- -runs=0

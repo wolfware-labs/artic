@@ -65,8 +65,9 @@ runs:
     # Each run has its own step, so one crash does not hide the others. A run's output, the input
     # that crashed it included, goes to fuzz/artifacts/<target>.log, which the failure upload below
     # keeps, and the job log shows only which run failed and its exit status, since the log of a
-    # public repository is public. The limits: an input of at most 64 KiB (above the element
-    # limit), 10 s per input, 2 GiB of memory, and one allocation over 512 MiB is a crash.
+    # public repository is public; scripts/check-fuzz-output.sh checks that every run step does so.
+    # The limits: an input of at most 64 KiB (above the element limit), 10 s per input, 2 GiB of
+    # memory, and one allocation over 512 MiB is a crash.
     - name: Fuzz the parser
       if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
       shell: bash

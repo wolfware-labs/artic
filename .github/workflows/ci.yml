@@ -434,6 +434,12 @@ jobs:
         run: |
           scripts/test-check-checkout-credentials.sh
           scripts/check-checkout-credentials.sh
+      # The runner image ships yq, which the check reads the workflows with.
+      - name: Fuzz output stays out of the job log
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/test-check-fuzz-output.sh
+          scripts/check-fuzz-output.sh
       - name: Locked cargo and token permissions
         if: ${{ !cancelled() }}
         run: |
