@@ -11,7 +11,10 @@
 # never the marker, and leave the marker in fuzz/artifacts/<target>.log. A step whose stub saw no
 # `fuzz run` is a problem, and so is one whose text holds the words more than once: the stub exits
 # at the first run. It prints one line per step, `<file>:<line>: <target>: ok` or the problems,
-# exits 1 on any problem, and exits 2 when git or yq fails or no step runs `fuzz run`.
+# exits 1 on any problem, and exits 2 when git or yq fails, no step runs `fuzz run`, or `timeout`
+# (GNU coreutils) is missing. Each step runs with no standard input, so it cannot read the list of
+# steps, and for at most FUZZ_OUTPUT_TIMEOUT seconds (30 by default); one that runs longer exits
+# 124, which is a wrong exit like any other.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 if [ "$#" -gt 0 ]; then
@@ -50,6 +53,11 @@ if [ -z "$runs" ]; then
   exit 2
 fi
 
+if ! command -v timeout > /dev/null; then
+  echo "needs timeout (GNU coreutils)"
+  exit 2
+fi
+limit=${FUZZ_OUTPUT_TIMEOUT:-30}
 marker=FUZZ-INPUT-MARKER
 work=$(mktemp -d) || exit 2
 trap 'rm -rf "$work"' EXIT
@@ -69,11 +77,12 @@ while IFS=$'\t' read -r file line count encoded; do
   mkdir -p "$dir/fuzz/artifacts"
   : >"$work/calls"
   printf '%s\n' "$text" >"$work/step.sh"
-  (cd "$dir" && PATH="$work/bin:$PATH" FUZZ_SECONDS=1 FUZZ_CALLS="$work/calls" bash -eo pipefail "$work/step.sh" >"$work/joblog" 2>&1)
+  (cd "$dir" && PATH="$work/bin:$PATH" FUZZ_SECONDS=1 FUZZ_CALLS="$work/calls" timeout "$limit" bash -eo pipefail "$work/step.sh" </dev/null >"$work/joblog" 2>&1)
   code=$?
   # The target is the word after the first `fuzz run` the step really passed to cargo.
   target=$(sed -n 's/.*fuzz run \([^ ]*\).*/\1/p' "$work/calls" | head -n 1)
   if [ -z "$target" ]; then
+    [ "$code" -ne 124 ] || problems+=("exit 124 instead of 77")
     problems+=("the step runs no fuzz run")
     joined=$(printf '; %s' "${problems[@]}")
     echo "$file:$line: (none): ${joined#; }"

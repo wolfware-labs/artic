@@ -5,10 +5,11 @@
 # and continued.yml (a backslash and newline between them) exit 1 naming only the leaky step, with
 # its file, line and target, and lost.yml (a step that swallows the failure) exits 1.
 # spaced-quiet.yml (blanks and a tab, with the quiet form) passes, so the target comes from what
-# cargo was given.
-# two-runs.yml and two-runs-continued.yml (a second run in one step) and no-run.yml (a selected step
-# that never calls cargo) exit 1, and none.yml (no `fuzz run` step) exits 2. Run with no arguments
-# on the real workflows and actions, it passes and finds at least three steps. Needs mikefarah yq.
+# cargo was given. two-runs.yml and two-runs-continued.yml (a second run in one step) and
+# no-run.yml (a selected step that never calls cargo) exit 1. stdin.yml (a step that reads its
+# standard input) must not hide the steps after it, and slow.yml exits 1 with exit 124 when
+# FUZZ_OUTPUT_TIMEOUT is 1. none.yml (no `fuzz run` step) exits 2. Run with no arguments on the
+# real workflows and actions, it passes and finds at least three steps. Needs mikefarah yq.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 data=scripts/testdata/fuzz-output
@@ -47,6 +48,9 @@ check spaced-quiet 0 "$data/spaced-quiet.yml:8: xaml_parse: ok" "$data/spaced-qu
 check two-runs 1 "$data/two-runs.yml:8: xaml_parse: more than one \`fuzz run\` in one step" "$data/two-runs.yml"
 check two-runs-continued 1 "$data/two-runs-continued.yml:8: xaml_parse: more than one \`fuzz run\` in one step" "$data/two-runs-continued.yml"
 check no-run 1 "$data/no-run.yml:8: (none): the step runs no fuzz run" "$data/no-run.yml"
+check stdin 1 "$data/stdin.yml:8: xaml_parse: ok
+$data/stdin.yml:13: xaml_load: $(leaks xaml_load)" "$data/stdin.yml"
+FUZZ_OUTPUT_TIMEOUT=1 check slow 1 "$data/slow.yml:8: (none): exit 124 instead of 77; the step runs no fuzz run" "$data/slow.yml"
 check none 2 "no step that runs \`fuzz run\` in $data/none.yml" "$data/none.yml"
 
 output=$(scripts/check-fuzz-output.sh 2>&1)

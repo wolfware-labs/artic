@@ -1,0 +1,13 @@
+# A first step reads its standard input, which must not be the check's list.
+name: stdin
+runs:
+  using: composite
+  steps:
+    - name: Step 0
+      shell: bash
+      run: |
+        read -r line || true
+        cargo +nightly-2026-10-01 fuzz run xaml_parse fuzz/corpus/xaml_parse -- -runs=0 > fuzz/artifacts/xaml_parse.log 2>&1 || { code=$?; echo "::error::xaml_parse failed with exit $code; its output and input are in the fuzz-artifacts artifact (5 days)"; exit "$code"; }
+    - name: Step 1
+      shell: bash
+      run: cargo +nightly-2026-10-01 fuzz run xaml_load fuzz/corpus/xaml_load -- -runs=0
