@@ -53,8 +53,8 @@ impl Affects {
         Affects(self.0 & !other.0)
     }
 
-    /// The stages as bits, one per stage, lowest first. The dirty queues use the position of a
-    /// stage's bit as the index of its queue.
+    /// The stages as bits, one per stage, lowest first. The dirty queues find the queue of each
+    /// queued stage from its bit.
     #[must_use]
     pub(crate) const fn bits(self) -> u8 {
         self.0

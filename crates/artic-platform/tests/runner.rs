@@ -2570,7 +2570,7 @@ fn other_entered_part(tree: &mut UiTree) -> NodeId {
 // A press reaches the control through its template part, and replacing the template while the
 // pointer rests there frees the part, enters its successor and leaves the control alone.
 #[test]
-fn a_replaced_template_part_is_exited_and_its_successor_entered() {
+fn a_replaced_template_part_is_freed_and_its_successor_entered() {
     let _turn = wake_turn();
     ENTERED_PARTS.with(|parts| parts.borrow_mut().clear());
     let mut tree = UiTree::new();
