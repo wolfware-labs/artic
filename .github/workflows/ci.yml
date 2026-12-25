@@ -440,6 +440,10 @@ jobs:
         run: |
           scripts/test-check-fuzz-output.sh
           scripts/check-fuzz-output.sh
+      # The script runs only under stubs here, with no sudo and no real age, under `setpriv`.
+      - name: Fuzz output stays in the fuzz script
+        if: ${{ !cancelled() }}
+        run: scripts/test-fuzz-ci.sh
       - name: Locked cargo and token permissions
         if: ${{ !cancelled() }}
         run: |
@@ -537,16 +541,17 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.rust == 'true') }}
     runs-on: ubuntu-latest
-    # A cold build of about 6 minutes, three minutes of fuzzing and the stable lints.
-    timeout-minutes: 25
+    # 45 minutes is 2,700 s. The fuzz script gets a deadline of 1,200 s, counted from its start, so
+    # 2,700 - 1,200 = 1,500 s remain for the steps before it (checkout, setup-rust, format, clippy
+    # and the tests of the fuzz crate, the nightly, a cold install of cargo-fuzz, age and the
+    # restores) and the few after it. The 1,200 s hold the three runs of a minute and a cold build
+    # of about 6 minutes.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
-      - uses: ./.github/actions/fuzz
-        with:
-          seconds: "60"
       - name: Format
         if: ${{ !cancelled() }}
         run: cargo fmt --manifest-path fuzz/Cargo.toml --check
@@ -557,6 +562,10 @@ jobs:
       - name: Test the fuzz crate
         if: ${{ !cancelled() }}
         run: cargo test --locked --manifest-path fuzz/Cargo.toml --lib
+      - uses: ./.github/actions/fuzz
+        with:
+          seconds: "60"
+          deadline: "1200"
 
   # The crates app code uses must stay buildable for the web host, a v1 target (D29). The ones
   # that reach `linkme` wait for #459; docs/design/web-portability.md lists both sets.
