@@ -211,6 +211,16 @@ fn spawn(mut command: Command) -> io::Result<Running> {
     })
 }
 
+/// Kills the child's process group where there is one, then the child itself.
+fn kill_group(child: &mut process::Child) {
+    #[cfg(unix)]
+    let _ = Command::new("kill")
+        .args(["-KILL", "--"])
+        .arg(format!("-{}", child.id()))
+        .status();
+    let _ = child.kill();
+}
+
 /// Bounds both output and exit by one deadline. On failure before reaping the child, stop
 /// its process group and leave the reader detached in case another process holds stdout.
 fn collect(running: Running, start: Instant, end: Instant) -> io::Result<Measurement> {
@@ -245,12 +255,7 @@ fn collect(running: Running, start: Instant, end: Instant) -> io::Result<Measure
     let (output, status) = match result {
         Ok(done) => done,
         Err(error) => {
-            #[cfg(unix)]
-            let _ = Command::new("kill")
-                .args(["-KILL", "--"])
-                .arg(format!("-{}", child.id()))
-                .status();
-            let _ = child.kill();
+            kill_group(&mut child);
             child.wait()?;
             return Err(error);
         }
@@ -1508,18 +1513,28 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(10));
     }
 
+    /// Reads the child's first line, or stops its group and fails when none comes within `wait`.
+    #[cfg(unix)]
+    fn first_line(running: &mut Running, wait: Duration) -> io::Result<String> {
+        let kind = match running.lines.recv_timeout(wait) {
+            Ok(line) => return line,
+            Err(mpsc::RecvTimeoutError::Timeout) => io::ErrorKind::TimedOut,
+            Err(mpsc::RecvTimeoutError::Disconnected) => io::ErrorKind::UnexpectedEof,
+        };
+        kill_group(&mut running.child);
+        let _ = running.child.wait();
+        Err(io::Error::new(kind, "no first line from the child"))
+    }
+
     // The deadline ends the whole child group, including the sleep that holds stdout open.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_timeout_ends_the_child_group() {
         let mut child = Command::new("sh");
         child.args(["-c", "sleep 300 & echo $!; wait"]);
-        let running = spawn(child).unwrap();
-        let pid: u32 = running
-            .lines
-            .recv()
-            .unwrap()
-            .unwrap()
+        let mut running = spawn(child).unwrap();
+        let pid: u32 = first_line(&mut running, Duration::from_secs(30))
+            .expect("the child printed its pid within the hang guard")
             .trim()
             .parse()
             .unwrap();
@@ -1533,6 +1548,26 @@ mod tests {
             thread::sleep(Duration::from_millis(10));
         }
         assert!(!process.exists(), "grandchild {pid} survived the deadline");
+    }
+
+    // A child that never prints a line is stopped with its group once the wait passes.
+    #[cfg(unix)]
+    #[test]
+    fn a_silent_child_group_is_stopped_after_the_wait() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "sleep 300 & wait"]);
+        let mut running = spawn(command).unwrap();
+        let start = Instant::now();
+        let error = first_line(&mut running, Duration::from_secs(1)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "late return for a silent child"
+        );
+        assert!(
+            running.child.try_wait().unwrap().is_some(),
+            "the silent child was not stopped"
+        );
     }
 
     // A child that ends on its own is judged by how it ended, even when it starts late.
