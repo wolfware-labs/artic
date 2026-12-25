@@ -251,7 +251,8 @@ proptest! {
 }
 
 /// Runs `body` on a thread of its own, which has a runtime of its own, and returns what it sends
-/// back, or panics when it sends nothing in time: a disposal that never returns stays on its thread.
+/// back, or panics when it sends nothing in time: a disposal that never returns stays on its
+/// thread.
 fn within_a_while<TResult: Send + 'static>(
     body: impl FnOnce() -> TResult + Send + 'static,
 ) -> TResult {

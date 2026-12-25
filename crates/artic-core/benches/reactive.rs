@@ -3,9 +3,9 @@
 // whose value doesn't change, a diamond, a memo with many sources, a batch, a scope's whole
 // life, and reading many properties once each, beside the same number of plain cells. The
 // scaling groups, `fan_out_dispose`, `clear_wide_readers`, `clear_narrow_beside_wide`,
-// `dispose_sibling_scopes` and `free_sources_front_first`, run 1,024, 4,096 and 16,384 and show whether a cost grows with the
-// count it is paid on: work linear in the count takes about four times the instructions at each
-// step.
+// `dispose_sibling_scopes` and `free_sources_front_first`, run 1,024, 4,096 and 16,384 and show
+// whether a cost grows with the count it is paid on: work linear in the count takes about four
+// times the instructions at each step.
 //
 // To compare a change, save a baseline on main and compare the branch against it on the same
 // machine:
@@ -568,9 +568,9 @@ impl NarrowBesideWide {
         self.root.dispose();
     }
 
-    /// Checks, outside any timing, that each of the `count` narrow effects and the wide one ran once
-    /// when made, that once the narrow ones are disposed a write reaches the wide one alone, and
-    /// that nothing is left alive.
+    /// Checks, outside any timing, that each of the `count` narrow effects and the wide one ran
+    /// once when made, that once the narrow ones are disposed a write reaches the wide one alone,
+    /// and that nothing is left alive.
     fn check(count: usize) {
         let (runs, before) = (counter(), live_counts());
         let readers = Self::new(count, &runs);
