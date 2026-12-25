@@ -1526,17 +1526,32 @@ mod tests {
         true
     }
 
-    /// Reads the child's first line, or stops its group and fails when none comes within `wait`.
+    /// Waits up to 30 s for every process of the group to be gone, and returns whether they are.
+    #[cfg(unix)]
+    fn group_ends(group: &str) -> bool {
+        wait_until(Duration::from_secs(30), || {
+            !Command::new("kill")
+                .args(["-0", "--", group])
+                .status()
+                .unwrap()
+                .success()
+        })
+    }
+
+    /// Reads the child's first line, or stops its group and fails when none comes within `wait`
+    /// or the read itself fails.
     #[cfg(unix)]
     fn first_child_line(running: &mut Running, wait: Duration) -> io::Result<String> {
-        let kind = match running.lines.recv_timeout(wait) {
-            Ok(line) => return line,
-            Err(mpsc::RecvTimeoutError::Timeout) => io::ErrorKind::TimedOut,
-            Err(mpsc::RecvTimeoutError::Disconnected) => io::ErrorKind::UnexpectedEof,
+        let none = |kind| io::Error::new(kind, "no first line from the child");
+        let error = match running.lines.recv_timeout(wait) {
+            Ok(Ok(line)) => return Ok(line),
+            Ok(Err(error)) => error,
+            Err(mpsc::RecvTimeoutError::Timeout) => none(io::ErrorKind::TimedOut),
+            Err(mpsc::RecvTimeoutError::Disconnected) => none(io::ErrorKind::UnexpectedEof),
         };
         kill_group(&mut running.child);
         let _ = running.child.wait();
-        Err(io::Error::new(kind, "no first line from the child"))
+        Err(error)
     }
 
     // The deadline ends the whole child group, including the sleep that holds stdout open.
@@ -1600,14 +1615,26 @@ mod tests {
             start.elapsed() < Duration::from_secs(10),
             "late return for a silent child"
         );
-        let gone = wait_until(Duration::from_secs(30), || {
-            !Command::new("kill")
-                .args(["-0", "--", &group])
-                .status()
-                .unwrap()
-                .success()
-        });
-        assert!(gone, "process group {group} survived the kill");
+        assert!(
+            group_ends(&group),
+            "process group {group} survived the kill"
+        );
+    }
+
+    // A first line the reader cannot decode still stops the child and its group.
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_first_line_kills_the_whole_child_group() {
+        let mut command = Command::new("sh");
+        command.args(["-c", r"printf '\377\n'; sleep 300 & wait"]);
+        let mut running = spawn(command).unwrap();
+        let group = format!("-{}", running.child.id());
+        let error = first_child_line(&mut running, Duration::from_secs(30)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(
+            group_ends(&group),
+            "process group {group} survived the kill"
+        );
     }
 
     // A child that ends on its own is judged by how it ended, even when it starts late.
