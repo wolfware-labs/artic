@@ -196,16 +196,43 @@ pub fn scripted(millis: &[u64]) -> Clock {
     })
 }
 
-/// How many pairs of runs an equal-work test times: the fewest [`best_time_ratio`] takes, since a
+/// How many pairs of runs an equal-work test times: the fewest [`equal_work_ratio`] takes, since a
 /// median over fewer is decided by one slow round.
 pub const EQUAL_WORK_PAIRS: usize = 5;
 
 /// The most that one side of an equal-work test may take over the other. Both sides build the same
 /// work in different ways (one view against sixteen, one parent against sixteen), so a load on the
 /// host reaches them alike, and work linear in its size gives a ratio of 1. A quadratic term above
-/// 2.46 times the linear work at the sizes the tests use (`2 / (1 - 3 / 16)`) passes this limit,
-/// and the limit leaves three times the linear ratio of 1 for noise.
+/// 2.46 times the linear work at the sizes the tests use (`2 / (1 - 3 / 16)`) takes the ratio past
+/// this limit, so the check fails on it, and the limit leaves three times the linear ratio of 1 for
+/// noise.
 pub const EQUAL_WORK_LIMIT: f64 = 3.0;
+
+/// The CPU time the calling thread has used, or `None` where the platform gives none.
+///
+/// On Linux it is the first field of procfs `thread-self/schedstat`, in nanoseconds. The kernel
+/// updates it as the scheduler accounts the thread, so it moves in steps of a scheduler tick, a few
+/// milliseconds, which the equal-work tests' sides (tens of milliseconds and more) outlast.
+fn thread_cpu_time() -> Option<Duration> {
+    #[cfg(target_os = "linux")]
+    {
+        parse_cpu_time(&std::fs::read_to_string("/proc/thread-self/schedstat").ok()?)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+/// The CPU time in the text of a schedstat file: its first whitespace-separated field, in
+/// nanoseconds. `None` for text with no such field or with one that is not a number.
+fn parse_cpu_time(text: &str) -> Option<Duration> {
+    text.split_whitespace()
+        .next()?
+        .parse()
+        .ok()
+        .map(Duration::from_nanos)
+}
 
 /// Runs `a` then `b`, `pairs` times, and returns the median of the pairs' ratios of the time of `a`
 /// over the time of `b`.
@@ -216,21 +243,47 @@ pub const EQUAL_WORK_LIMIT: f64 = 3.0;
 /// pairs say: one slow or fast round of one side moves one ratio, not the middle one, where the
 /// best time of each side over the other's would follow the luckiest round of either. A pair that
 /// took no time on either side has no ratio, which makes the result NaN, and no comparison with a
-/// limit accepts NaN, so a check on the result fails closed. The two sides' median times and the
-/// ratio are printed, for a test run with `--nocapture`.
+/// limit accepts NaN, so a check on the result fails closed.
+///
+/// Each side is timed by the CPU time of the calling thread where the platform gives it (Linux,
+/// from procfs), since a side that the scheduler starves stretches in wall time and not in the CPU
+/// time it needed, and by wall time elsewhere. The clock is chosen once for the whole call, so no
+/// ratio mixes the two. The closures must run on the calling thread, as they do in every user: the
+/// loader, the tree and the reactive runtime run on it. The two sides' median times, the clock
+/// (`cpu` or `wall`) and the ratio are printed, for a test run with `--nocapture`.
 ///
 /// # Panics
 ///
 /// When `pairs` is less than [`EQUAL_WORK_PAIRS`].
-pub fn best_time_ratio(pairs: usize, mut a: impl FnMut(), mut b: impl FnMut()) -> f64 {
+pub fn equal_work_ratio(pairs: usize, a: impl FnMut(), b: impl FnMut()) -> f64 {
+    time_pairs(pairs, a, b, thread_cpu_time)
+}
+
+/// [`equal_work_ratio`] with the CPU clock given: `cpu` reads it, and a first reading of `None`
+/// makes every time in the call a wall time.
+fn time_pairs(
+    pairs: usize,
+    mut a: impl FnMut(),
+    mut b: impl FnMut(),
+    cpu: impl Fn() -> Option<Duration>,
+) -> f64 {
     assert!(
         pairs >= EQUAL_WORK_PAIRS,
         "a ratio needs at least {EQUAL_WORK_PAIRS} pairs"
     );
+    let by_cpu = cpu().is_some();
     let timed = |run: &mut dyn FnMut()| {
-        let started = Instant::now();
-        run();
-        started.elapsed()
+        if by_cpu {
+            let started = cpu().expect("the CPU clock stopped answering");
+            run();
+            cpu()
+                .expect("the CPU clock stopped answering")
+                .saturating_sub(started)
+        } else {
+            let started = Instant::now();
+            run();
+            started.elapsed()
+        }
     };
     let times: Vec<(Duration, Duration)> = (0..pairs)
         .map(|_| {
@@ -245,7 +298,8 @@ pub fn best_time_ratio(pairs: usize, mut a: impl FnMut(), mut b: impl FnMut()) -
         sorted[sorted.len() / 2]
     };
     eprintln!(
-        "equal work: a {:?}, b {:?}, ratio {ratio:.3}",
+        "equal work ({}): a {:?}, b {:?}, ratio {ratio:.3}",
+        if by_cpu { "cpu" } else { "wall" },
         median(|pair| pair.0),
         median(|pair| pair.1)
     );
@@ -271,6 +325,7 @@ fn median_ratio(times: &[(Duration, Duration)]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
 
     // A clock and its clones consume the same readings in order.
     #[test]
@@ -299,27 +354,103 @@ mod tests {
         let _ = clock.now();
     }
 
-    /// Spends `millis` milliseconds of wall time on the calling thread.
+    /// Spends `millis` milliseconds on the calling thread, by the clock `equal_work_ratio` reads:
+    /// the thread's CPU time where there is one, wall time elsewhere.
     fn spin(millis: u64) {
-        let until = Instant::now() + Duration::from_millis(millis);
-        while Instant::now() < until {
-            std::hint::black_box(());
+        let span = Duration::from_millis(millis);
+        match thread_cpu_time() {
+            Some(started) => {
+                while thread_cpu_time().is_some_and(|now| now.saturating_sub(started) < span) {
+                    std::hint::black_box(());
+                }
+            }
+            None => {
+                let until = Instant::now() + span;
+                while Instant::now() < until {
+                    std::hint::black_box(());
+                }
+            }
         }
+    }
+
+    // The first field of the schedstat text is the CPU time in nanoseconds, and nothing else reads
+    // as a time.
+    #[test]
+    fn the_cpu_time_is_the_first_field_of_the_schedstat_text() {
+        assert_eq!(
+            parse_cpu_time("123456789 987 5\n"),
+            Some(Duration::from_nanos(123_456_789))
+        );
+        assert_eq!(parse_cpu_time("0 0 0"), Some(Duration::ZERO));
+        assert_eq!(parse_cpu_time(""), None);
+        assert_eq!(parse_cpu_time("\n"), None);
+        assert_eq!(parse_cpu_time("abc 1 2"), None);
+        assert_eq!(parse_cpu_time("-5 1 2"), None);
+    }
+
+    // A side that sleeps spends no CPU and a side that spins does, which wall time cannot tell
+    // apart at 50 milliseconds each.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_sleeping_side_takes_far_less_cpu_time_than_a_spinning_one() {
+        let used = |run: &dyn Fn()| {
+            let started = thread_cpu_time().expect("a Linux thread has a schedstat");
+            run();
+            thread_cpu_time()
+                .expect("a Linux thread has a schedstat")
+                .saturating_sub(started)
+        };
+
+        let slept = used(&|| std::thread::sleep(Duration::from_millis(50)));
+        let spun = used(&|| spin(50));
+
+        assert!(slept < Duration::from_millis(10), "{slept:?}");
+        assert!(spun >= Duration::from_millis(50), "{spun:?}");
+    }
+
+    // With a CPU clock, each side's time is the difference of two readings, whatever the wall time.
+    #[test]
+    fn an_available_cpu_clock_times_each_side_by_its_readings() {
+        let clock = Cell::new(Duration::ZERO);
+        let reading = || {
+            clock.set(clock.get() + Duration::from_millis(7));
+            Some(clock.get())
+        };
+
+        let ratio = time_pairs(EQUAL_WORK_PAIRS, || spin(1), || (), reading);
+
+        assert_eq!(ratio, 1.0);
+    }
+
+    // With no CPU clock, both sides are timed by wall time, so a side that spends 20 milliseconds
+    // still beats one that does nothing.
+    #[test]
+    fn a_missing_cpu_clock_falls_back_to_wall_time_for_both_sides() {
+        let wall = |millis: u64| {
+            let until = Instant::now() + Duration::from_millis(millis);
+            while Instant::now() < until {
+                std::hint::black_box(());
+            }
+        };
+
+        let ratio = time_pairs(EQUAL_WORK_PAIRS, || wall(20), || (), || None);
+
+        assert!(ratio > 10.0 * EQUAL_WORK_LIMIT, "{ratio}");
     }
 
     // A side that spends 20 milliseconds beside one that does nothing gives a ratio far past the
     // limit, whatever the load.
     #[test]
-    fn best_time_ratio_divides_the_slow_side_by_the_fast_side() {
-        let ratio = best_time_ratio(EQUAL_WORK_PAIRS, || spin(20), || ());
+    fn equal_work_ratio_divides_the_slow_side_by_the_fast_side() {
+        let ratio = equal_work_ratio(EQUAL_WORK_PAIRS, || spin(20), || ());
         assert!(ratio > 10.0 * EQUAL_WORK_LIMIT, "{ratio}");
     }
 
     // Each pair runs `a` then `b`, so a burst of load cannot cover one side only.
     #[test]
-    fn best_time_ratio_alternates_the_two_sides() {
+    fn equal_work_ratio_alternates_the_two_sides() {
         let log = std::cell::RefCell::new(Vec::new());
-        let _ = best_time_ratio(
+        let _ = equal_work_ratio(
             EQUAL_WORK_PAIRS,
             || log.borrow_mut().push('a'),
             || log.borrow_mut().push('b'),
@@ -378,7 +509,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "at least 5 pairs")]
     fn the_ratio_refuses_fewer_than_five_pairs() {
-        let _ = best_time_ratio(4, || (), || ());
+        let _ = equal_work_ratio(4, || (), || ());
     }
 
     /// Set in the children these tests run.

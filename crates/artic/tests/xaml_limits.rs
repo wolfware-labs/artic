@@ -3,7 +3,7 @@
 #![cfg(feature = "xaml-runtime")]
 
 use artic::core::property::Affects;
-use artic::core::testing::{EQUAL_WORK_LIMIT, EQUAL_WORK_PAIRS, best_time_ratio};
+use artic::core::testing::{EQUAL_WORK_LIMIT, EQUAL_WORK_PAIRS, equal_work_ratio};
 use artic::core::tree::{TreeKind, UiTree};
 use artic::layout::geometry::Size;
 use artic::view::SourceMap;
@@ -164,7 +164,7 @@ fn load_and_free(loader: &Loader, name: &str, views: &[View]) {
 /// The median over pairs of runs of the time of `a` over the time of `b`, printed with the view's
 /// name.
 fn ratio_of(loader: &Loader, name: &str, a: &[View], b: &[View]) -> f64 {
-    let ratio = best_time_ratio(
+    let ratio = equal_work_ratio(
         EQUAL_WORK_PAIRS,
         || load_and_free(loader, name, a),
         || load_and_free(loader, name, b),

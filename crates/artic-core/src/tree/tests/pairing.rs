@@ -1,5 +1,5 @@
 use super::{Control, nodes};
-use crate::testing::{EQUAL_WORK_LIMIT, EQUAL_WORK_PAIRS, best_time_ratio};
+use crate::testing::{EQUAL_WORK_LIMIT, EQUAL_WORK_PAIRS, equal_work_ratio};
 use crate::tree::{LinkError, NodeId, TreeKind, UiTree};
 use pretty_assertions::assert_eq;
 use proptest::prelude::*;
@@ -36,7 +36,7 @@ fn link_children(parents: usize, children: usize) {
 fn linking_children_costs_the_same_under_one_parent_as_under_many() {
     const CHILDREN: usize = 65_536;
     const PARENTS: usize = 16;
-    let ratio = best_time_ratio(
+    let ratio = equal_work_ratio(
         EQUAL_WORK_PAIRS,
         || link_children(1, CHILDREN),
         || link_children(PARENTS, CHILDREN / PARENTS),

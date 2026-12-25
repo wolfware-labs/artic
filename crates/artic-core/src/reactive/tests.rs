@@ -6,7 +6,7 @@ use crate::reactive::{
     flush_effects, live_counts,
 };
 use crate::reactive::{has_sink, link_signal, sink};
-use crate::testing::{EQUAL_WORK_LIMIT, EQUAL_WORK_PAIRS, best_time_ratio};
+use crate::testing::{EQUAL_WORK_LIMIT, EQUAL_WORK_PAIRS, equal_work_ratio};
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
 use std::hint::black_box;
@@ -2024,7 +2024,7 @@ fn clear_readers(signals: usize, readers: usize) {
 fn clearing_readers_costs_the_same_under_one_signal_as_under_many() {
     const READERS: usize = 16_384;
     const SIGNALS: usize = 16;
-    let ratio = best_time_ratio(
+    let ratio = equal_work_ratio(
         EQUAL_WORK_PAIRS,
         || clear_readers(1, READERS),
         || clear_readers(SIGNALS, READERS / SIGNALS),
@@ -2134,7 +2134,7 @@ fn dispose_children(parents: usize, children: usize) {
 fn disposing_child_scopes_costs_the_same_under_one_parent_as_under_many() {
     const CHILDREN: usize = 65_536;
     const PARENTS: usize = 16;
-    let ratio = best_time_ratio(
+    let ratio = equal_work_ratio(
         EQUAL_WORK_PAIRS,
         || dispose_children(1, CHILDREN),
         || dispose_children(PARENTS, CHILDREN / PARENTS),
@@ -2229,7 +2229,7 @@ fn clear_narrow_beside_wide(groups: usize, size: usize) {
 fn clearing_narrow_readers_costs_the_same_beside_one_wide_reader_as_beside_many() {
     const SIGNALS: usize = 16_384;
     const GROUPS: usize = 16;
-    let ratio = best_time_ratio(
+    let ratio = equal_work_ratio(
         EQUAL_WORK_PAIRS,
         || clear_narrow_beside_wide(1, SIGNALS),
         || clear_narrow_beside_wide(GROUPS, SIGNALS / GROUPS),
