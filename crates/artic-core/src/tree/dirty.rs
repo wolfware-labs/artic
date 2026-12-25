@@ -39,10 +39,29 @@ struct Shared {
     queues: [RefCell<Vec<NodeId>>; QUEUED.bits().count_ones() as usize],
 }
 
-/// The index of the queue of the stage whose bit is `bit`: how many queued stages are below it.
-/// `bit` is a single bit that is in `QUEUED`.
+/// The queue index of each bit position: the queued stages in order, lowest first, and
+/// `u8::MAX` for every position without a queue.
+const SLOTS: [u8; 8] = slots();
+
+/// Builds `SLOTS` from `QUEUED`.
+const fn slots() -> [u8; 8] {
+    let mut table = [u8::MAX; 8];
+    let mut next = 0;
+    let mut position = 0;
+    while position < 8 {
+        if QUEUED.bits() & (1 << position) != 0 {
+            table[position] = next;
+            next += 1;
+        }
+        position += 1;
+    }
+    table
+}
+
+/// The index of the queue of the stage whose bit is `bit`. The caller passes a single bit that
+/// is in `QUEUED`; a stage outside it maps to no queue, an index past every queue.
 const fn slot(bit: u8) -> usize {
-    (QUEUED.bits() & (bit - 1)).count_ones() as usize
+    SLOTS[bit.trailing_zeros() as usize] as usize
 }
 
 impl Shared {
