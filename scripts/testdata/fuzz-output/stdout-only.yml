@@ -1,0 +1,8 @@
+# A redirect of standard output alone: the crash report on standard error reaches the job log.
+name: stdout-only
+runs:
+  using: composite
+  steps:
+    - name: Step 0
+      shell: bash
+      run: cargo +nightly-2026-10-01 fuzz run xaml_parse fuzz/corpus/xaml_parse -- -runs=0 > fuzz/artifacts/xaml_parse.log || { code=$?; echo "::error::xaml_parse failed with exit $code; its output and input are in the fuzz-artifacts artifact (5 days)"; exit "$code"; }

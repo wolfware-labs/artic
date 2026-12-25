@@ -6,7 +6,8 @@
 # holds the words `fuzz run`, split by blanks, tabs or a backslash and a newline, as
 # check-cargo-locked.sh reads them, and runs the text under `bash -eo pipefail` in a temporary
 # folder that has fuzz/artifacts, with a stub `cargo` first on PATH that records its arguments,
-# prints a marker and exits 77. The target is the word after the first `fuzz run` the stub saw.
+# prints a marker to standard output and to standard error, as libFuzzer writes its crash report
+# to standard error, and exits 77. The target is the word after the first `fuzz run` the stub saw.
 # The step must exit 77, print exactly one line, starting `::error::<target> failed with exit 77`,
 # never the marker, and leave the marker in fuzz/artifacts/<target>.log. A step whose stub saw no
 # `fuzz run` is a problem, and so is one whose text holds the words more than once: the stub exits
@@ -62,7 +63,7 @@ marker=FUZZ-INPUT-MARKER
 work=$(mktemp -d) || exit 2
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin"
-printf '#!/usr/bin/env bash\necho "$*" >>"$FUZZ_CALLS"\necho %s\nexit 77\n' "$marker" >"$work/bin/cargo"
+printf '#!/usr/bin/env bash\necho "$*" >>"$FUZZ_CALLS"\necho %s\necho %s >&2\nexit 77\n' "$marker" "$marker" >"$work/bin/cargo"
 chmod +x "$work/bin/cargo"
 
 failed=0

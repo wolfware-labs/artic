@@ -8,8 +8,10 @@
 # cargo was given. two-runs.yml and two-runs-continued.yml (a second run in one step) and
 # no-run.yml (a selected step that never calls cargo) exit 1. stdin.yml (a step that reads its
 # standard input) must not hide the steps after it, and slow.yml exits 1 with exit 124 when
-# FUZZ_OUTPUT_TIMEOUT is 1. none.yml (no `fuzz run` step) exits 2. Run with no arguments on the
-# real workflows and actions, it passes and finds at least three steps. Needs mikefarah yq.
+# FUZZ_OUTPUT_TIMEOUT is 1. stdout-only.yml (a redirect of standard output alone, so the crash
+# report on standard error reaches the log) exits 1. none.yml (no `fuzz run` step) exits 2. Run with
+# no arguments on the real workflows and actions, it passes and finds at least three steps. Needs
+# mikefarah yq.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 data=scripts/testdata/fuzz-output
@@ -51,6 +53,7 @@ check no-run 1 "$data/no-run.yml:8: (none): the step runs no fuzz run" "$data/no
 check stdin 1 "$data/stdin.yml:8: xaml_parse: ok
 $data/stdin.yml:13: xaml_load: $(leaks xaml_load)" "$data/stdin.yml"
 FUZZ_OUTPUT_TIMEOUT=1 check slow 1 "$data/slow.yml:8: (none): exit 124 instead of 77; the step runs no fuzz run" "$data/slow.yml"
+check stdout-only 1 "$data/stdout-only.yml:8: xaml_parse: the job log holds the output; the job log is not one ::error:: line for xaml_parse" "$data/stdout-only.yml"
 check none 2 "no step that runs \`fuzz run\` in $data/none.yml" "$data/none.yml"
 
 output=$(scripts/check-fuzz-output.sh 2>&1)
