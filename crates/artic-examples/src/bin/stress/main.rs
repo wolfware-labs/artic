@@ -1560,6 +1560,32 @@ mod tests {
         assert!(gone, "grandchild {pid} survived the deadline");
     }
 
+    // A condition that never holds makes wait_until return false once its limit has passed.
+    #[cfg(unix)]
+    #[test]
+    fn wait_until_gives_up_at_its_limit() {
+        let limit = Duration::from_millis(50);
+        let start = Instant::now();
+        assert!(!wait_until(limit, || false));
+        assert!(start.elapsed() >= limit, "returned before the limit");
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "late return from wait_until"
+        );
+    }
+
+    // A child that exits without printing ends the first-line read as an early EOF.
+    #[cfg(unix)]
+    #[test]
+    fn a_child_that_exits_silently_ends_the_first_line_read() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "exit 0"]);
+        let mut running = spawn(command).unwrap();
+        let error = first_child_line(&mut running, Duration::from_secs(30)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+        assert!(running.child.try_wait().unwrap().is_some());
+    }
+
     // A child that prints no first line within the wait is killed with every process in its group.
     #[cfg(unix)]
     #[test]
