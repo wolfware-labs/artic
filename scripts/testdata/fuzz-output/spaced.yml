@@ -1,0 +1,8 @@
+# A fuzz run written with two blanks between the words, and no redirect.
+name: spaced
+runs:
+  using: composite
+  steps:
+    - name: Step 0
+      shell: bash
+      run: cargo +nightly-2026-10-01 fuzz  run xaml_parse fuzz/corpus/xaml_parse -- -runs=0

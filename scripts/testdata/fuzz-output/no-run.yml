@@ -1,0 +1,10 @@
+# A step the selector picks that never calls cargo.
+name: no-run
+runs:
+  using: composite
+  steps:
+    - name: Step 0
+      shell: bash
+      run: |
+        # fuzz  run later
+        echo hi

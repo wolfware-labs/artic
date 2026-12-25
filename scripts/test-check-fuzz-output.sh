@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # Runs check-fuzz-output.sh on its fixtures: quiet.yml (two steps that keep the output out of the
-# job log) passes with one ok line each, leaky.yml (one such step and one that prints the output)
-# and workflow-leaky.yml (a workflow job step that does) exit 1 naming only the leaky step, with its
-# file, line and target, lost.yml (a step that swallows the failure) exits 1, and none.yml (no
-# `fuzz run` step) exits 2. Run with no arguments on the real workflows and actions, it passes and
-# finds at least three steps. Needs mikefarah yq.
+# job log) passes with one ok line each, leaky.yml (one such step and one that prints the output),
+# workflow-leaky.yml (a workflow job step that does), spaced.yml (blanks between `fuzz` and `run`)
+# and continued.yml (a backslash and newline between them) exit 1 naming only the leaky step, with
+# its file, line and target, and lost.yml (a step that swallows the failure) exits 1.
+# spaced-quiet.yml (blanks and a tab, with the quiet form) passes, so the target comes from what
+# cargo was given.
+# two-runs.yml and two-runs-continued.yml (a second run in one step) and no-run.yml (a selected step
+# that never calls cargo) exit 1, and none.yml (no `fuzz run` step) exits 2. Run with no arguments
+# on the real workflows and actions, it passes and finds at least three steps. Needs mikefarah yq.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 data=scripts/testdata/fuzz-output
@@ -26,12 +30,23 @@ check() {
   fi
 }
 
+# The problems of a step that prints its output to the job log instead of the file.
+leaks() {
+  echo "the job log holds the output; the job log is not one ::error:: line for $1; fuzz/artifacts/$1.log does not hold the output"
+}
+
 check quiet 0 "$data/quiet.yml:8: xaml_parse: ok
 $data/quiet.yml:11: xaml_load: ok" "$data/quiet.yml"
 check leaky 1 "$data/leaky.yml:8: xaml_parse: ok
-$data/leaky.yml:11: xaml_load: the job log holds the output; the job log is not one ::error:: line for xaml_load; fuzz/artifacts/xaml_load.log does not hold the output" "$data/leaky.yml"
-check workflow-leaky 1 "$data/workflow-leaky.yml:8: xaml_parse: the job log holds the output; the job log is not one ::error:: line for xaml_parse; fuzz/artifacts/xaml_parse.log does not hold the output" "$data/workflow-leaky.yml"
+$data/leaky.yml:11: xaml_load: $(leaks xaml_load)" "$data/leaky.yml"
+check workflow-leaky 1 "$data/workflow-leaky.yml:8: xaml_parse: $(leaks xaml_parse)" "$data/workflow-leaky.yml"
 check lost 1 "$data/lost.yml:8: xaml_parse: exit 0 instead of 77" "$data/lost.yml"
+check spaced 1 "$data/spaced.yml:8: xaml_parse: $(leaks xaml_parse)" "$data/spaced.yml"
+check continued 1 "$data/continued.yml:8: xaml_load: $(leaks xaml_load)" "$data/continued.yml"
+check spaced-quiet 0 "$data/spaced-quiet.yml:8: xaml_parse: ok" "$data/spaced-quiet.yml"
+check two-runs 1 "$data/two-runs.yml:8: xaml_parse: more than one \`fuzz run\` in one step" "$data/two-runs.yml"
+check two-runs-continued 1 "$data/two-runs-continued.yml:8: xaml_parse: more than one \`fuzz run\` in one step" "$data/two-runs-continued.yml"
+check no-run 1 "$data/no-run.yml:8: (none): the step runs no fuzz run" "$data/no-run.yml"
 check none 2 "no step that runs \`fuzz run\` in $data/none.yml" "$data/none.yml"
 
 output=$(scripts/check-fuzz-output.sh 2>&1)
