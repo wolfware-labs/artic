@@ -17,8 +17,11 @@
 # fuzz/corpus alone. Exit codes: 0 when every run passed, 1 when anything failed, 2 on a usage error
 # or when RUNNER_TEMP or GITHUB_OUTPUT is unset, 130 and 143 for INT and TERM. The log gets only the
 # build's output and `::error::` lines that name a target and an exit code, or say why the inputs
-# were not kept, and never an input or a run's output. Residuals: a SIGKILL before the trap, and
-# fuzzing started some other way. The script holds no call that needs privileges.
+# were not kept, and never an input or a run's output. cargo-fuzz writes a copy of a crashing input
+# to a temp file under TMPDIR while it prints the input, and a killed run leaves it behind, so the
+# script gives the build and the runs a temp folder of its own, $RUNNER_TEMP/fuzz-tmp, deleted at
+# the start and by cleanup. Residuals: a SIGKILL before the trap, and fuzzing started some other
+# way. The script holds no call that needs privileges.
 set -uo pipefail
 seconds=${1:-}
 deadline=${2:-}
@@ -32,6 +35,7 @@ margin=$((deadline / 10))
 recipients=.github/actions/fuzz/recipients.txt
 upload="$RUNNER_TEMP/fuzz-upload"
 archive="$RUNNER_TEMP/fuzz-artifacts.tar.gz"
+tmp="$RUNNER_TEMP/fuzz-tmp"
 nightly=+nightly-2026-10-01
 
 # Prints one error line that says why, and exits 1.
@@ -49,7 +53,9 @@ fi
 command -v age >/dev/null || die "age is not installed"
 age -R "$recipients" -o /dev/null </dev/null >/dev/null 2>&1 || die "age cannot encrypt to $recipients"
 
-rm -rf fuzz/artifacts "$upload"
+rm -rf fuzz/artifacts "$upload" "$tmp"
+mkdir -p "$tmp"
+export TMPDIR=$tmp
 mkdir -p fuzz/corpus/xaml_parse fuzz/corpus/xaml_markup fuzz/corpus/xaml_load fuzz/artifacts
 
 failed=0
@@ -88,7 +94,7 @@ cleanup() {
   if [ "$run_failed" = 1 ] && ! encrypt; then
     [ "$rc" -ne 0 ] || rc=1
   fi
-  rm -rf fuzz/artifacts
+  rm -rf fuzz/artifacts "$tmp"
   rm -f "$archive"
   exit "$rc"
 }

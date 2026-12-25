@@ -62,7 +62,8 @@ runs:
     # failed, encrypts what it left to those keys and deletes the plaintext before this step ends.
     # The log and the artifacts of a public repository are public, so the job log shows only which
     # target failed and its exit code, and no later step ever finds a crashing input or a run's
-    # output.
+    # output. The runner signals the step's shell on a cancel or a timeout, and `exec` makes the
+    # script that shell, so its traps run.
     - name: Fuzz the targets
       id: fuzz
       if: ${{ !cancelled() && steps.age.outcome == 'success' }}
@@ -70,7 +71,7 @@ runs:
       env:
         FUZZ_SECONDS: ${{ inputs.seconds }}
         FUZZ_DEADLINE: ${{ inputs.deadline }}
-      run: scripts/fuzz-ci.sh "$FUZZ_SECONDS" "$FUZZ_DEADLINE"
+      run: exec scripts/fuzz-ci.sh "$FUZZ_SECONDS" "$FUZZ_DEADLINE"
     # The corpus cache is public by construction: any pull request can restore main's caches. So it
     # is saved only after a clean run and only on main, and never holds an input that crashed a
     # run.
