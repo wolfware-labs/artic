@@ -1513,9 +1513,22 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(10));
     }
 
+    /// Polls `done` every 10 ms until it holds or `limit` passes, and returns whether it held.
+    #[cfg(unix)]
+    fn wait_until(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
+        let end = Instant::now() + limit;
+        while !done() {
+            if Instant::now() >= end {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        true
+    }
+
     /// Reads the child's first line, or stops its group and fails when none comes within `wait`.
     #[cfg(unix)]
-    fn first_line(running: &mut Running, wait: Duration) -> io::Result<String> {
+    fn first_child_line(running: &mut Running, wait: Duration) -> io::Result<String> {
         let kind = match running.lines.recv_timeout(wait) {
             Ok(line) => return line,
             Err(mpsc::RecvTimeoutError::Timeout) => io::ErrorKind::TimedOut,
@@ -1533,7 +1546,7 @@ mod tests {
         let mut child = Command::new("sh");
         child.args(["-c", "sleep 300 & echo $!; wait"]);
         let mut running = spawn(child).unwrap();
-        let pid: u32 = first_line(&mut running, Duration::from_secs(30))
+        let pid: u32 = first_child_line(&mut running, Duration::from_secs(30))
             .expect("the child printed its pid within the hang guard")
             .trim()
             .parse()
@@ -1543,31 +1556,33 @@ mod tests {
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);
 
         let process = std::path::PathBuf::from(format!("/proc/{pid}"));
-        let end = Instant::now() + Duration::from_secs(30);
-        while process.exists() && Instant::now() < end {
-            thread::sleep(Duration::from_millis(10));
-        }
-        assert!(!process.exists(), "grandchild {pid} survived the deadline");
+        let gone = wait_until(Duration::from_secs(30), || !process.exists());
+        assert!(gone, "grandchild {pid} survived the deadline");
     }
 
-    // A child that never prints a line is stopped with its group once the wait passes.
+    // A child that prints no first line within the wait is killed with every process in its group.
     #[cfg(unix)]
     #[test]
-    fn a_silent_child_group_is_stopped_after_the_wait() {
+    fn no_first_line_kills_the_whole_child_group() {
         let mut command = Command::new("sh");
         command.args(["-c", "sleep 300 & wait"]);
         let mut running = spawn(command).unwrap();
+        let group = format!("-{}", running.child.id());
         let start = Instant::now();
-        let error = first_line(&mut running, Duration::from_secs(1)).unwrap_err();
+        let error = first_child_line(&mut running, Duration::from_secs(1)).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);
         assert!(
             start.elapsed() < Duration::from_secs(10),
             "late return for a silent child"
         );
-        assert!(
-            running.child.try_wait().unwrap().is_some(),
-            "the silent child was not stopped"
-        );
+        let gone = wait_until(Duration::from_secs(30), || {
+            !Command::new("kill")
+                .args(["-0", "--", &group])
+                .status()
+                .unwrap()
+                .success()
+        });
+        assert!(gone, "process group {group} survived the kill");
     }
 
     // A child that ends on its own is judged by how it ended, even when it starts late.
