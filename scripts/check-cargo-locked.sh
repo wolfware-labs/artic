@@ -32,6 +32,10 @@
 # before the subcommand reaches only cargo's built-in commands, so neither counts. Reads every YAML
 # file under .github, or the files given, with yq (mikefarah), aliases expanded.
 #
+# It reads every step twice, as bash and as sh, whatever its `shell:`, and flags a line either
+# reading flags: `&>` and `>&` are redirects in bash, while sh ends the command at the `&`, so
+# `cargo build --locked &>log cargo update` runs a second cargo call under sh.
+#
 # It reads `run:` text a word at a time: `#` at a word's start outside quotes begins a comment
 # (`strip_comments`), then a backslash at a line's end joins the next line; each line, and the text
 # between `;`, `&&`, `||`, `|` and `&`, is a command, checked from its first word whose name after
@@ -263,27 +267,47 @@ unlocked() {
   return 0
 }
 
+# Prints the commands of the text `$2` as the shell `$1` reads them. bash takes `&>` and `>&` as
+# redirects, so they do not end a command, while sh ends it at their `&`; the lint reads every step
+# both ways, as it never reads `shell:`.
+split_commands() {
+  local redirects='s/^//'
+  [ "$1" != bash ] || redirects='s/&>/>/g;s/>&/>/g'
+  printf '%s\n' "$2" | sed -e 's/&&/\n/g' -e 's/||/\n/g' -e "$redirects" -e 's/[;|&]/\n/g' -e 's/[(){}`]/ & /g'
+}
+
 hits=()
+hit_keys=()
 while IFS=$'\t' read -r file line encoded; do
   [ -n "$file" ] || continue
   text=$(printf '%s' "$encoded" | base64 -d)
   text=$(printf '%s\n' "$text" | strip_comments | sed -e ':a' -e '/\\$/{N;s/\\\n/ /;ba' -e '}')
   text=$(drop_fuzz_lines "$text")
-  commands=$(printf '%s\n' "$text" | sed -e 's/&&/\n/g' -e 's/||/\n/g' -e 's/&>/>/g' -e 's/>&/>/g' -e 's/[;|&]/\n/g' -e 's/[(){}`]/ & /g')
-  while IFS= read -r command; do
-    read -r -a words <<<"$command"
-    i=0
-    while [ "$i" -lt "${#words[@]}" ]; do
-      case "${words[i]##*[/\\]}" in
-        [Cc][Aa][Rr][Gg][Oo] | [Cc][Aa][Rr][Gg][Oo].[Ee][Xx][Ee]) break ;;
-      esac
-      i=$((i + 1))
-    done
-    [ "$i" -lt "${#words[@]}" ] || continue
-    if unlocked "${words[@]:i+1}"; then
-      hits+=("$file:$line: $(printf '%s' "${words[*]:i}")")
-    fi
-  done <<<"$commands"
+  for reading in bash sh; do
+    commands=$(split_commands "$reading" "$text")
+    while IFS= read -r command; do
+      read -r -a words <<<"$command"
+      i=0
+      while [ "$i" -lt "${#words[@]}" ]; do
+        case "${words[i]##*[/\\]}" in
+          [Cc][Aa][Rr][Gg][Oo] | [Cc][Aa][Rr][Gg][Oo].[Ee][Xx][Ee]) break ;;
+        esac
+        i=$((i + 1))
+      done
+      [ "$i" -lt "${#words[@]}" ] || continue
+      if unlocked "${words[@]:i+1}"; then
+        # A line is named once, by the first reading and command that flag it.
+        named=0
+        for key in "${hit_keys[@]:-}"; do
+          [ "$key" != "$file:$line" ] || named=1
+        done
+        if [ "$named" = 0 ]; then
+          hit_keys+=("$file:$line")
+          hits+=("$file:$line: $(printf '%s' "${words[*]:i}")")
+        fi
+      fi
+    done <<<"$commands"
+  done
 done <<<"$runs"
 
 failed=0

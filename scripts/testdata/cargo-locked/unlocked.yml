@@ -155,6 +155,13 @@ jobs:
       - run: cargo machete &>log --with-metadata # flagged
       - run: cargo machete >&log --with-metadata # flagged
       - run: cargo machete &>>log --with-metadata # flagged
+      # Every step is read as bash and as sh, whatever its `shell:`: bash takes `&>` and `>&` as
+      # redirects and sh ends the command at the `&`, so the call after it is read as its own.
+      - shell: sh
+        run: cargo build --locked &>log cargo update # flagged
+      - shell: sh
+        run: cargo build --locked >&log cargo update # flagged
+      - run: cargo build --locked &>log cargo update # flagged
       # cargo fuzz resolves with no lock flag: any option before `--`, any other subcommand and any
       # word that may expand are flagged.
       - run: cargo +nightly-2026-10-01 fuzz run --fuzz-dir other/fuzz xaml_parse -- -runs=0 # flagged

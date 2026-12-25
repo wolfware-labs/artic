@@ -63,6 +63,9 @@ jobs:
       # Blanks around and between the words are squeezed before the line is read.
       - run: |
           cargo  fuzz	build
+      # A redirect with `&>` after a locked call, in a step that runs under sh.
+      - shell: sh
+        run: cargo build --locked &>log
       # Prefixes, separators, comments and quotes.
       - run: echo start && cargo run --locked -p app
       - run: cargo run --locked -p artic-examples --example smoke
