@@ -113,7 +113,10 @@ struct Slot {
     /// the node's last run read.
     sources: Vec<Option<Edge>>,
     /// What reads the node, in no order a caller may rely on: a reader leaves by a swap, and the
-    /// entry that fills its place has its mirror in its reader's sources patched.
+    /// entry that fills its place has its mirror in its reader's sources patched. Most nodes have
+    /// one reader (a linked inherited property, a signal read by one memo), so the first entry
+    /// gets room for exactly one: an entry is 12 bytes, and a `Vec`'s first growth would hold four
+    /// (48 bytes) for a list that stays at one. A second reader grows the list as usual.
     subscribers: Vec<Subscriber>,
     owner: Option<Owner>,
 }
@@ -549,6 +552,9 @@ impl Nodes {
             return;
         }
         let at_source = position(source_slot.subscribers.len());
+        if source_slot.subscribers.capacity() == 0 {
+            source_slot.subscribers.reserve_exact(1);
+        }
         source_slot.subscribers.push(Subscriber {
             node: subscriber,
             at: at_subscriber,
@@ -678,6 +684,15 @@ impl Nodes {
             .map_or(0, |slot| slot.subscribers.len())
     }
 
+    /// How many subscriber entries the list of `node` has room for.
+    #[cfg(test)]
+    pub fn subscriber_capacity(&self, node: Node) -> usize {
+        self.slots
+            .borrow()
+            .get(node.0)
+            .map_or(0, |slot| slot.subscribers.capacity())
+    }
+
     fn alloc(&self, kind: Kind) -> Node {
         Node(self.slots.borrow_mut().alloc(Slot {
             kind,
@@ -739,6 +754,20 @@ mod tests {
             (nodes.subscriber_count(signal), sources(&nodes, reader)),
             (1, vec![signal])
         );
+    }
+
+    // A source read by one reader holds room for that one entry, not a list of four; a second
+    // reader brings the usual growth.
+    #[test]
+    fn a_source_with_one_reader_holds_room_for_one_subscriber() {
+        let (nodes, signal, first, second) = nodes();
+        assert_eq!(nodes.subscriber_capacity(signal), 0);
+
+        nodes.add_edge(signal, first);
+        assert_eq!(nodes.subscriber_capacity(signal), 1);
+
+        nodes.add_edge(signal, second);
+        assert!(nodes.subscriber_capacity(signal) >= 2);
     }
 
     // Clearing a node's sources removes it from each source's subscribers.

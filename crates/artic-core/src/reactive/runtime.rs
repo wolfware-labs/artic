@@ -21,6 +21,7 @@ pub(crate) use value_cell::ValueCell;
 
 /// The position that a list of `len` entries gives its next entry, which an edge or a scope keeps
 /// as a `u32`: a list past `u32::MAX` entries is out of reach, as the arena's own index is a `u32`.
+#[inline]
 pub(super) fn position(len: usize) -> u32 {
     u32::try_from(len).expect("a list is shorter than u32::MAX")
 }
