@@ -757,7 +757,8 @@ mod tests {
     }
 
     // A source read by one reader holds room for that one entry, not a list of four; a second
-    // reader brings the usual growth.
+    // reader brings the usual growth, which is past two, so a list sized exactly on every push
+    // fails here.
     #[test]
     fn a_source_with_one_reader_holds_room_for_one_subscriber() {
         let (nodes, signal, first, second) = nodes();
@@ -767,7 +768,7 @@ mod tests {
         assert_eq!(nodes.subscriber_capacity(signal), 1);
 
         nodes.add_edge(signal, second);
-        assert!(nodes.subscriber_capacity(signal) >= 2);
+        assert!(nodes.subscriber_capacity(signal) > 2);
     }
 
     // Clearing a node's sources removes it from each source's subscribers.
