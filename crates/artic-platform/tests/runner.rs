@@ -2542,6 +2542,98 @@ fn a_drawn_frame_refreshes_what_the_pointer_is_over() {
     assert_eq!(*exits.borrow(), [fixture.top.id]);
 }
 
+thread_local! {
+    /// The parts a template built by `entered_part` or `other_entered_part` had entered, in order.
+    static ENTERED_PARTS: RefCell<Vec<(&'static str, NodeId)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Builds a leaf that records its own entry under `name`.
+fn recording_part(tree: &mut UiTree, name: &'static str) -> NodeId {
+    let part = leaf(tree, 20.0).id;
+    POINTER_ENTERED.subscribe(tree, part, move |cx, _| {
+        ENTERED_PARTS.with(|parts| parts.borrow_mut().push((name, cx.source())));
+        Handled::No
+    });
+    part
+}
+
+/// The first template's part.
+fn entered_part(tree: &mut UiTree) -> NodeId {
+    recording_part(tree, "first")
+}
+
+/// The replacement template's part.
+fn other_entered_part(tree: &mut UiTree) -> NodeId {
+    recording_part(tree, "second")
+}
+
+// A press reaches the control through its template part, and replacing the template while the
+// pointer rests there frees the part, enters its successor and leaves the control alone.
+#[test]
+fn a_replaced_template_part_is_exited_and_its_successor_entered() {
+    let _turn = wake_turn();
+    ENTERED_PARTS.with(|parts| parts.borrow_mut().clear());
+    let mut tree = UiTree::new();
+    let host = tree.alloc_typed(TemplateHost::new(entered_part));
+    let control = host.id();
+    let template = *host.get(&tree).template();
+    let replacement = TemplateHost::new(other_entered_part)
+        .template()
+        .get()
+        .unwrap();
+    let pressed = Rc::new(RefCell::new(Vec::new()));
+    let host_events = Rc::new(RefCell::new(Vec::new()));
+    let pressed_log = Rc::clone(&pressed);
+    POINTER_PRESSED.subscribe(&mut tree, control, move |cx, _| {
+        pressed_log.borrow_mut().push(cx.source());
+        Handled::No
+    });
+    let (entered_log, exited_log) = (Rc::clone(&host_events), Rc::clone(&host_events));
+    POINTER_ENTERED.subscribe(&mut tree, control, move |_, _| {
+        entered_log.borrow_mut().push("entered");
+        Handled::No
+    });
+    POINTER_EXITED.subscribe(&mut tree, control, move |_, _| {
+        exited_log.borrow_mut().push("exited");
+        Handled::No
+    });
+    let (application, _) = application(&mut tree, &[("main", control)]);
+    let (mut runner, mut cx) = started(tree, application);
+    let first_part = Rc::new(Cell::new(None));
+    let old_is_freed = Rc::new(Cell::new(false));
+    let (seen_part, freed) = (Rc::clone(&first_part), Rc::clone(&old_is_freed));
+    runner.hooks().after_present(move |tree, _, _| {
+        let part = tree
+            .children(TreeKind::Visual, control)
+            .next()
+            .expect("the control has a visual child");
+        match seen_part.get() {
+            None => seen_part.set(Some(part)),
+            Some(first) => freed.set(!tree.contains(first)),
+        }
+    });
+    let mut buffer = pixels();
+    runner.surface_changed(&mut cx, FIRST, info(64, 64, 1.0));
+    runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+    let first = first_part.get().expect("the first frame drew the part");
+
+    runner.event(&mut cx, press(10.0, 10.0));
+    let events_before = host_events.borrow().len();
+    template.set(Some(replacement));
+    runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+
+    assert_eq!(*pressed.borrow(), [first]);
+    assert!(old_is_freed.get());
+    let entered = ENTERED_PARTS.with(|parts| parts.borrow().clone());
+    assert_eq!(
+        entered.first().map(|(name, id)| (*name, *id)),
+        Some(("first", first))
+    );
+    assert_eq!(entered.last().map(|(name, _)| *name), Some("second"));
+    assert_eq!(entered.len(), 2);
+    assert_eq!(host_events.borrow()[events_before..], [] as [&str; 0]);
+}
+
 // A write an `after_present` hook makes is hit-tested after the frame that draws it, not before:
 // hiding the column in a hook exits nothing until the next drawn frame.
 #[test]
