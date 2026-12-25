@@ -1,8 +1,0 @@
-# No fuzz run step: only a build.
-name: none
-runs:
-  using: composite
-  steps:
-    - name: Build
-      shell: bash
-      run: cargo +nightly-2026-10-01 fuzz build

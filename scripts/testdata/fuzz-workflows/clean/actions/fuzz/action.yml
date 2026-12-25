@@ -1,0 +1,8 @@
+name: fuzz
+runs:
+  using: composite
+  steps:
+    - name: Step
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: scripts/fuzz-ci.sh 60 1200

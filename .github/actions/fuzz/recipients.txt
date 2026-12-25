@@ -1,4 +1,4 @@
-# The maintainers' age public keys, one per line, that encrypt the crashing inputs of a fuzz run
+# The maintainers' age public keys, one per line, that encrypt the crashing inputs of the fuzzing
 # before they are uploaded. Only public keys belong in this file, never a private key. A change to
 # this file needs a maintainer's review, since it decides who can read the inputs.
 #

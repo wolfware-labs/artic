@@ -1,8 +1,0 @@
-# A step that keeps the output out of the log but swallows the failure.
-name: lost
-runs:
-  using: composite
-  steps:
-    - name: Step
-      shell: bash
-      run: cargo +nightly-2026-10-01 fuzz run xaml_parse fuzz/corpus/xaml_parse -- -runs=0 > fuzz/artifacts/xaml_parse.log 2>&1 || { echo "::error::xaml_parse failed with exit 77"; }

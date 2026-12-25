@@ -434,16 +434,15 @@ jobs:
         run: |
           scripts/test-check-checkout-credentials.sh
           scripts/check-checkout-credentials.sh
-      # The runner image ships yq, which the check reads the workflows with.
-      - name: Fuzz output stays out of the job log
-        if: ${{ !cancelled() }}
-        run: |
-          scripts/test-check-fuzz-output.sh
-          scripts/check-fuzz-output.sh
       # The script runs only under stubs here, with no sudo and no real age, under `setpriv`.
       - name: Fuzz output stays in the fuzz script
         if: ${{ !cancelled() }}
         run: scripts/test-fuzz-ci.sh
+      - name: Fuzz workflow files hold no fuzz output
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/test-check-fuzz-workflows.sh
+          scripts/check-fuzz-workflows.sh
       - name: Locked cargo and token permissions
         if: ${{ !cancelled() }}
         run: |
