@@ -1,11 +1,15 @@
+mod ownership;
+
 use crate::reactive::runtime::{Node, Runtime};
 use crate::reactive::{
     Change, LiveCounts, Memo, Scope, Signal, assert_no_reactive_leaks, batch, effect,
     flush_effects, live_counts,
 };
 use crate::reactive::{has_sink, link_signal, sink};
+use crate::testing::{EQUAL_WORK_LIMIT, EQUAL_WORK_PAIRS, equal_work_ratio};
 use pretty_assertions::assert_eq;
 use std::cell::{Cell, RefCell};
+use std::hint::black_box;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
@@ -1980,4 +1984,354 @@ fn a_sink_may_use_the_runtime_in_mark() {
     count.set(3);
 
     assert_eq!(seen.get(), 3);
+}
+
+/// Makes `signals` signals, each read by `readers` observers, then clears the sources of every
+/// observer in the order it was made and checks that no signal keeps a reader.
+fn clear_readers(signals: usize, readers: usize) {
+    let before = live_counts();
+    let root = Scope::new_root();
+    let observed: Vec<(Signal<i32>, Vec<Node>)> = root.run(|| {
+        (0..signals)
+            .map(|_| {
+                let signal = Signal::new(0);
+                let observers = (0..readers)
+                    .map(|_| {
+                        observe(|| {
+                            black_box(signal.get());
+                        })
+                    })
+                    .collect();
+                (signal, observers)
+            })
+            .collect()
+    });
+    for (signal, observers) in &observed {
+        assert_eq!(Runtime::subscriber_count(signal.id()), readers);
+        observers
+            .iter()
+            .for_each(|node| Runtime::clear_sources(*node));
+        assert_eq!(Runtime::subscriber_count(signal.id()), 0);
+    }
+    root.dispose();
+    assert_no_reactive_leaks(before);
+}
+
+// Clearing the sources of the readers of a signal costs work linear in their number: all of them
+// under one signal take less than the equal-work limit times as long as the same number under 16
+// signals.
+#[test]
+fn clearing_readers_costs_the_same_under_one_signal_as_under_many() {
+    const READERS: usize = 16_384;
+    const SIGNALS: usize = 16;
+    let ratio = equal_work_ratio(
+        EQUAL_WORK_PAIRS,
+        || clear_readers(1, READERS),
+        || clear_readers(SIGNALS, READERS / SIGNALS),
+    );
+    assert!(
+        ratio < EQUAL_WORK_LIMIT,
+        "one signal over {SIGNALS} took {ratio:.2} times as long"
+    );
+}
+
+// After any mix of reads, re-reads, links and disposals, each source edge of a reader holds the
+// position of the reader in that source's list of subscribers, and each subscriber has an edge.
+#[test]
+fn every_edge_points_at_its_reader() {
+    let before = live_counts();
+    let root = Scope::new_root();
+    let signals: Vec<Signal<i32>> = root.run(|| (0..12).map(Signal::new).collect());
+    let unowned: Vec<Signal<i32>> = (0..3).map(Signal::new_unowned).collect();
+    let follower = root.run(|| Signal::new(0));
+    Runtime::assert_edges_indexed();
+
+    let read = signals.clone();
+    let wide = root.run(|| Memo::new(move || read.iter().map(Signal::get).sum::<i32>()));
+    assert_eq!(wide.get(), 66);
+    Runtime::assert_edges_indexed();
+
+    let readers: Vec<Scope> = (0..6)
+        .map(|index| {
+            let scope = root.child();
+            let (own, shared) = (signals[index], unowned[index % 3]);
+            scope.run(|| {
+                effect(move || {
+                    black_box((own.get(), shared.get(), wide.get(), own.get()));
+                });
+            });
+            scope
+        })
+        .collect();
+    Runtime::assert_edges_indexed();
+
+    for source in [Some(signals[0]), Some(signals[1]), None, Some(unowned[0])] {
+        link_signal(follower.id(), source.map(|source| source.id()));
+        Runtime::assert_edges_indexed();
+    }
+
+    signals
+        .iter()
+        .for_each(|signal| signal.set(signal.get() + 1));
+    unowned[1].set(5);
+    flush_effects();
+    Runtime::assert_edges_indexed();
+
+    for index in [2, 0, 5, 3] {
+        readers[index].dispose();
+        Runtime::assert_edges_indexed();
+    }
+    unowned[0].dispose();
+    Runtime::assert_edges_indexed();
+    signals[4].dispose();
+    Runtime::assert_edges_indexed();
+    unowned[1].dispose();
+    unowned[2].dispose();
+    root.dispose();
+    Runtime::assert_edges_indexed();
+    assert_no_reactive_leaks(before);
+}
+
+// A source freed while its reader lives leaves the reader's other sources in the order they were
+// read, which `sources_changed` checks them in.
+#[test]
+fn freeing_a_source_keeps_the_read_order_of_the_others() {
+    let (first, second, third) = (Signal::new(0), Signal::new(0), Signal::new(0));
+    let observer = observe(|| {
+        black_box((first.get(), second.get(), third.get()));
+    });
+
+    first.dispose();
+
+    assert_eq!(
+        Runtime::sources(observer),
+        [Node::from(second.id()), Node::from(third.id())]
+    );
+}
+
+/// Makes `parents` parent scopes, each with `children` child scopes, then disposes every child in
+/// the order it was made and every parent, and checks that no node is left.
+fn dispose_children(parents: usize, children: usize) {
+    let before = live_counts();
+    let parents: Vec<(Scope, Vec<Scope>)> = (0..parents)
+        .map(|_| {
+            let parent = Scope::new_root();
+            (parent, (0..children).map(|_| parent.child()).collect())
+        })
+        .collect();
+    for (parent, children) in &parents {
+        children.iter().for_each(Scope::dispose);
+        assert_eq!(Runtime::child_count(parent.id()), 0);
+        parent.dispose();
+    }
+    assert_no_reactive_leaks(before);
+}
+
+// Disposing the child scopes of a parent one at a time costs work linear in their number: all of
+// them under one parent take less than the equal-work limit times as long as the same number under
+// 16 parents.
+#[test]
+fn disposing_child_scopes_costs_the_same_under_one_parent_as_under_many() {
+    const CHILDREN: usize = 65_536;
+    const PARENTS: usize = 16;
+    let ratio = equal_work_ratio(
+        EQUAL_WORK_PAIRS,
+        || dispose_children(1, CHILDREN),
+        || dispose_children(PARENTS, CHILDREN / PARENTS),
+    );
+    assert!(
+        ratio < EQUAL_WORK_LIMIT,
+        "one parent over {PARENTS} took {ratio:.2} times as long"
+    );
+}
+
+/// Makes a child scope of `parent` when dropped.
+struct MakesChild {
+    parent: Scope,
+}
+
+impl Drop for MakesChild {
+    fn drop(&mut self) {
+        self.parent.child();
+    }
+}
+
+// A child scope made by a value dropped while its parent clears is a new child of the parent, and
+// the disposal of the child that held the value must not take it out of the parent's list: the
+// parent still disposes it.
+#[test]
+fn a_child_made_while_the_parent_clears_is_disposed_with_it() {
+    let before = live_counts();
+    let parent = Scope::new_root();
+    let child = parent.child();
+    child.run(|| Signal::new(MakesChild { parent }));
+
+    parent.dispose();
+
+    assert_no_reactive_leaks(before);
+}
+
+// Whichever child scope is disposed, in whatever order, the parent stops listing exactly that one.
+#[test]
+fn disposing_child_scopes_in_any_order_takes_each_out_of_the_parent() {
+    let parent = Scope::new_root();
+    let children: Vec<Scope> = (0..5).map(|_| parent.child()).collect();
+
+    for (disposed, index) in [1, 3, 0, 4, 2].into_iter().enumerate() {
+        children[index].dispose();
+        assert_eq!(Runtime::child_count(parent.id()), 4 - disposed);
+    }
+
+    parent.dispose();
+}
+
+/// Makes `groups` groups of `size` signals, each signal read by a narrow observer of its own and
+/// the whole group by one wide observer, then clears the sources of every narrow observer in the
+/// order they were made, and checks that each wide observer still reads its whole group.
+fn clear_narrow_beside_wide(groups: usize, size: usize) {
+    let before = live_counts();
+    let root = Scope::new_root();
+    let built: Vec<(Vec<Node>, Node)> = root.run(|| {
+        (0..groups)
+            .map(|_| {
+                let signals: Vec<Signal<i32>> = (0..size).map(|_| Signal::new(0)).collect();
+                let narrow = signals
+                    .iter()
+                    .map(|signal| {
+                        let signal = *signal;
+                        observe(move || {
+                            black_box(signal.get());
+                        })
+                    })
+                    .collect();
+                let wide = observe(move || {
+                    signals.iter().for_each(|signal| {
+                        black_box(signal.get());
+                    });
+                });
+                (narrow, wide)
+            })
+            .collect()
+    });
+    for (narrow, wide) in &built {
+        narrow.iter().for_each(|node| Runtime::clear_sources(*node));
+        assert_eq!(Runtime::sources(*wide).len(), size);
+    }
+    root.dispose();
+    assert_no_reactive_leaks(before);
+}
+
+// Clearing the sources of narrow readers that each read a signal beside one wide reader of all of
+// them costs work linear in their number: n narrow readers beside one wide reader take less than
+// the equal-work limit times as long as the same number in 16 groups, each beside a wide reader of
+// its own group.
+#[test]
+fn clearing_narrow_readers_costs_the_same_beside_one_wide_reader_as_beside_many() {
+    const SIGNALS: usize = 16_384;
+    const GROUPS: usize = 16;
+    let ratio = equal_work_ratio(
+        EQUAL_WORK_PAIRS,
+        || clear_narrow_beside_wide(1, SIGNALS),
+        || clear_narrow_beside_wide(GROUPS, SIGNALS / GROUPS),
+    );
+    assert!(
+        ratio < EQUAL_WORK_LIMIT,
+        "one group over {GROUPS} took {ratio:.2} times as long"
+    );
+}
+
+// A source disposed while its reader's sources are checked leaves the check going: the later source
+// that changed is still found, and the reader runs again.
+#[test]
+fn a_source_disposed_during_the_check_does_not_hide_a_later_changed_one() {
+    let source = Signal::new(0);
+    let scope = Scope::new_root();
+    let killed = Rc::new(Cell::new(false));
+    let first = scope.run(|| {
+        let killed = Rc::clone(&killed);
+        Memo::new(move || {
+            source.get();
+            if killed.get() {
+                scope.dispose();
+            }
+            1
+        })
+    });
+    let second = Memo::new(move || source.get() * 2);
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let reader_seen = Rc::clone(&seen);
+    let reader_killed = Rc::clone(&killed);
+    effect(move || {
+        let first = if reader_killed.get() { 0 } else { first.get() };
+        reader_seen.borrow_mut().push((first, second.get()));
+    });
+    killed.set(true);
+
+    source.set(1);
+    flush_effects();
+
+    assert_eq!(*seen.borrow(), [(1, 0), (0, 2)]);
+}
+
+// A source disposed before its reader's check reaches it leaves an empty place that the check
+// passes without counting it as a source checked, and the reader, whose other source did not
+// change, does not run again.
+#[test]
+fn a_check_passes_an_empty_place_without_counting_it() {
+    let source = Signal::new(0);
+    let scope = Scope::new_root();
+    let killed = Rc::new(Cell::new(false));
+    let second = scope.run(|| Memo::new(move || source.get() * 2));
+    let first_killed = Rc::clone(&killed);
+    let first = Memo::new(move || {
+        source.get();
+        if first_killed.get() {
+            scope.dispose();
+        }
+        1
+    });
+    let runs = Rc::new(Cell::new(0));
+    let reader_runs = Rc::clone(&runs);
+    effect(move || {
+        first.get();
+        second.get();
+        reader_runs.set(reader_runs.get() + 1);
+    });
+    killed.set(true);
+    let before = Runtime::source_checks();
+
+    source.set(1);
+    flush_effects();
+
+    assert_eq!((runs.get(), Runtime::source_checks() - before), (1, 1));
+}
+
+// A reader run again and again, with some of its sources freed between the runs, never holds more
+// source entries than its last run read: a freed source leaves its place empty until the next run
+// starts from a cleared list, and clearing leaves nothing.
+#[test]
+fn a_reader_run_again_holds_no_more_source_entries_than_its_last_run_read() {
+    let mut live: Vec<Signal<i32>> = (0..6).map(Signal::new).collect();
+    let observer = Runtime::create_observer();
+
+    for _ in 0..3 {
+        let reads = live.clone();
+        Runtime::run_tracked(observer, move || {
+            reads.iter().for_each(|signal| {
+                black_box(signal.get());
+            });
+        });
+        assert_eq!(Runtime::raw_source_count(observer), live.len());
+        Runtime::assert_edges_indexed();
+
+        let held = Runtime::raw_source_count(observer);
+        live.drain(..2).for_each(Signal::dispose);
+        assert_eq!(Runtime::raw_source_count(observer), held);
+        assert_eq!(Runtime::sources(observer).len(), live.len());
+        Runtime::assert_edges_indexed();
+    }
+    Runtime::clear_sources(observer);
+
+    assert_eq!(Runtime::raw_source_count(observer), 0);
+    Runtime::assert_edges_indexed();
 }

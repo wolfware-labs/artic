@@ -23,7 +23,8 @@
 //! tests, and `testing`: `rerun` and `run_child`, which run a test again alone in a child process,
 //! `wake_turn`, which makes the tests of a process that install the dispatcher's wake hook take
 //! turns, `counting_wake_hook`, a hook that counts its calls, `scripted`, which reads a sequence
-//! of times, and `ManualClock`, which tests advance by hand.
+//! of times, `ManualClock`, which tests advance by hand, and `equal_work_ratio` with
+//! `EQUAL_WORK_LIMIT`, which compare the time of two runs of equal work.
 //! `testing::NAMED_KEYS` and `testing::CODES` list key names and physical codes for tests.
 //! Tests can lay out text with `testing::FixedWidth` at one unit per grapheme.
 

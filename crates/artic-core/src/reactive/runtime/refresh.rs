@@ -67,7 +67,6 @@ impl Runtime {
         if !RUNTIME.with(|runtime| runtime.nodes.contains(node)) {
             return;
         }
-        RUNTIME.with(|runtime| runtime.nodes.clear_sources(node));
         Self::run_tracked(node, || Self::run_in_scope(scope, || run(node)));
     }
 
@@ -111,21 +110,23 @@ impl Runtime {
     }
 
     /// Checks `node`'s sources in order, refreshing each memo among them, until one of them marks
-    /// it dirty, and says whether it is. A source disposed while it's checked leaves the list, so
-    /// the next one takes its place and is checked next.
+    /// it dirty, and says whether it is. A source keeps its position while `node` lives, so a
+    /// source disposed while it's checked leaves an empty place and the walk goes on to the next
+    /// position; an empty place is passed without a check.
     fn sources_changed(node: Node) -> bool {
         let mut index = 0;
         while !Self::is_dirty(node) {
-            let Some(source) = RUNTIME.with(|runtime| runtime.nodes.source_at(node, index)) else {
+            let Some(entry) = RUNTIME.with(|runtime| runtime.nodes.source_at(node, index)) else {
                 break;
+            };
+            index += 1;
+            let Some(source) = entry else {
+                continue;
             };
             #[cfg(test)]
             SOURCE_CHECKS.set(SOURCE_CHECKS.get() + 1);
             if RUNTIME.with(|runtime| runtime.nodes.kind(source)) == Some(NodeKind::Memo) {
                 Self::refresh(source);
-            }
-            if RUNTIME.with(|runtime| runtime.nodes.source_at(node, index)) == Some(source) {
-                index += 1;
             }
         }
         Self::is_dirty(node)

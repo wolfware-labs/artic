@@ -1,7 +1,11 @@
 // The reactive runtime's hot paths, through the public API: reads and writes, a write that reaches
 // many effects directly or through a memo, memo chains read after a change and without one, a memo
 // whose value doesn't change, a diamond, a memo with many sources, a batch, a scope's whole
-// life, and reading many properties once each, beside the same number of plain cells.
+// life, and reading many properties once each, beside the same number of plain cells. The
+// scaling groups, `fan_out_dispose`, `clear_wide_readers`, `clear_narrow_beside_wide`,
+// `dispose_sibling_scopes` and `free_sources_front_first`, run 1,024, 4,096 and 16,384 and show
+// whether a cost grows with the count it is paid on: work linear in the count takes about four
+// times the instructions at each step.
 //
 // To compare a change, save a baseline on main and compare the branch against it on the same
 // machine:
@@ -12,11 +16,15 @@
 // Every write is followed by a flush, as the dispatcher does after each event, so a bench measures
 // the whole cost of a change. Each bench checks that the measured work ran and that no node leaked.
 
+#[path = "common/mod.rs"]
+mod common;
+
 use artic_core::property::{Affects, Inheritance, Property, PropertyKey};
 use artic_core::reactive::{
     LiveCounts, Memo, Scope, Signal, batch, effect, flush_effects, live_counts,
 };
-use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+use common::SCALES;
+use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
 use std::cell::Cell;
 use std::hint::black_box;
 use std::rc::Rc;
@@ -411,6 +419,301 @@ fn property_reads(c: &mut Criterion) {
     group.finish();
 }
 
+/// `signals` signals that `count` effects each read in full, each effect in a root scope of its
+/// own: a scope that lists many children searches that list when one of them is disposed, which
+/// would add its own cost to what the bench measures.
+struct Readers {
+    root: Scope,
+    signals: Vec<Signal<u64>>,
+    scopes: Vec<Scope>,
+}
+
+impl Readers {
+    /// Makes the signals and the effects, each of which bumps `runs` when it runs.
+    fn new(signals: usize, count: usize, runs: &Rc<Cell<u64>>) -> Self {
+        let root = Scope::new_root();
+        let signals: Vec<Signal<u64>> = root.run(|| (0..signals).map(|_| Signal::new(0)).collect());
+        let scopes = (0..count)
+            .map(|_| {
+                let scope = Scope::new_root();
+                let (read, runs) = (signals.clone(), Rc::clone(runs));
+                scope.run(|| {
+                    effect(move || {
+                        black_box(read.iter().map(Signal::get).sum::<u64>());
+                        bump(&runs);
+                    });
+                });
+                scope
+            })
+            .collect();
+        Self {
+            root,
+            signals,
+            scopes,
+        }
+    }
+
+    /// Disposes the readers one at a time, in the order they were made, then the signals.
+    fn dispose(&self) {
+        self.scopes.iter().for_each(Scope::dispose);
+        self.root.dispose();
+    }
+
+    /// Checks, outside any timing, that disposing the readers leaves nothing that a write reaches
+    /// and nothing alive, and that each of the `count` effects ran once when made.
+    fn check(signals: usize, count: usize) {
+        let (runs, before) = (counter(), live_counts());
+        let readers = Readers::new(signals, count, &runs);
+        assert_eq!(runs.get(), count as u64, "an effect didn't run when made");
+        readers.scopes.iter().for_each(Scope::dispose);
+        readers.signals.iter().for_each(|signal| write(signal, 1));
+        assert_eq!(runs.get(), count as u64, "a disposed effect ran again");
+        readers.root.dispose();
+        assert_no_leak(before);
+    }
+}
+
+// Disposing `count` readers of one signal, one at a time: each disposal takes its effect out of
+// the signal's list of readers.
+fn fan_out_dispose(c: &mut Criterion) {
+    let mut group = c.benchmark_group("fan_out_dispose");
+    group.sample_size(10);
+    for count in SCALES {
+        Readers::check(1, count);
+        let runs = counter();
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter_batched_ref(
+                || Readers::new(1, count, &runs),
+                |readers| readers.dispose(),
+                BatchSize::PerIteration,
+            );
+        });
+    }
+    group.finish();
+}
+
+/// How many signals each reader of `clear_wide_readers` reads: the most a reader checks a new read
+/// against its own list for, so that building the readers is linear in their number.
+const SHARED: usize = 8;
+
+// Disposing `count` readers that all read the same `SHARED` signals, one at a time: each
+// disposal takes the reader out of every one of those signals' lists, and the reader that
+// fills its place there is the one whose sources are searched for the signal.
+fn clear_wide_readers(c: &mut Criterion) {
+    let mut group = c.benchmark_group("clear_wide_readers");
+    group.sample_size(10);
+    for count in SCALES {
+        Readers::check(SHARED, count);
+        let runs = counter();
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter_batched_ref(
+                || Readers::new(SHARED, count, &runs),
+                |readers| readers.dispose(),
+                BatchSize::PerIteration,
+            );
+        });
+    }
+    group.finish();
+}
+
+/// `count` signals, each read first by a narrow effect of its own and then by one wide effect that
+/// reads them all, every effect in a root scope of its own.
+struct NarrowBesideWide {
+    root: Scope,
+    signals: Vec<Signal<u64>>,
+    narrow: Vec<Scope>,
+    wide: Scope,
+}
+
+impl NarrowBesideWide {
+    /// Makes the signals and the effects, each of which bumps `runs` when it runs.
+    fn new(count: usize, runs: &Rc<Cell<u64>>) -> Self {
+        let root = Scope::new_root();
+        let signals: Vec<Signal<u64>> = root.run(|| (0..count).map(|_| Signal::new(0)).collect());
+        let narrow = signals
+            .iter()
+            .map(|signal| {
+                let (signal, runs) = (*signal, Rc::clone(runs));
+                let scope = Scope::new_root();
+                scope.run(|| {
+                    effect(move || {
+                        black_box(signal.get());
+                        bump(&runs);
+                    });
+                });
+                scope
+            })
+            .collect();
+        let wide = Scope::new_root();
+        let (read, wide_runs) = (signals.clone(), Rc::clone(runs));
+        wide.run(|| {
+            effect(move || {
+                black_box(read.iter().map(Signal::get).sum::<u64>());
+                bump(&wide_runs);
+            });
+        });
+        Self {
+            root,
+            signals,
+            narrow,
+            wide,
+        }
+    }
+
+    /// Disposes the narrow effects one at a time, in the order they were made, then the wide one
+    /// and the signals.
+    fn dispose(&self) {
+        self.narrow.iter().for_each(Scope::dispose);
+        self.wide.dispose();
+        self.root.dispose();
+    }
+
+    /// Checks, outside any timing, that each of the `count` narrow effects and the wide one ran
+    /// once when made, that once the narrow ones are disposed a write reaches the wide one alone,
+    /// and that nothing is left alive.
+    fn check(count: usize) {
+        let (runs, before) = (counter(), live_counts());
+        let readers = Self::new(count, &runs);
+        assert_eq!(
+            runs.get(),
+            count as u64 + 1,
+            "an effect didn't run when made"
+        );
+        readers.narrow.iter().for_each(Scope::dispose);
+        write(&readers.signals[0], 1);
+        assert_eq!(
+            runs.get(),
+            count as u64 + 2,
+            "a write reached other than the wide effect"
+        );
+        readers.dispose();
+        assert_no_leak(before);
+    }
+}
+
+// Disposing, one at a time, `count` narrow readers that each read a signal of their own beside one
+// wide reader of all `count` signals: each disposal takes the narrow reader out of its signal's
+// list, and the wide reader that fills its place there must not be searched for the signal.
+fn clear_narrow_beside_wide(c: &mut Criterion) {
+    let mut group = c.benchmark_group("clear_narrow_beside_wide");
+    group.sample_size(10);
+    for count in SCALES {
+        NarrowBesideWide::check(count);
+        let runs = counter();
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter_batched_ref(
+                || NarrowBesideWide::new(count, &runs),
+                |readers| readers.dispose(),
+                BatchSize::PerIteration,
+            );
+        });
+    }
+    group.finish();
+}
+
+/// A parent scope and `count` child scopes, each holding a signal.
+struct Siblings {
+    parent: Scope,
+    children: Vec<Scope>,
+}
+
+impl Siblings {
+    fn new(count: usize) -> Self {
+        let parent = Scope::new_root();
+        let children = (0..count)
+            .map(|_| {
+                let child = parent.child();
+                child.run(|| Signal::new(0_u64));
+                child
+            })
+            .collect();
+        Self { parent, children }
+    }
+
+    /// Disposes the children one at a time, in the order they were made, then the parent.
+    fn dispose(&self) {
+        self.children.iter().for_each(Scope::dispose);
+        self.parent.dispose();
+    }
+}
+
+// Disposing the `count` child scopes of one parent, one at a time: each disposal takes the child
+// out of its parent's list of children.
+fn dispose_sibling_scopes(c: &mut Criterion) {
+    let mut group = c.benchmark_group("dispose_sibling_scopes");
+    group.sample_size(10);
+    for count in SCALES {
+        let before = live_counts();
+        let siblings = Siblings::new(count);
+        assert_eq!(live_counts().scopes, before.scopes + count + 1);
+        siblings.children.iter().for_each(Scope::dispose);
+        assert_eq!(
+            live_counts().scopes,
+            before.scopes + 1,
+            "a child outlived its disposal"
+        );
+        assert_eq!(live_counts().signals, before.signals);
+        siblings.parent.dispose();
+        assert_no_leak(before);
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter_batched_ref(
+                || Siblings::new(count),
+                |siblings| siblings.dispose(),
+                BatchSize::PerIteration,
+            );
+        });
+    }
+    group.finish();
+}
+
+// One effect that reads `count` signals, each made in a scope of its own, as the sources of a
+// memo or an effect with many reads are. The signals go one at a time, first read first, so each
+// disposal cuts the front of the effect's list of sources and every later source shifts.
+fn free_sources_front_first(c: &mut Criterion) {
+    let mut group = c.benchmark_group("free_sources_front_first");
+    group.sample_size(10);
+    for count in SCALES {
+        let runs = counter();
+        let setup = || {
+            let root = Scope::new_root();
+            let scopes: Vec<Scope> = (0..count).map(|_| Scope::new_root()).collect();
+            let signals: Vec<Signal<u64>> = scopes
+                .iter()
+                .map(|scope| scope.run(|| Signal::new(1)))
+                .collect();
+            let reader_runs = Rc::clone(&runs);
+            root.run(|| {
+                effect(move || {
+                    black_box(signals.iter().map(Signal::get).sum::<u64>());
+                    bump(&reader_runs);
+                });
+            });
+            (root, scopes)
+        };
+        let before = live_counts();
+        let (root, scopes) = setup();
+        assert_eq!(runs.get(), 1, "the effect didn't run when made");
+        assert_eq!(live_counts().signals, before.signals + count);
+        scopes.iter().for_each(Scope::dispose);
+        flush_effects();
+        assert_eq!(runs.get(), 1, "a freed source marked the effect");
+        assert_eq!(live_counts().signals, before.signals);
+        root.dispose();
+        assert_no_leak(before);
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter_batched_ref(
+                setup,
+                |(root, scopes)| {
+                    scopes.iter().for_each(Scope::dispose);
+                    root.dispose();
+                },
+                BatchSize::PerIteration,
+            );
+        });
+    }
+    group.finish();
+}
+
 criterion_group!(
     reactive,
     signal,
@@ -422,6 +725,11 @@ criterion_group!(
     tracked_reads,
     batched,
     scope,
-    property_reads
+    property_reads,
+    fan_out_dispose,
+    clear_wide_readers,
+    clear_narrow_beside_wide,
+    dispose_sibling_scopes,
+    free_sources_front_first
 );
 criterion_main!(reactive);
