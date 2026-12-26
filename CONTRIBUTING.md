@@ -211,12 +211,12 @@ CI's `Fuzz` job runs each target for 60 seconds, and the `Fuzz daily` workflow (
 
 A crash in the parser or the loader is a security problem. The job log of a failed run shows only which target failed and its exit status. The input and the full output are in the artifact `fuzz-artifacts` for 5 days, encrypted to the maintainers' keys: the crashing inputs in `fuzz/artifacts/<target>/` and each run's output in `fuzz/artifacts/<target>.log`, in one archive. A maintainer [decrypts it](#decrypting-a-crash) and reports it through [SECURITY.md](SECURITY.md)'s private vulnerability report, the repository's Security tab and "Report a vulnerability", never in a public issue or pull request. The fixture and the fix go in the advisory's temporary private fork, and the steps below run there.
 
-1. Reproduce it: `cargo +nightly-2026-10-01 fuzz run <target> fuzz/artifacts/<target>/<crash file>`.
+1. Reproduce it: `cargo +<pinned nightly> fuzz run <target> <path to the crash file>`, the file under `artifacts/<target>/` of the decrypted archive (for a run that is not of reviewed code, in the isolated environment that step 4 of [Decrypting a crash](#decrypting-a-crash) describes, and copy the crash file out as the copy-out bullet says).
 2. Add the input as a fixture, as [Adding a XAML conformance fixture](#adding-a-xaml-conformance-fixture) says, under `crates/artic-xaml/tests/fixtures/invalid/<construct>/` (or `valid/`) with its snapshot. A crash of `xaml_markup` is an attribute value, so its fixture is the document the target parsed: `<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup" Tag="..."/>` with `&`, `<`, `"`, tab, line feed and carriage return in the value written as `&amp;`, `&lt;`, `&quot;`, `&#9;`, `&#10;` and `&#13;` (`artic_fuzz::markup_view` builds it).
 3. A timeout or out-of-memory crash also gets a test that bounds the time, beside the ones in `crates/artic-xaml/tests/limits.rs`, since a snapshot passes however slow the input is. A crash that only the loader reaches gets a test in `crates/artic/tests/xaml_load.rs` too.
 4. Run the new tests and see them fail, then fix the code, then run the target on the crash file again.
 
-When `Fuzz` fails on a pull request, the job log shows only which target failed and its exit code. Name the failed run in the pull request, or in a private report, and never attach an input to a public issue or pull request. A maintainer decrypts the artifact within its 5 days, reproduces the crash and replies privately.
+When `Fuzz` fails on a pull request, the job log shows only which target failed and its exit code. Name the failed run in the pull request, or in a private report, and never attach an input to a public issue or pull request. A maintainer decrypts the artifact within its 5 days, reproduces the crash (as steps 2 to 4 of [Decrypting a crash](#decrypting-a-crash) say) and replies privately.
 
 ### Decrypting a crash
 
@@ -224,19 +224,25 @@ CI runs `scripts/fuzz-ci.sh`, which writes the runs' output to files, encrypts t
 
 To read a crash:
 
-1. Download the artifact of a run of this repository's own workflows, and no other: `gh run download <run id> -n fuzz-artifacts`.
-2. Decrypt it into a fresh, empty folder outside the checkout, with your vault, item and field in place of `VAULT`, `ITEM` and `FIELD`:
+1. On the host, download and decrypt into two fresh, empty folders outside any checkout, so the key stays there. `ls -A "$folder"` must list only `fuzz-artifacts.tar.gz.age`: if it lists anything else, stop and delete the folder. Put your vault, item and field in place of `VAULT`, `ITEM` and `FIELD`:
 
    ```sh
    folder=$(mktemp -d)
-   age -d -i <(op read 'op://VAULT/ITEM/FIELD') -o "$folder/fuzz-artifacts.tar.gz" fuzz-artifacts.tar.gz.age
+   gh run download <run id> -R wolfware-labs/artic -n fuzz-artifacts -D "$folder"
+   ls -A "$folder"
+   plain=$(mktemp -d)
+   age -d -i <(op read 'op://VAULT/ITEM/FIELD') -o "$plain/fuzz-artifacts.tar.gz" "$folder/fuzz-artifacts.tar.gz.age"
    ```
 
    The `<( )` is process substitution, which hands age the key without writing a file. Never use zsh's `=( )`, which writes a temporary file.
-3. List the archive with `tar -tzf "$folder/fuzz-artifacts.tar.gz"`, then extract it into that folder with `tar -xzf "$folder/fuzz-artifacts.tar.gz" -C "$folder"`.
-4. The crash files are under `"$folder/artifacts/<target>/"`, named `crash-...`. Reproduce the crash from a checkout of the commit the run tested, with `cargo +<pinned nightly> fuzz run <target> "$folder/artifacts/<target>/<crash file>"`, as step 1 of [A crash becomes a fixture](#a-crash-becomes-a-fixture) says, and report it as that section says.
+2. Find out what kind of run it was: `gh run view <run id> -R wolfware-labs/artic --json event,headBranch,headSha`. It is a run of reviewed code only when the event is `push`, `schedule` or `workflow_dispatch`, the branch is `main`, and `git merge-base --is-ancestor <headSha> origin/main` succeeds in an up-to-date clone: a manual run can use any branch, and a fork's pull request can come from a branch named `main`. Every other run, a pull request's included, is untrusted: go to step 4.
+3. For a run of reviewed code, list the archive with `tar -tvzf "$plain/fuzz-artifacts.tar.gz"`, extract it on the host with `tar -xzf "$plain/fuzz-artifacts.tar.gz" -C "$plain"`, and reproduce the crash from a plain checkout of `<headSha>` with `cargo +<pinned nightly> fuzz run <target> "$plain/artifacts/<target>/<crash file>"`, as [A crash becomes a fixture](#a-crash-becomes-a-fixture) says.
+4. For any other run, the run built its own code (build scripts, proc macros, fuzz crate), so reproducing the crash runs it. Do everything after the decrypt inside a throwaway VM or container that shares nothing with the host: no credentials in it (no password-manager session, SSH agent, or cloud or GitHub tokens), and no home folder, host checkout, Docker socket or host network. One rule covers what comes back: the host sees bytes from that run only through `cat -v` (or `od -c`), never through a pager, its preprocessor or options, or a terminal. So the environment runs with no terminal attached: no `-t` on the container, stdin from `/dev/null`, and the output of the build and of `cargo fuzz` redirected to a file, which you read on the host with `docker exec <container> cat <log> | cat -v`. Never attach an interactive host terminal to it, and destroy it when you are done.
+   - Move the archive in still packed, list it with `tar -tvzf`, extract it only there, and make the checkout of the run's commit there. Never open that commit in an editor or build it on the host.
+   - Right after the extraction, before you build or run anything there, copy out only the crash file, so the run's own code cannot swap it: one file, never a folder or the extracted tree, under the fixed name `crash-input` and not the archive's member name, into the private fork's checkout. On the host, check it with `test -f` and `test ! -L`, and `stat -c %s` must equal the size `tar -tvzf` listed and be at most 65,536 bytes, the runs' `-max_len` in `scripts/fuzz-ci.sh`; a larger file is not copied out. Read it on the host only with `cat -v`.
+   - Install the pinned nightly and `cargo install --locked cargo-fuzz@0.13.2`, then run `cargo +<pinned nightly> fetch --locked --manifest-path fuzz/Cargo.toml`. While the network is up it must reach only the internet, never the host or the LAN. Then cut the network and run `cargo fuzz` with `CARGO_NET_OFFLINE=true`.
 
-To add a maintainer, append their public key line to `recipients.txt` in a pull request that a maintainer merges. A change to `recipients.txt` needs the maintainer's merge, since it decides who can read the artifacts. With no key in the file, every `Fuzz` run fails at its start with an `::error::` line. The encryption binds the runs of reviewed code on `main`: pushes and the `Fuzz daily` workflow. A pull request's run executes the pull request's own code before the encrypt step, with its build scripts, proc macros and fuzz crate, so its artifact is only as trustworthy as its author. Handle it as untrusted input: decrypt it into a fresh folder and list it with `tar -tzf` before you extract anything.
+To add a maintainer, append their public key line to `recipients.txt` in a pull request that a maintainer merges. A change to `recipients.txt` needs the maintainer's merge, since it decides who can read the artifacts. With no key in the file, every `Fuzz` run fails at its start with an `::error::` line. The encryption binds the runs of reviewed code that step 2 defines. Any other run executes its own code before the encrypt step, so its artifact is only as trustworthy as its author: step 4.
 
 ### The fuzz lock
 
