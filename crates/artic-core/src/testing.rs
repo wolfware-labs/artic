@@ -432,16 +432,26 @@ mod tests {
     // still beats one that does nothing.
     #[test]
     fn a_missing_cpu_clock_falls_back_to_wall_time_for_both_sides() {
-        let wall = |millis: u64| {
-            let until = Instant::now() + Duration::from_millis(millis);
-            while Instant::now() < until {
-                std::hint::black_box(());
+        let ratio = time_pairs(EQUAL_WORK_PAIRS, || spin_by(20, || None), || (), || None);
+
+        assert!(ratio > 10.0 * EQUAL_WORK_LIMIT, "{ratio}");
+    }
+
+    // A CPU clock that answers once and then stops makes the call fail, instead of timing the later
+    // sides by wall time and mixing two clocks in one ratio.
+    #[test]
+    #[should_panic(expected = "the CPU clock stopped answering")]
+    fn a_cpu_clock_that_stops_answering_fails_the_call() {
+        let answered = Cell::new(false);
+        let clock = || {
+            if answered.replace(true) {
+                None
+            } else {
+                Some(Duration::ZERO)
             }
         };
 
-        let ratio = time_pairs(EQUAL_WORK_PAIRS, || wall(20), || (), || None);
-
-        assert!(ratio > 10.0 * EQUAL_WORK_LIMIT, "{ratio}");
+        let _ = time_pairs(EQUAL_WORK_PAIRS, || (), || (), clock);
     }
 
     // A side that spends 20 milliseconds beside one that does nothing gives a ratio far past the
