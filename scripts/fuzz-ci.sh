@@ -3,25 +3,27 @@
 # the artifacts of a public repository's run are public. Usage: scripts/fuzz-ci.sh <seconds>
 # <deadline>, run from the checkout root: `seconds` is how long each target fuzzes, and `deadline`
 # is the number of seconds, counted from the start of the script, within which it must finish. It
-# checks the fuzz lock first, fails closed before any fuzzing when
-# .github/actions/fuzz/recipients.txt holds no `age1` line or age cannot encrypt to it, starts clean
-# by deleting fuzz/artifacts and $RUNNER_TEMP/fuzz-upload, builds, and runs the targets, each
-# writing its output to fuzz/artifacts/<target>.log. Every cargo call runs in the background, under
-# `timeout`, and is waited on, so a TERM or INT reaches the trap while the child runs: the trap
-# stops the child with TERM, counts the interrupted run as failed and exits 143 or 130. Before each
-# call the time left before the deadline, less a tenth of it, caps the call, and a run cut by it, or
-# skipped for want of time, counts as failed with exit 124. The EXIT trap, when a run failed, packs
-# fuzz/artifacts, encrypts the archive with `age -R` to the recipients file alone, checks that
-# $RUNNER_TEMP/fuzz-upload holds only the encrypted file and writes `encrypted=true` to
-# $GITHUB_OUTPUT, and in every case deletes fuzz/artifacts and the plaintext archive. It leaves
-# fuzz/corpus alone. Exit codes: 0 when every run passed, 1 when anything failed, 2 on a usage error
-# or when RUNNER_TEMP or GITHUB_OUTPUT is unset, 130 and 143 for INT and TERM. The log gets only the
-# build's output and `::error::` lines that name a target and an exit code, or say why the inputs
-# were not kept, and never an input or a run's output. cargo-fuzz writes a copy of a crashing input
-# to a temp file under TMPDIR while it prints the input, and a killed run leaves it behind, so the
-# script gives the build and the runs a temp folder of its own, $RUNNER_TEMP/fuzz-tmp, deleted at
-# the start and by cleanup. Residuals: a SIGKILL before the trap, and fuzzing started some other
-# way. The script holds no call that needs privileges.
+# checks the fuzz lock first (the deadline bounds that check too), fails closed before any fuzzing
+# when .github/actions/fuzz/recipients.txt holds no `age1` line or age cannot encrypt to it, starts
+# clean by deleting fuzz/artifacts and $RUNNER_TEMP/fuzz-upload, builds, and runs the targets, each
+# writing its output to fuzz/artifacts/<target>.log. The lock check runs in the foreground, under
+# `timeout` with the time left before the deadline, before the traps, when no plaintext exists yet,
+# and a check that stalls or fails prints one error line and exits 1. Every cargo call after it runs
+# in the background, under `timeout`, and is waited on, so a TERM or INT reaches the trap while the
+# child runs: the trap stops the child with TERM, counts the interrupted run as failed and exits 143
+# or 130. Before each call the time left before the deadline, less a tenth of it, caps the call, and
+# a run cut by it, or skipped for want of time, counts as failed with exit 124. The EXIT trap, when
+# a run failed, packs fuzz/artifacts, encrypts the archive with `age -R` to the recipients file
+# alone, checks that $RUNNER_TEMP/fuzz-upload holds only the encrypted file and writes
+# `encrypted=true` to $GITHUB_OUTPUT, and in every case deletes fuzz/artifacts and the plaintext
+# archive. It leaves fuzz/corpus alone. Exit codes: 0 when every run passed, 1 when anything failed,
+# 2 on a usage error or when RUNNER_TEMP or GITHUB_OUTPUT is unset, 130 and 143 for INT and TERM.
+# The log gets only the build's output and `::error::` lines that name a target and an exit code, or
+# say why the inputs were not kept, and never an input or a run's output. cargo-fuzz writes a copy
+# of a crashing input to a temp file under TMPDIR while it prints the input, and a killed run leaves
+# it behind, so the script gives the build and the runs a temp folder of its own,
+# $RUNNER_TEMP/fuzz-tmp, deleted at the start and by cleanup. Residuals: a SIGKILL before the trap,
+# and fuzzing started some other way. The script holds no call that needs privileges.
 set -uo pipefail
 seconds=${1:-}
 deadline=${2:-}
@@ -44,7 +46,20 @@ die() {
   exit 1
 }
 
-if ! cargo metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml >/dev/null 2>&1; then
+# Prints the seconds left before the deadline, less its margin, for the next call.
+time_left() {
+  echo $((deadline - SECONDS - margin))
+}
+
+left=$(time_left)
+if [ "$left" -lt 1 ]; then
+  die "the fuzz lock check did not finish before the deadline"
+fi
+timeout "$left" cargo metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml >/dev/null 2>&1
+code=$?
+if [ "$code" -eq 124 ]; then
+  die "the fuzz lock check did not finish before the deadline"
+elif [ "$code" -ne 0 ]; then
   die "the fuzz lock is not up to date"
 fi
 if [ ! -f "$recipients" ] || ! grep -q '^age1' "$recipients"; then
@@ -122,7 +137,7 @@ trap 'interrupted 130' INT
 cargo_call() {
   local name=$1 log=$2 left
   shift 2
-  left=$((deadline - SECONDS - margin))
+  left=$(time_left)
   current=$name
   if [ "$left" -lt 1 ]; then
     code=124

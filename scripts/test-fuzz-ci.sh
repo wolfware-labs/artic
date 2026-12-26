@@ -7,18 +7,18 @@
 # when it fuzzes, writes `fuzz/artifacts/<target>/crash-x` unless the target is clean, and exits as
 # the scenario says, or sleeps. Stub age writes a fixed header and the sha256 of its input, and
 # keeps the member list of that input. Stub tar runs the real tar or fails. Scenarios: a clean run,
-# a crash, a missing key, a comment-only key file, no age, a failing probe, a stale lock, tar and
-# age failing after a crash, a run cut by the deadline, TERM sent to the script while a run sleeps,
-# INT sent likewise (a background job starts with INT ignored, which bash cannot trap, so `env
-# --default-signal=INT` resets it, as the runner's own process does), TERM sent to the shell that
-# runs the action's own run line (the script must be that shell, so it runs with `exec`), a stray
-# file, an older crash and an older temp file left behind, and RUNNER_TEMP or GITHUB_OUTPUT unset.
-# The script's own temp folder (TMPDIR) must be the one cargo writes its input copy to, and
-# RUNNER_TEMP must hold only the encrypted file, or nothing, afterwards. Each is checked for its
-# exit code, its exact `::error::` lines, the marker never in the output, the exact list of cargo
-# and age calls, no fuzz/artifacts and no plaintext archive left, the one encrypted file exactly
-# when the script says so, the recipients file unchanged and the corpus kept. Needs `setpriv`
-# (util-linux) and `timeout` (GNU coreutils).
+# a crash, a missing key, a comment-only key file, no age, a failing probe, a stale lock, a lock
+# check that hangs past the deadline, tar and age failing after a crash, a run cut by the deadline,
+# TERM sent to the script while a run sleeps, INT sent likewise (a background job starts with INT
+# ignored, which bash cannot trap, so `env --default-signal=INT` resets it, as the runner's own
+# process does), TERM sent to the shell that runs the action's own run line (the script must be that
+# shell, so it runs with `exec`), a stray file, an older crash and an older temp file left behind,
+# and RUNNER_TEMP or GITHUB_OUTPUT unset. The script's own temp folder (TMPDIR) must be the one
+# cargo writes its input copy to, and RUNNER_TEMP must hold only the encrypted file, or nothing,
+# afterwards. Each is checked for its exit code, its exact `::error::` lines, the marker never in
+# the output, the exact list of cargo and age calls, no fuzz/artifacts and no plaintext archive
+# left, the one encrypted file exactly when the script says so, the recipients file unchanged and
+# the corpus kept. Needs `setpriv` (util-linux) and `timeout` (GNU coreutils).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 script=$PWD/scripts/fuzz-ci.sh
@@ -57,6 +57,7 @@ cat >"$work/stubs/cargo" <<'STUB'
 echo "cargo $*" >>"$FUZZ_CALLS"
 if [ "$1" = metadata ]; then
   [ "${STUB_LOCK:-ok}" != stale ] || exit 101
+  [ "${STUB_LOCK:-ok}" != hang ] || exec sleep 30
   exit 0
 fi
 [ ! -e "$RUNNER_TEMP/fuzz-tmp/old-input" ] || echo "an older temp file survived the start" >>"$FUZZ_BAD"
@@ -369,6 +370,12 @@ reset
 call_lines
 lock=stale want_exit=1 want_errors='::error::the fuzz lock is not up to date' want_calls=$c_meta
 scenario stale-lock
+
+reset
+call_lines
+lock=hang deadline=10 want_exit=1 want_errors='::error::the fuzz lock check did not finish before the deadline'
+want_calls=$c_meta
+scenario lock-hang
 
 reset
 call_lines
