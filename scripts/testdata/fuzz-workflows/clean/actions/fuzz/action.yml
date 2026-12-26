@@ -1,3 +1,4 @@
+# scripts/fuzz-ci.sh owns the output; this comment may name it.
 name: fuzz
 runs:
   using: composite
@@ -5,4 +6,4 @@ runs:
     - name: Step
       if: ${{ !cancelled() }}
       shell: bash
-      run: scripts/fuzz-ci.sh 60 1200
+      run: exec scripts/fuzz-ci.sh "$FUZZ_SECONDS" "$FUZZ_DEADLINE"

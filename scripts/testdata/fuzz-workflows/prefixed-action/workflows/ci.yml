@@ -1,0 +1,12 @@
+name: ci
+on: push
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: wolfware-labs/artic/.github/actions/fuzz@main
+        with:
+          seconds: "60"
+      - name: After
+        if: always()
+        run: echo done
