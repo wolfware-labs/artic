@@ -11,7 +11,7 @@ use artic_element::events::{
     KEY_DOWN, POINTER_ENTERED, POINTER_EXITED, POINTER_PRESSED, POINTER_WHEEL, TEXT_INPUT,
 };
 use artic_element::testing::TemplateHost;
-use artic_element::{Desktop, Handled, SizeToContent, Templated};
+use artic_element::{ControlTemplate, Desktop, Handled, SizeToContent, Templated};
 use artic_layout::geometry::{Point, Size};
 use artic_platform::{
     AppHandler, Axes, Chrome, FrameStats, LogicalSize, Modifiers, PhysicalPoint, Pointer,
@@ -1609,6 +1609,69 @@ fn surface_opens_measured_to_content() {
         }
     );
     assert_eq!(cx.opened[0].resizable, Axes::NONE);
+}
+
+/// A runner whose one window sizes to a `TemplateHost` that builds `build`, with the host's
+/// template property.
+fn templated_window(
+    build: fn(&mut UiTree) -> NodeId,
+) -> (Runner<Counter>, Context, Property<Option<ControlTemplate>>) {
+    let mut tree = UiTree::new();
+    let host = tree.alloc_typed(TemplateHost::new(build));
+    let template = *host.get(&tree).template();
+    let (application, surfaces) = application(&mut tree, &[("main", host.id())]);
+    Desktop::set_size_to_content(&mut tree, surfaces[0], SizeToContent::WidthAndHeight);
+    let (runner, cx) = started(tree, application);
+    (runner, cx, template)
+}
+
+// A window whose content has a template opens at the size of the template's instance, and the first
+// frame doesn't resize it.
+#[test]
+fn a_templated_window_opens_at_its_template_size() {
+    let _turn = wake_turn();
+    let (mut runner, mut cx, _) = templated_window(|tree| leaf(tree, 20.0).id);
+    let mut buffer = pixels();
+
+    runner.surface_changed(&mut cx, FIRST, info(10, 20, 1.0));
+    runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+
+    assert_eq!(
+        cx.opened[0].size,
+        LogicalSize {
+            width: Some(10.0),
+            height: Some(20.0)
+        }
+    );
+    assert!(cx.updated.is_empty());
+}
+
+// A template written between frames resizes the window in the settle that sees it, not a frame
+// later.
+#[test]
+fn a_template_written_between_frames_resizes_the_window_in_that_settle() {
+    let _turn = wake_turn();
+    let (mut runner, mut cx, template) = templated_window(|tree| leaf(tree, 20.0).id);
+    let replacement = TemplateHost::new(|tree| leaf(tree, 40.0).id)
+        .template()
+        .get()
+        .unwrap();
+    let mut buffer = pixels();
+    runner.surface_changed(&mut cx, FIRST, info(10, 20, 1.0));
+    runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+    cx.clear();
+
+    template.set(Some(replacement));
+    runner.woken(&mut cx);
+
+    let sizes: Vec<LogicalSize> = cx.updated.iter().map(|(_, desc)| desc.size).collect();
+    assert_eq!(
+        sizes,
+        [LogicalSize {
+            width: Some(10.0),
+            height: Some(40.0)
+        }]
+    );
 }
 
 // When the OS gives a content-sized window another size than requested, such as clamping it to

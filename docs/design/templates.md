@@ -28,7 +28,7 @@ The property holds an `Option<ControlTemplate>`. An instance owns exactly the no
 
 The template property affects `Affects::TEMPLATE`. The tree queues a node with that property when it allocates the node, so even a built-in template runs on the first frame. A later write queues it when the effective value changes. Plain nodes skip this stage.
 
-`Runner` calls `apply_templates` after the surface's `before_layout` hooks and before the second drain. `Headless::run` calls it before layout too. Both pass `TemplateLimits::default()` and read the template outside an observer. A stale root applies nothing. The style and template passes can feed each other. A style can set a template, and the new nodes can match a selector. Issue #110 covers how the two passes settle.
+`Runner` calls `apply_templates` after the surface's `before_layout` hooks and before the second drain. `Headless::run` calls it before layout too. Both pass `TemplateLimits::default()` and read the template outside an observer. The runner also applies the templates under a surface before it measures the surface to size its window, when the window opens and in each reconcile. A stale root applies nothing. The style and template passes can feed each other. A style can set a template, and the new nodes can match a selector. Issue #110 covers how the two passes settle.
 
 Each round takes the queued nodes under the visual root. A node outside the subtree stays queued until a pass reaches it. A node without an element or template state skips the rest of the round. Each control that the pass creates or queues gets its turn in the next round.
 
