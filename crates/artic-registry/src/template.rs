@@ -25,8 +25,8 @@ impl ControlTemplate {
     /// parent, with its names. It receives the templated control as `parent` for reading only.
     /// When the template pass applies it, the factory runs in an owned build scope, so a write to
     /// any node it did not create panics, and so does returning a root or a name that is not a
-    /// live node it created. A node it created that is still live and neither the root nor
-    /// reachable from it through child links of either tree also panics.
+    /// live node it created, or a name given twice. A node it created that is still live and
+    /// neither the root nor reachable from it through child links of either tree also panics.
     #[must_use]
     pub fn new<T: UiType>(
         factory: impl Fn(&mut UiTree, NodeId) -> TemplateInstance + 'static,

@@ -202,7 +202,7 @@ pub fn templated_parent(tree: &UiTree, node: NodeId) -> Option<NodeId> {
 /// node it did not create (the build scope's panic, at the faulty call), by returning a root it did
 /// not create, that is freed or that has a parent, by leaving a node it created that is still live
 /// and neither the root nor reachable from it through child links of either tree, or by naming a
-/// part that is not a live node it created. The pass then cleans up what the factory created and
+/// part that is not a live node it created, or by giving a name twice. The pass then cleans up what the factory created and
 /// keeps the earlier instance. A factory's own panic gets the same cleanup and resumes unchanged.
 /// The rest of that round's queue stays unapplied because taking it already cleared the stage. A
 /// panic resumes at once, so refusals recorded earlier in that pass are not reported. In debug
@@ -443,8 +443,8 @@ impl Pass<'_> {
 
 /// What a factory's result gets wrong that its build scope could not stop: a root that is not a
 /// live, parentless node the call created, a node it created that is still live and neither the
-/// root nor reachable from it through child links of either tree, or a name that points to a node
-/// that is not a live one it created.
+/// root nor reachable from it through child links of either tree, a name that points to a node
+/// that is not a live one it created, or a name given twice.
 fn contract_breach(tree: &UiTree, owned: &Owned, instance: &TemplateInstance) -> Option<String> {
     let created: HashSet<NodeId> = owned.as_slice().iter().copied().collect();
     if !created.contains(&instance.root) {
@@ -467,6 +467,7 @@ fn contract_breach(tree: &UiTree, owned: &Owned, instance: &TemplateInstance) ->
     {
         return Some("it created a node outside its root".to_owned());
     }
+    let mut seen = HashSet::new();
     instance.names.iter().find_map(|(name, id)| {
         if !created.contains(&id) {
             Some(format!(
@@ -476,6 +477,8 @@ fn contract_breach(tree: &UiTree, owned: &Owned, instance: &TemplateInstance) ->
             Some(format!(
                 "the name {name} points to a node that is no longer live"
             ))
+        } else if !seen.insert(name) {
+            Some(format!("the name {name} is given twice"))
         } else {
             None
         }
