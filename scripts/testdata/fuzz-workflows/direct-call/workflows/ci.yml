@@ -1,0 +1,11 @@
+name: ci
+on: push
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          scripts/fuzz-ci.sh 60 600
+      - name: After
+        if: always()
+        run: echo done

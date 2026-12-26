@@ -49,6 +49,23 @@ jobs:
       - run: cargo machete --version
       - run: cargo machete --help
       - run: cargo machete crates/a_b-c.d C:/work/app
+      # cargo fuzz run and build with plain target and corpus paths, then libFuzzer's own flags.
+      - run: cargo +nightly-2026-10-01 fuzz run xaml_parse fuzz/corpus/xaml_parse crates/artic-xaml/tests/fixtures -- -runs=0 -max_len=65536
+      - run: cargo +nightly-2026-10-01 fuzz build
+      - run: cargo fuzz build
+      # A fuzz line passes only whole and in a fixed shape: as the action writes its run, with the
+      # output redirected to a log and the failure kept and reported.
+      - run: cargo +nightly-2026-10-01 fuzz run xaml_parse fuzz/corpus/xaml_parse crates/artic-xaml/tests/fixtures -- -max_total_time="$FUZZ_SECONDS" -max_len=65536 > fuzz/artifacts/xaml_parse.log 2>&1 || { code=$?; echo "::error::xaml_parse failed with exit $code; its output and input are in the fuzz-artifacts artifact (5 days)"; exit "$code"; }
+      # The line stands alone in its step, beside a locked command.
+      - run: |
+          cargo fuzz build
+          cargo build --locked
+      # Blanks around and between the words are squeezed before the line is read.
+      - run: |
+          cargo  fuzz	build
+      # A redirect with `&>` after a locked call, in a step that runs under sh.
+      - shell: sh
+        run: cargo build --locked &>log
       # Prefixes, separators, comments and quotes.
       - run: echo start && cargo run --locked -p app
       - run: cargo run --locked -p artic-examples --example smoke

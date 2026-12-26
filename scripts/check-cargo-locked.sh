@@ -9,7 +9,15 @@
 # plain paths and its switches that read no metadata: `--skip-target-dir`, `--fix`, `--no-ignore`,
 # `--version`, `--help`, where a path holds only letters, digits and `_ . / : -`, and a backtick,
 # parenthesis or brace is a word of its own; any other option or word may expand to
-# `--with-metadata`, which runs cargo metadata and has no `--locked`, so it's flagged). The flag
+# `--with-metadata`, which runs cargo metadata and has no `--locked`, so it's flagged). cargo-fuzz
+# has no lock flag, so `cargo fuzz` passes only as one whole line, read before the text is split at
+# `;`, `&` and `|`: once its blanks are squeezed it must match `fuzz_line`: `cargo`, at most one
+# `+toolchain`, `fuzz run` or `fuzz build`, plain target and corpus words, optionally ` -- ` and
+# single-dash libFuzzer flags whose value is plain or one quoted `"$NAME"`, and optionally the
+# redirect to `fuzz/artifacts/<name>.log` with the `|| { code=$?; echo "::error::..."; exit
+# "$code"; }` group. Any other `cargo fuzz` is flagged. The fuzz lock is held by the
+# `cargo metadata --locked --manifest-path fuzz/Cargo.toml` step that runs first in the same job;
+# `working-directory:`, `cd` and `env -C` are not read here, as for every other case. The flag
 # counts only before any word that may expand, so write it first: an option, toolchain or subcommand
 # word with a character outside letters, digits and `_ . = + / : -` flags the call whatever follows
 # (`cargo +$TC test --locked` can run `cargo +x build -- test --locked`, and
@@ -23,6 +31,10 @@
 # flag as `--cargo-arg=--locked`. A flag after a lone `--` goes to the program cargo runs, and one
 # before the subcommand reaches only cargo's built-in commands, so neither counts. Reads every YAML
 # file under .github, or the files given, with yq (mikefarah), aliases expanded.
+#
+# It reads every step twice, as bash and as sh, whatever its `shell:`, and flags a line either
+# reading flags: `&>` and `>&` are redirects in bash, while sh ends the command at the `&`, so
+# `cargo build --locked &>log cargo update` runs a second cargo call under sh.
 #
 # It reads `run:` text a word at a time: `#` at a word's start outside quotes begins a comment
 # (`strip_comments`), then a backslash at a line's end joins the next line; each line, and the text
@@ -122,6 +134,27 @@ toolchain_chars='A-Za-z0-9_.-'
 path_chars='A-Za-z0-9_./:-'
 option_chars='A-Za-z0-9_.=+/:-'
 
+# The one shape of a whole line that runs `cargo fuzz` without being flagged: see the header. The
+# redirect and the group are the composite action's own, whose text holds no quote, backtick,
+# backslash or variable but `$code`.
+fuzz_line='^cargo( \+[A-Za-z0-9_.-]+)? fuzz (run|build)( [A-Za-z0-9_./][A-Za-z0-9_./-]*)*( --( -[A-Za-z_]+(=([A-Za-z0-9_.]+|"\$[A-Z_]+"))?)*)?( > fuzz/artifacts/[a-z_]+\.log 2>&1 \|\| \{ code=\$\?; echo "::error::[A-Za-z0-9_ .,;:()-]*\$code[A-Za-z0-9_ .,;:()-]*"; exit "\$code"; \})?$'
+
+# Prints the lines of `$1` that are not a whole `cargo fuzz` line of the fixed shape, after the
+# blanks of each are squeezed to one space and its ends trimmed. A line that matches is a complete
+# known call, so the splitter never reads it; every other line goes on as written.
+drop_fuzz_lines() {
+  local line squeezed
+  while IFS= read -r line; do
+    squeezed=${line//$'\t'/ }
+    while [[ $squeezed == *"  "* ]]; do
+      squeezed=${squeezed//  / }
+    done
+    squeezed=${squeezed# }
+    squeezed=${squeezed% }
+    [[ $squeezed =~ $fuzz_line ]] || printf '%s\n' "$line"
+  done <<<"$1"
+}
+
 # Whether a word after the subcommand may stand for other words once a shell reads it: it holds a
 # character outside `option_chars`, so a variable, quote, glob, splat or redirection is never taken
 # as plain. A flag after such a word may not reach cargo.
@@ -178,6 +211,7 @@ unlocked() {
       done
       return 1
       ;;
+    fuzz) return 0 ;;
     mutants)
       while [ "$i" -lt "${#words[@]}" ] && [ "${words[i]}" != -- ]; do
         ! expands "${words[i]}" || return 0
@@ -233,26 +267,47 @@ unlocked() {
   return 0
 }
 
+# Prints the commands of the text `$2` as the shell `$1` reads them. bash takes `&>` and `>&` as
+# redirects, so they do not end a command, while sh ends it at their `&`; the lint reads every step
+# both ways, as it never reads `shell:`.
+split_commands() {
+  local redirects='s/^//'
+  [ "$1" != bash ] || redirects='s/&>/>/g;s/>&/>/g'
+  printf '%s\n' "$2" | sed -e 's/&&/\n/g' -e 's/||/\n/g' -e "$redirects" -e 's/[;|&]/\n/g' -e 's/[(){}`]/ & /g'
+}
+
 hits=()
+hit_keys=()
 while IFS=$'\t' read -r file line encoded; do
   [ -n "$file" ] || continue
   text=$(printf '%s' "$encoded" | base64 -d)
   text=$(printf '%s\n' "$text" | strip_comments | sed -e ':a' -e '/\\$/{N;s/\\\n/ /;ba' -e '}')
-  commands=$(printf '%s\n' "$text" | sed -e 's/&&/\n/g' -e 's/||/\n/g' -e 's/[;|&]/\n/g' -e 's/[(){}`]/ & /g')
-  while IFS= read -r command; do
-    read -r -a words <<<"$command"
-    i=0
-    while [ "$i" -lt "${#words[@]}" ]; do
-      case "${words[i]##*[/\\]}" in
-        [Cc][Aa][Rr][Gg][Oo] | [Cc][Aa][Rr][Gg][Oo].[Ee][Xx][Ee]) break ;;
-      esac
-      i=$((i + 1))
-    done
-    [ "$i" -lt "${#words[@]}" ] || continue
-    if unlocked "${words[@]:i+1}"; then
-      hits+=("$file:$line: $(printf '%s' "${words[*]:i}")")
-    fi
-  done <<<"$commands"
+  text=$(drop_fuzz_lines "$text")
+  for reading in bash sh; do
+    commands=$(split_commands "$reading" "$text")
+    while IFS= read -r command; do
+      read -r -a words <<<"$command"
+      i=0
+      while [ "$i" -lt "${#words[@]}" ]; do
+        case "${words[i]##*[/\\]}" in
+          [Cc][Aa][Rr][Gg][Oo] | [Cc][Aa][Rr][Gg][Oo].[Ee][Xx][Ee]) break ;;
+        esac
+        i=$((i + 1))
+      done
+      [ "$i" -lt "${#words[@]}" ] || continue
+      if unlocked "${words[@]:i+1}"; then
+        # A line is named once, by the first reading and command that flag it.
+        named=0
+        for key in "${hit_keys[@]:-}"; do
+          [ "$key" != "$file:$line" ] || named=1
+        done
+        if [ "$named" = 0 ]; then
+          hit_keys+=("$file:$line")
+          hits+=("$file:$line: $(printf '%s' "${words[*]:i}")")
+        fi
+      fi
+    done <<<"$commands"
+  done
 done <<<"$runs"
 
 failed=0

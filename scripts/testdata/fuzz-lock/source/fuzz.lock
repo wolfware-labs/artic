@@ -1,0 +1,8 @@
+version = 4
+
+[[package]]
+name = "shared"
+version = "1.0.0"
+source = "git+https://example.com/fork#abc"
+checksum = "0000000000000000000000000000000000000000000000000000000000000000"
+

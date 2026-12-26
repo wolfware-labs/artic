@@ -151,6 +151,54 @@ jobs:
       - run: cargo machete `cat margs` # flagged
       - run: cargo machete (Get-Content margs) # flagged
       - run: cargo machete {margs} # flagged
+      # A redirect with `&` stays inside its command: the splitter must not cut the call at it.
+      - run: cargo machete &>log --with-metadata # flagged
+      - run: cargo machete >&log --with-metadata # flagged
+      - run: cargo machete &>>log --with-metadata # flagged
+      # Every step is read as bash and as sh, whatever its `shell:`: bash takes `&>` and `>&` as
+      # redirects and sh ends the command at the `&`, so the call after it is read as its own.
+      - shell: sh
+        run: cargo build --locked &>log cargo update # flagged
+      - shell: sh
+        run: cargo build --locked >&log cargo update # flagged
+      - run: cargo build --locked &>log cargo update # flagged
+      # cargo fuzz resolves with no lock flag: any option before `--`, any other subcommand and any
+      # word that may expand are flagged.
+      - run: cargo +nightly-2026-10-01 fuzz run --fuzz-dir other/fuzz xaml_parse -- -runs=0 # flagged
+      - run: cargo fuzz build --release # flagged
+      - run: cargo fuzz run $TARGET # flagged
+      - run: cargo fuzz cmin xaml_parse # flagged
+      - run: cargo fuzz tmin xaml_parse crash # flagged
+      - run: cargo fuzz coverage xaml_parse # flagged
+      - run: cargo fuzz init # flagged
+      - run: cargo fuzz # flagged
+      # Only a toolchain may come before `fuzz`: another global option can move cargo to another
+      # folder, whose lock nothing holds.
+      - run: cargo +nightly-2026-10-01 -Zunstable-options -C other fuzz run xaml_parse # flagged
+      - run: cargo -Z unstable-options -C ../other fuzz build # flagged
+      - run: cargo -q fuzz build # flagged
+      # A fuzz line passes only whole and in the fixed shape; a toolchain word of another shape, a
+      # redirect that the splitter cuts at, a quote, an escape, a chain, a prefix or a second command
+      # leave it to the lint, which flags every cargo fuzz it still reads.
+      - run: cargo +a+b fuzz build # flagged
+      - run: cargo + fuzz build # flagged
+      - run: cargo +nightly +stable fuzz build # flagged
+      - run: cargo +nightly-2026-10-01 fuzz run xaml_parse &>log --fuzz-dir other # flagged
+      - run: cargo fuzz build &>>log --fuzz-dir ../other # flagged
+      - run: cargo fuzz run xaml_parse 2>log --fuzz-dir other # flagged
+      - run: cargo fuzz run xaml_parse "fuzz/corpus/xaml_parse" # flagged
+      - run: cargo fuzz run xaml\ parse # flagged
+      - run: cargo fuzz run x -- -runs=0 > fuzz/artifacts/x.log 2>&1 || { cargo fuzz cmin x; } # flagged
+      - run: cargo fuzz run x -- -runs=0 > fuzz/artifacts/x.log 2>&1 || { code=$?; exit "$code"; } # flagged
+      - run: cargo fuzz run x && cargo fuzz cmin x # flagged
+      - run: cargo fuzz run x; echo done # flagged
+      - run: cargo fuzz run x -- -runs=$N # flagged
+      - run: cargo fuzz run x -- --fuzz-dir y # flagged
+      - run: cargo fuzz run x -- -runs=0 > /tmp/x.log 2>&1 # flagged
+      - run: timeout 60 cargo fuzz run x # flagged
+      - run: | # flagged
+          cargo fuzz run x \
+            --fuzz-dir y
       # Documented false alarms: separators read before quotes, and a substitution's closing `)`.
       - run: echo "see cargo build; cargo test" # flagged
       - run: cargo --config "a;b" build # flagged
