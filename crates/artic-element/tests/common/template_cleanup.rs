@@ -179,7 +179,7 @@ fn a_factory_that_writes_a_node_it_did_not_create_panics() {
 #[test]
 fn a_factory_returning_a_root_or_name_it_did_not_create_panics() {
     type Case = fn(&mut UiTree, NodeId, NodeId) -> TemplateInstance;
-    let cases: [(&str, Case); 7] = [
+    let cases: [(&str, Case); 8] = [
         ("its root was not created by the call", |_, _, app| {
             TemplateInstance {
                 root: app,
@@ -229,12 +229,28 @@ fn a_factory_returning_a_root_or_name_it_did_not_create_panics() {
             TemplateInstance {
                 names: Names::new(vec![
                     ("PART_Body".into(), instance.root),
-                    ("PART_Middle".into(), middle),
+                    ("PART_Above".into(), middle),
                     ("PART_Body".into(), last),
                 ]),
                 ..instance
             }
         }),
+        (
+            "points to a node the call did not create",
+            |tree, control, app| {
+                let instance = body(tree, control);
+                let last = tree.alloc_typed(Body::default()).id();
+                tree.add_child(TreeKind::Visual, instance.root, last);
+                TemplateInstance {
+                    names: Names::new(vec![
+                        ("PART_Body".into(), instance.root),
+                        ("PART_Body".into(), last),
+                        ("PART_Foreign".into(), app),
+                    ]),
+                    ..instance
+                }
+            },
+        ),
     ];
 
     for (expected, build) in cases {
