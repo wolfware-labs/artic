@@ -294,6 +294,151 @@ fn writes_to_created_nodes_pass() {
     assert_eq!(tree.children(TreeKind::Visual, parent).count(), 0);
 }
 
+// Freeing an owner frees the nodes it owns and their subtrees wherever they are linked, and leaves
+// the node they hung under.
+#[test]
+fn freeing_an_owner_frees_the_nodes_it_owns_wherever_they_are() {
+    let mut tree = UiTree::new();
+    let [owner, unrelated, child] = nodes(&mut tree);
+    let (result, _) = tree.build_owned(Some(owner), nodes::<1>);
+    let [owned] = result.unwrap();
+    tree.add_child(TreeKind::Visual, owned, child);
+    tree.add_child(TreeKind::Visual, unrelated, owned);
+
+    tree.free(owner);
+
+    assert!(!tree.contains(owned) && !tree.contains(child) && !tree.contains(owner));
+    assert!(tree.contains(unrelated));
+    assert_eq!(tree.children(TreeKind::Visual, unrelated).count(), 0);
+}
+
+// A node an owned node owns goes too, at any depth, and a node owned by an owned node that sits
+// outside the owner's subtree is found through that one.
+#[test]
+fn freeing_an_owner_frees_what_its_owned_nodes_own() {
+    let mut tree = UiTree::new();
+    let [owner, unrelated, below] = nodes(&mut tree);
+    let (result, _) = tree.build_owned(Some(owner), nodes::<1>);
+    let [middle] = result.unwrap();
+    let (result, _) = tree.build_owned(Some(middle), nodes::<1>);
+    let [last] = result.unwrap();
+    tree.add_child(TreeKind::Visual, last, below);
+    tree.add_child(TreeKind::Visual, unrelated, last);
+
+    tree.free(owner);
+
+    for node in [owner, middle, last, below] {
+        assert!(!tree.contains(node));
+    }
+    assert!(tree.contains(unrelated));
+    assert_eq!(tree.children(TreeKind::Visual, unrelated).count(), 0);
+}
+
+// A part cut out of what an owner built, and linked under an unrelated node, goes with the owner.
+#[test]
+fn a_part_cut_from_what_the_owner_built_goes_with_it() {
+    let mut tree = UiTree::new();
+    let [owner, unrelated] = nodes(&mut tree);
+    let (result, _) = tree.build_owned(Some(owner), |tree| {
+        let [root, part] = nodes(tree);
+        tree.add_child(TreeKind::Visual, root, part);
+        [root, part]
+    });
+    let [root, part] = result.unwrap();
+    tree.add_child(TreeKind::Visual, owner, root);
+    tree.detach(TreeKind::Visual, part);
+    tree.add_child(TreeKind::Visual, unrelated, part);
+
+    tree.free(owner);
+
+    assert!(!tree.contains(root) && !tree.contains(part));
+    assert!(tree.contains(unrelated));
+    assert_eq!(tree.children(TreeKind::Visual, unrelated).count(), 0);
+}
+
+// A part moved with `add_child` from what the owner built to an unrelated node, with no detach,
+// goes with the owner too.
+#[test]
+fn a_part_moved_from_what_the_owner_built_goes_with_it() {
+    let mut tree = UiTree::new();
+    let [owner, unrelated] = nodes(&mut tree);
+    let (result, _) = tree.build_owned(Some(owner), |tree| {
+        let [root, part] = nodes(tree);
+        tree.add_child(TreeKind::Visual, root, part);
+        [root, part]
+    });
+    let [root, part] = result.unwrap();
+    tree.add_child(TreeKind::Visual, owner, root);
+    tree.add_child(TreeKind::Visual, unrelated, part);
+
+    tree.free(owner);
+
+    assert!(!tree.contains(root) && !tree.contains(part));
+    assert_eq!(tree.children(TreeKind::Visual, unrelated).count(), 0);
+}
+
+// A root an owner built is linked under a node of another tree and never cut, as a popup's root is,
+// and goes with its owner.
+#[test]
+fn a_node_built_outside_its_owner_goes_with_it() {
+    let mut tree = UiTree::new();
+    let [owner, other_root, below] = nodes(&mut tree);
+    let (result, _) = tree.build_owned(Some(owner), nodes::<2>);
+    let [popup, content] = result.unwrap();
+    tree.add_child(TreeKind::Visual, popup, content);
+    tree.add_child(TreeKind::Visual, other_root, popup);
+    tree.add_child(TreeKind::Visual, content, below);
+
+    tree.free(owner);
+
+    for node in [owner, popup, content, below] {
+        assert!(!tree.contains(node));
+    }
+    assert!(tree.contains(other_root));
+    assert_eq!(tree.children(TreeKind::Visual, other_root).count(), 0);
+}
+
+// A freed owned node leaves a stale entry in its owner's list, and a node later allocated in its
+// slot is never taken for it when the owner goes.
+#[test]
+fn a_stale_entry_never_frees_a_node_in_its_slot() {
+    let mut tree = UiTree::new();
+    let [owner, other] = nodes(&mut tree);
+    let (result, _) = tree.build_owned(Some(owner), nodes::<1>);
+    let [first] = result.unwrap();
+    tree.free(first);
+    let (result, _) = tree.build_owned(Some(other), nodes::<1>);
+    let [reused] = result.unwrap();
+    let [plain] = nodes(&mut tree);
+
+    tree.free(owner);
+
+    assert!(tree.contains(reused) && tree.contains(plain) && tree.contains(other));
+}
+
+// Replacing what an owner built many times keeps its list at a node or two.
+#[test]
+fn replacing_what_an_owner_built_keeps_its_list_bounded() {
+    let mut tree = UiTree::new();
+    let [owner] = nodes(&mut tree);
+    let mut previous = None;
+    for _ in 0..50 {
+        let (result, _) = tree.build_owned(Some(owner), nodes::<1>);
+        let [root] = result.unwrap();
+        if let Some(previous) = previous.replace(root) {
+            tree.free(previous);
+        }
+    }
+
+    assert!(
+        tree.owned_roots
+            .get(owner.0)
+            .is_some_and(|list| list.len() <= 2)
+    );
+    tree.free(owner);
+    assert!(tree.is_empty());
+}
+
 // Each slot of a tree pays for its stamp and its owner, and no more than this.
 #[test]
 fn a_slot_costs_sixteen_bytes() {

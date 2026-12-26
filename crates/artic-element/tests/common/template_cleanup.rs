@@ -288,6 +288,85 @@ fn disposal_detaches_a_node_linked_under_a_part_after_the_apply() {
     }
 }
 
+// An instance the app moved under one of its own nodes goes with its control, and the app node
+// stays.
+#[test]
+fn freeing_a_control_frees_its_instance_where_the_app_moved_it() {
+    let baseline = live_counts();
+    let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
+    let root = chip.get(&tree).optional.get().unwrap().id();
+    let app = tree.alloc_typed(Body::default()).id();
+    assert_eq!(tree.detach(TreeKind::Visual, root), Some(chip.id()));
+    tree.add_child(TreeKind::Visual, app, root);
+
+    tree.free(chip.id());
+
+    assert!(!tree.contains(root));
+    assert!(tree.contains(app));
+    assert_eq!(tree.children(TreeKind::Visual, app).count(), 0);
+    tree.free(app);
+    assert_no_reactive_leaks(baseline);
+}
+
+// A part the app cut out of the instance and linked under its own node goes with the control, and
+// the app node stays.
+#[test]
+fn a_part_cut_from_its_instance_goes_with_the_control() {
+    let baseline = live_counts();
+    let template = ControlTemplate::new::<Chip>(|tree, _| {
+        let root = tree.alloc_typed(Body::default()).id();
+        let part = tree.alloc_typed(Body::default()).id();
+        tree.add_child(TreeKind::Visual, root, part);
+        TemplateInstance {
+            root,
+            names: Names::new(vec![("PART_Body".into(), part)]),
+        }
+    });
+    let (mut tree, chip) = apply(template, false);
+    let root = tree.children(TreeKind::Visual, chip.id()).next().unwrap();
+    let part = tree.children(TreeKind::Visual, root).next().unwrap();
+    let app = tree.alloc_typed(Body::default()).id();
+    tree.detach(TreeKind::Visual, part);
+    tree.add_child(TreeKind::Visual, app, part);
+
+    tree.free(chip.id());
+
+    assert!(!tree.contains(root) && !tree.contains(part));
+    assert!(tree.contains(app));
+    assert_eq!(tree.children(TreeKind::Visual, app).count(), 0);
+    tree.free(app);
+    assert_no_reactive_leaks(baseline);
+}
+
+// The same holds when the moved root holds a control with an instance of its own.
+#[test]
+fn freeing_a_control_frees_a_moved_nested_instance() {
+    let baseline = live_counts();
+    let template = ControlTemplate::new::<Chip>(|tree, _| TemplateInstance {
+        root: tree.alloc_typed(Chip::default()).id(),
+        names: Names::default(),
+    });
+    let (mut tree, outer) = apply(template, false);
+    let inner = tree.children(TreeKind::Visual, outer.id()).next().unwrap();
+    let leaf = tree
+        .get_as::<Chip>(inner)
+        .unwrap()
+        .optional
+        .get()
+        .unwrap()
+        .id();
+    let app = tree.alloc_typed(Body::default()).id();
+    tree.detach(TreeKind::Visual, inner);
+    tree.add_child(TreeKind::Visual, app, inner);
+
+    tree.free(outer.id());
+
+    assert!(!tree.contains(inner) && !tree.contains(leaf));
+    assert!(tree.contains(app));
+    tree.free(app);
+    assert_no_reactive_leaks(baseline);
+}
+
 // A control the factory created takes its own instance with it when the outer one goes.
 #[test]
 fn a_nested_instance_goes_with_its_control() {

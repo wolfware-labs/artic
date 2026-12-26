@@ -25,6 +25,8 @@
 // The template benches allocate and free nodes whose enabled flag selects a template, then time
 // marking and taking the template queue separately. Both check the nodes before timing.
 // tree/build_owned checks the number of ids the scope lists before timing each batch.
+// tree/alloc_owned allocates nodes owned by a live node, and tree/free_owner frees an owner whose
+// owned nodes are linked nowhere; both check the node count before timing.
 
 use artic_core::Object;
 use artic_core::event::EventKey;
@@ -165,6 +167,47 @@ fn build_owned(c: &mut Criterion) {
         };
         assert_eq!(allocate().len(), count);
         group.bench_function(BenchmarkId::from_parameter(count), |b| b.iter(allocate));
+    }
+    group.finish();
+}
+
+/// A tree with one owner and `count` nodes it owns, none of them linked to it.
+fn owner_with(count: usize) -> (UiTree, NodeId) {
+    let mut tree = UiTree::new();
+    let owner = tree.alloc(Box::new(Part));
+    let (result, _) = tree.build_owned(Some(owner), |tree| {
+        for _ in 0..count {
+            let _ = tree.alloc(Box::new(Part));
+        }
+    });
+    result.unwrap();
+    (tree, owner)
+}
+
+// Allocate nodes owned by a live node, each of which joins its owner's list.
+fn alloc_owned(c: &mut Criterion) {
+    let mut group = c.benchmark_group("tree/alloc_owned");
+    for count in [100, 1000] {
+        assert_eq!(owner_with(count).0.len(), count + 1);
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter(|| owner_with(count))
+        });
+    }
+    group.finish();
+}
+
+// Free an owner, which finds the nodes it owns through its list although none is linked to it.
+fn free_owner(c: &mut Criterion) {
+    let mut group = c.benchmark_group("tree/free_owner");
+    for count in [100, 1000] {
+        let free = |(mut tree, owner): (UiTree, NodeId)| {
+            tree.free(black_box(owner));
+            tree
+        };
+        assert!(free(owner_with(count)).is_empty());
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter_batched(|| owner_with(count), free, BatchSize::LargeInput)
+        });
     }
     group.finish();
 }
@@ -624,6 +667,8 @@ criterion_group!(
     stage_queues,
     alloc_templated,
     build_owned,
+    alloc_owned,
+    free_owner,
     build_tree,
     template_root,
     handle,

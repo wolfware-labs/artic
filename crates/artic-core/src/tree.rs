@@ -116,6 +116,11 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 pub struct UiTree {
     objects: Objects,
     build_slots: Vec<BuildSlot>,
+    /// For each owner, the nodes it owns that may be out of reach of everything else it owns: the
+    /// parentless roots of its build scopes, and nodes a public write cut from their parent. Every
+    /// node an owner owns is in the subtree of one of them, so freeing the owner reaches it
+    /// wherever the app linked it. An entry counts only while it is live and owned by this owner.
+    owned_roots: SlotMap<Vec<NodeId>>,
     stamp_counter: u64,
     scopes: Vec<BuildScope>,
     scope_log: Vec<NodeId>,
@@ -291,6 +296,7 @@ impl UiTree {
         Self {
             objects: Objects::new(),
             build_slots: Vec::new(),
+            owned_roots: SlotMap::new(),
             stamp_counter: 0,
             scopes: Vec::new(),
             scope_log: Vec::new(),
@@ -401,6 +407,8 @@ impl UiTree {
     /// `f`'s outcome is its value, or the payload of its panic for the caller to clean up after
     /// and resume. The scope is closed on every exit.
     ///
+    /// The owner frees the nodes its scopes built when it is freed, wherever they are linked.
+    ///
     /// Code that creates nodes for an owner after the owner's instance was applied, such as a
     /// presenter's generated content, builds them with `build_owned(Some(<the node that owns
     /// them>), ..)` so they belong to that instance and go with it. A node built outside a scope
@@ -431,7 +439,54 @@ impl UiTree {
         } else {
             self.scope_log[scope.log_start..].to_vec()
         };
+        if let Some(owner) = scope.owner {
+            for &node in &nodes {
+                self.record_if_root(owner, node);
+            }
+        }
         (result, Owned(nodes))
+    }
+
+    /// Records `node` among `owner`'s roots when it is live, owned by `owner` and has no parent
+    /// in either tree, which is how a scope's result leaves the scope.
+    fn record_if_root(&mut self, owner: NodeId, node: NodeId) {
+        if self.objects.get(node).is_some()
+            && self.build_slots[node.0.index()].owner == Some(owner)
+            && TreeKind::ALL
+                .into_iter()
+                .all(|tree| self.parent(tree, node).is_none())
+        {
+            self.record_root(owner, node);
+        }
+    }
+
+    /// Adds `node` to `owner`'s roots, after dropping the entries that are no longer live or owned
+    /// by `owner`, so a list of an owner whose instances come and go stays short.
+    fn record_root(&mut self, owner: NodeId, node: NodeId) {
+        if self.objects.get(owner).is_none() {
+            return;
+        }
+        let objects = &self.objects;
+        let slots = &self.build_slots;
+        let live = |entry: &NodeId| {
+            objects.get(*entry).is_some() && slots[entry.0.index()].owner == Some(owner)
+        };
+        if let Some(list) = self.owned_roots.get_mut(owner.0) {
+            list.retain(live);
+            if !list.contains(&node) {
+                list.push(node);
+            }
+        } else {
+            self.owned_roots.insert(owner.0, vec![node]);
+        }
+    }
+
+    /// Records `node` as a root of its owner, if it has one, after a public write cut it from its
+    /// parent: the owner's other nodes may no longer reach it.
+    fn record_cut(&mut self, node: NodeId) {
+        if let Some(owner) = self.build_slots[node.0.index()].owner {
+            self.record_root(owner, node);
+        }
     }
 
     /// The owner passed to the innermost [`build_owned`](Self::build_owned) scope that was open
@@ -1069,6 +1124,10 @@ impl UiTree {
     /// node keeps the id of a freed child, and every child of a freed node is freed with it.
     /// The two trees together have no cycle, so the subtree cannot reach an ancestor of `id`.
     ///
+    /// It also frees every live node a freed node owns (see [`build_owned`](UiTree::build_owned)),
+    /// with its subtree, wherever it is linked, and repeats for the nodes that adds. An owned node
+    /// whose parent survives is detached from it first, like any other freed node.
+    ///
     /// Each freed node's properties and attached values are disposed with it: a copy of one kept
     /// outside the tree panics when used. An effect or memo that read one stops depending on it,
     /// and panics if it runs again for another reason and reads it; give such observers a
@@ -1154,13 +1213,42 @@ impl UiTree {
         self.free_subtree(id)
     }
 
-    /// Frees `id` and its subtree, and returns `id`'s object.
+    /// Adds to `set` every live node a node in it owns, with its subtree, and repeats for the
+    /// nodes it added, so a node an owner owns goes with it wherever the app linked it. An entry
+    /// already in `set` needs no walk, since `set` holds every child of its members.
+    fn add_owned(&mut self, set: &mut HashSet<NodeId>) {
+        let mut pending: Vec<NodeId> = set
+            .iter()
+            .copied()
+            .filter(|node| self.owned_roots.get(node.0).is_some())
+            .collect();
+        while let Some(owner) = pending.pop() {
+            let Some(roots) = self.owned_roots.remove(owner.0) else {
+                continue;
+            };
+            for root in roots {
+                let owned = self.objects.get(root).is_some()
+                    && self.build_slots[root.0.index()].owner == Some(owner);
+                if !owned || set.contains(&root) {
+                    continue;
+                }
+                for member in self.subtree(root) {
+                    if set.insert(member) && self.owned_roots.get(member.0).is_some() {
+                        pending.push(member);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Frees `id` and its subtree, and the nodes they own, and returns `id`'s object.
     #[track_caller]
     fn free_subtree(&mut self, id: NodeId) -> Box<dyn Object> {
         self.check_touched();
         self.check(id);
         self.guard(&[id]);
         let mut subtree = self.subtree(id);
+        self.add_owned(&mut subtree);
         for node in &subtree {
             for tree in TreeKind::ALL {
                 if self
@@ -1614,7 +1702,9 @@ impl UiTree {
     fn place(&mut self, tree: TreeKind, parent: NodeId, index: Option<usize>, child: NodeId) {
         self.guard(&[parent, child]);
         let bridged = tree == TreeKind::Visual && self.walk().bridge(child).is_some();
-        self.unlink_unchecked(tree, child);
+        if self.unlink_unchecked(tree, child).is_some() {
+            self.record_cut(child);
+        }
         let index = index.unwrap_or_else(|| self.tree(tree).children(parent).len());
         self.attach(tree, parent, index, child);
         if bridged && self.walk().bridge(child).is_none() {
@@ -1648,7 +1738,9 @@ impl UiTree {
     #[track_caller]
     fn unlink(&mut self, tree: TreeKind, node: NodeId) -> Option<NodeId> {
         self.guard(&[node]);
-        self.unlink_unchecked(tree, node)
+        let parent = self.unlink_unchecked(tree, node)?;
+        self.record_cut(node);
+        Some(parent)
     }
 
     fn unlink_unchecked(&mut self, tree: TreeKind, node: NodeId) -> Option<NodeId> {
