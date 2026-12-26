@@ -2273,6 +2273,39 @@ fn a_source_disposed_during_the_check_does_not_hide_a_later_changed_one() {
     assert_eq!(*seen.borrow(), [(1, 0), (0, 2)]);
 }
 
+// A source disposed before its reader's check reaches it leaves an empty place that the check
+// passes without counting it as a source checked, and the reader, whose other source did not
+// change, does not run again.
+#[test]
+fn a_check_passes_an_empty_place_without_counting_it() {
+    let source = Signal::new(0);
+    let scope = Scope::new_root();
+    let killed = Rc::new(Cell::new(false));
+    let second = scope.run(|| Memo::new(move || source.get() * 2));
+    let first_killed = Rc::clone(&killed);
+    let first = Memo::new(move || {
+        source.get();
+        if first_killed.get() {
+            scope.dispose();
+        }
+        1
+    });
+    let runs = Rc::new(Cell::new(0));
+    let reader_runs = Rc::clone(&runs);
+    effect(move || {
+        first.get();
+        second.get();
+        reader_runs.set(reader_runs.get() + 1);
+    });
+    killed.set(true);
+    let before = Runtime::source_checks();
+
+    source.set(1);
+    flush_effects();
+
+    assert_eq!((runs.get(), Runtime::source_checks() - before), (1, 1));
+}
+
 // A reader run again and again, with some of its sources freed between the runs, never holds more
 // source entries than its last run read: a freed source leaves its place empty until the next run
 // starts from a cleared list, and clearing leaves nothing.

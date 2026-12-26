@@ -771,6 +771,24 @@ mod tests {
         assert!(nodes.subscriber_capacity(signal) > 2);
     }
 
+    // An edge whose source is already gone cuts nothing, and the reader's list stays as it was.
+    #[test]
+    fn cutting_an_edge_of_a_gone_source_changes_nothing() {
+        let (nodes, signal, first, second) = nodes();
+        nodes.add_edge(signal, first);
+        nodes.add_edge(signal, second);
+        let edge = Edge {
+            node: signal,
+            at: 0,
+        };
+        drop(nodes.remove(signal));
+
+        Nodes::cut_subscriber(&mut nodes.slots.borrow_mut(), edge, first);
+
+        assert_eq!(nodes.raw_source_count(first), 1);
+        assert_eq!(sources(&nodes, first), []);
+    }
+
     // Clearing a node's sources removes it from each source's subscribers.
     #[test]
     fn clear_sources_cuts_both_directions() {

@@ -146,4 +146,17 @@ mod tests {
     use static_assertions::const_assert_eq;
 
     const_assert_eq!(std::mem::size_of::<ScopeSlot>(), 48);
+
+    // Removing a child that is already gone leaves its parent's list as it was.
+    #[test]
+    fn removing_a_gone_child_changes_nothing() {
+        let store = ScopeStore::new();
+        let parent = store.alloc(None);
+        let child = store.alloc(Some(parent));
+        store.free(child);
+
+        store.remove_child(parent, child);
+
+        assert_eq!(store.child_count(parent), 1);
+    }
 }

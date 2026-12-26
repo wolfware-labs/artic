@@ -357,10 +357,16 @@ mod tests {
     /// Spends `millis` milliseconds on the calling thread, by the clock `equal_work_ratio` reads:
     /// the thread's CPU time where there is one, wall time elsewhere.
     fn spin(millis: u64) {
+        spin_by(millis, thread_cpu_time);
+    }
+
+    /// Spends `millis` milliseconds on the calling thread by the CPU clock `cpu` reads, or by wall
+    /// time when `cpu` has none.
+    fn spin_by(millis: u64, cpu: impl Fn() -> Option<Duration>) {
         let span = Duration::from_millis(millis);
-        match thread_cpu_time() {
+        match cpu() {
             Some(started) => {
-                while thread_cpu_time().is_some_and(|now| now.saturating_sub(started) < span) {
+                while cpu().is_some_and(|now| now.saturating_sub(started) < span) {
                     std::hint::black_box(());
                 }
             }
@@ -494,6 +500,25 @@ mod tests {
         let times = pairs([(10, 10), (40, 10), (10, 10), (40, 10), (10, 10)]);
 
         assert_eq!(median_ratio(&times), 1.0);
+    }
+
+    // The median of an even number of ratios is the midpoint of the middle two.
+    #[test]
+    fn the_median_of_an_even_count_is_the_midpoint_of_the_middle_two() {
+        let times = [(10, 10), (40, 10), (20, 10), (30, 10)]
+            .map(|(a, b)| (Duration::from_millis(a), Duration::from_millis(b)));
+
+        assert_eq!(median_ratio(&times), 2.5);
+    }
+
+    // With no CPU clock the spin lasts its span by wall time.
+    #[test]
+    fn a_spin_with_no_cpu_clock_lasts_its_span_by_wall_time() {
+        let started = Instant::now();
+
+        spin_by(20, || None);
+
+        assert!(started.elapsed() >= Duration::from_millis(20));
     }
 
     // A pair that took no time on either side has no ratio, and a median over it fails every
