@@ -165,8 +165,8 @@ descendants() {
     }'
 }
 
-# Prints the pid of the wrapper shell: the one child of the process named `timeout` among `$1` and its
-# descendants, the outer timeout that the test started.
+# Prints the pid of the wrapper shell: the one child of the process named `timeout` among `$1`
+# and its descendants, the outer timeout that the test started.
 wrapper_pid() {
   local p
   for p in $(descendants "$1" | sort -n); do
