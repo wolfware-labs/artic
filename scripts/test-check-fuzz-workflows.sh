@@ -8,8 +8,10 @@
 # in a workflow that names it, and in other spellings), cancelled-workflow, double-bang, bang-blank
 # and cancelled-case (a `cancelled()` without exactly one leading `!`), prefixed-action (a workflow
 # that names the action with a prefix), no-exec (the action's run line without `exec`), direct-call
-# (a workflow that calls the script) and no-action (no fuzz action file). Run with no arguments on
-# the real `.github`, it passes.
+# (a workflow that calls the script) no-action (no fuzz action file) and long-late (a workflow of
+# thousands of lines that names the action early and holds `always()` late, checked 20 times, since
+# a pipe that closes early must not hide the file). Run with no arguments on the real `.github`, it
+# passes.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 data=scripts/testdata/fuzz-workflows
@@ -57,6 +59,9 @@ check no-exec 1 "$data/no-exec/actions/fuzz/action.yml:8: $call_reason
 $data/no-exec/actions/fuzz/action.yml: $action_reason" "$data/no-exec"
 check direct-call 1 "$data/direct-call/$w:8: $call_reason
 $data/direct-call/$w:10: $always_reason" "$data/direct-call"
+for _ in $(seq 20); do
+  check long-late 1 "$data/long-late/$w:3511: $always_reason" "$data/long-late"
+done
 check no-action 1 "$data/no-action/actions/fuzz/action.yml: $action_reason" "$data/no-action"
 
 output=$(scripts/check-fuzz-workflows.sh 2>&1)

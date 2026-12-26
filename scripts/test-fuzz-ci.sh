@@ -373,7 +373,7 @@ scenario stale-lock
 
 reset
 call_lines
-lock=hang deadline=10 want_exit=1 want_errors='::error::the fuzz lock check did not finish before the deadline'
+lock=hang deadline=10 limit=60 want_exit=1 want_errors='::error::the fuzz lock check did not finish before the deadline'
 want_calls=$c_meta
 scenario lock-hang
 

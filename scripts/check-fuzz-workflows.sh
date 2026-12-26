@@ -60,7 +60,7 @@ add() {
   local text=$1 pattern=$2 reason=$3 line
   while IFS=$'\t' read -r line _; do
     [ -z "$line" ] || findings+=("$file:$line: $reason")
-  done < <(printf '%s\n' "$text" | grep ${4:+"$4"} -E "$pattern" || true)
+  done < <(grep ${4:+"$4"} -E "$pattern" <<<"$text" || true)
 }
 
 findings=()
@@ -70,20 +70,20 @@ while IFS= read -r file; do
   add "$text" $'\t.*fuzz([[:space:]]|\\\\)+run' "fuzz run outside scripts/fuzz-ci.sh"
   add "$text" $'\t.*fuzz/artifacts' "fuzz/artifacts outside scripts/fuzz-ci.sh"
   add "$text" $'\t.*artifact_prefix' "artifact_prefix outside scripts/fuzz-ci.sh"
-  code=$(printf '%s\n' "$text" | grep -vE $'\t[[:space:]]*#' || true)
+  code=$(grep -vE $'\t[[:space:]]*#' <<<"$text" || true)
+  named=$(grep -E "$name" <<<"$code" || true)
   while IFS=$'\t' read -r line body; do
     [ -n "$line" ] || continue
-    if printf '%s' "$body" | grep -qE "$name" && ! printf '%s' "$body" | grep -qE "$exec_line"; then
+    if grep -qE "$exec_line" <<<"$body"; then
+      [ "$file" != "$action" ] || exec_count=$((exec_count + 1))
+    else
       findings+=("$file:$line: scripts/fuzz-ci.sh is named other than by the action's exec run line")
     fi
-    if [ "$file" = "$action" ] && printf '%s' "$body" | grep -qE "$exec_line"; then
-      exec_count=$((exec_count + 1))
-    fi
-  done <<<"$code"
+  done <<<"$named"
   case "$file" in
     "$folder"/actions/fuzz/*) uses_fuzz=1 ;;
     *)
-      if printf '%s\n' "$text" | grep -qE '\.github/actions/fuzz|fuzz-ci\.sh' ; then uses_fuzz=1; else uses_fuzz=0; fi
+      if grep -qE '\.github/actions/fuzz|fuzz-ci\.sh' <<<"$text"; then uses_fuzz=1; else uses_fuzz=0; fi
       ;;
   esac
   [ "$uses_fuzz" = 1 ] || continue
