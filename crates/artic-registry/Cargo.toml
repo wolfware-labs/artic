@@ -23,8 +23,13 @@ access = []
 
 [dev-dependencies]
 artic-macros.workspace = true
+criterion.workspace = true
 pretty_assertions.workspace = true
 static_assertions.workspace = true
+
+[[bench]]
+name = "template"
+harness = false
 
 [lints]
 workspace = true

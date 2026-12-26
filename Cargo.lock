@@ -430,6 +430,7 @@ version = "0.1.0"
 dependencies = [
  "artic-core",
  "artic-macros",
+ "criterion",
  "linkme",
  "pretty_assertions",
  "static_assertions",

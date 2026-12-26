@@ -96,6 +96,11 @@ impl Runtime {
         let _ = RUNTIME.try_with(|_| Self::dispose_signal(signal_id));
     }
 
+    /// During thread teardown the runtime itself may already be dropping its nodes.
+    pub(crate) fn dispose_scope_if_reachable(scope_id: ScopeId) {
+        let _ = RUNTIME.try_with(|_| Self::dispose_scope(scope_id));
+    }
+
     /// Frees `node` and cuts its edges; a memo or an effect disposes the scope its runs own first,
     /// and an effect leaves the pending list. A stale id frees nothing.
     fn dispose_node(node: Node) {

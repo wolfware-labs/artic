@@ -10,7 +10,7 @@ use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_element as element_crate;
 use artic_element::{
     AccessCx, Cursor, Element, ElementImpl, ElementTypes, EventCx, Handled, HasState, HitTestCx,
-    HitTestResult, InputEvent, OverrideDefaults, RenderCx, Visibility,
+    HitTestResult, InputEvent, OverrideDefaults, RenderCx, Visibility, state_mut,
 };
 use artic_layout::geometry::{Point, Rect, Size, Thickness};
 use artic_layout::{ArrangeCx, LayoutManager, MeasureCx, PixelGrid};
@@ -20,6 +20,7 @@ use artic_render::{SceneBuilder, Shape};
 use artic_text::Engine;
 use key::key_down;
 use pretty_assertions::assert_eq;
+use std::any::TypeId;
 use std::cell::Cell;
 
 /// A control with fixed content that counts its measures, draws and input, records the size it
@@ -71,6 +72,25 @@ fn send(tree: &mut UiTree, node: NodeId) -> Handled {
         &mut EventCx::new(node, node),
         &InputEvent::KeyDown(&key_down()),
     )
+}
+
+// The cast table knows the concrete name of a registered control.
+#[test]
+fn element_types_name_each_registered_type() {
+    let types = ElementTypes::from_link_time();
+
+    assert_eq!(
+        types.type_name(TypeId::of::<Tile>()),
+        Some(std::any::type_name::<Tile>())
+    );
+}
+
+// An unregistered type has no name in the cast table.
+#[test]
+fn an_unregistered_type_has_no_name() {
+    let types = ElementTypes::from_link_time();
+
+    assert_eq!(types.type_name(TypeId::of::<String>()), None);
 }
 
 // The Tile is found through the cast table and laid out with its margin around its
@@ -304,6 +324,28 @@ fn state_fields_give_their_traits() {
     HasState::<Caption>::state_mut(&mut key).text = "Enter".into();
 
     assert_eq!((key.presses(), key.caption()), (2, "Enter"));
+}
+
+// Each state reached through an element is the field its trait reads.
+#[test]
+fn state_dyn_mut_finds_each_state_field() {
+    let mut key = Key::default();
+    let element: &mut dyn Element = &mut key;
+
+    state_mut::<Presses>(element).unwrap().count = 3;
+    state_mut::<Caption>(element).unwrap().text = "Space".into();
+    assert!(state_mut::<Thickness>(element).is_none());
+
+    assert_eq!((key.presses(), key.caption()), (3, "Space"));
+}
+
+// An element with no state fields uses the default lookup.
+#[test]
+fn an_element_without_state_fields_has_none() {
+    let mut tile = Tile::default();
+    let element: &mut dyn Element = &mut tile;
+
+    assert!(state_mut::<Presses>(element).is_none());
 }
 
 /// A control that is focusable and shows a hand by default.

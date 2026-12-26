@@ -9,7 +9,7 @@ use artic_core::Object;
 use artic_core::tree::{NodeId, UiTree};
 use artic_layout::{LayoutNodes, Layoutable};
 use linkme::distributed_slice;
-use std::any::{Any, TypeId};
+use std::any::TypeId;
 use std::collections::HashMap;
 
 /// How to view one element type's nodes as [`Element`]s.
@@ -17,6 +17,8 @@ use std::collections::HashMap;
 pub struct ElementType {
     /// The type's `TypeId`.
     pub type_id: fn() -> TypeId,
+    /// The type's name for diagnostics.
+    pub type_name: fn() -> &'static str,
     /// The node as an `Element`, or `None` if it isn't of this type.
     pub cast: fn(&dyn Object) -> Option<&dyn Element>,
     /// The node as a mutable `Element`, or `None` if it isn't of this type.
@@ -40,6 +42,7 @@ macro_rules! element_type {
             #[linkme(crate = $crate::__private::linkme)]
             static ENTRY: $crate::__private::ElementType = $crate::__private::ElementType {
                 type_id: ::core::any::TypeId::of::<$ty>,
+                type_name: ::core::any::type_name::<$ty>,
                 cast: |object| {
                     object
                         .downcast_ref::<$ty>()
@@ -79,15 +82,21 @@ impl ElementTypes {
     /// `object` as an [`Element`], or `None` if its type isn't registered.
     #[must_use]
     pub fn element<'a>(&self, object: &'a dyn Object) -> Option<&'a dyn Element> {
-        let type_id = (object as &dyn Any).type_id();
+        let type_id = object.concrete_type_id();
         (self.by_type.get(&type_id)?.cast)(object)
     }
 
     /// `object` as a mutable [`Element`], or `None` if its type isn't registered.
     #[must_use]
     pub fn element_mut<'a>(&self, object: &'a mut dyn Object) -> Option<&'a mut dyn Element> {
-        let type_id = (&*object as &dyn Any).type_id();
+        let type_id = object.concrete_type_id();
         (self.by_type.get(&type_id)?.cast_mut)(object)
+    }
+
+    /// The type's name for diagnostics, or `None` if the type isn't registered.
+    #[must_use]
+    pub fn type_name(&self, type_id: TypeId) -> Option<&'static str> {
+        Some((self.by_type.get(&type_id)?.type_name)())
     }
 }
 

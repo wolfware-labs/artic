@@ -1,5 +1,6 @@
 mod attached;
 mod both;
+mod build_scope;
 mod dirty;
 mod free;
 mod handle;

@@ -3,6 +3,7 @@ use crate::property::PropertyVisitor;
 use crate::tree::{Handle, NodeId, UiTree};
 use pretty_assertions::assert_eq;
 use static_assertions::{assert_eq_size, assert_impl_all};
+use std::any::TypeId;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -146,4 +147,30 @@ fn tree_hands_out_no_handle_for_a_freed_node() {
     tree.free(id);
 
     assert_eq!(tree.handle::<Label>(id), None);
+}
+
+// A typed node hands out a handle only for the type the tree found.
+#[test]
+fn a_typed_node_hands_a_handle_only_of_its_type() {
+    let mut tree = UiTree::new();
+    let id = tree.alloc(Box::new(Label("hi")));
+
+    let node = tree.typed(id).expect("a live node");
+
+    assert_eq!(node.id(), id);
+    assert_eq!(node.type_id(), TypeId::of::<Label>());
+    let label = node.handle::<Label>().expect("a label");
+    assert_eq!(label.id(), id);
+    assert_eq!(label.get(&tree), &Label("hi"));
+    assert_eq!(node.handle::<Button>(), None);
+}
+
+// A freed node has no type to look up.
+#[test]
+fn a_freed_node_is_not_typed() {
+    let mut tree = UiTree::new();
+    let id = tree.alloc(Box::new(Label("hi")));
+    tree.free(id);
+
+    assert_eq!(tree.typed(id), None);
 }

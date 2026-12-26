@@ -1,0 +1,14 @@
+error[E0277]: `Telemetry` can't be written the way its `Written` impl says
+  --> tests/ui/value_written_as_template.rs:16:23
+   |
+16 |     reading: Property<Telemetry>,
+   |                       ^^^^^^^^^ the trait `artic_registry::__private::Route<Telemetry>` is not implemented for `AsTemplate`
+   |
+   = note: a text value (`AsText`) implements `FromStr` and `ToRust`, an object (`AsObject`) implements `UiType`, only `NodeId` is written as a child (`AsChild`), and a control template uses `AsTemplate`
+help: the trait `Route<Telemetry>` is not implemented for `AsTemplate`
+      but trait `Route<ControlTemplate>` is implemented for it
+  --> $WORKSPACE/crates/artic-registry/src/__private.rs
+   |
+   | impl Route<ControlTemplate> for AsTemplate {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `ControlTemplate`, found `Telemetry`

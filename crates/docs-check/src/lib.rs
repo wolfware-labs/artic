@@ -79,6 +79,9 @@ pub mod docs_design_shapes {}
 #[doc = include_str!("../../../docs/design/surface.md")]
 pub mod docs_design_surface {}
 
+#[doc = include_str!("../../../docs/design/templates.md")]
+pub mod docs_design_templates {}
+
 #[doc = include_str!("../../../docs/design/text-block.md")]
 pub mod docs_design_text_block {}
 

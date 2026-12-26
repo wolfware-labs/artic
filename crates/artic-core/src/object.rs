@@ -1,7 +1,7 @@
 //! The [`Object`] trait that every node type in the tree implements.
 
 use crate::property::{AnyProperty, PropertyVisitor};
-use std::any::Any;
+use std::any::{Any, TypeId};
 use std::fmt::Debug;
 
 /// A value that can be stored as a node in a [`UiTree`](crate::tree::UiTree).
@@ -18,7 +18,8 @@ use std::fmt::Debug;
 ///
 /// Its one method, [`visit_properties`](Object::visit_properties), lists the node's
 /// [`Property`](crate::property::Property) fields, so the tree can mark the node dirty when one of
-/// them changes and make inheritable ones follow the same property on a logical ancestor. A node
+/// them changes and make inheritable ones follow the same property on an ancestor along
+/// [`UiTree::inheritance_parent`](crate::tree::UiTree::inheritance_parent). A node
 /// type without properties implements it with an empty body.
 ///
 /// # Examples
@@ -85,6 +86,12 @@ pub trait Object: Debug + Any {
 }
 
 impl dyn Object {
+    /// The type id of the concrete object stored in the tree.
+    #[must_use]
+    pub fn concrete_type_id(&self) -> TypeId {
+        (self as &dyn Any).type_id()
+    }
+
     /// Whether the object is a `T`.
     #[must_use]
     pub fn is<T: Object>(&self) -> bool {
@@ -141,6 +148,15 @@ mod tests {
 
     impl Object for Other {
         fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    }
+
+    // A boxed object identifies its concrete type even through the trait object.
+    #[test]
+    fn concrete_type_id_identifies_the_boxed_node() {
+        let stop: Box<dyn Object> = Box::new(Stop(0.5));
+
+        assert_eq!(stop.concrete_type_id(), TypeId::of::<Stop>());
+        assert_ne!(stop.concrete_type_id(), TypeId::of::<dyn Object>());
     }
 
     // An object of the type asked for comes out as that type, and one of another type comes back

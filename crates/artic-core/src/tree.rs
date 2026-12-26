@@ -9,9 +9,9 @@
 //! work on links take a [`TreeKind`] to say which one, such as [`add_child`](UiTree::add_child) and
 //! [`descendants`](UiTree::descendants).
 //!
-//! Every node also has dirty flags saying which frame stages it needs redone. A new node starts
-//! with layout and rendering dirty, and a change to one of its properties adds the stages the
-//! property's key affects; see [`dirty`](UiTree::dirty).
+//! Every node also has [dirty flags](UiTree::dirty) saying which frame stages it needs redone.
+//! [Allocation](UiTree::alloc) sets the initial flags. A change to one of the node's properties
+//! adds the stages the property's key affects.
 //!
 //! # How this module is organized
 //!
@@ -45,6 +45,7 @@ mod handle;
 mod handlers;
 mod hierarchy;
 mod inheritance;
+mod names;
 mod node_map;
 mod objects;
 mod outside;
@@ -61,10 +62,11 @@ use crate::reactive::SignalId;
 use attached::AttachedValues;
 use dirty::DirtyFlags;
 pub(crate) use dirty::DirtyHandle;
-pub use handle::Handle;
+pub use handle::{Handle, TypedNode};
 pub use handlers::HandlerRef;
 use handlers::Handlers;
 use hierarchy::Tree;
+pub use names::Names;
 pub use node_map::NodeMap;
 use objects::Objects;
 use outside::{Outside, Place};
@@ -76,6 +78,7 @@ use std::collections::HashSet;
 use std::fmt::Debug;
 #[cfg(debug_assertions)]
 use std::hash::{BuildHasherDefault, DefaultHasher};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// The UI tree: owns every node, links them into the logical and visual trees, and tracks what each
 /// node needs redone.
@@ -112,6 +115,10 @@ use std::hash::{BuildHasherDefault, DefaultHasher};
 #[derive(Debug, Default)]
 pub struct UiTree {
     objects: Objects,
+    build_slots: Vec<BuildSlot>,
+    stamp_counter: u64,
+    scopes: Vec<BuildScope>,
+    scope_log: Vec<NodeId>,
     logical: Tree,
     visual: Tree,
     walk_marks: Vec<u32>,
@@ -135,6 +142,50 @@ pub struct UiTree {
     relinked_outside: Outside<TreeKind>,
     #[cfg(debug_assertions)]
     touched: RefCell<HashMap<NodeId, Vec<SignalId>, BuildHasherDefault<DefaultHasher>>>,
+}
+
+/// The nodes a [`UiTree::build_owned`] scope created, in allocation order.
+///
+/// An id can already be stale if the scope freed or took the node. Check
+/// [`contains`](UiTree::contains) before using it.
+#[derive(Debug)]
+pub struct Owned(Vec<NodeId>);
+
+impl Owned {
+    /// The ids, in allocation order.
+    #[must_use]
+    pub fn as_slice(&self) -> &[NodeId] {
+        &self.0
+    }
+
+    /// How many nodes the scope created, stale ids included.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Whether the scope created no node.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+/// What the tree keeps for each slot about the build that created its node: a stamp that grows with
+/// every allocation, and the owner of the scope that was open then.
+#[derive(Debug, Clone, Copy)]
+struct BuildSlot {
+    stamp: u64,
+    owner: Option<NodeId>,
+}
+
+/// One open [`UiTree::build_owned`] scope: who owns what it creates, the first stamp it hands out,
+/// and where its nodes start in the shared log.
+#[derive(Debug)]
+struct BuildScope {
+    owner: Option<NodeId>,
+    start: u64,
+    log_start: usize,
 }
 
 /// A handle to a node stored in a [`UiTree`].
@@ -239,6 +290,10 @@ impl UiTree {
     pub const fn new() -> Self {
         Self {
             objects: Objects::new(),
+            build_slots: Vec::new(),
+            stamp_counter: 0,
+            scopes: Vec::new(),
+            scope_log: Vec::new(),
             logical: Tree::new(),
             visual: Tree::new(),
             walk_marks: Vec::new(),
@@ -261,8 +316,9 @@ impl UiTree {
     ///
     /// The most recently freed slot is reused if there is one; otherwise a new slot is appended.
     /// The new node has no parent or children in either tree and starts with layout and rendering
-    /// dirty. Each property it lists through [`Object::visit_properties`] is connected to its dirty
-    /// flags, so a later change to that property marks the node dirty.
+    /// dirty. If any property it lists through [`Object::visit_properties`] affects
+    /// [`Affects::TEMPLATE`], the node also starts queued for template application. Each listed
+    /// property marks the node dirty when its effective value changes.
     ///
     /// # Panics
     ///
@@ -302,14 +358,106 @@ impl UiTree {
         self.visual.insert(id);
         let dirty = self.dirty_flags.insert(id);
         let mut listed: Vec<SignalId> = Vec::new();
+        let mut needs_template = false;
         for_each_property(self.objects.object(id), |property| {
             if !listed.contains(&property.id()) {
-                marking(property, &dirty);
+                let affects = marking(property, &dirty);
+                needs_template |= affects.contains(Affects::TEMPLATE);
                 listed.push(property.id());
             }
         });
+        if needs_template {
+            dirty.mark(Affects::TEMPLATE);
+        }
         self.listed.insert(id.0, listed);
+        let index = id.0.index();
+        if index >= self.build_slots.len() {
+            self.build_slots.resize(
+                index + 1,
+                BuildSlot {
+                    stamp: 0,
+                    owner: None,
+                },
+            );
+        }
+        self.stamp_counter += 1;
+        self.build_slots[index] = BuildSlot {
+            stamp: self.stamp_counter,
+            owner: self.scopes.last().and_then(|scope| scope.owner),
+        };
+        if !self.scopes.is_empty() {
+            self.scope_log.push(id);
+        }
         id
+    }
+
+    /// Runs `f` in a build scope owned by `owner` and returns its outcome with the nodes the
+    /// scope created, in allocation order.
+    ///
+    /// Each node the scope creates remembers `owner`, which [`owner`](Self::owner) returns later.
+    /// Nested scopes share one log: an outer scope also lists what an inner one created, while
+    /// the owner of such a node is the inner scope's. Outside a scope, allocation grows no log.
+    ///
+    /// `f`'s outcome is its value, or the payload of its panic for the caller to clean up after
+    /// and resume. The scope is closed on every exit.
+    ///
+    /// Code that creates nodes for an owner after the owner's instance was applied, such as a
+    /// presenter's generated content, builds them with `build_owned(Some(<the node that owns
+    /// them>), ..)` so they belong to that instance and go with it. A node built outside a scope
+    /// and linked in stays its creator's to free.
+    ///
+    /// While the scope is open, a structural write may name only nodes the innermost scope
+    /// created: [`add_child`](Self::add_child), [`insert_child`](Self::insert_child),
+    /// [`link`](Self::link), [`link_both`](Self::link_both), [`unlink_both`](Self::unlink_both),
+    /// [`detach`](Self::detach), [`free`](Self::free) and [`take`](Self::take) panic at the
+    /// caller's line on any other live node, before they change anything, so the tree is as it was.
+    /// A write that returns an error instead of linking changes nothing and panics in no case.
+    /// Reads, [`get_mut`](Self::get_mut), property writes, attached values, handlers and dirty
+    /// marks are not guarded: none of them changes which nodes a scope's result holds.
+    pub fn build_owned<R>(
+        &mut self,
+        owner: Option<NodeId>,
+        f: impl FnOnce(&mut UiTree) -> R,
+    ) -> (std::thread::Result<R>, Owned) {
+        self.scopes.push(BuildScope {
+            owner,
+            start: self.stamp_counter + 1,
+            log_start: self.scope_log.len(),
+        });
+        let result = catch_unwind(AssertUnwindSafe(|| f(self)));
+        let scope = self.scopes.pop().expect("the scope is open");
+        let nodes = if self.scopes.is_empty() {
+            std::mem::take(&mut self.scope_log)
+        } else {
+            self.scope_log[scope.log_start..].to_vec()
+        };
+        (result, Owned(nodes))
+    }
+
+    /// The owner passed to the innermost [`build_owned`](Self::build_owned) scope that was open
+    /// when `id` was allocated, or `None` for a node made outside any scope, a scope with no
+    /// owner, or a stale id.
+    #[must_use]
+    pub fn owner(&self, id: NodeId) -> Option<NodeId> {
+        self.objects.get(id)?;
+        self.build_slots.get(id.0.index())?.owner
+    }
+
+    /// Panics at the caller's line when a build scope is open and one of `nodes` is live but was
+    /// not created by the innermost scope. A stale id passes: the write itself refuses it. Called
+    /// before a write changes anything.
+    #[track_caller]
+    fn guard(&self, nodes: &[NodeId]) {
+        let Some(scope) = self.scopes.last() else {
+            return;
+        };
+        for &node in nodes {
+            assert!(
+                self.objects.get(node).is_none()
+                    || self.build_slots[node.0.index()].stamp >= scope.start,
+                "structural write names {node:?}, which the open build scope did not create"
+            );
+        }
     }
 
     /// Adds `node` to the tree, as [`alloc`](UiTree::alloc) does, and returns a handle that knows
@@ -406,6 +554,15 @@ impl UiTree {
         T: Object,
     {
         self.get_as::<T>(id).map(|_| Handle::new(id))
+    }
+
+    /// Records the node's id and type so [`TypedNode::handle`] can check a type without the tree.
+    ///
+    /// Returns `None` if `id` is stale.
+    #[must_use]
+    pub fn typed(&self, id: NodeId) -> Option<TypedNode> {
+        let object = self.get(id)?;
+        Some(TypedNode::new(id, object.concrete_type_id()))
     }
 
     /// Returns a mutable reference to the node referred to by `id`, or `None` if `id` is stale.
@@ -590,6 +747,51 @@ impl UiTree {
         self.tree(tree).parent(id)
     }
 
+    /// Returns the node `id` takes inherited values from, or `None` if it takes none, or `id` is
+    /// stale.
+    ///
+    /// This is its logical parent. When it has none, it is its visual parent if that is the node
+    /// recorded as `id`'s [`owner`](UiTree::owner); otherwise it has none. So a node built with
+    /// [`build_owned`](UiTree::build_owned) for a node `X` and linked only visually under `X`
+    /// inherits from `X`, and a node linked visually under any other node inherits nothing.
+    ///
+    /// Every walk that finds an inheritable property above a node, field or attached value,
+    /// follows this function. Resource lookup does not exist yet; when it lands it is to use this
+    /// function too. A visual link alone is never followed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use artic_core::Object;
+    /// use artic_core::property::PropertyVisitor;
+    /// use artic_core::tree::{TreeKind, UiTree};
+    ///
+    /// #[derive(Debug)]
+    /// struct Control;
+    /// impl Object for Control {
+    ///     fn visit_properties(&self, _visitor: &mut PropertyVisitor<'_>) {}
+    /// }
+    ///
+    /// let mut tree = UiTree::new();
+    /// let host = tree.alloc(Box::new(Control));
+    /// let control = tree.alloc(Box::new(Control));
+    /// tree.add_child(TreeKind::Logical, host, control);
+    /// let (root, _) = tree.build_owned(Some(control), |tree| tree.alloc(Box::new(Control)));
+    /// let root = root.unwrap();
+    /// let stranger = tree.alloc(Box::new(Control));
+    ///
+    /// tree.add_child(TreeKind::Visual, control, root);
+    /// tree.add_child(TreeKind::Visual, control, stranger);
+    ///
+    /// assert_eq!(tree.inheritance_parent(control), Some(host));
+    /// assert_eq!(tree.inheritance_parent(root), Some(control));
+    /// assert_eq!(tree.inheritance_parent(stranger), None);
+    /// ```
+    #[must_use]
+    pub fn inheritance_parent(&self, id: NodeId) -> Option<NodeId> {
+        self.walk().parent(id)
+    }
+
     /// Makes `child` the last child of `parent` in `tree`.
     ///
     /// If `child` already has a parent in `tree`, it leaves that parent first, so a node is never
@@ -598,7 +800,9 @@ impl UiTree {
     /// # Panics
     ///
     /// Panics if either node is stale or if the link would close a cycle through any mix of
-    /// logical and visual links, including a link from a node to itself.
+    /// logical and visual links, including a link from a node to itself. Also panics when a
+    /// [`build_owned`](UiTree::build_owned) scope is open and either node is one it did not
+    /// create.
     ///
     /// # Examples
     ///
@@ -638,7 +842,8 @@ impl UiTree {
     ///
     /// # Panics
     ///
-    /// Panics on a stale node or a cycle through either or both trees, as
+    /// Panics on a stale node, a cycle through either or both trees, or a node an open
+    /// [`build_owned`](UiTree::build_owned) scope did not create, as
     /// [`add_child`](UiTree::add_child) does, and if `index` exceeds the number of children.
     #[track_caller]
     pub fn insert_child(&mut self, tree: TreeKind, parent: NodeId, index: usize, child: NodeId) {
@@ -658,6 +863,12 @@ impl UiTree {
     /// case [`insert_child`](UiTree::insert_child) panics on, in either tree. A cycle through
     /// either or both trees returns [`LinkError::Cycle`] with [`TreeKind::Logical`], the first
     /// tree checked.
+    ///
+    /// # Panics
+    ///
+    /// When a [`build_owned`](UiTree::build_owned) scope is open and the link is valid but names a
+    /// node the scope did not create. A link refused with an error panics in no case.
+    #[track_caller]
     pub fn link_both(
         &mut self,
         parent: NodeId,
@@ -682,6 +893,12 @@ impl UiTree {
     ///
     /// Every case [`insert_child`](UiTree::insert_child) panics on. A cycle through any mix of
     /// logical and visual links returns [`LinkError::Cycle`] naming `tree`. Nothing changes then.
+    ///
+    /// # Panics
+    ///
+    /// When a [`build_owned`](UiTree::build_owned) scope is open and the link is valid but names a
+    /// node the scope did not create. A link refused with an error panics in no case.
+    #[track_caller]
     pub fn link(
         &mut self,
         tree: TreeKind,
@@ -700,6 +917,12 @@ impl UiTree {
     ///
     /// [`LinkError::ChildrenDiffer`] when `parent`'s logical and visual children differ, and
     /// [`LinkError::NotAChild`] when `child` isn't `parent`'s child. Nothing changes then.
+    ///
+    /// # Panics
+    ///
+    /// When a [`build_owned`](UiTree::build_owned) scope is open and `child` is a child of
+    /// `parent` that the scope did not create.
+    #[track_caller]
     pub fn unlink_both(&mut self, parent: NodeId, child: NodeId) -> Result<(), LinkError> {
         if !self.shared(parent)?.contains(&child) {
             return Err(LinkError::NotAChild { parent, child });
@@ -728,12 +951,14 @@ impl UiTree {
     ///
     /// # Panics
     ///
-    /// Panics if `node` is stale.
+    /// Panics if `node` is stale, or if a [`build_owned`](UiTree::build_owned) scope is open and
+    /// `node` is one it did not create.
     #[track_caller]
     pub fn detach(&mut self, tree: TreeKind, node: NodeId) -> Option<NodeId> {
+        let bridged = tree == TreeKind::Visual && self.walk().bridge(node).is_some();
         let parent = self.unlink(tree, node)?;
-        if tree == TreeKind::Logical {
-            inheritance::relink(&self.objects, &self.attached_values, &self.logical, node);
+        if tree == TreeKind::Logical || bridged {
+            self.walk().relink(node);
         }
         Some(parent)
     }
@@ -860,7 +1085,9 @@ impl UiTree {
     ///
     /// Panics if `id` is stale: it was already freed, or never returned by this tree. In debug
     /// builds it also panics, before freeing anything, if a node handed out by
-    /// [`get_mut`](UiTree::get_mut) since the last check had a property field replaced.
+    /// [`get_mut`](UiTree::get_mut) since the last check had a property field replaced. Also
+    /// panics, before freeing anything, when a [`build_owned`](UiTree::build_owned) scope is open
+    /// and `id` is a node it did not create.
     ///
     /// # Examples
     ///
@@ -897,7 +1124,7 @@ impl UiTree {
     ///
     /// # Panics
     ///
-    /// As [`free`](UiTree::free) does.
+    /// As [`free`](UiTree::free) does, the build scope's panic included.
     ///
     /// # Examples
     ///
@@ -932,6 +1159,7 @@ impl UiTree {
     fn free_subtree(&mut self, id: NodeId) -> Box<dyn Object> {
         self.check_touched();
         self.check(id);
+        self.guard(&[id]);
         let mut subtree = self.subtree(id);
         for node in &subtree {
             for tree in TreeKind::ALL {
@@ -939,7 +1167,7 @@ impl UiTree {
                     .parent(tree, *node)
                     .is_some_and(|parent| !subtree.contains(&parent))
                 {
-                    self.unlink(tree, *node);
+                    self.unlink_unchecked(tree, *node);
                 }
             }
         }
@@ -952,8 +1180,9 @@ impl UiTree {
 
     /// Returns the frame stages `id` needs redone, or none if `id` is stale.
     ///
-    /// A new node starts with layout and rendering dirty. A change to the effective value of one of
-    /// its properties adds the stages its key [`affects`](crate::property::PropertyKey::affects).
+    /// A new node needs layout and rendering, plus template application if a listed property
+    /// affects [`Affects::TEMPLATE`]. A change to a property's effective value adds the stages
+    /// its key [`affects`](crate::property::PropertyKey::affects).
     #[must_use]
     pub fn dirty(&self, id: NodeId) -> Affects {
         self.dirty_flags.get(id)
@@ -1019,8 +1248,8 @@ impl UiTree {
     /// The tree queues a node when a mark adds `stage` to it, so this costs what was marked, not
     /// the size of the tree. A queued node every root asking for `stage` has found outside it
     /// leaves the queue, and comes back when the structure of a tree changes or a root asks for the
-    /// first time since it did. Each of [`Affects::LAYOUT`], [`Affects::PARENT_LAYOUT`] and
-    /// [`Affects::PARENT_ARRANGE`] has its own queue.
+    /// first time since it did. [`Affects::LAYOUT`], [`Affects::PARENT_LAYOUT`],
+    /// [`Affects::PARENT_ARRANGE`] and [`Affects::TEMPLATE`] each have their own queue.
     ///
     /// # Panics
     ///
@@ -1076,7 +1305,8 @@ impl UiTree {
     }
 
     /// Returns `node`'s value of the attached property `key`: the value it holds, or for an
-    /// inheriting key the value of its nearest logical ancestor that holds one, as an attached
+    /// inheriting key the value of its nearest ancestor along
+    /// [`inheritance_parent`](UiTree::inheritance_parent) that holds one, as an attached
     /// value or a field sharing the key, or the key's default. Reading never stores anything on the
     /// node.
     ///
@@ -1097,7 +1327,7 @@ impl UiTree {
             .key()
             .inherits()
             .then(|| {
-                self.logical
+                self.walk()
                     .ancestors(node)
                     .find_map(|ancestor| self.held(ancestor, key))
             })
@@ -1113,9 +1343,10 @@ impl UiTree {
     /// Returns `node`'s property for the attached property `key`: a field that shares the key, or
     /// its attached value, created at the key's default the first time. A new property is connected
     /// to the node's dirty flags like any of its fields, and its levels let a style value and a
-    /// local value compete as usual. An inheriting property follows its nearest logical ancestor
-    /// that holds the key, and the node's descendants that hold it follow the new one. The value
-    /// implements [`Debug`] so a property visitor can inspect it without knowing its type.
+    /// local value compete as usual. An inheriting property follows its nearest ancestor along
+    /// [`inheritance_parent`](UiTree::inheritance_parent) that holds the key, and the node's
+    /// descendants that hold it follow the new one. The value implements [`Debug`] so a property
+    /// visitor can inspect it without knowing its type.
     ///
     /// # Panics
     ///
@@ -1161,7 +1392,7 @@ impl UiTree {
         marking(AnyProperty::new(&property), &self.dirty_flags.shared(node));
         self.attached_values.insert(node, Box::new(property));
         if key.key().inherits() {
-            inheritance::relink(&self.objects, &self.attached_values, &self.logical, node);
+            self.walk().relink(node);
         }
         property
     }
@@ -1379,10 +1610,16 @@ impl UiTree {
         }
     }
 
+    #[track_caller]
     fn place(&mut self, tree: TreeKind, parent: NodeId, index: Option<usize>, child: NodeId) {
-        self.unlink(tree, child);
+        self.guard(&[parent, child]);
+        let bridged = tree == TreeKind::Visual && self.walk().bridge(child).is_some();
+        self.unlink_unchecked(tree, child);
         let index = index.unwrap_or_else(|| self.tree(tree).children(parent).len());
         self.attach(tree, parent, index, child);
+        if bridged && self.walk().bridge(child).is_none() {
+            self.walk().relink(child);
+        }
     }
 
     fn attach(&mut self, tree: TreeKind, parent: NodeId, index: usize, child: NodeId) {
@@ -1390,13 +1627,31 @@ impl UiTree {
         self.structure_generation += 1;
         self.children_changed(tree, parent);
         if tree == TreeKind::Logical {
-            inheritance::relink(&self.objects, &self.attached_values, &self.logical, child);
+            self.walk().relink(child);
             self.redraw_parent(child, Some(parent), parent);
+        } else if self.walk().bridge(child) == Some(parent) {
+            self.walk().relink(child);
+        }
+    }
+
+    /// The links and values an inheritance walk reads.
+    fn walk(&self) -> inheritance::Walk<'_> {
+        inheritance::Walk {
+            objects: &self.objects,
+            attached: &self.attached_values,
+            logical: &self.logical,
+            visual: &self.visual,
+            slots: &self.build_slots,
         }
     }
 
     #[track_caller]
     fn unlink(&mut self, tree: TreeKind, node: NodeId) -> Option<NodeId> {
+        self.guard(&[node]);
+        self.unlink_unchecked(tree, node)
+    }
+
+    fn unlink_unchecked(&mut self, tree: TreeKind, node: NodeId) -> Option<NodeId> {
         let parent = self.tree_mut(tree).unlink(node)?;
         self.structure_generation += 1;
         self.children_changed(tree, parent);
@@ -1448,10 +1703,11 @@ impl UiTree {
 }
 
 /// Gives `property` a sink that adds its stages to the node's flags in `dirty` when its effective
-/// value changes.
-fn marking(property: AnyProperty<'_>, dirty: &DirtyHandle) {
+/// value changes. Returns the stages the sink marks.
+fn marking(property: AnyProperty<'_>, dirty: &DirtyHandle) -> Affects {
     let (dirty, affects) = (dirty.clone(), property.affects());
     property.sink(move || dirty.mark(affects));
+    affects
 }
 
 #[cfg(debug_assertions)]

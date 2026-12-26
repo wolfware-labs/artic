@@ -2,12 +2,14 @@
 //! control author, [`ElementKind`] for which element type it is, and [`HasState`] for the state
 //! structs a control embeds.
 
+use crate::TemplateCx;
 use crate::context::{AccessCx, EventCx, Handled, HitTestCx, HitTestResult, RenderCx};
 use crate::events::InputEvent;
 use artic_core::Object;
 use artic_layout::geometry::{Point, Rect, Size};
 use artic_layout::{ArrangeCx, Layoutable, MeasureCx};
 use artic_render::{Layers, SceneBuilder, Shape};
+use std::any::{Any, TypeId};
 
 /// A node the frame pipeline lays out, draws, hit-tests, sends input to and describes to
 /// assistive technology.
@@ -36,6 +38,11 @@ pub trait Element: Object + Layoutable {
         Handled::No
     }
 
+    /// Called after the template pass links a new instance, inside that instance's scope.
+    fn on_apply_template(&mut self, cx: &mut TemplateCx<'_>) {
+        let _ = cx;
+    }
+
     /// The element's accessibility node: its role, name, value, state, bounds and actions.
     fn accessibility(&self, cx: &AccessCx<'_>) -> accesskit::Node;
 
@@ -52,6 +59,14 @@ pub trait Element: Object + Layoutable {
     /// the accessibility pass, doesn't build it. By default, none.
     fn clip(&self, size: Size) -> Option<Shape> {
         let _ = size;
+        None
+    }
+
+    /// The state field of type `state`, or `None` if the element has no such field.
+    /// `#[element]` writes this for fields marked `#[element(state)]`. Use [`state_mut`] to
+    /// ask for the field by type.
+    fn state_dyn_mut(&mut self, state: TypeId) -> Option<&mut dyn Any> {
+        let _ = state;
         None
     }
 }
@@ -96,6 +111,11 @@ pub trait ElementImpl {
         Handled::No
     }
 
+    /// Called after the template pass links a new instance, inside that instance's scope.
+    fn on_apply_template(&mut self, cx: &mut TemplateCx<'_>) {
+        let _ = cx;
+    }
+
     /// Adds the control's role, name, value and actions to the default node built from the property
     /// groups. By default, nothing.
     fn accessibility(&self, cx: &AccessCx<'_>, node: &mut accesskit::Node) {
@@ -121,6 +141,11 @@ pub trait HasState<S> {
 
     /// The state, to change it.
     fn state_mut(&mut self) -> &mut S;
+}
+
+/// Borrows the element's state field of type `S` for writing, or returns `None` if it has none.
+pub fn state_mut<S: 'static>(element: &mut dyn Element) -> Option<&mut S> {
+    element.state_dyn_mut(TypeId::of::<S>())?.downcast_mut()
 }
 
 #[cfg(test)]

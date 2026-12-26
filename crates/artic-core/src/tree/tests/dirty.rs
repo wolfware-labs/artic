@@ -92,6 +92,65 @@ fn new_node_starts_dirty() {
     assert_eq!(tree.dirty(id), Affects::LAYOUT | Affects::RENDER);
 }
 
+static SKIN: PropertyKey<i32> = PropertyKey::new("Skin", Affects::TEMPLATE, Inheritance::None);
+
+/// A node whose skin determines its template.
+#[derive(Debug)]
+struct Skinned {
+    skin: Property<i32>,
+}
+
+impl Object for Skinned {
+    fn visit_properties(&self, visitor: &mut PropertyVisitor<'_>) {
+        visitor.visit(&self.skin);
+    }
+}
+
+/// Allocates a node and returns its id and the property that affects its template.
+fn skinned(tree: &mut UiTree) -> (NodeId, Property<i32>) {
+    let skin = Property::new(&SKIN, 0);
+    (tree.alloc(Box::new(Skinned { skin })), skin)
+}
+
+/// The nodes queued for template application under `root`.
+fn take_templates(tree: &mut UiTree, root: NodeId) -> Vec<NodeId> {
+    tree.take_dirty(Affects::TEMPLATE, TreeKind::Visual, root)
+}
+
+// The first template pass takes a new templated node exactly once.
+#[test]
+fn a_new_templated_node_is_queued_for_templates() {
+    let mut tree = UiTree::new();
+    let (id, _) = skinned(&mut tree);
+
+    assert!(!tree.dirty(id).contains(Affects::PARENT_ARRANGE));
+    assert_eq!(take_templates(&mut tree, id), [id]);
+    assert_eq!(take_templates(&mut tree, id), []);
+    assert_eq!(tree.dirty(id), Affects::LAYOUT | Affects::RENDER);
+}
+
+// A node with only layout and rendering properties has no template work.
+#[test]
+fn a_new_plain_node_is_not_queued_for_templates() {
+    let mut tree = UiTree::new();
+    let (id, _, _) = clean_label(&mut tree);
+
+    assert_eq!(take_templates(&mut tree, id), []);
+}
+
+// Only an effective change queues the node for another template pass.
+#[test]
+fn a_template_write_queues_its_node_again() {
+    let mut tree = UiTree::new();
+    let (id, skin) = skinned(&mut tree);
+    take_templates(&mut tree, id);
+
+    skin.set(1);
+    assert_eq!(take_templates(&mut tree, id), [id]);
+    skin.set(1);
+    assert_eq!(take_templates(&mut tree, id), []);
+}
+
 // Changing a property whose key affects layout marks its node layout-dirty.
 #[test]
 fn layout_affecting_change_sets_measure_dirty() {
@@ -636,4 +695,77 @@ fn drawn_by_parent_follows_the_logical_parent() {
     tree.clear_dirty(second, Affects::LAYOUT | Affects::RENDER);
     tree.mark_dirty(run, Affects::RENDER);
     assert_eq!(tree.dirty(second), Affects::NONE, "it keeps its own marks");
+}
+
+/// A tree that holds one node, so its dirty flags have queues to ask.
+fn tree_with_queues() -> UiTree {
+    let mut tree = UiTree::new();
+    let _ = clean_label(&mut tree);
+    tree
+}
+
+// A stage that is not queued has no queue to ask, even a real one.
+#[test]
+#[should_panic(expected = "only a queued stage has a queue")]
+fn asking_the_queue_of_an_unqueued_stage_panics() {
+    let _ = tree_with_queues()
+        .dirty_flags
+        .is_queue_empty(Affects::RENDER);
+}
+
+// Two queued stages together are not one queue: neither queue answers for the pair.
+#[test]
+#[should_panic(expected = "only a queued stage has a queue")]
+fn asking_the_queue_of_two_stages_panics() {
+    let stages = Affects::LAYOUT | Affects::TEMPLATE;
+    let _ = tree_with_queues().dirty_flags.is_queue_empty(stages);
+}
+
+// No stage has no queue either.
+#[test]
+#[should_panic(expected = "only a queued stage has a queue")]
+fn asking_the_queue_of_no_stage_panics() {
+    let _ = tree_with_queues().dirty_flags.is_queue_empty(Affects::NONE);
+}
+
+/// The stages that have a queue.
+const QUEUED_STAGES: [Affects; 4] = [
+    Affects::LAYOUT,
+    Affects::PARENT_LAYOUT,
+    Affects::PARENT_ARRANGE,
+    Affects::TEMPLATE,
+];
+
+/// How many nodes each queued stage's queue holds, in `QUEUED_STAGES` order.
+fn queue_lengths(tree: &UiTree) -> [usize; 4] {
+    QUEUED_STAGES.map(|stage| queued(tree, stage))
+}
+
+// Rendering has no queue, so marking it queues the node for no stage.
+#[test]
+fn a_render_mark_queues_nothing() {
+    let mut tree = UiTree::new();
+    let (node, _, _) = clean_label(&mut tree);
+    let before = queue_lengths(&tree);
+
+    tree.mark_dirty(node, Affects::RENDER);
+
+    assert_eq!(queue_lengths(&tree), before);
+}
+
+// A mark with a stage and rendering together puts the node in that stage's queue once and in no
+// other.
+#[test]
+fn each_stage_marks_only_its_own_queue() {
+    for (index, stage) in QUEUED_STAGES.into_iter().enumerate() {
+        let mut tree = UiTree::new();
+        let (node, _, _) = clean_label(&mut tree);
+        let before = queue_lengths(&tree);
+
+        tree.mark_dirty(node, stage | Affects::RENDER);
+
+        let mut expected = before;
+        expected[index] += 1;
+        assert_eq!(queue_lengths(&tree), expected, "{stage:?}");
+    }
 }

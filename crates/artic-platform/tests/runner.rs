@@ -6,11 +6,12 @@ use artic_core::dispatcher::{Dispatcher, Priority};
 use artic_core::property::Property;
 use artic_core::reactive::{Signal, effect};
 use artic_core::testing::{ManualClock, scripted, wake_turn};
-use artic_core::tree::{NodeId, TreeKind, UiTree};
+use artic_core::tree::{Handle, NodeId, TreeKind, UiTree};
 use artic_element::events::{
     KEY_DOWN, POINTER_ENTERED, POINTER_EXITED, POINTER_PRESSED, POINTER_WHEEL, TEXT_INPUT,
 };
-use artic_element::{Desktop, Handled, SizeToContent};
+use artic_element::testing::TemplateHost;
+use artic_element::{ControlTemplate, Desktop, Handled, SizeToContent, Templated};
 use artic_layout::geometry::{Point, Size};
 use artic_platform::{
     AppHandler, Axes, Chrome, FrameStats, LogicalSize, Modifiers, PhysicalPoint, Pointer,
@@ -205,6 +206,56 @@ fn os_redraw_presents_the_last_scene() {
     fixture.frame();
 
     assert_eq!(fixture.renderer.rendered.get(), before + 1);
+}
+
+// The first frame lays out and draws the template's visual child.
+#[test]
+fn a_template_is_applied_before_the_first_layout() {
+    let _turn = wake_turn();
+    assert_template_laid_out(TemplateHost::new(|tree| leaf(tree, 20.0).id), |_, _| {});
+}
+
+// A template set by a before_layout hook reaches layout in that same frame.
+#[test]
+fn a_template_set_in_before_layout_applies_in_the_same_frame() {
+    let _turn = wake_turn();
+    let host = TemplateHost::new(|tree| leaf(tree, 20.0).id);
+    let template = host.template().get().unwrap();
+    host.template().set(None);
+    assert_template_laid_out(host, move |runner, control| {
+        runner.hooks().before_layout(move |tree, _, _, _| {
+            control.get(tree).template().set(Some(template.clone()));
+        });
+    });
+}
+
+/// Runs one frame and checks that the host's visual child filled the window.
+fn assert_template_laid_out(
+    host: TemplateHost,
+    setup: impl FnOnce(&mut Runner<Counter>, Handle<TemplateHost>),
+) {
+    let mut tree = UiTree::new();
+    let host = tree.alloc_typed(host);
+    let control = host.id();
+    let (application, _) = application(&mut tree, &[("main", control)]);
+    let (mut runner, mut cx) = started(tree, application);
+    setup(&mut runner, host);
+    let seen = Rc::new(Cell::new(None));
+    let hook_seen = Rc::clone(&seen);
+    runner.hooks().after_present(move |tree, _, _| {
+        let child = tree
+            .children(TreeKind::Visual, control)
+            .next()
+            .expect("the control has a visual child");
+        assert_eq!(tree.parent(TreeKind::Logical, child), None);
+        hook_seen.set(tree.get_as::<Leaf>(child).unwrap().seen.get());
+    });
+    let mut buffer = pixels();
+    runner.surface_changed(&mut cx, FIRST, info(64, 64, 1.0));
+
+    runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+
+    assert_eq!(seen.get(), Some(Size::new(64.0, 64.0)));
 }
 
 // A render-only change asks for a frame, which records the one node and lays out nothing.
@@ -1560,6 +1611,69 @@ fn surface_opens_measured_to_content() {
     assert_eq!(cx.opened[0].resizable, Axes::NONE);
 }
 
+/// A runner whose one window sizes to a `TemplateHost` that builds `build`, with the host's
+/// template property.
+fn templated_window(
+    build: fn(&mut UiTree) -> NodeId,
+) -> (Runner<Counter>, Context, Property<Option<ControlTemplate>>) {
+    let mut tree = UiTree::new();
+    let host = tree.alloc_typed(TemplateHost::new(build));
+    let template = *host.get(&tree).template();
+    let (application, surfaces) = application(&mut tree, &[("main", host.id())]);
+    Desktop::set_size_to_content(&mut tree, surfaces[0], SizeToContent::WidthAndHeight);
+    let (runner, cx) = started(tree, application);
+    (runner, cx, template)
+}
+
+// A window whose content has a template opens at the size of the template's instance, and the first
+// frame doesn't resize it.
+#[test]
+fn a_templated_window_opens_at_its_template_size() {
+    let _turn = wake_turn();
+    let (mut runner, mut cx, _) = templated_window(|tree| leaf(tree, 20.0).id);
+    let mut buffer = pixels();
+
+    runner.surface_changed(&mut cx, FIRST, info(10, 20, 1.0));
+    runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+
+    assert_eq!(
+        cx.opened[0].size,
+        LogicalSize {
+            width: Some(10.0),
+            height: Some(20.0)
+        }
+    );
+    assert!(cx.updated.is_empty());
+}
+
+// A template written between frames resizes the window in the settle that sees it, not a frame
+// later.
+#[test]
+fn a_template_written_between_frames_resizes_the_window_in_that_settle() {
+    let _turn = wake_turn();
+    let (mut runner, mut cx, template) = templated_window(|tree| leaf(tree, 20.0).id);
+    let replacement = TemplateHost::new(|tree| leaf(tree, 40.0).id)
+        .template()
+        .get()
+        .unwrap();
+    let mut buffer = pixels();
+    runner.surface_changed(&mut cx, FIRST, info(10, 20, 1.0));
+    runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+    cx.clear();
+
+    template.set(Some(replacement));
+    runner.woken(&mut cx);
+
+    let sizes: Vec<LogicalSize> = cx.updated.iter().map(|(_, desc)| desc.size).collect();
+    assert_eq!(
+        sizes,
+        [LogicalSize {
+            width: Some(10.0),
+            height: Some(40.0)
+        }]
+    );
+}
+
 // When the OS gives a content-sized window another size than requested, such as clamping it to
 // the screen, the runner doesn't ask again.
 #[test]
@@ -2489,6 +2603,98 @@ fn a_drawn_frame_refreshes_what_the_pointer_is_over() {
     fixture.frame();
 
     assert_eq!(*exits.borrow(), [fixture.top.id]);
+}
+
+thread_local! {
+    /// The parts a template built by `entered_part` or `other_entered_part` had entered, in order.
+    static ENTERED_PARTS: RefCell<Vec<(&'static str, NodeId)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Builds a leaf that records its own entry under `name`.
+fn recording_part(tree: &mut UiTree, name: &'static str) -> NodeId {
+    let part = leaf(tree, 20.0).id;
+    POINTER_ENTERED.subscribe(tree, part, move |cx, _| {
+        ENTERED_PARTS.with(|parts| parts.borrow_mut().push((name, cx.source())));
+        Handled::No
+    });
+    part
+}
+
+/// The first template's part.
+fn entered_part(tree: &mut UiTree) -> NodeId {
+    recording_part(tree, "first")
+}
+
+/// The replacement template's part.
+fn other_entered_part(tree: &mut UiTree) -> NodeId {
+    recording_part(tree, "second")
+}
+
+// A press reaches the control through its template part, and replacing the template while the
+// pointer rests there frees the part, enters its successor and leaves the control alone.
+#[test]
+fn a_replaced_template_part_is_freed_and_its_successor_entered() {
+    let _turn = wake_turn();
+    ENTERED_PARTS.with(|parts| parts.borrow_mut().clear());
+    let mut tree = UiTree::new();
+    let host = tree.alloc_typed(TemplateHost::new(entered_part));
+    let control = host.id();
+    let template = *host.get(&tree).template();
+    let replacement = TemplateHost::new(other_entered_part)
+        .template()
+        .get()
+        .unwrap();
+    let pressed = Rc::new(RefCell::new(Vec::new()));
+    let host_events = Rc::new(RefCell::new(Vec::new()));
+    let pressed_log = Rc::clone(&pressed);
+    POINTER_PRESSED.subscribe(&mut tree, control, move |cx, _| {
+        pressed_log.borrow_mut().push(cx.source());
+        Handled::No
+    });
+    let (entered_log, exited_log) = (Rc::clone(&host_events), Rc::clone(&host_events));
+    POINTER_ENTERED.subscribe(&mut tree, control, move |_, _| {
+        entered_log.borrow_mut().push("entered");
+        Handled::No
+    });
+    POINTER_EXITED.subscribe(&mut tree, control, move |_, _| {
+        exited_log.borrow_mut().push("exited");
+        Handled::No
+    });
+    let (application, _) = application(&mut tree, &[("main", control)]);
+    let (mut runner, mut cx) = started(tree, application);
+    let first_part = Rc::new(Cell::new(None));
+    let old_is_freed = Rc::new(Cell::new(false));
+    let (seen_part, freed) = (Rc::clone(&first_part), Rc::clone(&old_is_freed));
+    runner.hooks().after_present(move |tree, _, _| {
+        let part = tree
+            .children(TreeKind::Visual, control)
+            .next()
+            .expect("the control has a visual child");
+        match seen_part.get() {
+            None => seen_part.set(Some(part)),
+            Some(first) => freed.set(!tree.contains(first)),
+        }
+    });
+    let mut buffer = pixels();
+    runner.surface_changed(&mut cx, FIRST, info(64, 64, 1.0));
+    runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+    let first = first_part.get().expect("the first frame drew the part");
+
+    runner.event(&mut cx, press(10.0, 10.0));
+    let events_before = host_events.borrow().len();
+    template.set(Some(replacement));
+    runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+
+    assert_eq!(*pressed.borrow(), [first]);
+    assert!(old_is_freed.get());
+    let entered = ENTERED_PARTS.with(|parts| parts.borrow().clone());
+    assert_eq!(
+        entered.first().map(|(name, id)| (*name, *id)),
+        Some(("first", first))
+    );
+    assert_eq!(entered.last().map(|(name, _)| *name), Some("second"));
+    assert_eq!(entered.len(), 2);
+    assert_eq!(host_events.borrow()[events_before..], [] as [&str; 0]);
 }
 
 // A write an `after_present` hook makes is hit-tested after the frame that draws it, not before:

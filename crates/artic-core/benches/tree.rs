@@ -20,6 +20,11 @@
 // by one, tree/add_handler/pruning/{1,32,256} replaces disposed cells with one live handler,
 // tree/handlers/32 reads all 32 saved handlers, and tree/free_with_handlers/8 empties the tree
 // and invalidates all eight saved handlers.
+// tree/handle and tree/typed check each handle's id before timing lookup directly and through a
+// typed node, respectively.
+// The template benches allocate and free nodes whose enabled flag selects a template, then time
+// marking and taking the template queue separately. Both check the nodes before timing.
+// tree/build_owned checks the number of ids the scope lists before timing each batch.
 
 use artic_core::Object;
 use artic_core::event::EventKey;
@@ -27,7 +32,7 @@ use artic_core::property::{
     Affects, AttachedKey, Inheritance, Property, PropertyKey, PropertyVisitor, inherit,
 };
 use artic_core::reactive::Scope;
-use artic_core::tree::{NodeId, TreeKind, UiTree};
+use artic_core::tree::{Handle, NodeId, TreeKind, UiTree};
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 use std::sync::atomic::AtomicBool;
@@ -42,7 +47,10 @@ static ROW: AttachedKey<usize> = AttachedKey::new("Row", Affects::LAYOUT, Inheri
 static SIZE: AttachedKey<usize> =
     AttachedKey::new("Size", Affects::LAYOUT, Inheritance::Replace, || 14);
 
-/// A node whose enabled flag combines with its ancestors', as an element's does.
+static TEMPLATE_ENABLED: PropertyKey<bool> =
+    PropertyKey::new("Enabled", Affects::TEMPLATE, Inheritance::None);
+
+/// A node with an enabled flag that either inherits or selects a template.
 #[derive(Debug)]
 struct Toggle {
     enabled: Property<bool>,
@@ -75,9 +83,9 @@ fn build(tree: &mut UiTree, count: usize) -> (Property<bool>, Vec<NodeId>) {
     (enabled, nodes)
 }
 
-// Mark every child and drain the given parent queue under a single root.
-fn parent_queue(c: &mut Criterion, group: &str, stage: Affects) {
-    let mut group = c.benchmark_group(group);
+// Mark every child and drain the given stage's queue under a single root.
+fn stage_queue(c: &mut Criterion, name: &str, stage: Affects) {
+    let mut group = c.benchmark_group(name);
     for count in [100, 1000] {
         let mut tree = UiTree::new();
         let (_, nodes) = build(&mut tree, count);
@@ -92,16 +100,73 @@ fn parent_queue(c: &mut Criterion, group: &str, stage: Affects) {
             }
             tree.take_dirty(stage, TreeKind::Visual, root)
         };
-        assert_eq!(pass().len(), count);
+        let taken = pass();
+        assert_eq!(taken.len(), count);
+        assert!(children.iter().all(|child| taken.contains(child)));
         group.bench_function(BenchmarkId::from_parameter(count), |b| b.iter(&mut pass));
     }
     group.finish();
 }
 
-// Compare the two parent queues on the same tree shape.
-fn parent_queues(c: &mut Criterion) {
-    parent_queue(c, "tree/parent_layout_queue", Affects::PARENT_LAYOUT);
-    parent_queue(c, "tree/parent_arrange_queue", Affects::PARENT_ARRANGE);
+// Compare three stage queues on the same tree shape.
+fn stage_queues(c: &mut Criterion) {
+    stage_queue(c, "tree/parent_layout_queue", Affects::PARENT_LAYOUT);
+    stage_queue(c, "tree/parent_arrange_queue", Affects::PARENT_ARRANGE);
+    stage_queue(c, "tree/template_queue", Affects::TEMPLATE);
+}
+
+// Allocate and free nodes whose enabled flag selects their template.
+fn alloc_templated(c: &mut Criterion) {
+    let mut group = c.benchmark_group("tree/alloc_templated");
+    for count in [100, 1000] {
+        let allocate = || {
+            let mut tree = UiTree::new();
+            let nodes: Vec<_> = (0..count)
+                .map(|_| {
+                    tree.alloc(Box::new(Toggle {
+                        enabled: Property::new(&TEMPLATE_ENABLED, true),
+                    }))
+                })
+                .collect();
+            (tree, nodes)
+        };
+        let (tree, nodes) = allocate();
+        assert_eq!(tree.len(), count);
+        assert!(
+            nodes
+                .iter()
+                .all(|&node| tree.dirty(node).contains(Affects::TEMPLATE))
+        );
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter(|| {
+                let (mut tree, nodes) = allocate();
+                for node in nodes {
+                    tree.free(node);
+                }
+            });
+        });
+    }
+    group.finish();
+}
+
+// Open an owned build scope around the allocations of one factory call.
+fn build_owned(c: &mut Criterion) {
+    let mut group = c.benchmark_group("tree/build_owned");
+    for count in [100, 1000] {
+        let allocate = || {
+            let mut tree = UiTree::new();
+            let (result, owned) = tree.build_owned(None, |tree| {
+                for _ in 0..count {
+                    let _ = tree.alloc(Box::new(Part));
+                }
+            });
+            result.unwrap();
+            owned
+        };
+        assert_eq!(allocate().len(), count);
+        group.bench_function(BenchmarkId::from_parameter(count), |b| b.iter(allocate));
+    }
+    group.finish();
 }
 
 // A write to the root's flag, which every node inherits: each is marked render-dirty.
@@ -147,6 +212,32 @@ fn build_tree(c: &mut Criterion) {
     group.finish();
 }
 
+// Link an instance root, built for a control, under it and cut it again: each change relinks the
+// instance's inheriting nodes to the control, or away from it.
+fn template_root(c: &mut Criterion) {
+    let mut group = c.benchmark_group("inherit/template_root");
+    for count in [100, 1000] {
+        let mut tree = UiTree::new();
+        let enabled = Property::new(&ENABLED, true);
+        let control = tree.alloc(Box::new(Toggle { enabled }));
+        enabled.set(false);
+        let (built, _) = tree.build_owned(Some(control), |tree| build(tree, count));
+        let (_, nodes) = built.unwrap();
+        let (root, deepest) = (nodes[0], nodes[count]);
+        tree.add_child(TreeKind::Visual, control, root);
+        assert!(!tree.get_as::<Toggle>(deepest).unwrap().enabled.get());
+        tree.detach(TreeKind::Visual, root);
+        assert!(tree.get_as::<Toggle>(deepest).unwrap().enabled.get());
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter(|| {
+                tree.add_child(TreeKind::Visual, control, root);
+                tree.detach(TreeKind::Visual, root);
+            });
+        });
+    }
+    group.finish();
+}
+
 // Read and format every field and attached value in a tree of inheriting nodes.
 fn visit_properties(c: &mut Criterion) {
     let mut group = c.benchmark_group("tree/visit_properties");
@@ -180,27 +271,38 @@ fn visit_properties(c: &mut Criterion) {
     group.finish();
 }
 
-// A typed handle to each node of a built tree, checked against the node's type.
-fn handle(c: &mut Criterion) {
-    let mut group = c.benchmark_group("tree/handle");
+// Check each lookup against the node it started from before timing the same walk.
+fn handle_lookup(
+    c: &mut Criterion,
+    name: &str,
+    lookup: impl Fn(&UiTree, NodeId) -> Option<Handle<Toggle>>,
+) {
+    let mut group = c.benchmark_group(name);
     for count in [100, 1000] {
         let mut tree = UiTree::new();
         let (_, nodes) = build(&mut tree, count);
-        assert!(
-            nodes
-                .iter()
-                .all(|node| tree.handle::<Toggle>(*node).is_some()),
-            "a node gave no handle"
-        );
+        for &node in &nodes {
+            assert_eq!(lookup(&tree, node).map(Handle::id), Some(node));
+        }
         group.bench_function(BenchmarkId::from_parameter(count), |b| {
             b.iter(|| {
-                for node in &nodes {
-                    black_box(tree.handle::<Toggle>(black_box(*node)));
+                for &node in &nodes {
+                    black_box(lookup(&tree, black_box(node)));
                 }
             });
         });
     }
     group.finish();
+}
+
+fn handle(c: &mut Criterion) {
+    handle_lookup(c, "tree/handle", UiTree::handle::<Toggle>);
+}
+
+fn typed(c: &mut Criterion) {
+    handle_lookup(c, "tree/typed", |tree, id| {
+        tree.typed(id)?.handle::<Toggle>()
+    });
 }
 
 /// The tree [`build`] makes, with parts linked under three of its nodes in the visual tree only,
@@ -519,9 +621,13 @@ fn read_default(c: &mut Criterion) {
 criterion_group!(
     tree,
     root_write,
-    parent_queues,
+    stage_queues,
+    alloc_templated,
+    build_owned,
     build_tree,
+    template_root,
     handle,
+    typed,
     visit_properties,
     free_subtree,
     add_handler,

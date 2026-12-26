@@ -1,10 +1,13 @@
 use crate::Object;
 use crate::property::{
-    Affects, AnyProperty, Inheritance, Precedence, Property, PropertyKey, PropertyVisitor, inherit,
+    Affects, AnyProperty, AttachedKey, Inheritance, Precedence, Property, PropertyKey,
+    PropertyVisitor, inherit,
 };
-use crate::reactive::{Scope, subscriber_count};
+use crate::reactive::{Scope, effect, subscriber_count};
 use crate::tree::{NodeId, TreeKind, UiTree};
 use pretty_assertions::assert_eq;
+use std::cell::Cell;
+use std::rc::Rc;
 
 static FONT_SIZE: PropertyKey<i32> =
     PropertyKey::new("FontSize", Affects::LAYOUT, Inheritance::Replace);
@@ -14,6 +17,9 @@ static ENABLED: PropertyKey<bool> = PropertyKey::new(
     Affects::RENDER,
     Inheritance::Combine(inherit::and),
 );
+
+static ACCENT: AttachedKey<i32> =
+    AttachedKey::new("Accent", Affects::RENDER, Inheritance::Replace, || 0);
 
 /// A root node with an inheritable font size.
 #[derive(Debug)]
@@ -341,4 +347,224 @@ fn freeing_an_inheriting_node_sets_no_pending() {
     tree.free(text);
 
     assert!(!tree.take_pending());
+}
+
+/// A window with `font_size`, and a container that is its logical child, standing for a control.
+fn control_under_window(tree: &mut UiTree, font_size: i32) -> (NodeId, NodeId) {
+    let (window, _) = new_window(tree, font_size);
+    let control = tree.alloc(Box::new(StackPanel));
+    tree.add_child(TreeKind::Logical, window, control);
+    (window, control)
+}
+
+/// A text block built in a scope owned by `control`, as the template pass builds a root.
+fn root_built_for(tree: &mut UiTree, control: NodeId) -> (NodeId, Property<i32>) {
+    let (built, _) = tree.build_owned(Some(control), new_text_block);
+    let (root, font_size, _) = built.unwrap();
+    (root, font_size)
+}
+
+/// Links `root` as `control`'s visual child only, as the pass links an instance root.
+fn link_root(tree: &mut UiTree, control: NodeId, root: NodeId) {
+    tree.add_child(TreeKind::Visual, control, root);
+}
+
+// A node built for a control and linked only visually under it inherits from the control, and so
+// does its logical child.
+#[test]
+fn a_bridged_root_inherits_from_its_owner() {
+    let mut tree = UiTree::new();
+    let (_, control) = control_under_window(&mut tree, 20);
+    let (root, root_size) = root_built_for(&mut tree, control);
+    let (part, part_size, _) = new_text_block(&mut tree);
+    tree.add_child(TreeKind::Logical, root, part);
+
+    link_root(&mut tree, control, root);
+
+    assert_eq!(root_size.get(), 20);
+    assert_eq!(root_size.effective_source(), Precedence::Inherited);
+    assert_eq!(part_size.get(), 20);
+}
+
+// Cutting the visual link ends the inheritance of the root and everything below it.
+#[test]
+fn unlinking_the_root_visually_ends_its_inheritance() {
+    let mut tree = UiTree::new();
+    let (_, control) = control_under_window(&mut tree, 20);
+    let (root, root_size) = root_built_for(&mut tree, control);
+    let (part, part_size, _) = new_text_block(&mut tree);
+    tree.add_child(TreeKind::Logical, root, part);
+    link_root(&mut tree, control, root);
+    assert_eq!(part_size.get(), 20);
+
+    tree.detach(TreeKind::Visual, root);
+
+    assert_eq!(root_size.get(), 10);
+    assert_eq!(part_size.get(), 10);
+}
+
+// Moving the control logically moves its instance's values with it.
+#[test]
+fn moving_the_owner_relinks_its_instance() {
+    let mut tree = UiTree::new();
+    let (_, control) = control_under_window(&mut tree, 20);
+    let (other, _) = new_window(&mut tree, 30);
+    let (root, root_size) = root_built_for(&mut tree, control);
+    link_root(&mut tree, control, root);
+
+    tree.add_child(TreeKind::Logical, other, control);
+
+    assert_eq!(root_size.get(), 30);
+}
+
+// A root with a logical parent follows it, not its owner.
+#[test]
+fn a_logical_parent_wins_over_the_bridge() {
+    let mut tree = UiTree::new();
+    let (_, control) = control_under_window(&mut tree, 20);
+    let (other, _) = new_window(&mut tree, 40);
+    let (root, root_size) = root_built_for(&mut tree, control);
+    link_root(&mut tree, control, root);
+
+    tree.add_child(TreeKind::Logical, other, root);
+
+    assert_eq!(root_size.get(), 40);
+}
+
+// A root that loses its logical parent falls back to its owner while it is still its visual child.
+#[test]
+fn losing_the_logical_parent_falls_back_to_the_bridge() {
+    let mut tree = UiTree::new();
+    let (_, control) = control_under_window(&mut tree, 20);
+    let (other, _) = new_window(&mut tree, 40);
+    let (root, root_size) = root_built_for(&mut tree, control);
+    link_root(&mut tree, control, root);
+    tree.add_child(TreeKind::Logical, other, root);
+
+    tree.detach(TreeKind::Logical, root);
+
+    assert_eq!(root_size.get(), 20);
+}
+
+// A value on the owner's side that is created after the link reaches the instance.
+#[test]
+fn an_attached_value_on_the_owner_reaches_the_instance() {
+    let mut tree = UiTree::new();
+    let (window, control) = control_under_window(&mut tree, 20);
+    let (root, _) = root_built_for(&mut tree, control);
+    let held = tree.attached_property(root, &ACCENT);
+    link_root(&mut tree, control, root);
+    assert_eq!(held.get(), 0);
+
+    tree.attached_property(window, &ACCENT).set(7);
+
+    assert_eq!(held.get(), 7);
+}
+
+// Each root bridges to its control, and a control inside an instance is a part of it.
+#[test]
+fn a_nested_instance_inherits_through_both_bridges() {
+    let mut tree = UiTree::new();
+    let (_, outer) = control_under_window(&mut tree, 20);
+    let (outer_root, _) = root_built_for(&mut tree, outer);
+    link_root(&mut tree, outer, outer_root);
+    let inner = tree.alloc(Box::new(StackPanel));
+    tree.add_child(TreeKind::Logical, outer_root, inner);
+    let (inner_root, inner_size) = root_built_for(&mut tree, inner);
+    link_root(&mut tree, inner, inner_root);
+
+    assert_eq!(inner_size.get(), 20);
+}
+
+// A visual child nobody built for the control inherits nothing, as before.
+#[test]
+fn an_unowned_visual_child_inherits_nothing() {
+    let mut tree = UiTree::new();
+    let (_, control) = control_under_window(&mut tree, 20);
+    let (child, font_size, _) = new_text_block(&mut tree);
+
+    link_root(&mut tree, control, child);
+
+    assert_eq!(
+        child,
+        tree.children(TreeKind::Visual, control).next().unwrap()
+    );
+    assert_eq!(font_size.get(), 10);
+}
+
+// A visual child built for another node inherits nothing from the node it hangs under.
+#[test]
+fn a_child_owned_by_another_node_inherits_nothing() {
+    let mut tree = UiTree::new();
+    let (_, control) = control_under_window(&mut tree, 20);
+    let stranger = tree.alloc(Box::new(StackPanel));
+    let (root, font_size) = root_built_for(&mut tree, stranger);
+
+    link_root(&mut tree, control, root);
+
+    assert_eq!(font_size.get(), 10);
+}
+
+// An inherited value that combines with AND follows the owner across the bridge.
+#[test]
+fn a_combining_property_ands_across_the_bridge() {
+    let mut tree = UiTree::new();
+    let (control, _) = new_toggle(&mut tree, false);
+    let (built, _) = tree.build_owned(Some(control), |tree| new_toggle(tree, true));
+    let (root, enabled) = built.unwrap();
+
+    link_root(&mut tree, control, root);
+
+    assert!(!enabled.get());
+}
+
+// A part that holds no attached value reads the owner side's value through the bridge.
+#[test]
+fn an_attached_read_on_a_part_crosses_the_bridge() {
+    let mut tree = UiTree::new();
+    let (window, control) = control_under_window(&mut tree, 20);
+    tree.attached_property(window, &ACCENT).set(9);
+    let (root, _) = root_built_for(&mut tree, control);
+    link_root(&mut tree, control, root);
+
+    assert_eq!(tree.attached(root, &ACCENT), 9);
+}
+
+// Moving the root to a visual parent that is not its owner ends the bridge, and moving it back
+// restores it.
+#[test]
+fn a_root_moved_to_another_visual_parent_inherits_nothing_until_moved_back() {
+    let mut tree = UiTree::new();
+    let (_, control) = control_under_window(&mut tree, 20);
+    let elsewhere = tree.alloc(Box::new(StackPanel));
+    let (root, root_size) = root_built_for(&mut tree, control);
+    link_root(&mut tree, control, root);
+
+    tree.add_child(TreeKind::Visual, elsewhere, root);
+    assert_eq!(root_size.get(), 10);
+
+    link_root(&mut tree, control, root);
+    assert_eq!(root_size.get(), 20);
+}
+
+// Freeing a bridged root cuts it from its owner without a walk, so nothing below it re-runs.
+#[test]
+fn freeing_a_bridged_root_relinks_nothing() {
+    let mut tree = UiTree::new();
+    let (_, control) = control_under_window(&mut tree, 20);
+    let (root, _) = root_built_for(&mut tree, control);
+    let (part, part_size, _) = new_text_block(&mut tree);
+    tree.add_child(TreeKind::Logical, root, part);
+    link_root(&mut tree, control, root);
+    let runs = Rc::new(Cell::new(0));
+    let seen = runs.clone();
+    effect(move || {
+        part_size.get();
+        seen.set(seen.get() + 1);
+    });
+    assert_eq!(runs.get(), 1);
+
+    tree.free(root);
+
+    assert_eq!(runs.get(), 1);
 }

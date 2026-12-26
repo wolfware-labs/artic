@@ -9,8 +9,9 @@ use std::fmt::{Debug, Formatter, Result};
 /// [`UiTree::attached`] reads the default without creating anything. Declare one `static` per
 /// attached property, for the same reason as a [`PropertyKey`].
 ///
-/// An inheriting attached property follows the nearest logical ancestor that holds it. A node that
-/// doesn't hold it reads that ancestor's value through [`UiTree::attached`]; one that needs to
+/// An inheriting attached property follows the nearest ancestor along
+/// [`UiTree::inheritance_parent`](crate::tree::UiTree::inheritance_parent) that holds it. A node
+/// that doesn't hold it reads that ancestor's value through [`UiTree::attached`]; one that needs to
 /// learn of changes, as a dirty flag, holds it through [`UiTree::attached_property`].
 ///
 /// [`UiTree::attached`]: crate::tree::UiTree::attached

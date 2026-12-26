@@ -17,8 +17,13 @@ artic-macros.workspace = true
 artic-render.workspace = true
 linkme.workspace = true
 
+[features]
+# Adds the `testing` module with a templated control for tests.
+testing = []
+
 [dev-dependencies]
 artic-core = { workspace = true, features = ["testing"] }
+artic-registry = { workspace = true, features = ["access"] }
 artic-text.workspace = true
 criterion.workspace = true
 pretty_assertions.workspace = true
@@ -27,6 +32,10 @@ syn = { workspace = true, features = ["extra-traits"] }
 
 [[bench]]
 name = "hit_test"
+harness = false
+
+[[bench]]
+name = "template"
 harness = false
 
 [[bench]]

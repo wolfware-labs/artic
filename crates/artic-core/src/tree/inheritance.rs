@@ -1,52 +1,91 @@
-//! How inheritable properties take their value from the logical tree.
+//! How inheritable properties take their value from the nodes above them.
 //!
 //! A property whose key inherits, such as `FontSize`, follows the same property on its nearest
-//! logical ancestor that has one, as a field or an attached value: that ancestor's value fills its
-//! `Inherited` level. This file finds that ancestor for every inheritable property of a subtree,
-//! and is run again whenever a logical edit moves the subtree, so each property follows its new
-//! ancestor. Nodes without the property are skipped, and inheritance never follows the visual tree.
+//! inheritance ancestor that has one, as a field or an attached value: that ancestor's value fills
+//! its `Inherited` level. A node's inheritance parent is its logical parent; a node with none whose
+//! visual parent is the node recorded as its owner (a template instance's root, built for its
+//! control) takes that visual parent, the bridge. Any other visual link is never followed. This
+//! file finds the ancestor for every inheritable property of a subtree, and is run again whenever
+//! an edit moves the subtree or forms or ends a bridge, so each property follows its new ancestor.
+//! Nodes without the property are skipped. Resource lookup, names, routed events and layout are not
+//! part of it.
 //!
-//! It holds no state of its own: it reads the objects, their attached values and the logical
-//! tree's links. [`with_property`], the lookup of a node's property by key it walks with, also
+//! It holds no state of its own: it reads the objects, their attached values, both trees' links and
+//! the owner column. [`with_property`], the lookup of a node's property by key it walks with, also
 //! serves [`UiTree::attached`](super::UiTree::attached).
 
 use crate::object::for_each_property;
 use crate::property::{AnyProperty, KeyId};
-use crate::tree::NodeId;
 use crate::tree::attached::AttachedValues;
 use crate::tree::hierarchy::Tree;
 use crate::tree::objects::Objects;
-use std::iter::once;
+use crate::tree::{BuildSlot, NodeId};
+use std::iter::successors;
 
-/// Makes each inheritable property of `root` and its logical descendants, fields and attached
-/// values alike, follow its nearest logical ancestor.
-pub(super) fn relink(objects: &Objects, attached: &AttachedValues, logical: &Tree, root: NodeId) {
-    for node in once(root).chain(logical.descendants(root)) {
-        let mut follow = |property: AnyProperty<'_>| {
-            if property.inherits() {
-                inherit_from_nearest_ancestor(objects, attached, logical, node, property);
-            }
-        };
-        for_each_property(objects.object(node), &mut follow);
-        attached.of(node).for_each(follow);
-    }
+/// What an inheritance walk reads: the objects and attached values it sets, both trees' links and
+/// the owner column.
+#[derive(Clone, Copy)]
+pub(super) struct Walk<'a> {
+    pub(super) objects: &'a Objects,
+    pub(super) attached: &'a AttachedValues,
+    pub(super) logical: &'a Tree,
+    pub(super) visual: &'a Tree,
+    pub(super) slots: &'a [BuildSlot],
 }
 
-fn inherit_from_nearest_ancestor(
-    objects: &Objects,
-    attached: &AttachedValues,
-    logical: &Tree,
-    node: NodeId,
-    property: AnyProperty<'_>,
-) {
-    let key = property.key_id();
-    let followed = logical.ancestors(node).find_map(|ancestor| {
-        with_property(objects, attached, ancestor, key, |candidate| {
-            property.inherit_from(Some(candidate))
-        })
-    });
-    if followed.is_none() {
-        property.inherit_from(None);
+impl Walk<'_> {
+    /// The node `node` inherits from: its logical parent, else its visual parent when that is the
+    /// node recorded as its owner, else none.
+    pub(super) fn parent(&self, node: NodeId) -> Option<NodeId> {
+        self.logical.parent(node).or_else(|| self.bridge(node))
+    }
+
+    /// The visual parent of a node with no logical parent, when it is the node's owner.
+    pub(super) fn bridge(&self, node: NodeId) -> Option<NodeId> {
+        let parent = self.visual.parent(node)?;
+        let owner = self.slots.get(node.0.index())?.owner;
+        (self.logical.parent(node).is_none() && owner == Some(parent)).then_some(parent)
+    }
+
+    pub(super) fn ancestors(&self, node: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        successors(self.parent(node), move |ancestor| self.parent(*ancestor))
+    }
+
+    /// Makes each inheritable property of `root` and its inheritance descendants, fields and
+    /// attached values alike, follow its nearest inheritance ancestor.
+    pub(super) fn relink(&self, root: NodeId) {
+        let mut stack = Vec::new();
+        let mut next = Some(root);
+        while let Some(node) = next {
+            let mut follow = |property: AnyProperty<'_>| {
+                if property.inherits() {
+                    self.inherit_from_nearest_ancestor(node, property);
+                }
+            };
+            for_each_property(self.objects.object(node), &mut follow);
+            self.attached.of(node).for_each(follow);
+            stack.extend(self.logical.children(node).iter().rev());
+            stack.extend(
+                self.visual
+                    .children(node)
+                    .iter()
+                    .rev()
+                    .filter(|child| self.bridge(**child) == Some(node)),
+            );
+            next = stack.pop();
+        }
+    }
+
+    fn inherit_from_nearest_ancestor(&self, node: NodeId, property: AnyProperty<'_>) {
+        let key = property.key_id();
+        let followed = self.ancestors(node).find_map(|ancestor| {
+            with_property(self.objects, self.attached, ancestor, key, |candidate| {
+                property.inherit_from(Some(candidate))
+            })
+        });
+        if followed.is_none() {
+            property.inherit_from(None);
+        }
     }
 }
 

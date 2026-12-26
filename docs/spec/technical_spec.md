@@ -168,7 +168,7 @@ The loader path needs a way to turn a language's text and objects into typed pro
 1. Type names map 1:1 to Rust types, and lookup is exact and case-sensitive. A type is found by namespace, the crate it's defined in, and name, or by its Rust path; two types of one crate with the same name are ambiguous by name ([contract §2](dsl.md#2-finding-types)).
 2. Value types use standard traits. There is no separate converter API. Typed conversions use `TryFrom`. For text, `Written::from_text` calls the type's `FromStr` by default (`Thickness`, `Brush`, `Color`, `GridLength`, `Duration`). `#[derive(UiEnum)]` generates case-insensitive `FromStr` for enums. Rust defines the parser for `bool`, so artic overrides `Written::from_text` for that type to accept `true` and `false` in any ASCII letter case.
 3. Property defaults live in `PropertyInfo` and in `Property::<T>::default()`, so a removed style setter reverts correctly.
-4. `inherits` marks properties (`FontSize`, `Foreground`, `DataContext`) that flow down the logical tree when unset. `inherits = f` combines instead: the effective value is `f(own, inherited)`, so `IsEnabled` (`inherits = and`) is false under any disabled ancestor, whatever the element sets.
+4. `inherits` marks properties (`FontSize`, `Foreground`, `DataContext`) that flow down the logical tree when unset, and across a template instance's root to the control it was built for. `inherits = f` combines instead: the effective value is `f(own, inherited)`, so `IsEnabled` (`inherits = and`) is false under any disabled ancestor, whatever the element sets.
 5. Adding a type from any crate needs only the derive; no registration call.
 6. Nothing in the registry is required for a Rust-only view API (v2): the same structs and `Property<T>` fields are the API; a UI language is one front end to them.
 7. Attached properties and value providers are declared with the same derive on their owner type (M0-30): `#[ui(attached(name = "Row", ty = usize, target = children))]` on `Grid`, and `#[ui(value_provider(positional(key)))]` on a value provider whose properties are its arguments. An attached value is a `Property<T>` the target node creates on first use, keyed by an `AttachedKey<T>` (`Grid::ROW`), so styles and local values compete as for any property. `const` and `static` items become visible to value providers, such as XAML's `x:Static`, with `#[ui_static]` (D23).
@@ -360,7 +360,7 @@ A `Property<T>` is a signal plus a value-precedence stack, so several sources ca
 | 6 | Inherited value (`inherits` properties only; an `inherits = f` property instead combines it with its own highest level, or its default) |
 | 7 | Default |
 
-The stack lives in one signal, and each write decides whether readers can see it: only a change of the effective value or of the level supplying it marks readers dirty, so a write below the winning level wakes nobody. `affects` metadata marks the node layout- or render-dirty when the effective value changes, through the property's sink. A property that inherits is linked to its source's signal while the source supplies its effective value, so a change on an ancestor passes down the linked signals to every node it reaches. Each property kind has a `static PropertyKey<T>` (name, `affects`, `Inheritance`: none, replace or combine) shared by every node type that has it. For `inherits` properties the Inherited level holds a link to the same kind of property on the nearest logical ancestor rather than a copy, so inherited values are never stale; the tree re-points the link when a node moves in the logical tree.
+The stack lives in one signal, and each write decides whether readers can see it: only a change of the effective value or of the level supplying it marks readers dirty, so a write below the winning level wakes nobody. `affects` metadata marks the node layout- or render-dirty when the effective value changes, through the property's sink. A property that inherits is linked to its source's signal while the source supplies its effective value, so a change on an ancestor passes down the linked signals to every node it reaches. Each property kind has a `static PropertyKey<T>` (name, `affects`, `Inheritance`: none, replace or combine) shared by every node type that has it. For `inherits` properties the Inherited level holds a link to the same kind of property on the nearest inheritance ancestor (the logical parent, or for a template instance's root the control it was built for) rather than a copy, so inherited values are never stale; the tree re-points the link when a node moves in the logical tree, and when a template root's bridge to its control forms or ends.
 
 ### Bindings
 
@@ -418,7 +418,7 @@ impl LoginVm {
 
 ## 7. Visual tree, layout, and controls
 
-Two trees, as in WPF/Avalonia: the **logical tree** (what the view declared; scope for `DataContext`, resources, names) and the **visual tree** (what is measured and drawn, including template expansions). Both live in the same tree; each node stores its logical parent and visual parent separately. The logical and visual links together never form a cycle.
+Two trees, as in WPF/Avalonia: the **logical tree** (what the view declared; scope for `DataContext`, resources, names) and the **visual tree** (what is measured and drawn, including template expansions). Both live in the same tree; each node stores its logical parent and visual parent separately. The root of a template instance has no logical parent; inherited values reach it from its control (`UiTree::inheritance_parent`). The logical and visual links together never form a cycle.
 
 ### Element traits and composition
 
@@ -433,6 +433,8 @@ pub trait Element: Object + Layoutable {          // Layoutable (§7 Layout prot
     fn accessibility(&self, cx: &AccessCx) -> accesskit::Node;
     fn layers(&self, size: Size) -> Layers { Layers::default() }   // transform and opacity around the node and its children, visibility, z-index
     fn clip(&self, size: Size) -> Option<Shape> { None }           // clip around the children
+    fn on_apply_template(&mut self, cx: &mut TemplateCx<'_>) {}
+    fn state_dyn_mut(&mut self, state: TypeId) -> Option<&mut dyn Any> { None }
 }
 pub trait ElementImpl {                           // what a control writes; #[element] calls it
     fn measure_override(&self, cx: &mut MeasureCx, available: Size) -> Size { cx.measure_children(available) }   // by default the children share one box
@@ -441,7 +443,7 @@ pub trait ElementImpl {                           // what a control writes; #[el
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &InputEvent<'_>) -> Handled { Handled::No }   // first at its node while the event is unhandled; not called while disabled
     fn accessibility(&self, cx: &AccessCx, node: &mut accesskit::Node) {}   // adds to the default node
     fn clip(&self, size: Size) -> Option<Shape> { None }                   // clips the element's descendants, not its own drawing
-    fn on_apply_template(&mut self, cx: &mut TemplateCx) {}   // per-control hooks live here, defaulted; added with TemplateCx in #84
+    fn on_apply_template(&mut self, cx: &mut TemplateCx<'_>) {}
 }
 pub trait HasState<S> { fn state(&self) -> &S; fn state_mut(&mut self) -> &mut S; }
 // State traits: only methods the state determines, defaulted, given by blanket impls
@@ -462,7 +464,7 @@ impl ElementImpl for Button { /* measure_override, render, on_event, … */ }
 ```
 
 - Four property groups hold the universal state, each in a field `#[element]` adds: `layout` (`Width/Height/Min*/Max*`, `Margin`, `HorizontalAlignment/VerticalAlignment`), `appearance` (`Visibility`: `Visible`, `Hidden` keeps its space, `Collapsed` takes none, and there is no `IsVisible`, see [the elements design](../design/element.md#visibility); `Opacity`, `ZIndex`, `RenderTransform` as CSS transform functions: `translate(10, 0) rotate(45)`), `interaction` (`IsEnabled`, `IsHitTestVisible`, `Focusable`, `Cursor`, `ToolTip`, v1: text) and `identity` (`Name`, `Classes`). `DataContext` joins them with data binding. A control changes a group's default with `#[ui(override_defaults)]` and an `OverrideDefaults` impl that calls `Property::set_default`.
-- Reusable state structs (`ContentState`, `TemplateState`, `SelectionState`, `RangeState`) replace the WPF base classes `ContentControl`, `TemplatedControl`, `SelectingItemsControl`, `RangeBase`. For each `#[element(state)]` field of type `S`, `#[element]` implements `HasState<S>` for the struct, and each trait is implemented for every `HasState` of its state by a blanket impl. See [the elements design](../design/element.md).
+- Reusable state structs (`ContentState`, `TemplateState`, `SelectionState`, `RangeState`) replace the WPF base classes `ContentControl`, `TemplatedControl`, `SelectingItemsControl`, `RangeBase`. For each `#[element(state)]` field of type `S`, `#[element]` implements `HasState<S>` for the struct and exposes the field through `Element::state_dyn_mut`. A blanket implementation gives each such element the matching state trait. `TemplateState` and `Templated` live in `artic-element`. See [the elements design](../design/element.md).
 - Style selectors match on the Rust type name; "derived type" matching (`Button` matching a `ToggleButton`) does not exist. A style meant for several controls lists them or uses a class.
 - App-defined controls use the same `#[element]` on the same traits; nothing in the framework is special-cased.
 - `Content` is an enum, not `Box<dyn Any>`: `Text(String)`, `Node(NodeId)`, `Data(DataRef)` (a view-model node plus a `DataTemplate` lookup).
@@ -533,7 +535,7 @@ as zero instead of panicking.
 | `Application` | groups + surfaces | — | root of the tree; `Resources` and `Styles` (#122) |
 | `Surface` | groups + child | — | a root the host presents: `Title`, `IsOpen`; platform settings are attached (`Desktop.Width`, `.Height`, `.SizeToContent`, `.Chrome`), see the [surface design](../design/surface.md) |
 
-Every `TemplatedControl` ships a default `ControlTemplate` in the theme dictionary (§8) and looks up `PART_*` names after the template is applied (`on_apply_template`). Missing required parts are an error in debug.
+A `Templated` control can set a built-in `ControlTemplate` through `OverrideDefaults`. The theme dictionary (§8) will supply defaults in #117. The control looks up `PART_*` names in `on_apply_template` after the pass links the new root. A missing required part or a part of the wrong type causes a panic in debug builds. The lookup returns `None` in release builds.
 
 ### Virtualization
 
@@ -595,7 +597,7 @@ Specificity: (id, class+pseudo+attr, type), CSS rules; later styles in the same 
 | `ItemsPanelTemplate` | `ItemsControl.ItemsPanel` | — |
 | `DataTemplates` collection | on any element; selected by `x:DataType` against the item's registered type | implicit templates |
 
-Templates are instantiated per use from their infoset (runtime) or from a generated factory `fn` (compiled). A template instance is a new name scope; `x:Name` inside it does not collide with the view's names.
+The [template pass](../design/templates.md) calls the factory for each control before layout. Each instance has its own name scope, so `x:Name` inside it cannot collide with the view's names. An instance owns exactly the nodes its factory created, and replacing or removing it frees only those. The control an instance was built for is the templated parent of its nodes (`templated_parent`); the `TemplatedParent` source in section 6 and the `/template/` selector boundary below rely on that relation (#85, #106). The XAML compiler and runtime loader will supply factories in a later change under #84.
 
 ### Themes
 
