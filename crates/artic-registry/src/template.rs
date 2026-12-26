@@ -22,11 +22,11 @@ impl ControlTemplate {
     /// Creates a template for controls of type `T`.
     ///
     /// On each call the factory builds a fresh subtree in `tree` and returns its root, linked to no
-    /// parent, with its names. It receives the templated control as `parent` for reading only. The
-    /// factory runs in an owned build scope, so a write to any node it did not create panics, and
-    /// so does returning a root or a name that is not a live node it created. A node it created
-    /// that is still live and neither the root nor reachable from it through child links of either
-    /// tree also panics.
+    /// parent, with its names. It receives the templated control as `parent` for reading only.
+    /// When the template pass applies it, the factory runs in an owned build scope, so a write to
+    /// any node it did not create panics, and so does returning a root or a name that is not a
+    /// live node it created. A node it created that is still live and neither the root nor
+    /// reachable from it through child links of either tree also panics.
     #[must_use]
     pub fn new<T: UiType>(
         factory: impl Fn(&mut UiTree, NodeId) -> TemplateInstance + 'static,
@@ -53,6 +53,10 @@ impl ControlTemplate {
     }
 
     /// Builds the subtree for `parent`. The caller checks the result and links the root.
+    ///
+    /// It runs the factory directly, with none of the template pass's guards: no owned build
+    /// scope, no cleanup after a panic or an error, and no contract check. Apply templates through
+    /// the pass; this call is for tests and benches that build one instance.
     ///
     /// # Errors
     ///
