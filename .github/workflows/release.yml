@@ -95,7 +95,7 @@ jobs:
     permissions:
       contents: read
     env:
-      VERSION: ${{ needs.plan.outputs.version || format('0.0.0-dryrun.{0}', github.run_id) }}
+      VERSION: ${{ needs.plan.outputs.release == 'true' && needs.plan.outputs.version || format('0.0.0-dryrun.{0}', github.run_id) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -136,9 +136,11 @@ jobs:
     steps:
       - name: Refuse any other event or ref
         run: '[ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" = refs/heads/main ] || { echo "the release job runs only for a dispatch on main" >&2; exit 1; }'
+      - name: Refuse a plan made for another commit
+        run: '[ "$PLANNED_HEAD" = "$GITHUB_SHA" ] || { echo "the plan was made for another commit" >&2; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.plan.outputs.head }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -177,11 +179,9 @@ jobs:
           git switch --detach "$PLANNED_SHA"
       - name: Install toolchain from rust-toolchain.toml
         run: rustup toolchain install && rustc --version
-      - name: Stamp the release and check the cargo version
+      - name: Stamp the release and resolve both locks
         run: |
           node scripts/release/stamp.mjs "$VERSION"
-          cargo_version=$(cargo --version | awk '{print $2}')
-          printf '%s\n' 1.90.0 "$cargo_version" | sort -VC
           cargo metadata --locked --format-version 1 > /dev/null
           cargo metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml > /dev/null
       - name: Check the crates.io index

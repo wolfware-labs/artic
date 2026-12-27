@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Runs check-release-workflow.sh on copies of the real .github/workflows/release.yml, each changed by
-# one yq edit that drops or loosens one guard of the release job (the trigger list, the permissions,
-# the job list, the `if:`, the environment, the concurrency group, the guard step) or lets another
-# file reach the publishing job's environment, login or secrets. The real shape passes; each edit
-# prints its own message and exits 1. A missing workflow and one yq cannot read exit 2.
+# Runs check-release-workflow.sh on copies of the real .github/workflows/release.yml, each changed
+# by one yq edit that drops or loosens one guard of the release job (the trigger list, the
+# permissions, the job list, the `if:`, the environment, the concurrency group, the guard step, the
+# plan check, the checkout's pinned ref) or one rule on the other jobs (no secrets context, the
+# dry-run version), or lets another file or the workflow's own env or defaults reach the
+# publishing job's environment, login or secrets. The real shape passes; each edit prints its own
+# message and exits 1. A missing workflow and one yq cannot read exit 2.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 2
 real=.github/workflows/release.yml
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -75,6 +77,19 @@ edit "id-token on build" "build's permissions must be exactly contents: read
 check-release-workflow: build names a secret, the crates.io login or an id-token" '.jobs.build.permissions.id-token = "write"'
 edit "contents write on plan" "plan's permissions must be exactly contents: read" '.jobs.plan.permissions.contents = "write"'
 edit "no permissions on plan" "plan's permissions must be exactly contents: read" 'del(.jobs.plan.permissions)'
+secrets="names a secret, the crates.io login or an id-token"
+edit "the whole secrets context in plan" "plan $secrets" '.jobs.plan.steps[0].env.KEY = "${{ toJSON(secrets) }}"'
+edit "a bracketed secret in build" "build $secrets" '.jobs.build.steps[0].env.KEY = "${{ secrets['"'"'OTHER'"'"'] }}"'
+edit "a bracketed release secret in build" "build $secrets" \
+  '.jobs.build.steps[0].env.KEY = "${{ secrets['"'"'RELEASE_SIGNING_KEY'"'"'] }}"'
+edit "a top-level env that names a secret" "the workflow must have no top-level env or defaults" \
+  '.env.KEY = "${{ secrets.RELEASE_SIGNING_KEY }}"'
+edit "a top-level env" "the workflow must have no top-level env or defaults" '.env.KEY = "value"'
+edit "top-level defaults" "the workflow must have no top-level env or defaults" '.defaults.run.shell = "bash"'
+version="build's VERSION must be exactly: \${{ needs.plan.outputs.release == 'true' && needs.plan.outputs.version || format('0.0.0-dryrun.{0}', github.run_id) }}"
+edit "the old dry-run version spelling" "$version" \
+  '.jobs.build.env.VERSION = "${{ needs.plan.outputs.version || format('"'"'0.0.0-dryrun.{0}'"'"', github.run_id) }}"'
+edit "no build version" "$version" 'del(.jobs.build.env.VERSION)'
 edit "a release secret in plan" "plan names a secret, the crates.io login or an id-token" \
   '.jobs.plan.steps[0].env.KEY = "${{ secrets.RELEASE_SIGNING_KEY }}"'
 edit "the crates.io login in build" "build names a secret, the crates.io login or an id-token" \
@@ -97,10 +112,20 @@ edit "a release that does not need build" "release must need plan and build" '.j
 edit "a release that continues on error" "release must not set continue-on-error" '.jobs.release.continue-on-error = true'
 
 guard="release's first step must be the guard step, exactly"
-edit "no guard step" "$guard" 'del(.jobs.release.steps[0])'
+second="release's second step must be the plan check, exactly"
+edit "no guard step" "$guard
+check-release-workflow: $second" 'del(.jobs.release.steps[0])'
 edit "a changed guard" "$guard" '.jobs.release.steps[0].run = "true"'
 edit "a guard that may be skipped" "$guard" '.jobs.release.steps[0].if = "false"'
 edit "a guard that continues on error" "$guard" '.jobs.release.steps[0].continue-on-error = true'
+edit "no plan check" "$second" 'del(.jobs.release.steps[1])'
+edit "a changed plan check" "$second" '.jobs.release.steps[1].run = "true"'
+edit "a plan check that may be skipped" "$second" '.jobs.release.steps[1].if = "false"'
+
+checkout="release must check out exactly once, with ref \${{ github.sha }}"
+edit "a checkout of the planned head" "$checkout" '.jobs.release.steps[2].with.ref = "${{ needs.plan.outputs.head }}"'
+edit "a checkout with no ref" "$checkout" 'del(.jobs.release.steps[2].with.ref)'
+edit "a second checkout" "$checkout" '.jobs.release.steps += [.jobs.release.steps[2]]'
 
 other "an environment release elsewhere" 1 "check-release-workflow: workflows/other.yml names the release environment" \
   workflows/other.yml $'jobs:\n  x:\n    environment: release\n    runs-on: ubuntu-latest\n    steps: []'

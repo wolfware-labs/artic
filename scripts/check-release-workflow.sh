@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
 # Fails unless .github/workflows/release.yml keeps every guard of the publishing job, and no other
 # workflow or action reaches what that job holds. An allowlist: the workflow's triggers are exactly
-# workflow_dispatch and pull_request, its permissions start empty, its jobs are exactly plan, build and
-# release, plan and build have read-only contents and no environment, and release has the exact `if:`,
-# the release environment, its concurrency group, contents and id-token write, and the guard step as its
-# first step, with the exact text. No other YAML file under .github names the release environment, uses the
-# crates.io login action or names the signing key or the registry token. The exact strings are on purpose: a
-# re-spelled but equal condition fails, and the fix is to keep the one spelling.
-# Reads the YAML with yq (mikefarah) and jq. Checks .github, or the folder given as the first argument
-# (scripts/test-check-release-workflow.sh). A missing workflow, a yq or jq failure exits 2.
+# workflow_dispatch and pull_request, its permissions start empty, and it has no top-level env or
+# defaults. Its jobs are exactly plan, build and release. Plan and build have read-only contents,
+# no environment, and no reference to the secrets context, the signing key, the registry token, the
+# crates.io login or an id-token; build stamps the dry-run version unless a release was planned.
+# Release has the exact `if:`, the release environment, its concurrency group, contents and id-token
+# write, the guard step and the plan check as its first two steps with their exact text, and one
+# checkout at ref `${{ github.sha }}`. No other YAML file under .github names the release
+# environment, uses the crates.io login action or names the signing key or the registry token. The
+# exact strings are on purpose: a re-spelled but equal condition fails, and the fix is to keep the
+# one spelling.
+# Reads the YAML with yq (mikefarah) and jq. Checks .github, or the folder given as the first
+# argument (scripts/test-check-release-workflow.sh). A missing workflow, a yq or jq failure exits 2.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 2
 github=${1:-.github}
 workflow=$github/workflows/release.yml
 if [ ! -f "$workflow" ]; then
@@ -34,14 +38,23 @@ to_json() {
 if_text="github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.plan.outputs.release == 'true'"
 guard_text='[ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" = refs/heads/main ] || { echo "the release job runs only for a dispatch on main" >&2; exit 1; }'
 guard_name="Refuse any other event or ref"
+plan_text='[ "$PLANNED_HEAD" = "$GITHUB_SHA" ] || { echo "the plan was made for another commit" >&2; exit 1; }'
+plan_name="Refuse a plan made for another commit"
+sha_ref='${{ github.sha }}'
+version_text="\${{ needs.plan.outputs.release == 'true' && needs.plan.outputs.version || format('0.0.0-dryrun.{0}', github.run_id) }}"
 
 to_json "$workflow"
-problems=$(jq -r --arg if_text "$if_text" --arg guard_text "$guard_text" --arg guard_name "$guard_name" '
+problems=$(jq -r --arg if_text "$if_text" --arg guard_text "$guard_text" --arg guard_name "$guard_name" \
+  --arg plan_text "$plan_text" --arg plan_name "$plan_name" --arg sha_ref "$sha_ref" \
+  --arg version_text "$version_text" '
   def say($text): "check-release-workflow: \($text)";
-  def named($job): .jobs[$job] | tostring | test("secrets\\.|RELEASE_SIGNING_KEY|CARGO_REGISTRY_TOKEN|crates-io-auth-action|id-token");
+  def named($job):
+    .jobs[$job] | tostring | test("\\bsecrets\\b|RELEASE_SIGNING_KEY|CARGO_REGISTRY_TOKEN|crates-io-auth-action|id-token");
   (if (.on | type) == "object" and ((.on | keys) == ["pull_request", "workflow_dispatch"]) then empty
    else say("on must be exactly workflow_dispatch and pull_request") end),
   (if .permissions == {} then empty else say("the workflow'"'"'s permissions must be empty") end),
+  (if type == "object" and (has("env") or has("defaults"))
+   then say("the workflow must have no top-level env or defaults") else empty end),
   (if (.jobs | type) == "object" and ((.jobs | keys) == ["build", "plan", "release"]) then
      (
        ("plan", "build") as $job
@@ -50,6 +63,8 @@ problems=$(jq -r --arg if_text "$if_text" --arg guard_text "$guard_text" --arg g
           else say("\($job)'"'"'s permissions must be exactly contents: read") end),
          (if named($job) then say("\($job) names a secret, the crates.io login or an id-token") else empty end)
      ),
+     (if .jobs.build.env.VERSION == $version_text then empty
+      else say("build'"'"'s VERSION must be exactly: \($version_text)") end),
      (.jobs.release as $release
       | (if $release.if == $if_text then empty else say("release'"'"'s if must be exactly: \($if_text)") end),
         (if $release.environment == "release" then empty else say("release must use the release environment") end),
@@ -60,7 +75,12 @@ problems=$(jq -r --arg if_text "$if_text" --arg guard_text "$guard_text" --arg g
         (if $release.needs == ["plan", "build"] then empty else say("release must need plan and build") end),
         (if $release | has("continue-on-error") then say("release must not set continue-on-error") else empty end),
         (if $release.steps[0] == { name: $guard_name, run: $guard_text } then empty
-         else say("release'"'"'s first step must be the guard step, exactly") end))
+         else say("release'"'"'s first step must be the guard step, exactly") end),
+        (if $release.steps[1] == { name: $plan_name, run: $plan_text } then empty
+         else say("release'"'"'s second step must be the plan check, exactly") end),
+        ([$release.steps[] | select(((.uses // "") | tostring) | test("^actions/checkout@"; "i"))] as $checkouts
+         | if ($checkouts | length) == 1 and $checkouts[0].with.ref == $sha_ref then empty
+           else say("release must check out exactly once, with ref \($sha_ref)") end))
    else say("jobs must be exactly plan, build and release") end)
 ' "$work/json")
 status=$?
