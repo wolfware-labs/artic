@@ -10,7 +10,8 @@
 # checkout at ref `${{ github.sha }}`. No other YAML file under .github names the release
 # environment, uses the crates.io login action or names the signing key or the registry token. The
 # exact strings are on purpose: a re-spelled but equal condition fails, and the fix is to keep the
-# one spelling.
+# one spelling. The checks that refuse what they find match names and keys in any case, since
+# GitHub reads secret names without regard to case.
 # Reads the YAML with yq (mikefarah) and jq. Checks .github, or the folder given as the first
 # argument (scripts/test-check-release-workflow.sh). A missing workflow, a yq or jq failure exits 2.
 set -uo pipefail
@@ -50,19 +51,21 @@ problems=$(jq -r --arg if_text "$if_text" --arg guard_text "$guard_text" --arg g
   --arg version_text "$version_text" --arg gate_text "$gate_text" '
   def say($text): "check-release-workflow: \($text)";
   def list: if type == "string" then [.] elif type == "array" then . else [] end;
+  def key_values($name): if type == "object" then [to_entries[] | select(.key | ascii_downcase == $name) | .value] else [] end;
+  def has_key($name): key_values($name) | length > 0;
   def named($job):
-    .jobs[$job] | tostring | test("\\bsecrets\\b|RELEASE_SIGNING_KEY|CARGO_REGISTRY_TOKEN|crates-io-auth-action|id-token");
+    .jobs[$job] | tostring | test("\\bsecrets\\b|RELEASE_SIGNING_KEY|CARGO_REGISTRY_TOKEN|crates-io-auth-action|id-token"; "i");
   (if (.on | type) == "object" and ((.on | keys) == ["pull_request", "workflow_dispatch"]) then empty
    else say("on must be exactly workflow_dispatch and pull_request") end),
   (if (.on | type) == "object" and (.on.pull_request | type) == "object"
-      and (.on.pull_request | has("paths") or has("paths-ignore"))
+      and (.on.pull_request | has_key("paths") or has_key("paths-ignore"))
    then say("the pull_request trigger must have no paths or paths-ignore") else empty end),
   (if .permissions == {} then empty else say("the workflow'"'"'s permissions must be empty") end),
-  (if type == "object" and (has("env") or has("defaults"))
+  (if type == "object" and (has_key("env") or has_key("defaults"))
    then say("the workflow must have no top-level env or defaults") else empty end),
   (if (.jobs | type) == "object" and ((.jobs | keys) == ["build", "changes", "plan", "release"]) then
      (.jobs.changes as $changes
-      | (if $changes | has("environment") then say("changes must not have an environment") else empty end),
+      | (if $changes | has_key("environment") then say("changes must not have an environment") else empty end),
         (if $changes.permissions == { contents: "read", "pull-requests": "read" } then empty
          else say("changes'"'"'s permissions must be exactly contents: read and pull-requests: read") end),
         (if named("changes") then say("changes names a secret, the crates.io login or an id-token") else empty end)),
@@ -71,7 +74,7 @@ problems=$(jq -r --arg if_text "$if_text" --arg guard_text "$guard_text" --arg g
      (
        ("plan", "build") as $job
        | (if .jobs[$job].if == $gate_text then empty else say("\($job)'"'"'s if must be exactly: \($gate_text)") end),
-         (if .jobs[$job] | has("environment") then say("\($job) must not have an environment") else empty end),
+         (if .jobs[$job] | has_key("environment") then say("\($job) must not have an environment") else empty end),
          (if .jobs[$job].permissions == { contents: "read" } then empty
           else say("\($job)'"'"'s permissions must be exactly contents: read") end),
          (if named($job) then say("\($job) names a secret, the crates.io login or an id-token") else empty end)
@@ -86,12 +89,12 @@ problems=$(jq -r --arg if_text "$if_text" --arg guard_text "$guard_text" --arg g
         (if $release.permissions == { contents: "write", "id-token": "write" } then empty
          else say("release'"'"'s permissions must be exactly contents: write and id-token: write") end),
         (if $release.needs == ["plan", "build"] then empty else say("release must need plan and build") end),
-        (if $release | has("continue-on-error") then say("release must not set continue-on-error") else empty end),
+        (if $release | has_key("continue-on-error") then say("release must not set continue-on-error") else empty end),
         (if $release.steps[0] == { name: $guard_name, run: $guard_text } then empty
          else say("release'"'"'s first step must be the guard step, exactly") end),
         (if $release.steps[1] == { name: $plan_name, run: $plan_text } then empty
          else say("release'"'"'s second step must be the plan check, exactly") end),
-        ([$release.steps[] | select(((.uses // "") | tostring) | test("^actions/checkout@"; "i"))] as $checkouts
+        ([$release.steps[] | select(any(key_values("uses")[]; tostring | test("^actions/checkout@"; "i")))] as $checkouts
          | if ($checkouts | length) == 1 and $checkouts[0].with.ref == $sha_ref then empty
            else say("release must check out exactly once, with ref \($sha_ref)") end))
    else say("jobs must be exactly changes, plan, build and release") end)
@@ -115,12 +118,13 @@ while IFS= read -r file; do
   to_json "$file"
   found=$(jq -r --arg file "$relative" '
     def say($text): "check-release-workflow: \($file) \($text)";
-    ([.. | objects | select(has("environment")) | .environment | if type == "object" then .name else . end]
+    def key_values($name): if type == "object" then [to_entries[] | select(.key | ascii_downcase == $name) | .value] else [] end;
+    ([.. | objects | key_values("environment")[] | if type == "object" then key_values("name")[] else . end]
      | map(tostring | ascii_downcase) | index("release")) as $environment
     | (if $environment != null then say("names the release environment") else empty end),
-      (if [.. | strings | select(test("crates-io-auth-action"))] | length > 0
+      (if [.. | strings | select(test("crates-io-auth-action"; "i"))] | length > 0
        then say("uses the crates.io login action") else empty end),
-      (if [.. | strings | select(test("RELEASE_SIGNING_KEY|CARGO_REGISTRY_TOKEN"))] | length > 0
+      (if [.. | strings | select(test("RELEASE_SIGNING_KEY|CARGO_REGISTRY_TOKEN"; "i"))] | length > 0
        then say("names a release secret") else empty end)
   ' "$work/json")
   status=$?

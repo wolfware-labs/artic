@@ -159,6 +159,31 @@ other "the login action in a composite action" 1 "check-release-workflow: action
 other "another environment elsewhere passes" 0 "" \
   workflows/other.yml $'jobs:\n  x:\n    environment: copilot\n    runs-on: ubuntu-latest\n    steps: []'
 
+other "the signing key elsewhere in lower case" 1 "check-release-workflow: workflows/other.yml names a release secret" \
+  workflows/other.yml $'jobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ${{ secrets.release_signing_key }}'
+other "the registry token elsewhere in lower case" 1 "check-release-workflow: workflows/other.yml names a release secret" \
+  workflows/other.yml $'jobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ${{ secrets.cargo_registry_token }}'
+other "the login action elsewhere in mixed case" 1 "check-release-workflow: workflows/other.yml uses the crates.io login action" \
+  workflows/other.yml $'jobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: Rust-Lang/Crates-IO-Auth-Action@v1'
+other "an Environment key elsewhere" 1 "check-release-workflow: workflows/other.yml names the release environment" \
+  workflows/other.yml $'jobs:\n  x:\n    Environment: release\n    runs-on: ubuntu-latest\n    steps: []'
+other "an environment Name key elsewhere" 1 "check-release-workflow: workflows/other.yml names the release environment" \
+  workflows/other.yml $'jobs:\n  x:\n    environment:\n      Name: release\n    runs-on: ubuntu-latest\n    steps: []'
+
+edit "an upper-case secrets context in plan" "plan $secrets" '.jobs.plan.steps[0].env.KEY = "${{ SECRETS.OTHER }}"'
+edit "the crates.io login in build in mixed case" "build $secrets" \
+  '.jobs.build.steps += [{"uses": "Rust-Lang/Crates-IO-Auth-Action@v1"}]'
+edit "an upper-case id-token on build" "build's permissions must be exactly contents: read
+check-release-workflow: build $secrets" '.jobs.build.permissions.ID-TOKEN = "write"'
+edit "an Environment key on plan" "plan must not have an environment" '.jobs.plan.Environment = "release"'
+edit "an Environment key on build" "build must not have an environment" '.jobs.build.Environment = "release"'
+edit "an Environment key on changes" "changes must not have an environment" '.jobs.changes.Environment = "release"'
+edit "a pull_request Paths filter" "$nopaths" '.on.pull_request.Paths = ["x"]'
+edit "a top-level Env" "the workflow must have no top-level env or defaults" '.Env.KEY = "value"'
+edit "a release that continues on error in mixed case" "release must not set continue-on-error" \
+  '.jobs.release.Continue-On-Error = true'
+edit "a second checkout with an upper-case uses" "$checkout" '.jobs.release.steps += [{"Uses": "actions/checkout@v7"}]'
+
 prepare missing && rm "$dir/workflows/release.yml" &&
   expect "a missing workflow" "$dir" 2 "check-release-workflow: $dir/workflows/release.yml is missing"
 prepare unreadable && printf 'a: [\n' >"$dir/workflows/release.yml" &&
