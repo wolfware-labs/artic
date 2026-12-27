@@ -12,8 +12,9 @@ const box = sandbox();
 const run = promisify(execFile);
 const releaseDir = fileURLToPath(new URL(".", import.meta.url));
 let env;
+let signer;
 
-before(() => { ({ env } = box.identity("planner")); });
+before(() => { ({ env, signer } = box.identity("planner")); });
 after(box.cleanup);
 
 describe("plan.sh", () => {
@@ -22,7 +23,7 @@ describe("plan.sh", () => {
     ["workflow_dispatch", "main", "refs/heads/main"],
   ]) {
     it(`plans the checked-out branch for ${event} with a read-only origin`, async () => {
-      const repo = box.repository(env).tag("v0.0.0").push();
+      const repo = box.repository(env).write(".github/release-signers", signer + "\n").commit("chore: add signer").tag("v0.0.0").push();
       if (branch !== "main") repo.git("switch", "-c", branch);
       repo.commit("feat: add a flag").push(branch);
       writeFileSync(join(repo.origin, "hooks/pre-receive"), "#!/bin/sh\nexit 1\n", { mode: 0o700 });

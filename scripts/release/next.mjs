@@ -86,7 +86,8 @@ export async function nextRelease({ cwd, env, repositoryUrl, branch, abandoned, 
   if (reachable.length === 0) {
     throw new Error(
       `no v* tag is reachable from HEAD; push the signed seed tag ${SEED} on a commit of main first ` +
-      `(CONTRIBUTING.md, "Releasing"), so the first release is 0.1.0`,
+      `(CONTRIBUTING.md, "Releasing"), so the first release is 0.1.0 when a feat or breaking change ` +
+      `follows it, 0.0.1 for fixes alone`,
     );
   }
   function verifyIncompleteTag(tag) {
@@ -97,12 +98,25 @@ export async function nextRelease({ cwd, env, repositoryUrl, branch, abandoned, 
     }
   }
 
+  function verifySeed() {
+    const commit = git(cwd, env, "rev-parse", "--verify", `refs/tags/${SEED}^{commit}`).trim();
+    const problem = tagProblem({ cwd, env, tag: SEED, commit, signers, branch });
+    if (problem) {
+      throw new Error(
+        `the seed tag ${SEED} cannot start a release: ${problem}. A repository admin must delete the protected tag.`,
+      );
+    }
+  }
+
   for (const version of abandoned) {
     if (git(cwd, env, "tag", "--list", `v${version}`).trim() === "") {
       throw new Error(`${ABANDONED}: ${version} has no tag v${version}`);
     }
   }
   const [newest, before] = reachable.filter((tag) => tag !== SEED && !abandoned.includes(tag.slice(1)));
+  if (!newest && reachable.includes(SEED)) {
+    verifySeed();
+  }
 
   if (newest && hasMissing(await missing(newest))) {
     verifyIncompleteTag(newest);

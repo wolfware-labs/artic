@@ -146,9 +146,32 @@ describe("next.mjs", { concurrency: true }, () => {
     }
   });
 
+  for (const kind of ["lightweight", "unlisted signer"]) {
+    it(`refuses a ${kind} seed tag before counting from it`, async () => {
+      const repo = repository();
+      if (kind === "lightweight") {
+        repo.git("update-ref", "refs/tags/v0.0.0", repo.head());
+      } else {
+        const other = box.identity("other-seed");
+        const key = join(other.env.HOME, "other-seed-key.pub");
+        repo.git("-c", `user.signingkey=${key}`, "tag", "-s", "-m", "v", "v0.0.0");
+      }
+      repo.commit("feat: add a flag").push();
+      await assert.rejects(next(repo, await registry()), (error) => {
+        assert.match(error.stderr, /the seed tag v0\.0\.0 cannot start a release: /);
+        assert.match(error.stderr, kind === "lightweight" ? /v0\.0\.0 is not an annotated tag/ : /no signature from a key in/);
+        return true;
+      });
+    });
+  }
+
   it("refuses a repository with no v* tag, naming the seed step", async () => {
     const repo = repository().commit("feat: a").push();
-    await assert.rejects(next(repo, await registry()), /seed tag v0\.0\.0/);
+    await assert.rejects(next(repo, await registry()), (error) => {
+      assert.match(error.stderr, /seed tag v0\.0\.0/);
+      assert.match(error.stderr, /so the first release is 0\.1\.0 when a feat or breaking change follows it, 0\.0\.1 for fixes alone/);
+      return true;
+    });
   });
 
   for (const [from, message, version, previous, text] of [
