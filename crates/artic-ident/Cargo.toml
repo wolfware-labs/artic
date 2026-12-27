@@ -7,6 +7,9 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["identifiers", "codegen", "case"]
+categories = ["development-tools"]
 
 [dependencies]
 unicode-ident.workspace = true

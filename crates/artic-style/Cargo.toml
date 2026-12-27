@@ -1,6 +1,7 @@
 [package]
 name = "artic-style"
 description = "Selectors, styles, setters and resource dictionaries for artic."
+publish = false
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

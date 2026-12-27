@@ -44,7 +44,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.0.0"
 edition = "2024"
 rust-version = "1.99"
 authors = ["Wolfware LLC"]
@@ -52,33 +52,33 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/wolfware-labs/artic"
 
 [workspace.dependencies]
-artic = { path = "crates/artic", version = "0.1.0" }
-artic-cli = { path = "crates/artic-cli", version = "0.1.0" }
-artic-controls = { path = "crates/artic-controls", version = "0.1.0" }
-artic-core = { path = "crates/artic-core", version = "0.1.0" }
-artic-diagnostics = { path = "crates/artic-diagnostics", version = "0.1.0" }
-artic-element = { path = "crates/artic-element", version = "0.1.0" }
-artic-i18n = { path = "crates/artic-i18n", version = "0.1.0" }
-artic-ident = { path = "crates/artic-ident", version = "0.1.0" }
-artic-launch = { path = "crates/artic-launch", version = "0.1.0" }
-artic-layout = { path = "crates/artic-layout", version = "0.1.0" }
-artic-lsp = { path = "crates/artic-lsp", version = "0.1.0" }
-artic-macros = { path = "crates/artic-macros", version = "0.1.0" }
-artic-platform = { path = "crates/artic-platform", version = "0.1.0" }
-artic-registry = { path = "crates/artic-registry", version = "0.1.0" }
-artic-render = { path = "crates/artic-render", version = "0.1.0" }
-artic-style = { path = "crates/artic-style", version = "0.1.0" }
-artic-test = { path = "crates/artic-test", version = "0.1.0" }
-artic-test-fonts = { path = "crates/artic-test-fonts", version = "0.1.0" }
-artic-text = { path = "crates/artic-text", version = "0.1.0" }
-artic-theme = { path = "crates/artic-theme", version = "0.1.0" }
-artic-vello = { path = "crates/artic-vello", version = "0.1.0" }
-artic-view = { path = "crates/artic-view", version = "0.1.0" }
-artic-view-compiler = { path = "crates/artic-view-compiler", version = "0.1.0" }
-artic-view-loader = { path = "crates/artic-view-loader", version = "0.1.0" }
-artic-winit = { path = "crates/artic-winit", version = "0.1.0" }
-artic-xaml = { path = "crates/artic-xaml", version = "0.1.0" }
-artic-xaml-lang = { path = "crates/artic-xaml-lang", version = "0.1.0" }
+artic = { path = "crates/artic", version = "=0.0.0" }
+artic-cli = { path = "crates/artic-cli" }
+artic-controls = { path = "crates/artic-controls", version = "=0.0.0" }
+artic-core = { path = "crates/artic-core", version = "=0.0.0" }
+artic-diagnostics = { path = "crates/artic-diagnostics", version = "=0.0.0" }
+artic-element = { path = "crates/artic-element", version = "=0.0.0" }
+artic-i18n = { path = "crates/artic-i18n" }
+artic-ident = { path = "crates/artic-ident", version = "=0.0.0" }
+artic-launch = { path = "crates/artic-launch", version = "=0.0.0" }
+artic-layout = { path = "crates/artic-layout", version = "=0.0.0" }
+artic-lsp = { path = "crates/artic-lsp" }
+artic-macros = { path = "crates/artic-macros", version = "=0.0.0" }
+artic-platform = { path = "crates/artic-platform", version = "=0.0.0" }
+artic-registry = { path = "crates/artic-registry", version = "=0.0.0" }
+artic-render = { path = "crates/artic-render", version = "=0.0.0" }
+artic-style = { path = "crates/artic-style" }
+artic-test = { path = "crates/artic-test" }
+artic-test-fonts = { path = "crates/artic-test-fonts" }
+artic-text = { path = "crates/artic-text", version = "=0.0.0" }
+artic-theme = { path = "crates/artic-theme" }
+artic-vello = { path = "crates/artic-vello", version = "=0.0.0" }
+artic-view = { path = "crates/artic-view", version = "=0.0.0" }
+artic-view-compiler = { path = "crates/artic-view-compiler", version = "=0.0.0" }
+artic-view-loader = { path = "crates/artic-view-loader", version = "=0.0.0" }
+artic-winit = { path = "crates/artic-winit", version = "=0.0.0" }
+artic-xaml = { path = "crates/artic-xaml", version = "=0.0.0" }
+artic-xaml-lang = { path = "crates/artic-xaml-lang", version = "=0.0.0" }
 
 accesskit = "0.25.2"
 accesskit_consumer = "0.39.2"

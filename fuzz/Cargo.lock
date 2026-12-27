@@ -19,7 +19,7 @@ checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
 
 [[package]]
 name = "artic"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-controls",
  "artic-core",
@@ -38,7 +38,7 @@ dependencies = [
 
 [[package]]
 name = "artic-controls"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "accesskit",
  "artic-core",
@@ -51,7 +51,7 @@ dependencies = [
 
 [[package]]
 name = "artic-core"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "thiserror",
  "unicode-segmentation",
@@ -59,11 +59,11 @@ dependencies = [
 
 [[package]]
 name = "artic-diagnostics"
-version = "0.1.0"
+version = "0.0.0"
 
 [[package]]
 name = "artic-element"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "accesskit",
  "artic-core",
@@ -86,14 +86,14 @@ dependencies = [
 
 [[package]]
 name = "artic-ident"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "unicode-ident",
 ]
 
 [[package]]
 name = "artic-layout"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-core",
  "artic-macros",
@@ -102,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "artic-macros"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-ident",
  "proc-macro-crate",
@@ -113,7 +113,7 @@ dependencies = [
 
 [[package]]
 name = "artic-platform"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "accesskit",
  "artic-core",
@@ -125,7 +125,7 @@ dependencies = [
 
 [[package]]
 name = "artic-registry"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-core",
  "linkme",
@@ -134,7 +134,7 @@ dependencies = [
 
 [[package]]
 name = "artic-render"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-core",
  "artic-layout",
@@ -146,7 +146,7 @@ dependencies = [
 
 [[package]]
 name = "artic-text"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-layout",
  "fontique",
@@ -155,7 +155,7 @@ dependencies = [
 
 [[package]]
 name = "artic-view"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-diagnostics",
  "artic-ident",
@@ -164,7 +164,7 @@ dependencies = [
 
 [[package]]
 name = "artic-view-loader"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-core",
  "artic-diagnostics",
@@ -174,7 +174,7 @@ dependencies = [
 
 [[package]]
 name = "artic-xaml"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-diagnostics",
  "artic-ident",
@@ -183,7 +183,7 @@ dependencies = [
 
 [[package]]
 name = "artic-xaml-lang"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-diagnostics",
  "artic-registry",

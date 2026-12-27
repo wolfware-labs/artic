@@ -213,7 +213,7 @@ checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
 
 [[package]]
 name = "artic"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -244,11 +244,11 @@ dependencies = [
 
 [[package]]
 name = "artic-cli"
-version = "0.1.0"
+version = "0.0.0"
 
 [[package]]
 name = "artic-controls"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "accesskit",
  "artic-core",
@@ -269,7 +269,7 @@ dependencies = [
 
 [[package]]
 name = "artic-core"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-core",
  "criterion",
@@ -282,7 +282,7 @@ dependencies = [
 
 [[package]]
 name = "artic-diagnostics"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "insta",
  "pretty_assertions",
@@ -290,7 +290,7 @@ dependencies = [
 
 [[package]]
 name = "artic-element"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "accesskit",
  "artic-core",
@@ -308,7 +308,7 @@ dependencies = [
 
 [[package]]
 name = "artic-examples"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "accesskit",
  "artic",
@@ -329,11 +329,11 @@ dependencies = [
 
 [[package]]
 name = "artic-i18n"
-version = "0.1.0"
+version = "0.0.0"
 
 [[package]]
 name = "artic-ident"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "pretty_assertions",
  "syn 3.0.10",
@@ -342,7 +342,7 @@ dependencies = [
 
 [[package]]
 name = "artic-launch"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic",
  "artic-macros",
@@ -353,7 +353,7 @@ dependencies = [
 
 [[package]]
 name = "artic-launch-fixture-app"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic",
  "artic-examples",
@@ -366,7 +366,7 @@ dependencies = [
 
 [[package]]
 name = "artic-launch-fixture-renamed"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic",
  "artic-launch",
@@ -374,7 +374,7 @@ dependencies = [
 
 [[package]]
 name = "artic-layout"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-core",
  "artic-macros",
@@ -386,11 +386,11 @@ dependencies = [
 
 [[package]]
 name = "artic-lsp"
-version = "0.1.0"
+version = "0.0.0"
 
 [[package]]
 name = "artic-macros"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-core",
  "artic-element",
@@ -408,7 +408,7 @@ dependencies = [
 
 [[package]]
 name = "artic-platform"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -426,7 +426,7 @@ dependencies = [
 
 [[package]]
 name = "artic-registry"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-core",
  "artic-macros",
@@ -438,7 +438,7 @@ dependencies = [
 
 [[package]]
 name = "artic-registry-fixture-a"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-macros",
  "artic-registry",
@@ -446,7 +446,7 @@ dependencies = [
 
 [[package]]
 name = "artic-registry-fixture-b"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-macros",
  "artic-registry",
@@ -454,7 +454,7 @@ dependencies = [
 
 [[package]]
 name = "artic-registry-linking"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-registry",
  "artic-registry-fixture-a",
@@ -463,7 +463,7 @@ dependencies = [
 
 [[package]]
 name = "artic-render"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-core",
  "artic-layout",
@@ -479,11 +479,11 @@ dependencies = [
 
 [[package]]
 name = "artic-style"
-version = "0.1.0"
+version = "0.0.0"
 
 [[package]]
 name = "artic-test"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "accesskit",
  "artic-core",
@@ -502,11 +502,11 @@ dependencies = [
 
 [[package]]
 name = "artic-test-fonts"
-version = "0.1.0"
+version = "0.0.0"
 
 [[package]]
 name = "artic-text"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-layout",
  "artic-test-fonts",
@@ -517,11 +517,11 @@ dependencies = [
 
 [[package]]
 name = "artic-theme"
-version = "0.1.0"
+version = "0.0.0"
 
 [[package]]
 name = "artic-vello"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-controls",
  "artic-core",
@@ -542,7 +542,7 @@ dependencies = [
 
 [[package]]
 name = "artic-view"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-core",
  "artic-diagnostics",
@@ -555,7 +555,7 @@ dependencies = [
 
 [[package]]
 name = "artic-view-compiler"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-core",
  "artic-diagnostics",
@@ -573,7 +573,7 @@ dependencies = [
 
 [[package]]
 name = "artic-view-loader"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-core",
  "artic-diagnostics",
@@ -585,7 +585,7 @@ dependencies = [
 
 [[package]]
 name = "artic-winit"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -602,7 +602,7 @@ dependencies = [
 
 [[package]]
 name = "artic-xaml"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-diagnostics",
  "artic-ident",
@@ -613,7 +613,7 @@ dependencies = [
 
 [[package]]
 name = "artic-xaml-compiler-fixture-app"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic",
  "artic-core",
@@ -632,7 +632,7 @@ dependencies = [
 
 [[package]]
 name = "artic-xaml-compiler-fixture-controls"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-core",
  "artic-macros",
@@ -641,7 +641,7 @@ dependencies = [
 
 [[package]]
 name = "artic-xaml-compiler-fixture-docking"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-core",
  "artic-element",
@@ -652,7 +652,7 @@ dependencies = [
 
 [[package]]
 name = "artic-xaml-conformance"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic",
  "artic-diagnostics",
@@ -668,14 +668,14 @@ dependencies = [
 
 [[package]]
 name = "artic-xaml-hot-reload-caller"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic",
 ]
 
 [[package]]
 name = "artic-xaml-lang"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic",
  "artic-core",
@@ -1355,7 +1355,7 @@ dependencies = [
 
 [[package]]
 name = "docs-check"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "artic-controls",
  "artic-core",
