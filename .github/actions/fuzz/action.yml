@@ -1,0 +1,105 @@
+name: Fuzz
+description: Fuzzes each XAML target in fuzz/ for the given time on the pinned nightly, with the seeds and limits CONTRIBUTING.md names, and, when a target crashes, keeps its input as the artifact fuzz-artifacts, encrypted to the maintainers' keys in recipients.txt. Call it after setup-rust.
+
+inputs:
+  seconds:
+    description: How long each target runs.
+    required: true
+  deadline:
+    description: The seconds, counted from the start of the fuzz script, within which it must finish.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        workspaces: fuzz
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+    # To bump either pin, change it here (this step) and in scripts/fuzz-ci.sh (its build and run
+    # lines), and in CONTRIBUTING.md, "Fuzzing" (the install commands, the example run and the
+    # reproduce step), together.
+    - name: Install cargo-fuzz and the pinned nightly
+      shell: bash
+      run: |
+        rustup toolchain install nightly-2026-10-01 --profile minimal
+        cargo install --locked cargo-fuzz@0.13.2
+    # age comes from the runner image's Ubuntu archive, on every run: scripts/fuzz-ci.sh checks
+    # that it is there and encrypts with it, and its test never installs anything. This is the only
+    # step that needs privileges.
+    - name: Install age
+      id: age
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: |
+        sudo apt-get update -q
+        sudo apt-get install -y -q --no-install-recommends age
+    # Each target starts from the corpus the last run on main saved, newest entry first. The key
+    # holds the run id, so every save is a new entry and the restore key's prefix finds the latest.
+    - name: Restore the parser corpus
+      if: ${{ !cancelled() && steps.age.outcome == 'success' }}
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: fuzz/corpus/xaml_parse
+        key: fuzz-corpus-xaml_parse-${{ github.run_id }}
+        restore-keys: fuzz-corpus-xaml_parse-
+    - name: Restore the markup extension parser corpus
+      if: ${{ !cancelled() && steps.age.outcome == 'success' }}
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: fuzz/corpus/xaml_markup
+        key: fuzz-corpus-xaml_markup-${{ github.run_id }}
+        restore-keys: fuzz-corpus-xaml_markup-
+    - name: Restore the loader corpus
+      if: ${{ !cancelled() && steps.age.outcome == 'success' }}
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: fuzz/corpus/xaml_load
+        key: fuzz-corpus-xaml_load-${{ github.run_id }}
+        restore-keys: fuzz-corpus-xaml_load-
+    # The script owns the output of the fuzzing from start to finish: it checks the fuzz lock and
+    # the maintainers' keys, builds, runs each target with its output in a file, and, when a run
+    # failed, encrypts what it left to those keys and deletes the plaintext before this step ends.
+    # The log and the artifacts of a public repository are public, so the job log shows only which
+    # target failed and its exit code, and no later step ever finds a crashing input or a run's
+    # output. The runner signals the step's shell on a cancel or a timeout, and `exec` makes the
+    # script that shell, so its traps run.
+    - name: Fuzz the targets
+      id: fuzz
+      if: ${{ !cancelled() && steps.age.outcome == 'success' }}
+      shell: bash
+      env:
+        FUZZ_SECONDS: ${{ inputs.seconds }}
+        FUZZ_DEADLINE: ${{ inputs.deadline }}
+      run: exec scripts/fuzz-ci.sh "$FUZZ_SECONDS" "$FUZZ_DEADLINE"
+    # The corpus cache is public by construction: any pull request can restore main's caches. So it
+    # is saved only after a clean run and only on main, and never holds an input that crashed a
+    # run.
+    - name: Save the parser corpus
+      if: ${{ success() && github.ref == 'refs/heads/main' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: fuzz/corpus/xaml_parse
+        key: fuzz-corpus-xaml_parse-${{ github.run_id }}
+    - name: Save the markup extension parser corpus
+      if: ${{ success() && github.ref == 'refs/heads/main' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: fuzz/corpus/xaml_markup
+        key: fuzz-corpus-xaml_markup-${{ github.run_id }}
+    - name: Save the loader corpus
+      if: ${{ success() && github.ref == 'refs/heads/main' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: fuzz/corpus/xaml_load
+        key: fuzz-corpus-xaml_load-${{ github.run_id }}
+    # Only the encrypted file is uploaded, for 5 days, and only when the script wrote it: a
+    # maintainer decrypts it and moves the input into a private report (CONTRIBUTING.md, "Fuzzing").
+    - name: Keep the encrypted crashing inputs
+      if: failure() && steps.fuzz.outputs.encrypted == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: fuzz-artifacts
+        path: ${{ runner.temp }}/fuzz-upload/fuzz-artifacts.tar.gz.age
+        if-no-files-found: error
+        retention-days: 5

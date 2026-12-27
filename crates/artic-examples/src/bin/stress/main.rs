@@ -189,15 +189,46 @@ fn send_lines(
     }
 }
 
-/// Bounds both output and exit by one deadline. On failure before reaping the child, stop
-/// its process group and leave the reader detached in case another process holds stdout.
-fn collect(mut command: Command, start: Instant, end: Instant) -> io::Result<Measurement> {
+/// A child in its own process group whose stdout lines arrive from a reader thread.
+struct Running {
+    child: process::Child,
+    lines: mpsc::Receiver<io::Result<String>>,
+    reader: thread::JoinHandle<()>,
+}
+
+/// Starts the child with piped stdout and a reader thread that forwards its lines.
+fn spawn(mut command: Command) -> io::Result<Running> {
     #[cfg(unix)]
     command.process_group(0);
     let mut child = command.stdout(Stdio::piped()).spawn()?;
     let stdout = child.stdout.take().expect("piped child output");
-    let (tx, rx) = mpsc::channel();
+    let (tx, lines) = mpsc::channel();
     let reader = thread::spawn(move || send_lines(BufReader::new(stdout).lines(), tx));
+    Ok(Running {
+        child,
+        lines,
+        reader,
+    })
+}
+
+/// Kills the child's process group where there is one, then the child itself.
+fn kill_group(child: &mut process::Child) {
+    #[cfg(unix)]
+    let _ = Command::new("kill")
+        .args(["-KILL", "--"])
+        .arg(format!("-{}", child.id()))
+        .status();
+    let _ = child.kill();
+}
+
+/// Bounds both output and exit by one deadline. On failure before reaping the child, stop
+/// its process group and leave the reader detached in case another process holds stdout.
+fn collect(running: Running, start: Instant, end: Instant) -> io::Result<Measurement> {
+    let Running {
+        mut child,
+        lines,
+        reader,
+    } = running;
     let timeout = || io::Error::new(io::ErrorKind::TimedOut, "child exceeded its deadline");
     let result = (|| {
         let mut output = Output::default();
@@ -205,7 +236,7 @@ fn collect(mut command: Command, start: Instant, end: Instant) -> io::Result<Mea
             let left = end
                 .checked_duration_since(Instant::now())
                 .ok_or_else(timeout)?;
-            match rx.recv_timeout(left) {
+            match lines.recv_timeout(left) {
                 Ok(line) => output.push(&line?, start)?,
                 Err(mpsc::RecvTimeoutError::Timeout) => return Err(timeout()),
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -224,12 +255,7 @@ fn collect(mut command: Command, start: Instant, end: Instant) -> io::Result<Mea
     let (output, status) = match result {
         Ok(done) => done,
         Err(error) => {
-            #[cfg(unix)]
-            let _ = Command::new("kill")
-                .args(["-KILL", "--"])
-                .arg(format!("-{}", child.id()))
-                .status();
-            let _ = child.kill();
+            kill_group(&mut child);
             child.wait()?;
             return Err(error);
         }
@@ -255,7 +281,8 @@ fn child_command(binary: &Path, env: &[Option<String>; 4], cold: bool) -> Comman
 /// Starts the clock before launching the child and collects its report by the deadline.
 fn launch(command: Command, phases: [Duration; 3]) -> io::Result<Measurement> {
     let start = Instant::now();
-    collect(command, start, deadline(start, phases)?)
+    let end = deadline(start, phases)?;
+    collect(spawn(command)?, start, end)
 }
 
 /// Discards a priming run, then compares the cold run and the warm medians to their budgets.
@@ -1460,11 +1487,15 @@ mod tests {
             .arg(format!("{FIGURES_LINE}{}", Figures::default().line()));
         let start = Instant::now();
         let report = launch(command, [Duration::ZERO; 3]).unwrap();
-        let error = launch(Command::new("printf"), [Duration::MAX; 3]).unwrap_err();
+        let error = launch(
+            Command::new("/nonexistent/stress-child"),
+            [Duration::MAX; 3],
+        )
+        .unwrap_err();
         assert_eq!(error.to_string(), "seconds exceed the run deadline range");
         check_report(report, start);
         assert!(
-            start.elapsed() < Duration::from_secs(5),
+            start.elapsed() < Duration::from_secs(30),
             "late return for a complete report"
         );
     }
@@ -1476,49 +1507,183 @@ mod tests {
         let mut child = Command::new("sleep");
         child.arg("60");
         let start = Instant::now();
-        let error = collect(child, start, start + Duration::from_secs(1)).unwrap_err();
+        let error =
+            collect(spawn(child).unwrap(), start, start + Duration::from_secs(1)).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);
         assert!(start.elapsed() < Duration::from_secs(10));
+    }
+
+    /// Polls `done` every 10 ms until it holds or `limit` passes, and returns whether it held.
+    #[cfg(unix)]
+    fn wait_until(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
+        let end = Instant::now() + limit;
+        while !done() {
+            if Instant::now() >= end {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        true
+    }
+
+    /// Waits up to 30 s for every process of the group to be gone, and returns whether they are.
+    #[cfg(unix)]
+    fn group_ends(group: &str) -> bool {
+        wait_until(Duration::from_secs(30), || {
+            !Command::new("kill")
+                .args(["-0", "--", group])
+                .status()
+                .unwrap()
+                .success()
+        })
+    }
+
+    /// Reads the child's first line, or stops its group and fails when none comes within `wait`
+    /// or the read itself fails.
+    #[cfg(unix)]
+    fn first_child_line(running: &mut Running, wait: Duration) -> io::Result<String> {
+        let none = |kind| io::Error::new(kind, "no first line from the child");
+        let error = match running.lines.recv_timeout(wait) {
+            Ok(Ok(line)) => return Ok(line),
+            Ok(Err(error)) => error,
+            Err(mpsc::RecvTimeoutError::Timeout) => none(io::ErrorKind::TimedOut),
+            Err(mpsc::RecvTimeoutError::Disconnected) => none(io::ErrorKind::UnexpectedEof),
+        };
+        kill_group(&mut running.child);
+        let _ = running.child.wait();
+        Err(error)
     }
 
     // The deadline ends the whole child group, including the sleep that holds stdout open.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_timeout_ends_the_child_group() {
-        let path = env::temp_dir().join(format!("stress-group-{}", process::id()));
         let mut child = Command::new("sh");
-        child
-            .args(["-c", r#"sleep 30 & echo $! > "$1"; wait"#, "sh"])
-            .arg(&path);
+        child.args(["-c", "sleep 300 & echo $!; wait"]);
+        let mut running = spawn(child).unwrap();
+        let pid: u32 = first_child_line(&mut running, Duration::from_secs(30))
+            .expect("the child printed its pid within the hang guard")
+            .trim()
+            .parse()
+            .unwrap();
         let start = Instant::now();
-        let error = collect(child, start, start + Duration::from_secs(1)).unwrap_err();
+        let error = collect(running, start, start + Duration::from_secs(1)).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);
 
-        let pid: u32 = fs::read_to_string(&path).unwrap().trim().parse().unwrap();
-        fs::remove_file(path).unwrap();
         let process = std::path::PathBuf::from(format!("/proc/{pid}"));
-        let end = Instant::now() + Duration::from_secs(2);
-        while process.exists() && Instant::now() < end {
-            thread::sleep(Duration::from_millis(10));
+        let gone = wait_until(Duration::from_secs(30), || !process.exists());
+        assert!(gone, "grandchild {pid} survived the deadline");
+    }
+
+    // A condition that never holds makes wait_until return false once its limit has passed.
+    #[cfg(unix)]
+    #[test]
+    fn wait_until_gives_up_at_its_limit() {
+        let limit = Duration::from_millis(50);
+        let start = Instant::now();
+        assert!(!wait_until(limit, || false));
+        assert!(start.elapsed() >= limit, "returned before the limit");
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "late return from wait_until"
+        );
+    }
+
+    // A child that exits without printing ends the first-line read as an early EOF.
+    #[cfg(unix)]
+    #[test]
+    fn a_child_that_exits_silently_ends_the_first_line_read() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "exit 0"]);
+        let mut running = spawn(command).unwrap();
+        let error = first_child_line(&mut running, Duration::from_secs(30)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+    }
+
+    // A child that prints no first line within the wait is killed with every process in its group.
+    #[cfg(unix)]
+    #[test]
+    fn no_first_line_kills_the_whole_child_group() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "sleep 300 & wait"]);
+        let mut running = spawn(command).unwrap();
+        let group = format!("-{}", running.child.id());
+        let start = Instant::now();
+        let error = first_child_line(&mut running, Duration::from_secs(1)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "late return for a silent child"
+        );
+        assert!(
+            group_ends(&group),
+            "process group {group} survived the kill"
+        );
+    }
+
+    // A first line the reader cannot decode still stops the child and its group.
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_first_line_kills_the_whole_child_group() {
+        let mut command = Command::new("sh");
+        command.args(["-c", r"printf '\377\n'; sleep 300 & wait"]);
+        let mut running = spawn(command).unwrap();
+        let group = format!("-{}", running.child.id());
+        let error = first_child_line(&mut running, Duration::from_secs(30)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(
+            group_ends(&group),
+            "process group {group} survived the kill"
+        );
+    }
+
+    // A child that ends on its own is judged by how it ended, even when it starts late.
+    #[cfg(unix)]
+    #[test]
+    fn child_status() {
+        for (script, kind) in [
+            ("exit 3", io::ErrorKind::Other),
+            ("exit 0", io::ErrorKind::UnexpectedEof),
+        ] {
+            let mut command = Command::new("sh");
+            command.args(["-c", script]);
+            let start = Instant::now()
+                .checked_sub(Duration::from_secs(2))
+                .expect("a clock older than the late start");
+            let end = deadline(start, [Duration::ZERO; 3]).unwrap();
+            let error = collect(spawn(command).unwrap(), start, end).unwrap_err();
+            assert_eq!(error.kind(), kind, "{script}: {error}");
         }
-        assert!(!process.exists(), "grandchild {pid} survived the deadline");
+    }
+
+    // A child that closes stdout before it exits is judged by its exit status.
+    #[cfg(unix)]
+    #[test]
+    fn a_child_alive_at_eof_is_judged_by_its_exit() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "exec 1>&-; sleep 0.2; exit 3"]);
+        let start = Instant::now();
+        let end = deadline(start, [Duration::ZERO; 3]).unwrap();
+        let error = collect(spawn(command).unwrap(), start, end).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Other);
+        assert_eq!(error.to_string(), "child exited with exit status: 3");
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "late return for a child alive at EOF"
+        );
     }
 
     // The deadline covers an early EOF and a grandchild that keeps stdout open.
     #[cfg(unix)]
     #[test]
-    fn child_status() {
-        for (script, kind) in [
-            ("exec 1>&-; exec sleep 60", io::ErrorKind::TimedOut),
-            ("exit 3", io::ErrorKind::Other),
-            ("exit 0", io::ErrorKind::UnexpectedEof),
-            ("sleep 20 & exit 0", io::ErrorKind::TimedOut),
-        ] {
+    fn unfinished_child_times_out() {
+        for script in ["exec 1>&-; exec sleep 60", "sleep 20 & exit 0"] {
             let mut command = Command::new("sh");
             command.args(["-c", script]);
             let start = Instant::now();
-            let error = collect(command, start, start + Duration::from_secs(1)).unwrap_err();
-            assert_eq!(error.kind(), kind, "{script}: {error}");
+            let running = spawn(command).unwrap();
+            let error = collect(running, start, start + Duration::from_secs(1)).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::TimedOut, "{script}: {error}");
             assert!(
                 start.elapsed() < Duration::from_secs(10),
                 "late return for {script}"

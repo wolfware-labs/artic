@@ -26,6 +26,10 @@
 //   cargo bench -p artic --bench xaml_load -- --baseline main
 //
 // Each bench checks the expected view or diagnostic before timing the loader.
+//
+// `siblings_scaling` loads and frees a parent's 1,024 and then 4,096 children, plain borders and
+// inline text runs, which shows whether the cost grows with the count it is paid on: work linear in
+// the count takes about four times the instructions at each step.
 
 use artic::controls::{Border, StackPanel};
 use artic::core::property::Precedence;
@@ -610,5 +614,45 @@ fn boundary_cases(group: &mut BenchmarkGroup<'_, WallTime>, loader: &Loader) {
     });
 }
 
-criterion_group!(benches, xaml_load);
+/// The element counts of the scaling group, each four times the one before, the last the default
+/// limit.
+const SCALES: [usize; 2] = [1_024, 4_096];
+
+// Loading a view of `count` elements under one parent into a fresh tree and freeing it, for a
+// panel of borders and for a text block of inline runs, whose children inherit properties.
+fn siblings_scaling(c: &mut Criterion) {
+    let loader = Loader::new(namespaces()).expect("no duplicate types");
+    let mut sources = SourceMap::new();
+    let mut group = c.benchmark_group("siblings_scaling");
+    group.sample_size(10);
+    for count in SCALES {
+        assert!(count <= Limits::default().max_elements());
+        for (name, text, nodes) in [
+            ("siblings", siblings(count, FLAT), count),
+            (
+                "mixed_text",
+                mixed_text(count, FLAT),
+                mixed_node_count(count),
+            ),
+        ] {
+            let file = sources.add(format!("{name}_{count}.xaml"), text);
+            let load_and_free = |mut tree: UiTree| {
+                let root = loader
+                    .load(&mut tree, &sources, black_box(file))
+                    .expect(name)
+                    .root;
+                assert_eq!(tree.len(), nodes, "{name}");
+                tree.free(root);
+                tree
+            };
+            assert!(load_and_free(UiTree::new()).is_empty(), "{name}");
+            group.bench_function(BenchmarkId::new(name, count), |b| {
+                b.iter_batched(UiTree::new, load_and_free, BatchSize::PerIteration);
+            });
+        }
+    }
+    group.finish();
+}
+
+criterion_group!(benches, xaml_load, siblings_scaling);
 criterion_main!(benches);

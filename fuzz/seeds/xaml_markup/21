@@ -1,0 +1,1 @@
+{Binding Total, StringFormat={}{0:N2}, Mode=OneWay}

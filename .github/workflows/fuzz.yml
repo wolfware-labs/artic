@@ -1,0 +1,51 @@
+name: Fuzz daily
+
+# Runs each fuzz target for 20 minutes every day, where CI's Fuzz job gives each one a minute on a
+# pull request. It isn't a required check. A crash in the parser or the loader is a security
+# report. scripts/fuzz-ci.sh owns the output of the fuzzing: the job log is public, so it shows only
+# which target failed and its exit code, and the input and the output of the runs go, encrypted to
+# the maintainers' keys, into the artifact fuzz-artifacts, kept for 5 days. A maintainer decrypts it
+# and sends it through SECURITY.md's private vulnerability report, never a public issue or pull
+# request, and it becomes a regression fixture in the advisory's private fork (CONTRIBUTING.md,
+# "Fuzzing").
+#
+# It also checks that the fuzz lock keeps the root lock's versions, which a pull request's checks do
+# not: a root dependency bump leaves the fuzz lock behind until it is refreshed, and a failure here
+# says so without stopping the fuzzing.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  fuzz:
+    name: Fuzz (daily)
+    runs-on: ubuntu-latest
+    # 100 minutes is 6,000 s. The fuzz script gets a deadline of 4,800 s, counted from its start, so
+    # 6,000 - 4,800 = 1,200 s remain for the steps before it (checkout, setup-rust, the nightly, a
+    # cold install of cargo-fuzz, age and the restores), the drift check and the steps after it. The
+    # 4,800 s hold the three runs of 20 minutes and a cold build of about 6 minutes.
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+      - uses: ./.github/actions/fuzz
+        with:
+          seconds: "1200"
+          deadline: "4800"
+      - name: Check the fuzz lock against the root lock
+        if: ${{ !cancelled() }}
+        run: scripts/check-fuzz-lock.sh

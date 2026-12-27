@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs check-cargo-locked.sh on its fixtures: it names exactly the lines of unlocked.yml marked
-# `flagged`, names no-permissions.yml for its missing permissions block and write-all.yml,
+# `flagged` once each, names no-permissions.yml for its missing permissions block and write-all.yml,
 # write-scope.yml and null-permissions.yml for top-level permissions above read, and passes
 # locked.yml, read-only.yml and the composite action.yml.
 set -uo pipefail
@@ -15,6 +15,12 @@ expected=$(grep -n '# flagged$' "$data/unlocked.yml" | cut -d: -f1)
 if [ "$status" -ne 1 ] || [ "$named" != "$expected" ]; then
   echo "unlocked.yml: expected exit 1 naming lines ${expected//$'\n'/ }, got exit $status:"
   echo "$output"
+  failed=1
+fi
+doubled=$(printf '%s\n' "$output" | sed -n "s|^\($data/unlocked.yml:[0-9]*\):.*|\1|p" | sort | uniq -d)
+if [ -n "$doubled" ]; then
+  echo "unlocked.yml: a line is named more than once, though each is read as bash and as sh:"
+  echo "$doubled"
   failed=1
 fi
 

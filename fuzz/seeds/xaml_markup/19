@@ -1,0 +1,1 @@
+{Binding Source={StaticResource Key={x:Static a::B}}, Mode=OneWay}

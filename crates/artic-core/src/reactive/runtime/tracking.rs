@@ -41,8 +41,12 @@ impl Tracker {
 }
 
 impl Runtime {
+    /// Runs `action` as `node`, so that every signal or memo it reads is recorded as one of its
+    /// sources. The run starts from an empty list of sources, so that no freed source's place
+    /// outlives the run before it, and it ends with only what the action read.
     pub fn run_tracked(node: Node, action: impl FnOnce()) {
         RUNTIME.with(|runtime| {
+            runtime.nodes.clear_sources(node);
             runtime
                 .nodes
                 .with_observer(node, |observer| observer.dirty = false);

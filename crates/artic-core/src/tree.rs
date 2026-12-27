@@ -140,6 +140,13 @@ pub struct UiTree {
     /// The parents each tree, logical first, made or cut a link under since a root above them last
     /// took them.
     relinked: [NodeMap<()>; 2],
+    /// How many edits to one tree's child list alone have been made, which can make a parent's two
+    /// lists differ.
+    one_sided: u64,
+    /// The parent whose two child lists `check_pair` last found equal, and the `one_sided` count it
+    /// found them at: while the count is the same, only edits to both trees at once have been made,
+    /// which keep the lists equal.
+    paired: Option<(NodeId, u64)>,
     /// The queued nodes under no root that `take_dirty` found, and those it set aside off the
     /// queue.
     outside: Outside<Affects>,
@@ -191,6 +198,16 @@ struct BuildScope {
     owner: Option<NodeId>,
     start: u64,
     log_start: usize,
+}
+
+/// What an edit to a parent's children says about the other tree.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Sides {
+    /// Only this tree's list changes: the pair may stop matching. Every edit says this unless it
+    /// knows better, so a new way to edit one tree needs no call of its own.
+    One,
+    /// The other tree gets the same edit at the same parent, so the pair stays as it was.
+    Both,
 }
 
 /// A handle to a node stored in a [`UiTree`].
@@ -311,6 +328,8 @@ impl UiTree {
             listed: SlotMap::new(),
             structure_generation: 0,
             relinked: [NodeMap::new(), NodeMap::new()],
+            one_sided: 0,
+            paired: None,
             outside: Outside::new(),
             relinked_outside: Outside::new(),
             #[cfg(debug_assertions)]
@@ -886,7 +905,7 @@ impl UiTree {
     #[track_caller]
     pub fn add_child(&mut self, tree: TreeKind, parent: NodeId, child: NodeId) {
         self.check_attach(tree, parent, None, child);
-        self.place(tree, parent, None, child);
+        self.place(tree, parent, None, child, Sides::One, Sides::One);
     }
 
     /// Makes `child` the child of `parent` at `index` in `tree`, shifting later children right.
@@ -903,7 +922,7 @@ impl UiTree {
     #[track_caller]
     pub fn insert_child(&mut self, tree: TreeKind, parent: NodeId, index: usize, child: NodeId) {
         self.check_attach(tree, parent, Some(index), child);
-        self.place(tree, parent, Some(index), child);
+        self.place(tree, parent, Some(index), child, Sides::One, Sides::One);
     }
 
     /// Makes `child` the child of `parent` in both trees, at `index` or at the end, moving it from
@@ -930,11 +949,12 @@ impl UiTree {
         index: Option<usize>,
         child: NodeId,
     ) -> Result<(), LinkError> {
-        self.shared(parent)?;
+        self.check_pair(parent)?;
         self.check_link(TreeKind::Logical, parent, index, child)?;
         self.check_index(TreeKind::Visual, parent, index, child)?;
+        let leaving = self.mirrored(child);
         for tree in TreeKind::ALL {
-            self.place(tree, parent, index, child);
+            self.place(tree, parent, index, child, leaving, Sides::Both);
         }
         Ok(())
     }
@@ -962,7 +982,7 @@ impl UiTree {
         child: NodeId,
     ) -> Result<(), LinkError> {
         self.check_link(tree, parent, index, child)?;
-        self.place(tree, parent, index, child);
+        self.place(tree, parent, index, child, Sides::One, Sides::One);
         Ok(())
     }
 
@@ -979,11 +999,12 @@ impl UiTree {
     /// `parent` that the scope did not create.
     #[track_caller]
     pub fn unlink_both(&mut self, parent: NodeId, child: NodeId) -> Result<(), LinkError> {
-        if !self.shared(parent)?.contains(&child) {
+        self.check_pair(parent)?;
+        if !self.logical.children(parent).contains(&child) {
             return Err(LinkError::NotAChild { parent, child });
         }
         for tree in TreeKind::ALL {
-            self.detach(tree, child);
+            self.detach_with(tree, child, Sides::Both);
         }
         Ok(())
     }
@@ -1010,8 +1031,15 @@ impl UiTree {
     /// `node` is one it did not create.
     #[track_caller]
     pub fn detach(&mut self, tree: TreeKind, node: NodeId) -> Option<NodeId> {
+        self.detach_with(tree, node, Sides::One)
+    }
+
+    /// Cuts `node` from its parent in `tree` as `detach` does, for an edit that says whether the
+    /// other tree gets the same one.
+    #[track_caller]
+    fn detach_with(&mut self, tree: TreeKind, node: NodeId, sides: Sides) -> Option<NodeId> {
         let bridged = tree == TreeKind::Visual && self.walk().bridge(node).is_some();
-        let parent = self.unlink(tree, node)?;
+        let parent = self.unlink(tree, node, sides)?;
         if tree == TreeKind::Logical || bridged {
             self.walk().relink(node);
         }
@@ -1250,12 +1278,13 @@ impl UiTree {
         let mut subtree = self.subtree(id);
         self.add_owned(&mut subtree);
         for node in &subtree {
+            let sides = self.mirrored(*node);
             for tree in TreeKind::ALL {
                 if self
                     .parent(tree, *node)
                     .is_some_and(|parent| !subtree.contains(&parent))
                 {
-                    self.unlink_unchecked(tree, *node);
+                    self.unlink_unchecked(tree, *node, sides);
                 }
             }
         }
@@ -1689,6 +1718,31 @@ impl UiTree {
         Ok(())
     }
 
+    /// Refuses a parent whose two child lists differ, as `shared` does, without comparing them in
+    /// full unless an edit to one tree alone came since the last comparison that found them equal
+    /// (and a length difference is refused first, in constant time).
+    fn check_pair(&mut self, parent: NodeId) -> Result<(), LinkError> {
+        let [logical, visual] = TreeKind::ALL.map(|tree| self.tree(tree).children(parent).len());
+        if logical != visual {
+            return Err(LinkError::ChildrenDiffer { parent });
+        }
+        if self.paired != Some((parent, self.one_sided)) {
+            self.shared(parent)?;
+            self.paired = Some((parent, self.one_sided));
+        }
+        Ok(())
+    }
+
+    /// Says that both trees give `node` up together: it has the same parent in each.
+    fn mirrored(&self, node: NodeId) -> Sides {
+        let [logical, visual] = TreeKind::ALL.map(|tree| self.parent(tree, node));
+        if logical.is_some() && logical == visual {
+            Sides::Both
+        } else {
+            Sides::One
+        }
+    }
+
     fn shared(&self, parent: NodeId) -> Result<&[NodeId], LinkError> {
         let [logical, visual] = TreeKind::ALL.map(|tree| self.tree(tree).children(parent));
         if logical == visual {
@@ -1698,24 +1752,41 @@ impl UiTree {
         }
     }
 
+    /// Moves `child` under `parent` in `tree`. `leaving` and `joining` say whether the other tree
+    /// gets the same edit at the child's old parent and at `parent`.
     #[track_caller]
-    fn place(&mut self, tree: TreeKind, parent: NodeId, index: Option<usize>, child: NodeId) {
+    fn place(
+        &mut self,
+        tree: TreeKind,
+        parent: NodeId,
+        index: Option<usize>,
+        child: NodeId,
+        leaving: Sides,
+        joining: Sides,
+    ) {
         self.guard(&[parent, child]);
         let bridged = tree == TreeKind::Visual && self.walk().bridge(child).is_some();
-        if self.unlink_unchecked(tree, child).is_some() {
+        if self.unlink_unchecked(tree, child, leaving).is_some() {
             self.record_cut(child);
         }
         let index = index.unwrap_or_else(|| self.tree(tree).children(parent).len());
-        self.attach(tree, parent, index, child);
+        self.attach(tree, parent, index, child, joining);
         if bridged && self.walk().bridge(child).is_none() {
             self.walk().relink(child);
         }
     }
 
-    fn attach(&mut self, tree: TreeKind, parent: NodeId, index: usize, child: NodeId) {
+    fn attach(
+        &mut self,
+        tree: TreeKind,
+        parent: NodeId,
+        index: usize,
+        child: NodeId,
+        sides: Sides,
+    ) {
         self.tree_mut(tree).link(parent, index, child);
         self.structure_generation += 1;
-        self.children_changed(tree, parent);
+        self.children_changed(tree, parent, sides);
         if tree == TreeKind::Logical {
             self.walk().relink(child);
             self.redraw_parent(child, Some(parent), parent);
@@ -1736,17 +1807,18 @@ impl UiTree {
     }
 
     #[track_caller]
-    fn unlink(&mut self, tree: TreeKind, node: NodeId) -> Option<NodeId> {
+    fn unlink(&mut self, tree: TreeKind, node: NodeId, sides: Sides) -> Option<NodeId> {
         self.guard(&[node]);
-        let parent = self.unlink_unchecked(tree, node)?;
+        let parent = self.unlink_unchecked(tree, node, sides)?;
         self.record_cut(node);
         Some(parent)
     }
 
-    fn unlink_unchecked(&mut self, tree: TreeKind, node: NodeId) -> Option<NodeId> {
+    /// Cuts `node` from its parent in `tree` with no guard and no record, as freeing does.
+    fn unlink_unchecked(&mut self, tree: TreeKind, node: NodeId, sides: Sides) -> Option<NodeId> {
         let parent = self.tree_mut(tree).unlink(node)?;
         self.structure_generation += 1;
-        self.children_changed(tree, parent);
+        self.children_changed(tree, parent, sides);
         if tree == TreeKind::Logical {
             self.redraw_parent(node, None, parent);
         }
@@ -1763,8 +1835,11 @@ impl UiTree {
     }
 
     /// A node's visual children size and place it, so changing them means laying it out again.
-    fn children_changed(&mut self, tree: TreeKind, parent: NodeId) {
+    fn children_changed(&mut self, tree: TreeKind, parent: NodeId, sides: Sides) {
         self.relinked[tree as usize].insert(parent, ());
+        if sides == Sides::One {
+            self.one_sided += 1;
+        }
         if tree == TreeKind::Visual {
             self.mark_dirty(parent, Affects::LAYOUT);
         }

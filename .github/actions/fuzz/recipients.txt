@@ -1,0 +1,6 @@
+# The maintainers' age public keys, one per line, that encrypt the crashing inputs of the fuzzing
+# before they are uploaded. Only public keys belong in this file, never a private key. A change to
+# this file needs a maintainer's review, since it decides who can read the inputs.
+#
+# A Fuzz run fails at its start with an error that says so when this file holds no public key.
+age1d8uxr3cnckhqct82ydzt7a225vn34skxc40wcr9egfl7xqkp239qheldpp
