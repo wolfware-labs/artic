@@ -58,7 +58,7 @@ pub fn expand(attribute: TokenStream, tokens: TokenStream) -> syn::Result<TokenS
         const _: () = {
             use #root::__private as __artic;
 
-            #[allow(dead_code)]
+            #[allow(dead_code, reason = "only the compiler reads these bounds")]
             fn __checks() where #route {
                 let _ = __get;
             }

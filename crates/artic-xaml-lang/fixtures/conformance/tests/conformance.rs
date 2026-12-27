@@ -406,7 +406,7 @@ fn the_values_view_sets_local_nulls() {
     }
 }
 
-// Each static item sets an own, a group and an attached property at local precedence.
+// Static items set own, grouped and attached properties and fields of a value object.
 #[test]
 fn the_statics_view_sets_each_kind_of_property() {
     let rendered = render_app_view("/statics.xaml");
@@ -415,6 +415,9 @@ fn the_statics_view_sets_each_kind_of_property() {
         "Level = 3 (Local)",
         "Active = true (Local)",
         "Style = Bars (Local)",
+        "Maximum = Some(36.0) (Local)",
+        "MajorTick = Tick { length: 12.0 } (Local)",
+        "MinorTick = Tick { length: 36.0 } (Local)",
         "Minimum = 36.0 (Local)",
         "Ticks = 3 (Local)",
         "Marked = true (Local)",

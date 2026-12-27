@@ -32,6 +32,8 @@ pub(crate) struct View {
     pub traits: BTreeMap<String, Path>,
     /// Every crate the language names or has a path, by its path, so the app links them.
     pub links: Vec<Path>,
+    /// Whether the builder clones an item whose type might implement Copy.
+    pub has_static_item: bool,
 }
 
 /// A `View` field a name gives.
@@ -125,6 +127,7 @@ pub(crate) fn lower(
         paths,
         expr,
         traits: BTreeMap::new(),
+        has_static_item: false,
         diagnostics: Diagnostics::new(),
     };
     let mut locals = Vec::with_capacity(view.elements.len());
@@ -190,6 +193,7 @@ pub(crate) fn lower(
             names,
             code_type,
             traits: lower.traits,
+            has_static_item: lower.has_static_item,
             links,
         }),
         _ => None,
@@ -310,6 +314,8 @@ struct Lower<'a> {
     expr: RustExpr,
     /// The methods traits recorded so far.
     traits: BTreeMap<String, Path>,
+    /// Whether the walk has reached a static item.
+    has_static_item: bool,
     diagnostics: Diagnostics,
 }
 
@@ -492,10 +498,8 @@ impl Lower<'_> {
     fn static_item(&mut self, item: &StaticUse) -> Option<Expr> {
         let text = self.paths.module(item.info.rust_path);
         let path = parse_path(&text, item.span, &mut self.diagnostics)?;
-        Some(parse_quote!(
-            #[allow(clippy::clone_on_copy)]
-            ::core::clone::Clone::clone(&#path)
-        ))
+        self.has_static_item = true;
+        Some(parse_quote!(::core::clone::Clone::clone(&#path)))
     }
 
     /// Records the methods trait of `info`'s group `field`, which its properties' setters call.

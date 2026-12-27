@@ -149,6 +149,14 @@ pub(crate) fn emit(view: &View, source: &SourceFile) -> String {
             )
         }
     };
+    let clone_on_copy = view.has_static_item.then(|| {
+        quote! {
+            #[allow(
+                clippy::clone_on_copy,
+                reason = "a static item is cloned even when its type is Copy"
+            )]
+        }
+    });
     let tokens = quote! {
         use #tree_module::{#tree_items};
         #(use #traits as _;)*
@@ -170,6 +178,7 @@ pub(crate) fn emit(view: &View, source: &SourceFile) -> String {
         #from_nodes
 
         #[doc = #build_doc]
+        #clone_on_copy
         pub fn build(tree: &mut UiTree) -> #returns {
             #(#lets)*
             #tail

@@ -13,6 +13,19 @@ pub enum GaugeStyle {
     Bars,
 }
 
+/// A tick mark on the scale.
+#[derive(Debug, Clone, Default, PartialEq, UiType)]
+#[ui(value)]
+pub struct Tick {
+    /// The length of the mark.
+    #[ui]
+    pub length: f32,
+}
+
+/// An exposed tick mark.
+#[ui_static(expose)]
+pub static MAJOR: Tick = Tick { length: 12.0 };
+
 /// An exposed number.
 #[ui_static(expose)]
 pub const WIDE: f32 = 36.0;
@@ -72,4 +85,13 @@ pub struct Gauge {
     /// The value shown.
     #[ui]
     pub value: Property<f32>,
+    /// Where the scale ends, if set.
+    #[ui]
+    pub maximum: Property<Option<f32>>,
+    /// The mark at each numbered division.
+    #[ui]
+    pub major_tick: Property<Tick>,
+    /// The mark between numbered divisions.
+    #[ui]
+    pub minor_tick: Property<Tick>,
 }

@@ -72,7 +72,11 @@ fn static_items_use_the_registered_path_and_clone_the_item() {
     .expect("a valid view");
     let rust = squashed(&rust).replace(",)", ")");
     assert!(rust.contains("::ui::LayoutMethods"), "{rust}");
-    let value = "#[allow(clippy::clone_on_copy)]::core::clone::Clone::clone(&::a::B)";
+    assert!(
+        rust.contains("#[allow(clippy::clone_on_copy,reason="),
+        "{rust}"
+    );
+    let value = "::core::clone::Clone::clone(&::a::B)";
     let expected = format!(
         ".width({value}).margin({value}).build(tree);\
          ::ui::Options::set_limit(tree,__e0.id(),::core::option::Option::Some({value}));\
@@ -98,10 +102,9 @@ fn static_items_keep_their_module_under_a_mapped_crate() {
     )
     .expect("a valid view");
     assert!(
-        squashed(&rust).replace(",)", ")").contains(concat!(
-            ".width(#[allow(clippy::clone_on_copy)]",
-            "::core::clone::Clone::clone(&::x::a::m::B))"
-        )),
+        squashed(&rust)
+            .replace(",)", ")")
+            .contains(".width(::core::clone::Clone::clone(&::x::a::m::B))"),
         "{rust}"
     );
 }
