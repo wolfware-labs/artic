@@ -8,7 +8,6 @@ use artic_element::Desktop;
 use artic_layout::HorizontalAlignment;
 use artic_layout::geometry::{CornerRadius, Thickness};
 use artic_layout::text::TextAlignment;
-use artic_registry::__private::StaticValue;
 use artic_registry::{
     ContentInfo, PropertyAccess, Registry, StaticInfo, TypeInfo, UiType, ValueError,
 };
@@ -36,7 +35,7 @@ fn create(tree: &mut UiTree, type_info: &'static TypeInfo) -> NodeId {
 
 static NUMBER: fn() -> f32 = || 26.0;
 static SIZE: StaticInfo =
-    StaticInfo::new("app::SIZE", "f32", TypeId::of::<f32>).with_value(StaticValue::new(&NUMBER));
+    StaticInfo::new("app::SIZE", "f32", TypeId::of::<f32>).with_getter(&NUMBER);
 
 // A static supplies a local value and wraps it in Some for an optional property.
 #[test]
@@ -81,8 +80,8 @@ fn a_static_item_sets_an_attached_value() {
 #[test]
 fn a_static_item_must_have_the_right_getter() {
     static INTEGER: fn() -> i32 = || 1;
-    static WRONG: StaticInfo = StaticInfo::new("app::WRONG", "i32", TypeId::of::<i32>)
-        .with_value(StaticValue::new(&INTEGER));
+    static WRONG: StaticInfo =
+        StaticInfo::new("app::WRONG", "i32", TypeId::of::<i32>).with_getter(&INTEGER);
     static MISSING: StaticInfo = StaticInfo::new("app::MISSING", "f32", TypeId::of::<f32>);
     let mut tree = UiTree::new();
     let border = create(&mut tree, Border::TYPE_INFO);

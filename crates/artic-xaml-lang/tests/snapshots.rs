@@ -88,7 +88,7 @@ const LOADER_NAMES: [&str; 12] = [
     "set_object",
     "set_null",
     "set_static",
-    "StaticValue",
+    "with_getter",
     "getter",
     "add_child",
     "add_children",
@@ -134,7 +134,7 @@ fn compiled_output_has_no_loader_values() {
 #[test]
 fn guards_see_names_in_code_only() {
     let loader = "fn f(t: T) { let _: PropertyAccess = t.access; ::m::set_text(); t.set_node(1); \
-    t.set_object(); t.set_null(); t.set_static(); let _: StaticValue = t.getter(); \
+    t.set_object(); t.set_null(); t.set_static(); t.with_getter(f); t.getter(); \
     t.add_child(); t.add_children(); let _: ValueError = e; }";
     let registry = "fn f(t: T) { ::m::Registry::new(); let _: TypeInfo = t.x; ::artic_registry::f(); t.registry; }";
     let in_macro = "fn f() { m!(f(x.set_text())); m![{ y.access }]; }";
@@ -150,7 +150,7 @@ fn guards_see_names_in_code_only() {
             "set_object",
             "set_null",
             "set_static",
-            "StaticValue",
+            "with_getter",
             "getter",
             "add_child",
             "add_children",

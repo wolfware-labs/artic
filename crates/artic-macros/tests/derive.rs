@@ -42,7 +42,7 @@ fn static_items_register_their_defining_paths_and_types() {
         assert_eq!(item.value_type, "f32");
         assert_eq!((item.value_type_id)(), TypeId::of::<f32>());
         assert_eq!(item.exposed, exposed);
-        assert_eq!(item.value.unwrap().getter::<f32>().unwrap()(), number);
+        assert_eq!(item.getter::<f32>().unwrap()(), number);
     }
 }
 

@@ -329,14 +329,13 @@ mod tests {
     // The getter can only be recovered with its original return type.
     #[test]
     fn static_getter_checks_its_return_type() {
-        use crate::__private::StaticValue;
         static GET: fn() -> f32 = || 42.0;
-        let item = StaticInfo::new("app::WIDTH", "f32", std::any::TypeId::of::<f32>)
-            .with_value(StaticValue::new(&GET));
+        let item = StaticInfo::new("app::WIDTH", "f32", std::any::TypeId::of::<f32>);
+        assert!(item.getter::<f32>().is_none());
+        let item = item.with_getter(&GET);
 
-        let value = item.value.unwrap();
-        assert_eq!(value.getter::<f32>().unwrap()(), 42.0);
-        assert!(value.getter::<i32>().is_none());
+        assert_eq!(item.getter::<f32>().unwrap()(), 42.0);
+        assert!(item.getter::<i32>().is_none());
     }
 
     // A type's namespace is the first segment of its Rust path: its crate.

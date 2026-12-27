@@ -127,8 +127,7 @@ const _: () = {
                     set_static: |tree, node, item, level| {
                         let value = {
                             let getter = item
-                                .value
-                                .and_then(|value| value.getter::<f32>())
+                                .getter::<f32>()
                                 .ok_or(__artic::ValueError::WrongType {
                                     expected: ::core::stringify!(f32),
                                     found: item.rust_path,
@@ -190,8 +189,7 @@ const _: () = {
                     set_static: |tree, node, item, level| {
                         let value = {
                             let getter = item
-                                .value
-                                .and_then(|value| value.getter::<bool>())
+                                .getter::<bool>()
                                 .ok_or(__artic::ValueError::WrongType {
                                     expected: ::core::stringify!(bool),
                                     found: item.rust_path,
@@ -253,8 +251,7 @@ const _: () = {
                     set_static: |tree, node, item, level| {
                         let value = {
                             let getter = item
-                                .value
-                                .and_then(|value| value.getter::<i32>())
+                                .getter::<i32>()
                                 .ok_or(__artic::ValueError::WrongType {
                                     expected: ::core::stringify!(i32),
                                     found: item.rust_path,
@@ -324,8 +321,7 @@ const _: () = {
                     set_static: |tree, node, item, level| {
                         let value = ::core::option::Option::Some({
                             let getter = item
-                                .value
-                                .and_then(|value| value.getter::<String>())
+                                .getter::<String>()
                                 .ok_or(__artic::ValueError::WrongType {
                                     expected: ::core::stringify!(String),
                                     found: item.rust_path,
@@ -393,8 +389,7 @@ const _: () = {
                     set_static: |tree, node, item, level| {
                         let value = {
                             let getter = item
-                                .value
-                                .and_then(|value| value.getter::<usize>())
+                                .getter::<usize>()
                                 .ok_or(__artic::ValueError::WrongType {
                                     expected: ::core::stringify!(usize),
                                     found: item.rust_path,
@@ -468,8 +463,7 @@ const _: () = {
                     set_static: |tree, node, item, level| {
                         let value = {
                             let getter = item
-                                .value
-                                .and_then(|value| value.getter::<usize>())
+                                .getter::<usize>()
                                 .ok_or(__artic::ValueError::WrongType {
                                     expected: ::core::stringify!(usize),
                                     found: item.rust_path,

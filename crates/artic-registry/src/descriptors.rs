@@ -14,8 +14,8 @@ pub struct StaticInfo {
     pub value_type_id: fn() -> std::any::TypeId,
     /// Whether a file loaded at run time may name the item.
     pub exposed: bool,
-    /// The typed getter, present when the `access` feature supplies it.
-    pub value: Option<crate::__private::StaticValue>,
+    /// The getter stored until the property supplies its expected return type.
+    getter: Option<&'static (dyn std::any::Any + Send + Sync)>,
 }
 
 impl StaticInfo {
@@ -31,7 +31,7 @@ impl StaticInfo {
             value_type,
             value_type_id,
             exposed: false,
-            value: None,
+            getter: None,
         }
     }
 
@@ -44,9 +44,15 @@ impl StaticInfo {
 
     /// Gives the loader a getter for the item's value.
     #[must_use]
-    pub const fn with_value(mut self, value: crate::__private::StaticValue) -> Self {
-        self.value = Some(value);
+    pub const fn with_getter<V: 'static>(mut self, getter: &'static fn() -> V) -> Self {
+        self.getter = Some(getter);
         self
+    }
+
+    /// Returns the getter only when present and its return type is exactly `V`.
+    #[must_use]
+    pub fn getter<V: 'static>(&self) -> Option<fn() -> V> {
+        self.getter?.downcast_ref::<fn() -> V>().copied()
     }
 }
 

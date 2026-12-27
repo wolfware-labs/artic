@@ -6,7 +6,6 @@ use artic_core::reactive::{LiveCounts, live_counts};
 use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_diagnostics::{Diagnostics, Severity, SourceId, SourceMap};
 use artic_macros::{UiProperties, UiType};
-use artic_registry::__private::StaticValue;
 use artic_registry::{
     PropertyInfo, Registry, StaticInfo, TypeInfo, TypeKind, UiCollection, UiType as _, ValueError,
     ViewError, is_a,
@@ -343,8 +342,7 @@ struct Optional {
 #[test]
 fn static_items_set_local_values() {
     static GET: fn() -> f32 = || 36.0;
-    static ITEM: StaticInfo =
-        StaticInfo::new("a::B", "f32", TypeId::of::<f32>).with_value(StaticValue::new(&GET));
+    static ITEM: StaticInfo = StaticInfo::new("a::B", "f32", TypeId::of::<f32>).with_getter(&GET);
     let mut tree = UiTree::new();
     let loaded = load_with(&mut tree, |file| Document {
         root: element(

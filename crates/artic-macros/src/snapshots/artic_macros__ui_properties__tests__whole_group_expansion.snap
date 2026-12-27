@@ -71,8 +71,7 @@ const _: () = {
                     set_static: |tree, node, item, level| {
                         let value = {
                             let getter = item
-                                .value
-                                .and_then(|value| value.getter::<f32>())
+                                .getter::<f32>()
                                 .ok_or(__artic::ValueError::WrongType {
                                     expected: ::core::stringify!(f32),
                                     found: item.rust_path,
@@ -136,8 +135,7 @@ const _: () = {
                     set_static: |tree, node, item, level| {
                         let value = {
                             let getter = item
-                                .value
-                                .and_then(|value| value.getter::<Thickness>())
+                                .getter::<Thickness>()
                                 .ok_or(__artic::ValueError::WrongType {
                                     expected: ::core::stringify!(Thickness),
                                     found: item.rust_path,

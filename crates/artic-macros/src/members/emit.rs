@@ -300,7 +300,7 @@ pub fn access_tokens(access: &Access) -> TokenStream {
     let node_value = set(quote!((#ops.node)(child, ::core::stringify!(#value))?));
     let object = set(quote!((#object_ops.take)(tree, node, object, ::core::stringify!(#value))?));
     let item = set(quote!({
-        let getter = item.value.and_then(|value| value.getter::<#value>()).ok_or(
+        let getter = item.getter::<#value>().ok_or(
             __artic::ValueError::WrongType {
                 expected: ::core::stringify!(#value),
                 found: item.rust_path,

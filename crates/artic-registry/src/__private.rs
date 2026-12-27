@@ -20,24 +20,6 @@ pub use artic_core::property::{
 pub use artic_core::tree::{Handle, NodeId, UiTree};
 pub use artic_core::{AsChild, AsObject, AsText, Object, RefusesObject, TakesObject, Written};
 
-/// A typed function pointer kept behind a shared reference until the setter knows its type.
-#[derive(Debug, Clone, Copy)]
-pub struct StaticValue(&'static (dyn std::any::Any + Send + Sync));
-
-impl StaticValue {
-    /// Holds the function that clones the item, without calling it.
-    #[must_use]
-    pub const fn new<V: 'static>(getter: &'static fn() -> V) -> Self {
-        Self(getter)
-    }
-
-    /// Returns the getter only if the item has exactly the requested type.
-    #[must_use]
-    pub fn getter<V: 'static>(&self) -> Option<fn() -> V> {
-        self.0.downcast_ref::<fn() -> V>().copied()
-    }
-}
-
 /// What `literal` returns for a property whose value is an element.
 pub(crate) const TAKES_AN_ELEMENT: &str = "this property takes an element, not text";
 

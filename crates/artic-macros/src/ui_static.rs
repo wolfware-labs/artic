@@ -1,4 +1,4 @@
-//! Registers a static item through `__private`'s `StaticInfo`, `StaticValue`, `Written`,
+//! Registers a static item through `__private`'s `StaticInfo`, `Written`,
 //! `StaticRoute`, `register_static!` and `access!` (the re-export of `__access!`).
 
 use crate::crate_root::{REGISTRY, crate_root};
@@ -71,16 +71,17 @@ pub fn expand(attribute: TokenStream, tokens: TokenStream) -> syn::Result<TokenS
                 #clone
             }
 
-            static __ITEM: __artic::StaticInfo = __artic::StaticInfo {
-                value: __artic::access!({
-                    static GET: fn() -> #ty = __get;
-                    __artic::StaticValue::new(&GET)
-                }),
-                ..__artic::StaticInfo::new(
-                    ::core::concat!(::core::module_path!(), "::", ::core::stringify!(#name)),
-                    ::core::stringify!(#ty),
-                    ::core::any::TypeId::of::<#ty>,
-                )#expose
+            const __INFO: __artic::StaticInfo = __artic::StaticInfo::new(
+                ::core::concat!(::core::module_path!(), "::", ::core::stringify!(#name)),
+                ::core::stringify!(#ty),
+                ::core::any::TypeId::of::<#ty>,
+            )#expose;
+            static __ITEM: __artic::StaticInfo = match __artic::access!({
+                static GET: fn() -> #ty = __get;
+                __INFO.with_getter(&GET)
+            }) {
+                ::core::option::Option::Some(__info) => __info,
+                ::core::option::Option::None => __INFO,
             };
             __artic::register_static!(__ITEM);
         };
