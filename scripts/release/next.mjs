@@ -118,23 +118,26 @@ export async function nextRelease({ cwd, env, repositoryUrl, branch, abandoned, 
     verifySeed();
   }
 
-  if (newest && hasMissing(await missing(newest))) {
+  const newestIncomplete = newest && hasMissing(await missing(newest));
+  if (newestIncomplete) {
     verifyIncompleteTag(newest);
-    const unfinished = before && await missing(before);
-    if (unfinished && hasMissing(unfinished)) {
-      verifyIncompleteTag(before);
-      const items = [...unfinished.crates];
-      const steps = [];
-      if (items.length > 0) steps.push("publish the missing packages from the tagged commit");
-      if (unfinished.githubRelease) {
-        items.push(`GitHub release ${before}`);
-        steps.push(`run gh release create ${before} --verify-tag`);
-      }
-      throw new Error(
-        `${before} is missing ${items.join(", ")}. To finish it by hand, ${steps.join(", then ")}. ` +
-        `To abandon it, add ${before.slice(1)} to ${ABANDONED} in a pull request.`,
-      );
+  }
+  const unfinished = before && await missing(before);
+  if (unfinished && hasMissing(unfinished)) {
+    verifyIncompleteTag(before);
+    const items = [...unfinished.crates];
+    const steps = [];
+    if (items.length > 0) steps.push("publish the missing packages from the tagged commit");
+    if (unfinished.githubRelease) {
+      items.push(`GitHub release ${before}`);
+      steps.push(`run gh release create ${before} --verify-tag`);
     }
+    throw new Error(
+      `${before} is missing ${items.join(", ")}. To finish it by hand, ${steps.join(", then ")}. ` +
+      `To abandon it, add ${before.slice(1)} to ${ABANDONED} in a pull request.`,
+    );
+  }
+  if (newestIncomplete) {
     return resumed({ cwd, env, tag: newest, previous: before ? before.slice(1) : null });
   }
 

@@ -301,19 +301,28 @@ describe("next.mjs", { concurrency: 2 }, () => {
     [false, true, "artic-proto"],
     [false, false, "artic-proto, GitHub release v0.1.0"],
   ]) {
-    it(`names the missing items and recovery steps when the previous tag lacks ${missing}`, async () => {
-      const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0").commit("feat: b").tag("v0.2.0").push();
-      const fake = await registry();
-      if (packagesPresent) fake.publish("0.1.0");
-      if (releasePresent) fake.release("0.1.0");
-      await assert.rejects(next(repo, fake), (error) => {
-        assert.ok(error.stderr.includes(`v0.1.0 is missing ${missing}.`), error.stderr);
-        assert.equal(error.stderr.includes("gh release create v0.1.0 --verify-tag"), !releasePresent);
-        assert.equal(error.stderr.includes("publish the missing packages"), !packagesPresent);
-        assert.match(error.stderr, /add 0\.1\.0 to scripts\/release\/abandoned\.txt/);
-        return true;
+    for (const newestComplete of [false, true]) {
+      const newest = newestComplete ? "the newest tag is complete" : "the newest tag is incomplete";
+      it(`names the missing items and recovery steps when the previous tag lacks ${missing} and ${newest}`, async () => {
+        const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0").commit("feat: b").tag("v0.2.0");
+        if (newestComplete) repo.commit("feat: c");
+        repo.push();
+        const fake = await registry();
+        if (packagesPresent) fake.publish("0.1.0");
+        if (releasePresent) fake.release("0.1.0");
+        if (newestComplete) {
+          fake.publish("0.2.0");
+          fake.release("0.2.0");
+        }
+        await assert.rejects(next(repo, fake), (error) => {
+          assert.ok(error.stderr.includes(`v0.1.0 is missing ${missing}.`), error.stderr);
+          assert.equal(error.stderr.includes("gh release create v0.1.0 --verify-tag"), !releasePresent);
+          assert.equal(error.stderr.includes("publish the missing packages"), !packagesPresent);
+          assert.match(error.stderr, /add 0\.1\.0 to scripts\/release\/abandoned\.txt/);
+          return true;
+        });
       });
-    });
+    }
   }
 
   it("resumes the newest tag when the one before it is abandoned", async () => {
