@@ -293,3 +293,40 @@ fn is_state(field: &Field) -> syn::Result<bool> {
     }
     Ok(state)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pretty_assertions::assert_eq;
+
+    // An element with no state field writes no lookup, so it keeps the trait's default.
+    #[test]
+    fn no_state_field_writes_no_lookup() {
+        assert_eq!(state_lookup(&[]).to_string(), "");
+    }
+
+    // Each state field gets one case, in field order, and a type no field holds finds nothing.
+    #[test]
+    fn each_state_field_gets_a_case_in_order() {
+        let states: Vec<(Ident, Type)> = vec![
+            (parse_quote!(pressed), parse_quote!(Pressed)),
+            (parse_quote!(hover), parse_quote!(Hover)),
+        ];
+
+        let expected = quote! {
+            fn state_dyn_mut(
+                &mut self,
+                state: ::core::any::TypeId,
+            ) -> ::core::option::Option<&mut dyn ::core::any::Any> {
+                if state == ::core::any::TypeId::of::<Pressed>() {
+                    return ::core::option::Option::Some(&mut self.pressed);
+                }
+                if state == ::core::any::TypeId::of::<Hover>() {
+                    return ::core::option::Option::Some(&mut self.hover);
+                }
+                ::core::option::Option::None
+            }
+        };
+        assert_eq!(state_lookup(&states).to_string(), expected.to_string());
+    }
+}
