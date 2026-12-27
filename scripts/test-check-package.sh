@@ -94,6 +94,10 @@ expect "a publishable pair and an unpublished crate pass, in dependency order" 0
 run "$dir" --rules
 expect "--rules passes the same workspace without packaging" 0 "check-package: ok" ""
 
+dir=$(copy colored)
+CARGO_TERM_COLOR=always run "$dir"
+expect "forced color in cargo's output does not hide the order" 0 "$ordered" ""
+
 dir=$(copy empty-list)
 edit "$dir/crates/internal/Cargo.toml" 's/^publish = false$/publish = []/'
 run "$dir"

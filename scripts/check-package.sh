@@ -125,7 +125,7 @@ if [ "$rules_only" -eq 1 ]; then
   exit 0
 fi
 
-if ! cargo package --locked --allow-dirty ${manifest[@]+"${manifest[@]}"} "${packages[@]}" \
+if ! cargo package --locked --allow-dirty --color never ${manifest[@]+"${manifest[@]}"} "${packages[@]}" \
   >"$work/package.log" 2>&1; then
   cat "$work/package.log" >&2
   echo "check-package: cargo package failed" >&2
