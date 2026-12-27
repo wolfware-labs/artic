@@ -10,23 +10,55 @@ name: release
 on:
   workflow_dispatch:
   pull_request:
-    paths:
-      - .github/workflows/release.yml
-      - .github/release-signers
-      - scripts/release/**
-      - scripts/check-package.sh
-      - scripts/test-check-package.sh
-      - Cargo.toml
-      - Cargo.lock
-      - fuzz/Cargo.lock
-      - crates/**/Cargo.toml
-      - crates/*/README.md
-      - crates/*/LICENSE-*
 
 permissions: {}
 
 jobs:
+  # If the change filter itself fails, `Release plan` and `Release build` run: a broken filter must
+  # cost minutes, never skip a check, since a skipped job satisfies a required one. They run on
+  # every pull request, so that a failing dry run can block a merge once the ruleset requires them
+  # by name, and a pull request that touches no release path skips them.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # The filter lists a pull request's files through the API.
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      release: ${{ steps.filter.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          filters: |
+            release:
+              - '.github/workflows/release.yml'
+              - '.github/release-signers'
+              - 'scripts/release/**'
+              - 'scripts/check-package.sh'
+              - 'scripts/test-check-package.sh'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'rust-toolchain.toml'
+              - 'fuzz/Cargo.toml'
+              - 'fuzz/Cargo.lock'
+              - 'crates/**/Cargo.toml'
+              - 'crates/*/README.md'
+              # The crates' license links resolve to the two root texts.
+              - 'crates/*/LICENSE-*'
+              - 'LICENSE-MIT'
+              - 'LICENSE-APACHE'
+
   plan:
+    name: Release plan
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.release == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -89,7 +121,9 @@ jobs:
           if-no-files-found: error
 
   build:
-    needs: plan
+    name: Release build
+    needs: [changes, plan]
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.release == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:

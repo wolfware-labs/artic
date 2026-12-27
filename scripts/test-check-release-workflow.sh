@@ -67,7 +67,7 @@ edit "a trigger given as a string" "$on" '.on = "push"'
 edit "write permissions at the top" "the workflow's permissions must be empty" '.permissions = {"contents": "write"}'
 edit "no top-level permissions" "the workflow's permissions must be empty" 'del(.permissions)'
 
-jobs="jobs must be exactly plan, build and release"
+jobs="jobs must be exactly changes, plan, build and release"
 edit "an extra job" "$jobs" '.jobs.extra = .jobs.plan'
 edit "no build job" "$jobs" 'del(.jobs.build)'
 
@@ -94,6 +94,23 @@ edit "a release secret in plan" "plan names a secret, the crates.io login or an 
   '.jobs.plan.steps[0].env.KEY = "${{ secrets.RELEASE_SIGNING_KEY }}"'
 edit "the crates.io login in build" "build names a secret, the crates.io login or an id-token" \
   '.jobs.build.steps += [{"uses": "rust-lang/crates-io-auth-action@v1"}]'
+
+edit "no changes job" "$jobs" 'del(.jobs.changes)'
+edit "an environment on changes" "changes must not have an environment" '.jobs.changes.environment = "release"'
+changes_permissions="changes's permissions must be exactly contents: read and pull-requests: read"
+edit "write access to pull requests on changes" "$changes_permissions" '.jobs.changes.permissions.pull-requests = "write"'
+edit "no permissions on changes" "$changes_permissions" 'del(.jobs.changes.permissions)'
+edit "a secret in changes" "changes $secrets" '.jobs.changes.steps[0].env.KEY = "${{ secrets.OTHER }}"'
+
+gate="\${{ !cancelled() && (needs.changes.result != 'success' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.release == 'true') }}"
+edit "a loosened if on plan" "plan's if must be exactly: $gate" '.jobs.plan.if = "true"'
+edit "no if on build" "build's if must be exactly: $gate" 'del(.jobs.build.if)'
+edit "a plan that does not need changes" "plan must need changes" 'del(.jobs.plan.needs)'
+edit "a build that does not need changes" "build must need changes and plan" '.jobs.build.needs = ["plan"]'
+
+nopaths="the pull_request trigger must have no paths or paths-ignore"
+edit "a pull_request paths filter" "$nopaths" '.on.pull_request.paths = ["scripts/**"]'
+edit "a pull_request paths-ignore filter" "$nopaths" '.on.pull_request.paths-ignore = ["**.md"]'
 
 edit "a loosened if" "release's if must be exactly: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.plan.outputs.release == 'true'" \
   '.jobs.release.if = "needs.plan.outputs.release == '"'"'true'"'"'"'
@@ -149,6 +166,6 @@ prepare unreadable && printf 'a: [\n' >"$dir/workflows/release.yml" &&
 prepare empty && : >"$dir/workflows/release.yml" &&
   expect "an empty workflow" "$dir" 1 "check-release-workflow: on must be exactly workflow_dispatch and pull_request
 check-release-workflow: the workflow's permissions must be empty
-check-release-workflow: jobs must be exactly plan, build and release"
+check-release-workflow: jobs must be exactly changes, plan, build and release"
 
 exit "$failed"

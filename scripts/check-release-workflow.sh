@@ -41,24 +41,37 @@ guard_name="Refuse any other event or ref"
 plan_text='[ "$PLANNED_HEAD" = "$GITHUB_SHA" ] || { echo "the plan was made for another commit" >&2; exit 1; }'
 plan_name="Refuse a plan made for another commit"
 sha_ref='${{ github.sha }}'
+gate_text="\${{ !cancelled() && (needs.changes.result != 'success' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.release == 'true') }}"
 version_text="\${{ needs.plan.outputs.release == 'true' && needs.plan.outputs.version || format('0.0.0-dryrun.{0}', github.run_id) }}"
 
 to_json "$workflow"
 problems=$(jq -r --arg if_text "$if_text" --arg guard_text "$guard_text" --arg guard_name "$guard_name" \
   --arg plan_text "$plan_text" --arg plan_name "$plan_name" --arg sha_ref "$sha_ref" \
-  --arg version_text "$version_text" '
+  --arg version_text "$version_text" --arg gate_text "$gate_text" '
   def say($text): "check-release-workflow: \($text)";
+  def list: if type == "string" then [.] elif type == "array" then . else [] end;
   def named($job):
     .jobs[$job] | tostring | test("\\bsecrets\\b|RELEASE_SIGNING_KEY|CARGO_REGISTRY_TOKEN|crates-io-auth-action|id-token");
   (if (.on | type) == "object" and ((.on | keys) == ["pull_request", "workflow_dispatch"]) then empty
    else say("on must be exactly workflow_dispatch and pull_request") end),
+  (if (.on | type) == "object" and (.on.pull_request | type) == "object"
+      and (.on.pull_request | has("paths") or has("paths-ignore"))
+   then say("the pull_request trigger must have no paths or paths-ignore") else empty end),
   (if .permissions == {} then empty else say("the workflow'"'"'s permissions must be empty") end),
   (if type == "object" and (has("env") or has("defaults"))
    then say("the workflow must have no top-level env or defaults") else empty end),
-  (if (.jobs | type) == "object" and ((.jobs | keys) == ["build", "plan", "release"]) then
+  (if (.jobs | type) == "object" and ((.jobs | keys) == ["build", "changes", "plan", "release"]) then
+     (.jobs.changes as $changes
+      | (if $changes | has("environment") then say("changes must not have an environment") else empty end),
+        (if $changes.permissions == { contents: "read", "pull-requests": "read" } then empty
+         else say("changes'"'"'s permissions must be exactly contents: read and pull-requests: read") end),
+        (if named("changes") then say("changes names a secret, the crates.io login or an id-token") else empty end)),
+     (if (.jobs.plan.needs | list) == ["changes"] then empty else say("plan must need changes") end),
+     (if (.jobs.build.needs | list) == ["changes", "plan"] then empty else say("build must need changes and plan") end),
      (
        ("plan", "build") as $job
-       | (if .jobs[$job] | has("environment") then say("\($job) must not have an environment") else empty end),
+       | (if .jobs[$job].if == $gate_text then empty else say("\($job)'"'"'s if must be exactly: \($gate_text)") end),
+         (if .jobs[$job] | has("environment") then say("\($job) must not have an environment") else empty end),
          (if .jobs[$job].permissions == { contents: "read" } then empty
           else say("\($job)'"'"'s permissions must be exactly contents: read") end),
          (if named($job) then say("\($job) names a secret, the crates.io login or an id-token") else empty end)
@@ -81,7 +94,7 @@ problems=$(jq -r --arg if_text "$if_text" --arg guard_text "$guard_text" --arg g
         ([$release.steps[] | select(((.uses // "") | tostring) | test("^actions/checkout@"; "i"))] as $checkouts
          | if ($checkouts | length) == 1 and $checkouts[0].with.ref == $sha_ref then empty
            else say("release must check out exactly once, with ref \($sha_ref)") end))
-   else say("jobs must be exactly plan, build and release") end)
+   else say("jobs must be exactly changes, plan, build and release") end)
 ' "$work/json")
 status=$?
 if [ "$status" -ne 0 ]; then

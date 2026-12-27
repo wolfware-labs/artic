@@ -76,6 +76,9 @@ jobs:
               - 'fuzz/**'
               - 'codecov.yml'
               - '.gitattributes'
+              # The crates' license links resolve to the two root texts.
+              - 'LICENSE-MIT'
+              - 'LICENSE-APACHE'
             # What can break a bench, or how the benches run.
             benches:
               - 'crates/**'
