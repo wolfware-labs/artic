@@ -107,6 +107,20 @@ fn static_item_errors_name_the_property_at_the_value() {
     }
 }
 
+// Missing types and items name the library dependency the app's build script needs.
+#[test]
+fn app_crate_help_names_the_kind_crate_and_definition() {
+    for (kind, name) in [("a type", "Gauge"), ("an item", "WIDE")] {
+        assert_eq!(
+            artic_view::app_crate_help(kind, "my_app", name),
+            format!(
+                "{kind} defined in `my_app` doesn't exist yet when its build script runs: \
+                 move `{name}` to a library crate and add that crate to `[build-dependencies]`"
+            )
+        );
+    }
+}
+
 // Missing items share one diagnostic, with an extra hint for the crate being built.
 #[test]
 fn unknown_static_names_the_attribute_and_explains_the_app_crate() {

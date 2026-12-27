@@ -18,6 +18,16 @@ pub fn value_error(span: Span, name: &str, message: impl Into<String>) -> Diagno
     Diagnostic::error(span, message).with_label(format!("for `{name}`"))
 }
 
+/// Explains why a build script cannot see a definition in its own crate.
+/// Pass the kind with its article, such as "a type" or "an item".
+#[must_use]
+pub fn app_crate_help(kind: &str, krate: &str, item: &str) -> String {
+    format!(
+        "{kind} defined in `{krate}` doesn't exist yet when its build script runs: \
+         move `{item}` to a library crate and add that crate to `[build-dependencies]`"
+    )
+}
+
 /// An unavailable item, with the same diagnosis for a hidden item as for an unknown path.
 /// A compiled view can only reach crates already built when `app_crate`'s build script runs.
 #[must_use]
@@ -27,10 +37,8 @@ pub fn unknown_static(span: Span, path: &str, app_crate: Option<&str>) -> Diagno
     let diagnostic = Diagnostic::error(span, format!("no `#[ui_static]` item `{path}`"))
         .with_label("unknown static item");
     if app_crate == Some(krate) {
-        diagnostic.with_help(format!(
-            "{help}\nan item defined in `{krate}` doesn't exist yet when its build script runs: \
-             move `{item}` to a library crate and add that crate to `[build-dependencies]`"
-        ))
+        let advice = app_crate_help("an item", krate, item);
+        diagnostic.with_help(format!("{help}\n{advice}"))
     } else {
         diagnostic.with_help(help)
     }
