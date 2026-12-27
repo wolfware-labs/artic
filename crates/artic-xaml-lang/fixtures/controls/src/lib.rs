@@ -27,6 +27,7 @@ pub struct Tick {
 pub static MAJOR: Tick = Tick { length: 12.0 };
 
 /// An exposed number.
+/// Keep its path, type and exposure in sync with `WIDE` in `artic-xaml-lang/tests/snapshots.rs`.
 #[ui_static(expose)]
 pub const WIDE: f32 = 36.0;
 

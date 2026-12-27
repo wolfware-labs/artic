@@ -12,6 +12,7 @@ use std::path::Path;
 use syn::visit::Visit;
 
 /// Matches the conformance fixture's exposed item in this compiler-only test binary.
+/// Update this descriptor and `WIDE` in `fixtures/controls/src/lib.rs` together.
 static WIDE: StaticInfo = StaticInfo::new(
     "artic_xaml_compiler_fixture_controls::WIDE",
     "f32",

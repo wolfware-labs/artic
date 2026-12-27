@@ -438,6 +438,7 @@ fn only_exposed_static_items_load_at_run_time() {
     assert!(unknown.contains("`#[ui_static(expose)]`"), "{unknown}");
 }
 
+// Clearing a local static value restores the grouped property's style value.
 #[test]
 fn clearing_a_grouped_static_value_reveals_the_style() {
     let mut tree = UiTree::new();

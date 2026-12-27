@@ -93,24 +93,28 @@ mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
 
+    /// Returns the diagnostic for an invalid registration.
     fn error(attribute: TokenStream, item: TokenStream) -> String {
         expand(attribute, item)
             .expect_err("invalid static")
             .to_string()
     }
 
+    // An unknown argument points the author to the supported option.
     #[test]
     fn unknown_argument_names_the_expected_option() {
         let item = quote! { pub const SIZE: i32 = 2; };
         assert_eq!(error(quote!(public), item), "expected `expose`");
     }
 
+    // A second expose flag is an error even when the first one is valid.
     #[test]
     fn expose_cannot_be_repeated() {
         let item = quote! { pub const SIZE: i32 = 2; };
         assert_eq!(error(quote!(expose, expose), item), "repeated `expose`");
     }
 
+    // The generated getter cannot safely read a mutable static.
     #[test]
     fn mutable_statics_are_rejected() {
         let item = quote! { pub static mut SIZE: i32 = 2; };
@@ -120,6 +124,7 @@ mod tests {
         );
     }
 
+    // Runtime exposure cannot override Rust visibility.
     #[test]
     fn expose_does_not_make_a_restricted_item_public() {
         let item = quote! { pub(crate) const SIZE: i32 = 2; };
@@ -129,6 +134,7 @@ mod tests {
         );
     }
 
+    // An anonymous constant has no path a view can name.
     #[test]
     fn anonymous_constants_are_rejected() {
         let item = quote! { pub const _: i32 = 2; };

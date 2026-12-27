@@ -101,13 +101,12 @@ flowchart TD
   layout --> core
   layout --> macros
   macros --> ident[artic-ident]
-  lang --> ident
   xaml --> ident
   view --> ident
   i18n[artic-i18n] -. planned .-> core
 ```
 
-The graph omits some edges that a lower edge already implies (for example `artic-controls -> artic-core`). The full list of direct dependencies:
+The graph omits edges that a lower edge already implies (for example `artic-controls -> artic-core`). The full list of direct dependencies:
 
 | Crate | Depends on | Dev-dependencies |
 | --- | --- | --- |

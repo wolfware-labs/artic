@@ -7,6 +7,7 @@ static LOCAL: StaticInfo = StaticInfo::new("app::LOCAL", "f32", TypeId::of::<f32
 register_static!(WIDE);
 register_static!(LOCAL);
 
+// Exposure changes visibility without changing the item's identity.
 #[test]
 fn exposing_an_item_preserves_its_path_and_type() {
     let item = StaticInfo::new(WIDE.rust_path, WIDE.value_type, WIDE.value_type_id);
