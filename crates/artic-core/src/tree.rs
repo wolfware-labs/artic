@@ -117,10 +117,13 @@ pub struct UiTree {
     objects: Objects,
     build_slots: Vec<BuildSlot>,
     /// For each owner, the nodes it owns that may be out of reach of everything else it owns: the
-    /// parentless roots of its build scopes, and nodes a public write cut from their parent. Every
+    /// roots of its build scopes and the nodes at an ownership boundary, which have no parent or
+    /// hang under a node with another owner, and nodes a public write cut from their parent. Every
     /// node an owner owns is in the subtree of one of them, so freeing the owner reaches it
     /// wherever the app linked it. An entry counts only while it is live and owned by this owner.
-    owned_roots: SlotMap<Vec<NodeId>>,
+    owned_roots: SlotMap<OwnerRoots>,
+    /// How many lists `owned_roots` holds, so a free that finds none skips its lookups.
+    owners_with_roots: usize,
     stamp_counter: u64,
     scopes: Vec<BuildScope>,
     scope_log: Vec<NodeId>,
@@ -189,6 +192,21 @@ impl Owned {
 struct BuildSlot {
     stamp: u64,
     owner: Option<NodeId>,
+}
+
+/// One owner's recorded roots, and how long the list was after its last prune.
+#[derive(Debug)]
+struct OwnerRoots {
+    list: Vec<NodeId>,
+    kept: usize,
+}
+
+impl OwnerRoots {
+    /// How many entries the list holds, stale and duplicate ones included.
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.list.len()
+    }
 }
 
 /// One open [`UiTree::build_owned`] scope: who owns what it creates, the first stamp it hands out,
@@ -314,6 +332,7 @@ impl UiTree {
             objects: Objects::new(),
             build_slots: Vec::new(),
             owned_roots: SlotMap::new(),
+            owners_with_roots: 0,
             stamp_counter: 0,
             scopes: Vec::new(),
             scope_log: Vec::new(),
@@ -466,38 +485,57 @@ impl UiTree {
         (result, Owned(nodes))
     }
 
-    /// Records `node` among `owner`'s roots when it is live, owned by `owner` and has no parent
-    /// in either tree, which is how a scope's result leaves the scope.
+    /// Records `node` among `owner`'s roots when it is live, owned by `owner` and either has no
+    /// parent in either tree or hangs under a node of another owner in one of them: it is then out
+    /// of reach of the owner's other nodes, which is how a scope's result leaves the scope.
     fn record_if_root(&mut self, owner: NodeId, node: NodeId) {
-        if self.objects.get(node).is_some()
-            && self.build_slots[node.0.index()].owner == Some(owner)
-            && TreeKind::ALL
-                .into_iter()
-                .all(|tree| self.parent(tree, node).is_none())
+        if self.objects.get(node).is_none() || self.build_slots[node.0.index()].owner != Some(owner)
         {
+            return;
+        }
+        let boundary = TreeKind::ALL.into_iter().any(|tree| {
+            self.parent(tree, node)
+                .is_some_and(|parent| self.build_slots[parent.0.index()].owner != Some(owner))
+        });
+        let parentless = TreeKind::ALL
+            .into_iter()
+            .all(|tree| self.parent(tree, node).is_none());
+        if boundary || parentless {
             self.record_root(owner, node);
         }
     }
 
-    /// Adds `node` to `owner`'s roots, after dropping the entries that are no longer live or owned
-    /// by `owner`, so a list of an owner whose instances come and go stays short.
+    /// Adds `node` to `owner`'s roots. The list is pruned of entries that are no longer live, no
+    /// longer owned by `owner` or repeated only when it has doubled since the last prune, so a
+    /// record costs constant time on average and a list of an owner whose instances come and go
+    /// stays within twice its live roots.
     fn record_root(&mut self, owner: NodeId, node: NodeId) {
         if self.objects.get(owner).is_none() {
             return;
         }
+        if self.owned_roots.get(owner.0).is_none() {
+            self.owned_roots.insert(
+                owner.0,
+                OwnerRoots {
+                    list: Vec::new(),
+                    kept: 1,
+                },
+            );
+            self.owners_with_roots += 1;
+        }
         let objects = &self.objects;
         let slots = &self.build_slots;
-        let live = |entry: &NodeId| {
-            objects.get(*entry).is_some() && slots[entry.0.index()].owner == Some(owner)
-        };
-        if let Some(list) = self.owned_roots.get_mut(owner.0) {
-            list.retain(live);
-            if !list.contains(&node) {
-                list.push(node);
-            }
-        } else {
-            self.owned_roots.insert(owner.0, vec![node]);
+        let roots = self.owned_roots.get_mut(owner.0).expect("the list exists");
+        if roots.list.len() >= 2 * roots.kept {
+            let mut seen = HashSet::new();
+            roots.list.retain(|entry| {
+                objects.get(*entry).is_some()
+                    && slots[entry.0.index()].owner == Some(owner)
+                    && seen.insert(*entry)
+            });
+            roots.kept = roots.list.len().max(1);
         }
+        roots.list.push(node);
     }
 
     /// Records `node` as a root of its owner, if it has one, after a public write cut it from its
@@ -1245,6 +1283,9 @@ impl UiTree {
     /// nodes it added, so a node an owner owns goes with it wherever the app linked it. An entry
     /// already in `set` needs no walk, since `set` holds every child of its members.
     fn add_owned(&mut self, set: &mut HashSet<NodeId>) {
+        if self.owners_with_roots == 0 {
+            return;
+        }
         let mut pending: Vec<NodeId> = set
             .iter()
             .copied()
@@ -1254,7 +1295,8 @@ impl UiTree {
             let Some(roots) = self.owned_roots.remove(owner.0) else {
                 continue;
             };
-            for root in roots {
+            self.owners_with_roots -= 1;
+            for root in roots.list {
                 let owned = self.objects.get(root).is_some()
                     && self.build_slots[root.0.index()].owner == Some(owner);
                 if !owned || set.contains(&root) {

@@ -195,7 +195,7 @@ fn owner_with(count: usize) -> (UiTree, NodeId) {
 // Allocate nodes owned by a live node, each of which joins its owner's list.
 fn alloc_owned(c: &mut Criterion) {
     let mut group = c.benchmark_group("tree/alloc_owned");
-    for count in [100, 1000] {
+    for count in SCALES {
         assert_eq!(owner_with(count).0.len(), count + 1);
         group.bench_function(BenchmarkId::from_parameter(count), |b| {
             b.iter(|| owner_with(count))

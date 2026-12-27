@@ -439,6 +439,156 @@ fn replacing_what_an_owner_built_keeps_its_list_bounded() {
     assert!(tree.is_empty());
 }
 
+/// How a node `x` of the outer scope hangs under a node `y` of a nested scope.
+#[derive(Clone, Copy, Debug)]
+struct Setup {
+    /// Whether the nested scope builds `y` before the outer scope allocates `x`.
+    nested_first: bool,
+    /// The tree the link is made in.
+    tree: TreeKind,
+    /// Whether the nested scope has an owner.
+    nested_owned: bool,
+}
+
+// A node of the outer scope linked under a node a nested scope built, in one tree only, is out of
+// reach of the outer owner's other nodes, so freeing the outer owner must still free it.
+#[test]
+fn freeing_an_owner_frees_a_node_linked_under_another_owners_build() {
+    for nested_first in [true, false] {
+        for tree_kind in TreeKind::ALL {
+            for nested_owned in [true, false] {
+                let setup = Setup {
+                    nested_first,
+                    tree: tree_kind,
+                    nested_owned,
+                };
+                let mut tree = UiTree::new();
+                let [outer, nested] = nodes(&mut tree);
+                let (result, _) = tree.build_owned(Some(outer), |tree| {
+                    let build = |tree: &mut UiTree| {
+                        let owner = setup.nested_owned.then_some(nested);
+                        let (result, _) = tree.build_owned(owner, nodes::<1>);
+                        let [y] = result.unwrap();
+                        y
+                    };
+                    let (x, y);
+                    if setup.nested_first {
+                        y = build(tree);
+                        [x] = nodes(tree);
+                    } else {
+                        [x] = nodes(tree);
+                        y = build(tree);
+                    }
+                    tree.add_child(setup.tree, y, x);
+                    (x, y)
+                });
+                let (x, y) = result.unwrap();
+
+                tree.free(outer);
+
+                assert!(!tree.contains(x), "{setup:?}");
+                assert!(tree.contains(y), "{setup:?}");
+                assert_eq!(tree.children(setup.tree, y).count(), 0, "{setup:?}");
+            }
+        }
+    }
+}
+
+// A node of a nested scope linked only logically under a node of the outer scope is out of reach of
+// its own owner's other nodes, so freeing that owner frees it and leaves the outer node.
+#[test]
+fn freeing_a_nested_owner_frees_a_node_linked_under_the_outer_build() {
+    let mut tree = UiTree::new();
+    let [outer, nested] = nodes(&mut tree);
+    let (result, _) = tree.build_owned(Some(outer), |tree| {
+        let [x] = nodes(tree);
+        let (result, _) = tree.build_owned(Some(nested), nodes::<1>);
+        let [y] = result.unwrap();
+        tree.add_child(TreeKind::Logical, x, y);
+        (x, y)
+    });
+    let (x, y) = result.unwrap();
+
+    tree.free(nested);
+
+    assert!(!tree.contains(y));
+    assert!(tree.contains(x));
+    assert_eq!(tree.children(TreeKind::Logical, x).count(), 0);
+}
+
+/// How many entries `owner`'s list holds.
+fn list_len(tree: &UiTree, owner: NodeId) -> usize {
+    tree.owned_roots.get(owner.0).map_or(0, |list| list.len())
+}
+
+// An owner that records many roots while a few stay live keeps a list within twice its live roots,
+// and freeing it frees every live one. The base code prunes on every push, so this passes there
+// too; the mutants and the scale benches show its strength.
+#[test]
+fn an_owner_list_stays_within_twice_its_live_roots() {
+    const LIVE: usize = 4;
+    let mut tree = UiTree::new();
+    let [owner, unrelated] = nodes(&mut tree);
+    let mut live: Vec<NodeId> = Vec::new();
+    let mut widest = 0;
+    for round in 0..200 {
+        let (result, _) = tree.build_owned(Some(owner), nodes::<1>);
+        let [root] = result.unwrap();
+        live.push(root);
+        if live.len() > LIVE {
+            tree.free(live.remove(round % live.len()));
+        }
+        for &node in &live {
+            tree.add_child(TreeKind::Visual, unrelated, node);
+            tree.detach(TreeKind::Visual, node);
+            widest = widest.max(list_len(&tree, owner));
+        }
+        widest = widest.max(list_len(&tree, owner));
+    }
+
+    assert!(widest <= 2 * (LIVE + 1) + 1, "the list grew to {widest}");
+    let kept = live.clone();
+    tree.free(owner);
+    assert!(kept.iter().all(|node| !tree.contains(*node)));
+    assert!(tree.contains(unrelated));
+}
+
+// The count of owners that hold a list returns to zero once every owner is freed, in either order,
+// for an owner built inside another owner's instance.
+#[test]
+fn the_owner_count_returns_to_zero_when_every_owner_is_freed() {
+    for outer_first in [true, false] {
+        let mut tree = UiTree::new();
+        let [outer] = nodes(&mut tree);
+        let (result, _) = tree.build_owned(Some(outer), |tree| {
+            let (result, _) = tree.build_owned(None, nodes::<1>);
+            let [inner] = result.unwrap();
+            let (built, _) = tree.build_owned(Some(inner), nodes::<1>);
+            built.unwrap();
+            inner
+        });
+        let inner = result.unwrap();
+        let (built, _) = tree.build_owned(Some(outer), nodes::<1>);
+        built.unwrap();
+        assert_eq!(tree.owners_with_roots, 2);
+
+        let order = if outer_first {
+            [outer, inner]
+        } else {
+            [inner, outer]
+        };
+        for owner in order {
+            if tree.contains(owner) {
+                tree.free(owner);
+            }
+        }
+
+        assert_eq!(tree.owners_with_roots, 0);
+        assert!(tree.owned_roots.get(outer.0).is_none());
+        assert!(tree.owned_roots.get(inner.0).is_none());
+    }
+}
+
 // Each slot of a tree pays for its stamp and its owner, and no more than this.
 #[test]
 fn a_slot_costs_sixteen_bytes() {
