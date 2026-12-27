@@ -39,12 +39,17 @@ jobs:
         if: github.event_name != 'workflow_dispatch'
         with:
           filters: |
+            # Each path is a file `Release plan` or `Release build` reads. The guard lint, the
+            # packaging rules and the release scripts' own self-tests run in ci.yml's Lint on any
+            # script or workflow change, so they are left out. So are the crates' sources: the
+            # workspace build in ci.yml compiles them on every change, and only the full packaging
+            # here builds each crate from its own files.
             release:
               - '.github/workflows/release.yml'
               - '.github/release-signers'
               - 'scripts/release/**'
               - 'scripts/check-package.sh'
-              - 'scripts/test-check-package.sh'
+              - '.cargo/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'rust-toolchain.toml'
