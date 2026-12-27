@@ -44,14 +44,14 @@ plan_name="Refuse a plan made for another commit"
 sha_ref='${{ github.sha }}'
 gate_text="\${{ !cancelled() && (needs.changes.result != 'success' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.release == 'true') }}"
 version_text="\${{ needs.plan.outputs.release == 'true' && needs.plan.outputs.version || format('0.0.0-dryrun.{0}', github.run_id) }}"
+key_values='def key_values($name): if type == "object" then [to_entries[] | select(.key | ascii_downcase == $name) | .value] else [] end;'
 
 to_json "$workflow"
 problems=$(jq -r --arg if_text "$if_text" --arg guard_text "$guard_text" --arg guard_name "$guard_name" \
   --arg plan_text "$plan_text" --arg plan_name "$plan_name" --arg sha_ref "$sha_ref" \
-  --arg version_text "$version_text" --arg gate_text "$gate_text" '
+  --arg version_text "$version_text" --arg gate_text "$gate_text" "$key_values"'
   def say($text): "check-release-workflow: \($text)";
   def list: if type == "string" then [.] elif type == "array" then . else [] end;
-  def key_values($name): if type == "object" then [to_entries[] | select(.key | ascii_downcase == $name) | .value] else [] end;
   def has_key($name): key_values($name) | length > 0;
   def named($job):
     .jobs[$job] | tostring | test("\\bsecrets\\b|RELEASE_SIGNING_KEY|CARGO_REGISTRY_TOKEN|crates-io-auth-action|id-token"; "i");
@@ -116,9 +116,8 @@ while IFS= read -r file; do
   [ "$file" != "$workflow" ] || continue
   relative=${file#"$github"/}
   to_json "$file"
-  found=$(jq -r --arg file "$relative" '
+  found=$(jq -r --arg file "$relative" "$key_values"'
     def say($text): "check-release-workflow: \($file) \($text)";
-    def key_values($name): if type == "object" then [to_entries[] | select(.key | ascii_downcase == $name) | .value] else [] end;
     ([.. | objects | key_values("environment")[] | if type == "object" then key_values("name")[] else . end]
      | map(tostring | ascii_downcase) | index("release")) as $environment
     | (if $environment != null then say("names the release environment") else empty end),
