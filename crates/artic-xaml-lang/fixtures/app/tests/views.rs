@@ -9,11 +9,12 @@ use artic::view::{SourceMap, TypeInfo};
 use artic::xaml::Loader;
 use artic_core::property::Precedence;
 use artic_core::tree::{NodeId, TreeKind};
-use artic_registry::{Registry, ViewError};
+use artic_registry::{Registry, ValueError, ViewError};
 use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
 use artic_xaml_compiler_fixture_app::views::login::{LoginView, login_view};
-use artic_xaml_compiler_fixture_app::views::{card, docking, presets, swatches};
+use artic_xaml_compiler_fixture_app::views::{card, docking, presets, statics, swatches};
 use artic_xaml_compiler_fixture_app::{email, namespaces};
+use artic_xaml_compiler_fixture_controls::{Gauge, WIDE};
 use artic_xaml_compiler_fixture_docking::{Dock, Swatches};
 use std::cell::Cell;
 use std::path::Path;
@@ -435,6 +436,29 @@ fn only_exposed_static_items_load_at_run_time() {
     assert_eq!(hidden.replace("PRIVATE", "MISSING"), unknown);
     assert!(unknown.contains("unknown static item"), "{unknown}");
     assert!(unknown.contains("`#[ui_static(expose)]`"), "{unknown}");
+}
+
+#[test]
+fn clearing_a_grouped_static_value_reveals_the_style() {
+    let mut tree = UiTree::new();
+    let gauge = statics::build(&mut tree).root;
+    let minimum = Gauge::TYPE_INFO
+        .property("Minimum")
+        .unwrap()
+        .info
+        .access
+        .unwrap();
+    (minimum.set_text)(&mut tree, gauge.id(), "12", Precedence::StyleSetter).unwrap();
+    assert!(matches!(
+        (minimum.set_text)(&mut tree, gauge.id(), "wide", Precedence::Local),
+        Err(ValueError::Parse {
+            expected: "f32",
+            ..
+        })
+    ));
+    assert_eq!(gauge.get(&tree).scale.minimum.get(), WIDE);
+    (minimum.clear)(&mut tree, gauge.id(), Precedence::Local).unwrap();
+    assert_eq!(gauge.get(&tree).scale.minimum.get(), 12.0);
 }
 
 // The loader sets the root code type, its values, and the named handles of the login view.

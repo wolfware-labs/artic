@@ -86,3 +86,54 @@ pub fn expand(attribute: TokenStream, tokens: TokenStream) -> syn::Result<TokenS
         };
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pretty_assertions::assert_eq;
+
+    fn error(attribute: TokenStream, item: TokenStream) -> String {
+        expand(attribute, item)
+            .expect_err("invalid static")
+            .to_string()
+    }
+
+    #[test]
+    fn unknown_argument_names_the_expected_option() {
+        let item = quote! { pub const SIZE: i32 = 2; };
+        assert_eq!(error(quote!(public), item), "expected `expose`");
+    }
+
+    #[test]
+    fn expose_cannot_be_repeated() {
+        let item = quote! { pub const SIZE: i32 = 2; };
+        assert_eq!(error(quote!(expose, expose), item), "repeated `expose`");
+    }
+
+    #[test]
+    fn mutable_statics_are_rejected() {
+        let item = quote! { pub static mut SIZE: i32 = 2; };
+        assert_eq!(
+            error(quote!(), item),
+            "`#[ui_static]` requires a constant or immutable static"
+        );
+    }
+
+    #[test]
+    fn expose_does_not_make_a_restricted_item_public() {
+        let item = quote! { pub(crate) const SIZE: i32 = 2; };
+        assert_eq!(
+            error(quote!(expose), item),
+            "`#[ui_static]` requires a public item"
+        );
+    }
+
+    #[test]
+    fn anonymous_constants_are_rejected() {
+        let item = quote! { pub const _: i32 = 2; };
+        assert_eq!(
+            error(quote!(), item),
+            "`#[ui_static]` requires a named item"
+        );
+    }
+}

@@ -7,6 +7,17 @@ static LOCAL: StaticInfo = StaticInfo::new("app::LOCAL", "f32", TypeId::of::<f32
 register_static!(WIDE);
 register_static!(LOCAL);
 
+#[test]
+fn exposing_an_item_preserves_its_path_and_type() {
+    let item = StaticInfo::new(WIDE.rust_path, WIDE.value_type, WIDE.value_type_id);
+    assert!(!item.exposed);
+    let exposed = item.with_exposed();
+    assert!(exposed.exposed);
+    assert_eq!(exposed.rust_path, WIDE.rust_path);
+    assert_eq!(exposed.value_type, WIDE.value_type);
+    assert_eq!((exposed.value_type_id)(), (WIDE.value_type_id)());
+}
+
 // A linked item stays hidden unless exposed or the caller opts in to every item.
 #[test]
 fn linked_items_only_expose_opted_in_values() {
