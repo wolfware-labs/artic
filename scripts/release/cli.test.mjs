@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { after, describe, it } from "node:test";
 
 import { BRANCH, RELEASE_TAG, VERSION } from "./cli.mjs";
+import { runScript } from "./testing.mjs";
 
 const cliUrl = new URL("./cli.mjs", import.meta.url).href;
 const scratch = mkdtempSync(join(tmpdir(), "artic-release-cli-"));
@@ -68,6 +69,35 @@ describe("the release scripts' command line", () => {
       assert.equal(result.status, 2);
       assert.match(result.stderr, reason);
       assert.match(result.stderr, /\nusage: scripts\/release\/x\.mjs <one>\n$/);
+    });
+  }
+});
+
+describe("the release scripts' usage errors", () => {
+  for (const [script, ...args] of [
+    ["next.mjs", "--bogus"],
+    ["next.mjs", "extra"],
+    ["next.mjs", "--branch", "-x"],
+    ["next.mjs", "--branch", ""],
+    ["next.mjs", "--branch", "has space"],
+    ["check-tag.mjs", "v0.1.0"],
+    ["check-tag.mjs", "v0.1.0", "abc", "--bogus"],
+    ["check-tag.mjs", "v0.1.0", "abc", "extra"],
+    ["stamp.mjs"],
+    ["stamp.mjs", "1.0.0", "2.0.0"],
+    ["stamp.mjs", "1.0"],
+    ["publish.mjs", "unknown", "0.1.0", "input"],
+    ["publish.mjs", "crates", "v0.1.0", "input"],
+    ["missing.mjs", "crates"],
+    ["missing.mjs", "docker", "0.1.0"],
+    ["missing.mjs", "crates", "v0.1.0"],
+  ]) {
+    it(`exits 2 for ${script} ${JSON.stringify(args)}`, async () => {
+      await assert.rejects(runScript(script, args), (error) => {
+        assert.equal(error.code, 2);
+        assert.match(error.stderr, new RegExp(`usage: ${script}`));
+        return true;
+      });
     });
   }
 });
