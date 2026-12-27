@@ -118,7 +118,7 @@ while IFS= read -r file; do
   to_json "$file"
   found=$(jq -r --arg file "$relative" "$key_values"'
     def say($text): "check-release-workflow: \($file) \($text)";
-    ([.. | objects | key_values("environment")[] | if type == "object" then key_values("name")[] else . end]
+    ([key_values("jobs")[] | objects | .[] | key_values("environment")[] | if type == "object" then key_values("name")[] else . end]
      | map(tostring | ascii_downcase) | index("release")) as $environment
     | (if $environment != null then say("names the release environment") else empty end),
       (if [.. | strings | select(test("crates-io-auth-action"; "i"))] | length > 0

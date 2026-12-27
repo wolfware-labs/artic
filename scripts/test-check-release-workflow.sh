@@ -159,6 +159,11 @@ other "the login action in a composite action" 1 "check-release-workflow: action
 other "another environment elsewhere passes" 0 "" \
   workflows/other.yml $'jobs:\n  x:\n    environment: copilot\n    runs-on: ubuntu-latest\n    steps: []'
 
+other "an ENVIRONMENT env variable elsewhere passes" 0 "" \
+  workflows/other.yml $'jobs:\n  x:\n    env:\n      ENVIRONMENT: release\n    runs-on: ubuntu-latest\n    steps: []'
+other "an environment action input elsewhere passes" 0 "" \
+  workflows/other.yml $'jobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-node@v6\n        with:\n          environment: release'
+
 other "the signing key elsewhere in lower case" 1 "check-release-workflow: workflows/other.yml names a release secret" \
   workflows/other.yml $'jobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ${{ secrets.release_signing_key }}'
 other "the registry token elsewhere in lower case" 1 "check-release-workflow: workflows/other.yml names a release secret" \
