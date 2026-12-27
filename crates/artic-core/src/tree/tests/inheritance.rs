@@ -568,3 +568,20 @@ fn freeing_a_bridged_root_relinks_nothing() {
 
     assert_eq!(runs.get(), 1);
 }
+
+// A node's inheritance parent is its logical parent, else its owner when it hangs under it
+// visually; a visual child nobody built for the node has none.
+#[test]
+fn the_inheritance_parent_is_the_logical_parent_or_the_bridging_owner() {
+    let mut tree = UiTree::new();
+    let (window, control) = control_under_window(&mut tree, 20);
+    let (root, _) = root_built_for(&mut tree, control);
+    let (stranger, _, _) = new_text_block(&mut tree);
+    link_root(&mut tree, control, root);
+    tree.add_child(TreeKind::Visual, control, stranger);
+
+    assert_eq!(tree.inheritance_parent(control), Some(window));
+    assert_eq!(tree.inheritance_parent(root), Some(control));
+    assert_eq!(tree.inheritance_parent(stranger), None);
+    assert_eq!(tree.inheritance_parent(window), None);
+}
