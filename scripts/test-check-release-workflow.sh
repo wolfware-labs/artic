@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Runs check-release-workflow.sh on copies of the real .github/workflows/release.yml, each changed by
+# one yq edit that drops or loosens one guard of the release job (the trigger list, the permissions,
+# the job list, the `if:`, the environment, the concurrency group, the guard step) or lets another
+# file reach the publishing job's environment, login or secrets. The real shape passes; each edit
+# prints its own message and exits 1. A missing workflow and one yq cannot read exit 2.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+real=.github/workflows/release.yml
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+failed=0
+
+prepare() {
+  dir=$work/$1
+  mkdir -p "$dir/workflows" && cp "$real" "$dir/workflows/release.yml" || {
+    echo "$1: setting up its copy of $real failed"
+    failed=1
+    return 1
+  }
+}
+
+expect() {
+  local name=$1 dir=$2 want_status=$3 want_output=$4 output status
+  output=$(scripts/check-release-workflow.sh "$dir")
+  status=$?
+  if [ "$status" -ne "$want_status" ] || [ "$output" != "$want_output" ]; then
+    echo "$name: expected exit $want_status with:"
+    echo "$want_output"
+    echo "got exit $status with:"
+    echo "$output"
+    failed=1
+  fi
+}
+
+edit() {
+  local name=$1 want=$2 expression=$3
+  prepare "$name" || return
+  if ! yq eval --inplace "$expression" "$dir/workflows/release.yml"; then
+    echo "$name: the yq edit failed"
+    failed=1
+    return
+  fi
+  expect "$name" "$dir" 1 "check-release-workflow: $want"
+}
+
+other() {
+  local name=$1 want_status=$2 want=$3 path=$4 text=$5
+  prepare "$name" || return
+  mkdir -p "$(dirname "$dir/$path")"
+  printf '%s\n' "$text" >"$dir/$path"
+  expect "$name" "$dir" "$want_status" "$want"
+}
+
+prepare real-shape && expect "the real shape passes" "$dir" 0 ""
+
+on="on must be exactly workflow_dispatch and pull_request"
+edit "a push trigger" "$on" '.on.push = {}'
+edit "a pull_request_target trigger" "$on" '.on.pull_request_target = {}'
+edit "a workflow_run trigger" "$on" '.on.workflow_run = {}'
+edit "a workflow_call trigger" "$on" '.on.workflow_call = {}'
+edit "no pull_request trigger" "$on" 'del(.on.pull_request)'
+edit "a trigger given as a string" "$on" '.on = "push"'
+
+edit "write permissions at the top" "the workflow's permissions must be empty" '.permissions = {"contents": "write"}'
+edit "no top-level permissions" "the workflow's permissions must be empty" 'del(.permissions)'
+
+jobs="jobs must be exactly plan, build and release"
+edit "an extra job" "$jobs" '.jobs.extra = .jobs.plan'
+edit "no build job" "$jobs" 'del(.jobs.build)'
+
+edit "an environment on plan" "plan must not have an environment" '.jobs.plan.environment = "release"'
+edit "an environment on build" "build must not have an environment" '.jobs.build.environment = "copilot"'
+edit "id-token on build" "build's permissions must be exactly contents: read
+check-release-workflow: build names a secret, the crates.io login or an id-token" '.jobs.build.permissions.id-token = "write"'
+edit "contents write on plan" "plan's permissions must be exactly contents: read" '.jobs.plan.permissions.contents = "write"'
+edit "no permissions on plan" "plan's permissions must be exactly contents: read" 'del(.jobs.plan.permissions)'
+edit "a release secret in plan" "plan names a secret, the crates.io login or an id-token" \
+  '.jobs.plan.steps[0].env.KEY = "${{ secrets.RELEASE_SIGNING_KEY }}"'
+edit "the crates.io login in build" "build names a secret, the crates.io login or an id-token" \
+  '.jobs.build.steps += [{"uses": "rust-lang/crates-io-auth-action@v1"}]'
+
+edit "a loosened if" "release's if must be exactly: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.plan.outputs.release == 'true'" \
+  '.jobs.release.if = "needs.plan.outputs.release == '"'"'true'"'"'"'
+edit "no if" "release's if must be exactly: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.plan.outputs.release == 'true'" \
+  'del(.jobs.release.if)'
+edit "another environment" "release must use the release environment" '.jobs.release.environment = "staging"'
+edit "no environment" "release must use the release environment" 'del(.jobs.release.environment)'
+edit "cancelling concurrency" "release's concurrency must be group release without cancel-in-progress" \
+  '.jobs.release.concurrency.cancel-in-progress = true'
+edit "no concurrency" "release's concurrency must be group release without cancel-in-progress" 'del(.jobs.release.concurrency)'
+edit "a release without id-token" "release's permissions must be exactly contents: write and id-token: write" \
+  'del(.jobs.release.permissions.id-token)'
+edit "a release with another permission" "release's permissions must be exactly contents: write and id-token: write" \
+  '.jobs.release.permissions.actions = "write"'
+edit "a release that does not need build" "release must need plan and build" '.jobs.release.needs = ["plan"]'
+edit "a release that continues on error" "release must not set continue-on-error" '.jobs.release.continue-on-error = true'
+
+guard="release's first step must be the guard step, exactly"
+edit "no guard step" "$guard" 'del(.jobs.release.steps[0])'
+edit "a changed guard" "$guard" '.jobs.release.steps[0].run = "true"'
+edit "a guard that may be skipped" "$guard" '.jobs.release.steps[0].if = "false"'
+edit "a guard that continues on error" "$guard" '.jobs.release.steps[0].continue-on-error = true'
+
+other "an environment release elsewhere" 1 "check-release-workflow: workflows/other.yml names the release environment" \
+  workflows/other.yml $'jobs:\n  x:\n    environment: release\n    runs-on: ubuntu-latest\n    steps: []'
+other "an environment mapping elsewhere" 1 "check-release-workflow: workflows/other.yml names the release environment" \
+  workflows/other.yml $'jobs:\n  x:\n    environment:\n      name: Release\n    runs-on: ubuntu-latest\n    steps: []'
+other "the login action elsewhere" 1 "check-release-workflow: workflows/other.yml uses the crates.io login action" \
+  workflows/other.yml $'jobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: rust-lang/crates-io-auth-action@v1'
+other "the signing key elsewhere" 1 "check-release-workflow: workflows/other.yml names a release secret" \
+  workflows/other.yml $'jobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ${{ secrets.RELEASE_SIGNING_KEY }}'
+other "the registry token elsewhere" 1 "check-release-workflow: workflows/other.yml names a release secret" \
+  workflows/other.yml $'jobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ${{ secrets.CARGO_REGISTRY_TOKEN }}'
+other "the login action in a composite action" 1 "check-release-workflow: actions/x/action.yml uses the crates.io login action" \
+  actions/x/action.yml $'runs:\n  using: composite\n  steps:\n    - uses: rust-lang/crates-io-auth-action@v1'
+other "another environment elsewhere passes" 0 "" \
+  workflows/other.yml $'jobs:\n  x:\n    environment: copilot\n    runs-on: ubuntu-latest\n    steps: []'
+
+prepare missing && rm "$dir/workflows/release.yml" &&
+  expect "a missing workflow" "$dir" 2 "check-release-workflow: $dir/workflows/release.yml is missing"
+prepare unreadable && printf 'a: [\n' >"$dir/workflows/release.yml" &&
+  expect "a workflow yq cannot read" "$dir" 2 "check-release-workflow: yq failed with status 1"
+prepare empty && : >"$dir/workflows/release.yml" &&
+  expect "an empty workflow" "$dir" 1 "check-release-workflow: on must be exactly workflow_dispatch and pull_request
+check-release-workflow: the workflow's permissions must be empty
+check-release-workflow: jobs must be exactly plan, build and release"
+
+exit "$failed"

@@ -1,0 +1,211 @@
+# Releases the workspace's crates to crates.io and GitHub. A dispatch on main plans the next version
+# from the Conventional Commits since the newest signed tag, waits for the approval of the `release`
+# environment, then tags, publishes and creates the release. A pull request that touches a release file,
+# and a dispatch on another branch, run `plan` and `build` only, with a read-only token, no environment
+# and no secret: the dry run stamps `0.0.0-dryrun.<run id>` and packages every publishable crate.
+# scripts/check-release-workflow.sh holds the guards on the `release` job, and CONTRIBUTING.md
+# ("Releasing") the maintainer's checklist.
+name: release
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/release-signers
+      - scripts/release/**
+      - scripts/check-package.sh
+      - scripts/test-check-package.sh
+      - Cargo.toml
+      - Cargo.lock
+      - fuzz/Cargo.lock
+      - crates/**/Cargo.toml
+      - crates/*/README.md
+      - crates/*/LICENSE-*
+
+permissions: {}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.compute.outputs.release }}
+      version: ${{ steps.compute.outputs.version }}
+      head: ${{ steps.compute.outputs.head }}
+      tags: ${{ steps.compute.outputs.tags }}
+      sha: ${{ steps.compute.outputs.sha }}
+      resume: ${{ steps.compute.outputs.resume }}
+      prerelease: ${{ steps.compute.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install release dependencies
+        working-directory: scripts/release
+        run: corepack pnpm install --frozen-lockfile --ignore-scripts
+      - name: Compute the version and notes
+        id: compute
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git check-ref-format --branch "$BRANCH" > /dev/null
+          git switch -C "$BRANCH" HEAD
+          if [[ -n "$SOURCE_REPO" ]]; then
+            git remote set-url origin "$GITHUB_SERVER_URL/$SOURCE_REPO.git"
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main ]]; then
+            tags=$(node scripts/release/recheck.mjs --snapshot)
+            echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          fi
+          scripts/release/plan.sh "$BRANCH" > "$RUNNER_TEMP/next.json"
+          head=$(git rev-parse HEAD)
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+          if jq -e '. == null' "$RUNNER_TEMP/next.json" > /dev/null; then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          jq -r '"version=\(.version)\nsha=\(.sha)\nresume=\(.resume)\nprerelease=\(.prerelease)"' "$RUNNER_TEMP/next.json" >> "$GITHUB_OUTPUT"
+          jq -j .notes "$RUNNER_TEMP/next.json" > "$RUNNER_TEMP/release-notes.md"
+          release=false
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main ]]; then release=true; fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.compute.outputs.release == 'true'
+        with:
+          name: release-notes
+          overwrite: true
+          path: ${{ runner.temp }}/release-notes.md
+          if-no-files-found: error
+
+  build:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.plan.outputs.version || format('0.0.0-dryrun.{0}', github.run_id) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.release == 'true' && needs.plan.outputs.sha || needs.plan.outputs.head }}
+          persist-credentials: false
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup toolchain install && rustc --version
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Stamp and package the crates
+        run: |
+          node scripts/release/stamp.mjs "$VERSION"
+          cargo metadata --locked --format-version 1 > /dev/null
+          cargo metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml > /dev/null
+          scripts/check-package.sh
+
+  release:
+    needs: [plan, build]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: release
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      PLANNED_SHA: ${{ needs.plan.outputs.sha }}
+      PLANNED_HEAD: ${{ needs.plan.outputs.head }}
+      PLANNED_TAGS: ${{ needs.plan.outputs.tags }}
+      PLANNED_RESUME: ${{ needs.plan.outputs.resume }}
+      HAS_BOOTSTRAP_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
+    steps:
+      - name: Refuse any other event or ref
+        run: '[ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" = refs/heads/main ] || { echo "the release job runs only for a dispatch on main" >&2; exit 1; }'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.head }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Recheck main and the planned tags
+        id: recheck
+        run: node scripts/release/recheck.mjs >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release
+      - name: Check for the release signing key list
+        run: test -s .github/release-signers
+      - name: Sign and push the release tag
+        if: steps.recheck.outputs.tagged != 'true'
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/release-key.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key"
+          unset RELEASE_SIGNING_KEY
+          export GIT_COMMITTER_NAME="$GITHUB_ACTOR"
+          export GIT_COMMITTER_EMAIL="${GITHUB_ACTOR_ID}+${GITHUB_ACTOR}@users.noreply.github.com"
+          node scripts/release/tag.mjs "$key" "$VERSION" "$PLANNED_SHA" "$RUNNER_TEMP/release/release-notes.md"
+      - name: Verify the tag
+        run: |
+          node scripts/release/check-tag.mjs "v$VERSION" "$PLANNED_SHA" --signers .github/release-signers --branch origin/main
+          git archive --format=tar -o "$RUNNER_TEMP/publish-tools.tar" "$PLANNED_HEAD" scripts/release
+          mkdir "$RUNNER_TEMP/publish-tools"
+          tar -xf "$RUNNER_TEMP/publish-tools.tar" -C "$RUNNER_TEMP/publish-tools"
+          git switch --detach "$PLANNED_SHA"
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup toolchain install && rustc --version
+      - name: Stamp the release and check the cargo version
+        run: |
+          node scripts/release/stamp.mjs "$VERSION"
+          cargo_version=$(cargo --version | awk '{print $2}')
+          printf '%s\n' 1.90.0 "$cargo_version" | sort -VC
+          cargo metadata --locked --format-version 1 > /dev/null
+          cargo metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml > /dev/null
+      - name: Check the crates.io index
+        id: crates
+        run: |
+          node "$RUNNER_TEMP/publish-tools/scripts/release/missing.mjs" crates "$VERSION" > "$RUNNER_TEMP/missing-crates"
+          if [[ -s "$RUNNER_TEMP/missing-crates" ]]; then echo 'missing=true' >> "$GITHUB_OUTPUT"; fi
+      - name: Authenticate with crates.io
+        id: auth
+        if: steps.crates.outputs.missing == 'true' && env.HAS_BOOTSTRAP_TOKEN == 'false'
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: Publish the missing crates
+        if: steps.crates.outputs.missing == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN || steps.auth.outputs.token }}
+        run: node "$RUNNER_TEMP/publish-tools/scripts/release/publish.mjs" crates "$VERSION" "$RUNNER_TEMP/missing-crates"
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+        run: |
+          missing=$(node "$RUNNER_TEMP/publish-tools/scripts/release/missing.mjs" github "$VERSION")
+          if [[ -n "$missing" ]]; then
+            flags=()
+            if [[ "$PRERELEASE" == true ]]; then flags+=(--prerelease); fi
+            gh release create "v$VERSION" --verify-tag --notes-file "$RUNNER_TEMP/release/release-notes.md" "${flags[@]}"
+          fi
