@@ -116,7 +116,7 @@ export function sandbox() {
     const releases = new Set();
     const server = createServer((request, response) => {
       const send = (status, body = "") => {
-        response.writeHead(status, { "content-type": "application/json" });
+        response.writeHead(status, { "content-type": "application/json", connection: "close" });
         response.end(body);
       };
       if (Object.hasOwn(errors, request.url)) return send(errors[request.url]);

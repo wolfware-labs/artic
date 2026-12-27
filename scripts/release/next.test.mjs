@@ -61,7 +61,7 @@ describe("releaseRules and isPrerelease", () => {
   });
 });
 
-describe("next.mjs", { concurrency: true }, () => {
+describe("next.mjs", { concurrency: 2 }, () => {
   it("removes the job token before loading and calling semantic-release", async () => {
     const repo = repository().tag("v0.1.0").commit("feat: add a flag").push();
     const fake = await registry("0.1.0");
