@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, describe, it } from "node:test";
+
+import { BRANCH, RELEASE_TAG, VERSION } from "./cli.mjs";
+
+const cliUrl = new URL("./cli.mjs", import.meta.url).href;
+const scratch = mkdtempSync(join(tmpdir(), "artic-release-cli-"));
+after(() => rmSync(scratch, { recursive: true, force: true }));
+
+function run(program, args) {
+  const driver = join(scratch, "driver.mjs");
+  writeFileSync(driver, `import * as cli from ${JSON.stringify(cliUrl)};\n${program}`);
+  return spawnSync(process.execPath, [driver, ...args], { encoding: "utf8" });
+}
+
+describe("the release scripts' patterns", () => {
+  for (const version of ["0.1.0", "10.20.30", "0.0.0-dryrun.123", "1.0.0-rc.1"]) {
+    it(`accepts the version ${version}`, () => {
+      assert.match(version, VERSION);
+    });
+  }
+
+  for (const version of ["v0.1.0", "1.0", "1.0.0+build", "1.0.0-", "1.0.0-a..b", " 1.0.0", "1.0.0\n"]) {
+    it(`refuses the version ${JSON.stringify(version)}`, () => {
+      assert.doesNotMatch(version, VERSION);
+    });
+  }
+
+  it("takes only a plain tag of three numbers as a release tag", () => {
+    assert.match("v0.1.0", RELEASE_TAG);
+    for (const tag of ["0.1.0", "v0.1", "v0.1.0-rc.1", "v0.1.0\n", "xv0.1.0"]) {
+      assert.doesNotMatch(tag, RELEASE_TAG, tag);
+    }
+  });
+
+  it("takes only a plain branch name", () => {
+    for (const branch of ["main", "release/1.x", "a.b_c-d"]) {
+      assert.match(branch, BRANCH, branch);
+    }
+    for (const branch of ["", "-x", "has space", ".hidden", "a\nb"]) {
+      assert.doesNotMatch(branch, BRANCH, JSON.stringify(branch));
+    }
+  });
+});
+
+describe("the release scripts' command line", () => {
+  it("returns the parsed options and the positionals", () => {
+    const result = run(
+      `const { values, positionals } = cli.commandLine("usage", { flag: { type: "string" } }, 1);
+      console.log(JSON.stringify({ values, positionals }));`,
+      ["--flag", "value", "one"],
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), { values: { flag: "value" }, positionals: ["one"] });
+  });
+
+  for (const [name, argv, reason] of [
+    ["an unknown option", ["--bogus"], /Unknown option '--bogus'/],
+    ["a missing positional", [], /expected 1 arguments, got 0/],
+    ["an extra positional", ["one", "two"], /expected 1 arguments, got 2/],
+  ]) {
+    it(`exits 2 with the usage line for ${name}`, () => {
+      const result = run('cli.commandLine("scripts/release/x.mjs <one>", {}, 1);', argv);
+      assert.equal(result.status, 2);
+      assert.match(result.stderr, reason);
+      assert.match(result.stderr, /\nusage: scripts\/release\/x\.mjs <one>\n$/);
+    });
+  }
+});
