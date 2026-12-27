@@ -202,9 +202,10 @@ pub fn templated_parent(tree: &UiTree, node: NodeId) -> Option<NodeId> {
 /// node it did not create (the build scope's panic, at the faulty call), by returning a root it did
 /// not create, that is freed or that has a parent, by leaving a node it created that is still live
 /// and neither the root nor reachable from it through child links of either tree, by naming a
-/// part that is not a live node it created, or by giving a name twice. The pass then cleans up
-/// what the factory created and keeps the earlier instance. A factory's own panic gets the same
-/// cleanup and resumes unchanged.
+/// part that is not a live node it created, by giving a name twice, or by creating a node the
+/// control does not own, in a nested scope with no owner or an owner outside the instance. The
+/// pass then cleans up what the factory created and keeps the earlier instance. A factory's own
+/// panic gets the same cleanup and resumes unchanged.
 /// The rest of that round's queue stays unapplied because taking it already cleared the stage. A
 /// panic resumes at once, so refusals recorded earlier in that pass are not reported. In debug
 /// builds a control's hook can also panic on a missing required part or a part of the wrong type.
@@ -422,7 +423,7 @@ impl Pass<'_> {
                 return Err(Refusal::FactoryFailed { control, error });
             }
         };
-        if let Some(breach) = contract_breach(tree, &owned, &instance) {
+        if let Some(breach) = contract_breach(tree, node, &owned, &instance) {
             dispose(tree, node, &owned, scope);
             panic!("{control}'s template factory broke its contract: {breach}");
         }
@@ -445,8 +446,15 @@ impl Pass<'_> {
 /// What a factory's result gets wrong that its build scope could not stop: a root that is not a
 /// live, parentless node the call created, a node it created that is still live and neither the
 /// root nor reachable from it through child links of either tree, a name that points to a node
-/// that is not a live one it created, or a name given twice.
-fn contract_breach(tree: &UiTree, owned: &Owned, instance: &TemplateInstance) -> Option<String> {
+/// that is not a live one it created, a name given twice, or a created node whose owner chain does
+/// not reach `control`, such as one built in a nested scope that has no owner or an owner outside
+/// the instance.
+fn contract_breach(
+    tree: &UiTree,
+    control: NodeId,
+    owned: &Owned,
+    instance: &TemplateInstance,
+) -> Option<String> {
     let created: HashSet<NodeId> = owned.as_slice().iter().copied().collect();
     if !created.contains(&instance.root) {
         return Some("its root was not created by the call".to_owned());
@@ -459,6 +467,13 @@ fn contract_breach(tree: &UiTree, owned: &Owned, instance: &TemplateInstance) ->
         .any(|kind| tree.parent(kind, instance.root).is_some())
     {
         return Some("its root already has a parent".to_owned());
+    }
+    if owned
+        .as_slice()
+        .iter()
+        .any(|&id| tree.contains(id) && !belongs_to(tree, id, control))
+    {
+        return Some("it created a node the control does not own".to_owned());
     }
     let under_root = tree.subtree(instance.root);
     if owned

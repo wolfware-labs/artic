@@ -589,6 +589,25 @@ fn the_owner_count_returns_to_zero_when_every_owner_is_freed() {
     }
 }
 
+// A scope for a freed owner panics before it opens, so a later scope has none and nothing stays
+// open.
+#[test]
+fn a_scope_for_a_freed_owner_panics_before_it_opens() {
+    let mut tree = UiTree::new();
+    let [owner] = nodes(&mut tree);
+    tree.free(owner);
+
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        drop(tree.build_owned(Some(owner), nodes::<1>));
+    }));
+
+    assert!(result.is_err());
+    let (built, _) = tree.build_owned(None, nodes::<1>);
+    let [node] = built.unwrap();
+    assert_eq!(tree.owner(node), None);
+    assert!(tree.owned_roots.get(owner.0).is_none());
+}
+
 // Each slot of a tree pays for its stamp and its owner, and no more than this.
 #[test]
 fn a_slot_costs_sixteen_bytes() {

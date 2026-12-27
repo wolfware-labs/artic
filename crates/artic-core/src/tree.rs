@@ -460,11 +460,19 @@ impl UiTree {
     /// A write that returns an error instead of linking changes nothing and panics in no case.
     /// Reads, [`get_mut`](Self::get_mut), property writes, attached values, handlers and dirty
     /// marks are not guarded: none of them changes which nodes a scope's result holds.
+    ///
+    /// # Panics
+    ///
+    /// Panics, before the scope opens, if `owner` is a stale id.
+    #[track_caller]
     pub fn build_owned<R>(
         &mut self,
         owner: Option<NodeId>,
         f: impl FnOnce(&mut UiTree) -> R,
     ) -> (std::thread::Result<R>, Owned) {
+        if let Some(owner) = owner {
+            self.check(owner);
+        }
         self.scopes.push(BuildScope {
             owner,
             start: self.stamp_counter + 1,
