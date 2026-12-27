@@ -10,13 +10,19 @@ yanked = "deny"
 unsound = "all"
 # zbus folded these crates into itself (https://github.com/z-galaxy/zbus/issues/2043). They come only
 # through accesskit_unix 0.24, the Linux screen reader backend of accesskit_winit, on zbus 5, and no
-# accesskit_unix on the merged zbus exists yet. Drop these once one does. RUSTSEC-2026-0724 is on zbus 5
-# itself and goes the same way: accesskit_unix has to ship on zbus 6.9 or later (#577).
+# accesskit_unix on the merged zbus exists yet. Drop these once one does, and RUSTSEC-2026-0724
+# once accesskit_unix is on zbus 6.9 or later (#577).
 ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant, folded into zbus; only through accesskit_unix" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names, folded into zbus; only through accesskit_unix" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive, folded into zbus; only through accesskit_unix" },
-    { id = "RUSTSEC-2026-0724", reason = "zbus 5 stops reading on an unknown header field; only a peer on the bus can send one, and the app's screen reader link drops until restart; only accesskit_unix uses the bus" },
+    # zbus 5 stops reading a D-Bus connection at a header field or flag it does not know. Only a
+    # peer on the session or AT-SPI bus can send one; a field needs a bus that passes it on
+    # (dbus-broker, dbus-daemon before 1.13), a flag passes current dbus-daemon too. artic's only
+    # D-Bus links are accesskit_unix's, and no hit stops the UI: a session-bus hit stops following
+    # the screen reader's on/off until restart, an AT-SPI-bus hit leaves the app unanswering until
+    # the screen reader is turned off and on.
+    { id = "RUSTSEC-2026-0724", reason = "a bus peer can degrade screen reader support only" },
     # Every release from 0.2.7 through 0.2.18 is yanked, with no advisory, and 0.2.19 (2026-12-02) is newer than the
     # 14-day dependency cooldown. Bump the lock to 0.2.19 and drop this entry on or after 2026-12-16 (#456).
     { crate = "pin-project-lite@0.2.17", reason = "yanked with no advisory; 0.2.19 clears the cooldown on 2026-12-16" },
