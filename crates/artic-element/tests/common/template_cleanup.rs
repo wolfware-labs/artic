@@ -339,21 +339,23 @@ fn freeing_a_control_frees_its_instance_where_the_app_moved_it() {
     assert_no_reactive_leaks(baseline);
 }
 
+/// A template whose instance has a root with one part below it.
+fn two_level(tree: &mut UiTree, _: NodeId) -> TemplateInstance {
+    let root = tree.alloc_typed(Body::default()).id();
+    let part = tree.alloc_typed(Body::default()).id();
+    tree.add_child(TreeKind::Visual, root, part);
+    TemplateInstance {
+        root,
+        names: Names::new(vec![("PART_Body".into(), part)]),
+    }
+}
+
 // A part the app cut out of the instance and linked under its own node goes with the control, and
 // the app node stays.
 #[test]
 fn a_part_cut_from_its_instance_goes_with_the_control() {
     let baseline = live_counts();
-    let template = ControlTemplate::new::<Chip>(|tree, _| {
-        let root = tree.alloc_typed(Body::default()).id();
-        let part = tree.alloc_typed(Body::default()).id();
-        tree.add_child(TreeKind::Visual, root, part);
-        TemplateInstance {
-            root,
-            names: Names::new(vec![("PART_Body".into(), part)]),
-        }
-    });
-    let (mut tree, chip) = apply(template, false);
+    let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(two_level), false);
     let root = tree.children(TreeKind::Visual, chip.id()).next().unwrap();
     let part = tree.children(TreeKind::Visual, root).next().unwrap();
     let app = tree.alloc_typed(Body::default()).id();
@@ -401,17 +403,6 @@ fn a_nested_scope_owned_by_a_created_node_passes_and_goes_with_the_control() {
     assert_eq!(tree.children(TreeKind::Visual, app).count(), 0);
     tree.free(app);
     assert_no_reactive_leaks(baseline);
-}
-
-/// A template whose instance has a root with one part below it.
-fn two_level(tree: &mut UiTree, _: NodeId) -> TemplateInstance {
-    let root = tree.alloc_typed(Body::default()).id();
-    let part = tree.alloc_typed(Body::default()).id();
-    tree.add_child(TreeKind::Visual, root, part);
-    TemplateInstance {
-        root,
-        names: Names::new(vec![("PART_Body".into(), part)]),
-    }
 }
 
 // A replacement that owns a nested scope by a part deep inside the earlier instance is refused, and
