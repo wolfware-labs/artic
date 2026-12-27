@@ -9,7 +9,7 @@ import { CargoMetadataError, workspaceMembers } from "./crates.mjs";
 const scratch = mkdtempSync(join(tmpdir(), "artic-release-crates-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
-function workspace(name, publishLines) {
+function workspace(name, publishLines, versions = {}) {
   const root = join(scratch, name);
   const members = Object.keys(publishLines);
   mkdirSync(root);
@@ -19,26 +19,30 @@ function workspace(name, publishLines) {
     writeFileSync(join(root, member, "src", "lib.rs"), "");
     writeFileSync(
       join(root, member, "Cargo.toml"),
-      `[package]\nname = "${member}"\nversion = "0.0.0"\nedition = "2024"\n${line}\n`,
+      `[package]\nname = "${member}"\nversion = "${versions[member] ?? "0.0.0"}"\nedition = "2024"\n${line}\n`,
     );
   }
   return root;
 }
 
 describe("the workspace's members", () => {
-  it("reads each member with its publishable flag", () => {
-    const root = workspace("flags", {
-      open: "",
-      closed: "publish = false",
-      empty: "publish = []",
-      listed: 'publish = ["other-registry"]',
-    });
+  it("reads each member with its version and its publishable flag", () => {
+    const root = workspace(
+      "flags",
+      {
+        open: "",
+        closed: "publish = false",
+        empty: "publish = []",
+        listed: 'publish = ["other-registry"]',
+      },
+      { listed: "0.3.0" },
+    );
     const members = workspaceMembers(root).sort((a, b) => a.name.localeCompare(b.name));
     assert.deepEqual(members, [
-      { name: "closed", publishable: false },
-      { name: "empty", publishable: false },
-      { name: "listed", publishable: true },
-      { name: "open", publishable: true },
+      { name: "closed", version: "0.0.0", publishable: false },
+      { name: "empty", version: "0.0.0", publishable: false },
+      { name: "listed", version: "0.3.0", publishable: true },
+      { name: "open", version: "0.0.0", publishable: true },
     ]);
   });
 

@@ -19,8 +19,9 @@ export function workspaceMembers(cwd, env = process.env) {
   } catch (error) {
     throw new CargoMetadataError(`cargo metadata failed:\n${error.stderr ?? error.message}`, { cause: error });
   }
-  return JSON.parse(output).packages.map(({ name, publish }) => ({
+  return JSON.parse(output).packages.map(({ name, version, publish }) => ({
     name,
+    version,
     publishable: publish === null || publish.length > 0,
   }));
 }
