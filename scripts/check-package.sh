@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# Checks that the workspace's publishable crates can be packaged for crates.io. A crate is publishable
-# when its `publish` key is absent or lists a registry; `publish = false` and `publish = []` are not.
-# Each publishable crate needs a description, a license, a repository, a README.md as its readme (cargo's default when the file exists), one to
-# five keywords of at most 20 characters, categories, and the files README.md, LICENSE-MIT and
-# LICENSE-APACHE in its folder (a link must resolve to a file). A normal or build dependency on a
-# workspace crate has a version and names a publishable crate; a dev-dependency on a workspace crate
-# has none, so packaging strips it.
-# `--rules` stops after those rules. Without it, `cargo package --locked --allow-dirty` then packages
-# every publishable crate with one `-p` each, which builds each package from its own files, and the
-# order cargo packaged them in is printed. Cargo's output is printed only on a failure.
+# Checks that the workspace's publishable crates can be packaged for crates.io. A crate is
+# publishable when its `publish` key is absent or lists a registry; `publish = false` and
+# `publish = []` are not. Each publishable crate needs a description, a license, a repository, a
+# README.md as its readme (cargo's default when the file exists), one to five keywords of at most 20
+# characters, categories, and the files README.md, LICENSE-MIT and LICENSE-APACHE in its folder (a
+# link must resolve to a file). Its README.md must equal, byte for byte, the template this script
+# renders from the crate's name and description. A normal or build dependency on a workspace crate
+# has a version and names a publishable crate; a dev-dependency on a workspace crate has none, so
+# packaging strips it.
+# `--rules` stops after those rules. Without it, `cargo package --locked --allow-dirty` then
+# packages every publishable crate with one `-p` each, which builds each package from its own
+# files, and the order cargo packaged them in is printed. Cargo's output is printed (to stderr)
+# only on a failure; every `check-package:` message goes to stdout.
 # CHECK_PACKAGE_MANIFEST names another workspace's Cargo.toml (the self-test uses it).
 # A broken rule or a package cargo refuses exits 1. A failed `cargo metadata`, a workspace with no
 # publishable crate or a bad argument exits 2.
@@ -38,9 +41,13 @@ trap 'rm -rf "$work"' EXIT
 if ! cargo metadata --locked --no-deps --format-version 1 ${manifest[@]+"${manifest[@]}"} \
   >"$work/metadata.json" 2>"$work/errors"; then
   cat "$work/errors" >&2
-  echo "check-package: cargo metadata failed" >&2
+  echo "check-package: cargo metadata failed"
   exit 2
 fi
+
+render_readme() {
+  printf '# %s\n\n%s\n\nPart of [artic](https://github.com/wolfware-labs/artic), a cross-platform UI framework. The [repository README](https://github.com/wolfware-labs/artic#readme) shows how the crates fit together, and the [API documentation](https://docs.rs/%s) covers this one.\n\n## License\n\nLicensed under either of the [MIT license](https://github.com/wolfware-labs/artic/blob/main/LICENSE-MIT) or the [Apache License, Version 2.0](https://github.com/wolfware-labs/artic/blob/main/LICENSE-APACHE), at your option.\n' "$1" "$2" "$1"
+}
 
 publishable='def publishable: .publish == null or ((.publish | type) == "array" and (.publish | length) > 0);'
 
@@ -76,14 +83,14 @@ problems=$(jq -r "$publishable"'
 ' "$work/metadata.json")
 status=$?
 if [ "$status" -ne 0 ]; then
-  echo "check-package: jq failed with status $status" >&2
+  echo "check-package: jq failed with status $status"
   exit 2
 fi
 
 fail=0
 if [ -n "$problems" ]; then
   while IFS= read -r problem; do
-    echo "check-package: $problem" >&2
+    echo "check-package: $problem"
   done <<<"$problems"
   fail=1
 fi
@@ -97,7 +104,7 @@ listing=$(jq -r "$publishable"'
 ' "$work/metadata.json")
 status=$?
 if [ "$status" -ne 0 ]; then
-  echo "check-package: jq failed with status $status" >&2
+  echo "check-package: jq failed with status $status"
   exit 2
 fi
 
@@ -107,14 +114,35 @@ while IFS=$'\t' read -r name directory; do
   packages+=(-p "$name")
   for file in README.md LICENSE-MIT LICENSE-APACHE; do
     if [ ! -f "$directory/$file" ]; then
-      echo "check-package: $name lacks $file" >&2
+      echo "check-package: $name lacks $file"
       fail=1
     fi
   done
+  if [ -f "$directory/README.md" ]; then
+    description=$(jq -j --arg name "$name" '.packages[] | select(.name == $name) | .description // ""' \
+      "$work/metadata.json")
+    status=$?
+    if [ "$status" -ne 0 ]; then
+      echo "check-package: jq failed with status $status"
+      exit 2
+    fi
+    if [ -n "$description" ]; then
+      render_readme "$name" "$description" >"$work/readme"
+      cmp -s "$directory/README.md" "$work/readme"
+      status=$?
+      if [ "$status" -eq 1 ]; then
+        echo "check-package: $name: README.md differs from the template"
+        fail=1
+      elif [ "$status" -ne 0 ]; then
+        echo "check-package: cmp failed with status $status"
+        exit 2
+      fi
+    fi
+  fi
 done <<<"$listing"
 
 if [ "${#packages[@]}" -eq 0 ]; then
-  echo "check-package: the workspace has no publishable crate" >&2
+  echo "check-package: the workspace has no publishable crate"
   exit 2
 fi
 if [ "$fail" -ne 0 ]; then
@@ -128,14 +156,14 @@ fi
 if ! cargo package --locked --allow-dirty --color never ${manifest[@]+"${manifest[@]}"} "${packages[@]}" \
   >"$work/package.log" 2>&1; then
   cat "$work/package.log" >&2
-  echo "check-package: cargo package failed" >&2
+  echo "check-package: cargo package failed"
   exit 1
 fi
 order=$(sed -n 's/^ *Packaging \([^ ]*\) v.*/\1/p' "$work/package.log" | tr '\n' ' ')
 status=$?
 if [ "$status" -ne 0 ] || [ -z "$order" ]; then
   cat "$work/package.log" >&2
-  echo "check-package: cargo's log names no packaged crate" >&2
+  echo "check-package: cargo's log names no packaged crate"
   exit 2
 fi
 echo "check-package: cargo packaged in this order: ${order% }"
