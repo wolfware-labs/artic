@@ -36,6 +36,17 @@ pub enum StaticReach {
     Every,
 }
 
+/// The descriptor slices that [`Registry::from_entries`] indexes.
+///
+/// Each new descriptor kind adds a field. Use `..Default::default()` to leave other slices empty.
+#[derive(Debug, Default)]
+pub struct Entries<'a> {
+    /// The types available to the view.
+    pub types: &'a [&'static TypeInfo],
+    /// The registered items, including those hidden from runtime files.
+    pub statics: &'a [&'static StaticInfo],
+}
+
 /// Lookup tables over [`TypeInfo`] and [`StaticInfo`] descriptors.
 ///
 /// Build it once, usually with [`from_link_time`](Registry::from_link_time), and keep it: every
@@ -56,7 +67,10 @@ impl Registry {
     ///
     /// Returns the duplicates, as [`from_entries`](Registry::from_entries) does.
     pub fn from_link_time() -> Result<Registry, RegistryError> {
-        Self::from_entries(&UI_TYPES, &UI_STATICS)
+        Self::from_entries(Entries {
+            types: &UI_TYPES,
+            statics: &UI_STATICS,
+        })
     }
 
     /// Builds a registry over `types`.
@@ -68,7 +82,10 @@ impl Registry {
     /// may share a name, even in one crate; a lookup by name then reports them as
     /// [`Ambiguous`](Lookup::Ambiguous).
     pub fn from_types(types: &[&'static TypeInfo]) -> Result<Registry, RegistryError> {
-        Self::from_entries(types, &[])
+        Self::from_entries(Entries {
+            types,
+            ..Default::default()
+        })
     }
 
     /// Indexes the supplied entries. Only exposed static items are visible by default.
@@ -76,13 +93,10 @@ impl Registry {
     /// # Errors
     ///
     /// Reports every duplicate [`from_types`](Self::from_types) would and every repeated item path.
-    pub fn from_entries(
-        types: &[&'static TypeInfo],
-        statics: &[&'static StaticInfo],
-    ) -> Result<Registry, RegistryError> {
+    pub fn from_entries(entries: Entries<'_>) -> Result<Registry, RegistryError> {
         let mut registry = Registry::default();
         let mut duplicates = Vec::new();
-        for info in types {
+        for info in entries.types {
             registry
                 .by_name
                 .entry(info.namespace())
@@ -115,7 +129,7 @@ impl Registry {
                 }
             }
         }
-        for item in statics {
+        for item in entries.statics {
             if registry.statics.insert(item.rust_path, item).is_some() {
                 duplicates.push(Duplicate::StaticPath {
                     path: item.rust_path,
@@ -254,7 +268,11 @@ mod tests {
     // Separate indexes let a type and an item share the same exact Rust path.
     #[test]
     fn static_lookup_uses_the_whole_path_and_case() {
-        let registry = Registry::from_entries(&[&GAUGE], &[&SHARED, &LOCAL]).unwrap();
+        let registry = Registry::from_entries(Entries {
+            types: &[&GAUGE],
+            statics: &[&SHARED, &LOCAL],
+        })
+        .unwrap();
 
         assert!(std::ptr::eq(
             registry.type_by_rust_path(GAUGE.rust_path).unwrap(),
@@ -278,15 +296,21 @@ mod tests {
         ));
     }
 
-    // A default registry reveals only exposed entries.
+    // Every constructor limits lookup to exposed items until the caller widens the reach.
     #[test]
     fn the_default_reach_is_exposed() {
-        let mut registry = Registry::default();
-        registry.statics.insert(LOCAL.rust_path, &LOCAL);
-        registry.statics.insert(SHARED.rust_path, &SHARED);
-
-        assert!(registry.static_by_rust_path(LOCAL.rust_path).is_none());
-        assert!(registry.static_by_rust_path(SHARED.rust_path).is_some());
+        for mut registry in [
+            Registry::default(),
+            Registry::from_types(&[&GAUGE]).unwrap(),
+            Registry::from_entries(Entries::default()).unwrap(),
+            Registry::from_link_time().unwrap(),
+        ] {
+            assert_eq!(registry.reach, StaticReach::Exposed);
+            registry.statics.insert(LOCAL.rust_path, &LOCAL);
+            registry.statics.insert(SHARED.rust_path, &SHARED);
+            assert!(registry.static_by_rust_path(LOCAL.rust_path).is_none());
+            assert!(registry.static_by_rust_path(SHARED.rust_path).is_some());
+        }
     }
 
     // A types-only registry indexes its types and has no items.
@@ -294,7 +318,11 @@ mod tests {
     fn from_types_uses_no_statics() {
         for registry in [
             Registry::from_types(&[&GAUGE]).unwrap(),
-            Registry::from_entries(&[&GAUGE], &[]).unwrap(),
+            Registry::from_entries(Entries {
+                types: &[&GAUGE],
+                ..Default::default()
+            })
+            .unwrap(),
         ] {
             assert!(registry.type_by_rust_path(GAUGE.rust_path).is_some());
             assert!(registry.static_by_rust_path(SHARED.rust_path).is_none());
@@ -308,7 +336,11 @@ mod tests {
             [&SHARED, &SHARED, &LOCAL, &LOCAL],
             [&LOCAL, &LOCAL, &SHARED, &SHARED],
         ] {
-            let error = Registry::from_entries(&[&GAUGE, &GAUGE], &items).unwrap_err();
+            let error = Registry::from_entries(Entries {
+                types: &[&GAUGE, &GAUGE],
+                statics: &items,
+            })
+            .unwrap_err();
             assert_eq!(
                 error.duplicates,
                 [

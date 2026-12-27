@@ -36,7 +36,7 @@ pub use descriptors::{
     TypeInfo, TypeKind, UiType, ValueProviderInfo, Whitespace, WriteLiteral, crate_and_item,
     crate_of,
 };
-pub use registry::{Duplicate, Lookup, Registry, RegistryError, StaticReach};
+pub use registry::{Duplicate, Entries, Lookup, Registry, RegistryError, StaticReach};
 pub use value::{ANOTHER_OBJECT, FromUiObject, UiValue};
 pub use value_error::ValueError;
 pub use view_error::ViewError;
