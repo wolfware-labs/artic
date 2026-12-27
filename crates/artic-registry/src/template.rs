@@ -27,8 +27,8 @@ impl ControlTemplate {
     /// any node it did not create panics, and so does returning a root or a name that is not a
     /// live node it created, or a name given twice. A node it created that is still live and
     /// neither the root nor reachable from it through child links of either tree also panics, and
-    /// so does one whose owner chain does not reach the control: every node it creates belongs to
-    /// the control, and a nested scope must be owned by a node it created.
+    /// so does one whose owner is neither the control nor a node it created: every node it creates
+    /// is owned by one of those, and a nested scope must be too.
     #[must_use]
     pub fn new<T: UiType>(
         factory: impl Fn(&mut UiTree, NodeId) -> TemplateInstance + 'static,

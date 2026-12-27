@@ -179,7 +179,7 @@ fn a_factory_that_writes_a_node_it_did_not_create_panics() {
 #[test]
 fn a_factory_returning_a_root_or_name_it_did_not_create_panics() {
     type Case = fn(&mut UiTree, NodeId, NodeId) -> TemplateInstance;
-    let cases: [(&str, Case); 10] = [
+    let cases: [(&str, Case); 11] = [
         ("its root was not created by the call", |_, _, app| {
             TemplateInstance {
                 root: app,
@@ -251,6 +251,17 @@ fn a_factory_returning_a_root_or_name_it_did_not_create_panics() {
                 let instance = body(tree, control);
                 let (result, _) =
                     tree.build_owned(Some(app), |tree| tree.alloc_typed(Body::default()).id());
+                tree.add_child(TreeKind::Visual, instance.root, result.unwrap());
+                instance
+            },
+        ),
+        (
+            "it created a node the control does not own",
+            |tree, control, _| {
+                let instance = body(tree, control);
+                let earlier = tree.children(TreeKind::Visual, control).next().unwrap();
+                let (result, _) =
+                    tree.build_owned(Some(earlier), |tree| tree.alloc_typed(Body::default()).id());
                 tree.add_child(TreeKind::Visual, instance.root, result.unwrap());
                 instance
             },
@@ -389,6 +400,72 @@ fn a_nested_scope_owned_by_a_created_node_passes_and_goes_with_the_control() {
     assert!(tree.contains(app));
     assert_eq!(tree.children(TreeKind::Visual, app).count(), 0);
     tree.free(app);
+    assert_no_reactive_leaks(baseline);
+}
+
+/// A template whose instance has a root with one part below it.
+fn two_level(tree: &mut UiTree, _: NodeId) -> TemplateInstance {
+    let root = tree.alloc_typed(Body::default()).id();
+    let part = tree.alloc_typed(Body::default()).id();
+    tree.add_child(TreeKind::Visual, root, part);
+    TemplateInstance {
+        root,
+        names: Names::new(vec![("PART_Body".into(), part)]),
+    }
+}
+
+// A replacement that owns a nested scope by a part deep inside the earlier instance is refused, and
+// the earlier instance and the control's visual child stay.
+#[test]
+fn a_replacement_cannot_own_its_nodes_by_the_earlier_instance() {
+    let baseline = live_counts();
+    let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(two_level), false);
+    let root = tree.children(TreeKind::Visual, chip.id()).next().unwrap();
+    let part = tree.children(TreeKind::Visual, root).next().unwrap();
+    let count = tree.len();
+    let replacement = ControlTemplate::new::<Chip>(move |tree, control| {
+        let instance = body(tree, control);
+        let (result, _) =
+            tree.build_owned(Some(part), |tree| tree.alloc_typed(Body::default()).id());
+        tree.add_child(TreeKind::Visual, instance.root, result.unwrap());
+        instance
+    });
+    chip.get(&tree).template().set(Some(replacement));
+
+    let message = panic_message(|| run_pass(&mut tree, chip.id()));
+
+    assert!(
+        message.contains("it created a node the control does not own"),
+        "{message:?}"
+    );
+    assert_eq!(tree.len(), count);
+    assert!(tree.contains(root) && tree.contains(part));
+    assert_eq!(
+        tree.children(TreeKind::Visual, chip.id()).next(),
+        Some(root)
+    );
+    tree.free(chip.id());
+    assert_no_reactive_leaks(baseline);
+}
+
+// A nested scope owned by the control itself passes, and its node goes with the control.
+#[test]
+fn a_nested_scope_owned_by_the_control_passes() {
+    let baseline = live_counts();
+    let template = ControlTemplate::new::<Chip>(|tree, control| {
+        let instance = body(tree, control);
+        let (result, _) =
+            tree.build_owned(Some(control), |tree| tree.alloc_typed(Body::default()).id());
+        tree.add_child(TreeKind::Visual, instance.root, result.unwrap());
+        instance
+    });
+    let (mut tree, chip) = apply(template, false);
+    let root = tree.children(TreeKind::Visual, chip.id()).next().unwrap();
+    let nested = tree.children(TreeKind::Visual, root).next().unwrap();
+
+    tree.free(chip.id());
+
+    assert!(!tree.contains(nested) && !tree.contains(root));
     assert_no_reactive_leaks(baseline);
 }
 
