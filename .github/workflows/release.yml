@@ -2,7 +2,9 @@
 # from the Conventional Commits since the newest signed tag, waits for the approval of the `release`
 # environment, then tags, publishes and creates the release. A pull request that touches a release file,
 # and a dispatch on another branch, run `plan` and `build` only, with a read-only token, no environment
-# and no secret: the dry run stamps `0.0.0-dryrun.<run id>` and packages every publishable crate.
+# and no secret: the dry run stamps `0.0.0-dryrun.<run id>` and packages every publishable crate. The
+# workflow runs on every pull request, and `Release plan` and `Release build` skip unless a release
+# path changed.
 # scripts/check-release-workflow.sh holds the guards on the `release` job, and CONTRIBUTING.md
 # ("Releasing") the maintainer's checklist.
 name: release
