@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 
 import { SIGNERS, tagProblem } from "./check-tag.mjs";
 import { RELEASE_TAG, commandLine } from "./cli.mjs";
+import { missingForTag } from "./missing.mjs";
 import { releaseRules, releaseTags } from "./next.mjs";
 
 function git(...args) {
@@ -39,7 +40,7 @@ function requireNextVersion(baseTag, version) {
   if (!steps.includes(version)) throw new Error(`${version} is not a next release step from ${baseTag}`);
 }
 
-function recheck(remote, env) {
+async function recheck(remote, env) {
   const { PLANNED_HEAD, PLANNED_TAGS, PLANNED_SHA, PLANNED_RESUME, VERSION } = env;
   const tag = `v${VERSION}`;
   if (!RELEASE_TAG.test(tag) || !["true", "false"].includes(PLANNED_RESUME)) {
@@ -72,6 +73,18 @@ function recheck(remote, env) {
   if (!resume) {
     const base = releaseTags(process.cwd(), env, PLANNED_SHA).find((name) => name !== tag);
     requireNextVersion(base, VERSION);
+    if (!object) {
+      const held = await missingForTag({ cwd: process.cwd(), env, version: VERSION, ref: PLANNED_SHA });
+      const present = [...held.published, ...(held.githubRelease ? [] : [`GitHub release ${tag}`])];
+      if (present.length > 0) {
+        throw new Error(
+          `${tag} is already published (${present.join(", ")}) but no tag at the planned commit holds it: ` +
+          `a release tag was deleted or moved. A repository admin restores the signed tag ${tag} on the ` +
+          `commit those packages came from, or re-signs it there with a key in ${SIGNERS}; ` +
+          `a published tag is never deleted.`,
+        );
+      }
+    }
   }
   return Boolean(object);
 }
@@ -84,7 +97,7 @@ try {
     requireEqual("checkout tag digest", digest, tagDigest(refs(".")));
     console.log(digest);
   } else {
-    console.log(`tagged=${recheck(remote, process.env)}`);
+    console.log(`tagged=${await recheck(remote, process.env)}`);
   }
 } catch (error) {
   console.error(`recheck: ${error.message}`);

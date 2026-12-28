@@ -16,7 +16,8 @@ before(() => {
 });
 after(box.cleanup);
 
-async function planned({ resume = false, base = "0.0.0", abandoned = false } = {}) {
+async function planned({ resume = false, base = "0.0.0", abandoned = false, errors } = {}) {
+  const fake = await box.registry(errors);
   const repo = box.repository(signer.env).write(".github/release-signers", signer.signer + "\n");
   repo.commit("chore: add signer").tag("v0.0.0");
   if (base !== "0.0.0") repo.commit("feat: prior release").tag(`v${base}`);
@@ -28,6 +29,7 @@ async function planned({ resume = false, base = "0.0.0", abandoned = false } = {
   assert.match(digest, /^[a-f0-9]{64}$/);
   const env = {
     ...signer.env,
+    ...fake.env,
     VERSION: "0.1.0",
     PLANNED_HEAD: repo.head(),
     PLANNED_SHA: repo.head(),
@@ -35,7 +37,7 @@ async function planned({ resume = false, base = "0.0.0", abandoned = false } = {
     PLANNED_RESUME: String(resume),
   };
   const check = async () => (await runScript("recheck.mjs", [], { cwd: repo.cwd, env })).stdout.trim();
-  return { repo, env, check };
+  return { repo, env, check, fake };
 }
 
 describe("recheck.mjs", () => {
@@ -118,8 +120,33 @@ describe("recheck.mjs", () => {
     await assert.rejects(check(), /tag digest/);
   });
 
+  it("refuses a fresh release of a version the registries hold", async () => {
+    const { fake, check } = await planned();
+    fake.publish("0.1.0");
+    fake.release("0.1.0");
+    await assert.rejects(check(), /v0\.1\.0 is already published \(artic-proto, GitHub release v0\.1\.0\)/);
+  });
+
+  it("refuses a fresh release whose GitHub release alone exists", async () => {
+    const { fake, check } = await planned();
+    fake.release("0.1.0");
+    await assert.rejects(check(), /v0\.1\.0 is already published \(GitHub release v0\.1\.0\)/);
+  });
+
+  it("refuses a fresh release when the registries cannot be read", async () => {
+    const { check } = await planned({ errors: { "/ar/ti/artic-proto": 500 } });
+    await assert.rejects(check(), (error) => error.code === 1);
+  });
+
+  it("accepts a resumed release whose crates are partly published", async () => {
+    const { fake, check } = await planned({ resume: true });
+    fake.publish("0.1.0");
+    assert.equal(await check(), "tagged=true");
+  });
+
   it("accepts only the signed planned tag added after the original plan", async () => {
-    const { repo, check } = await planned();
+    const { repo, fake, check } = await planned();
+    fake.publish("0.1.0");
     repo.tag(tag).push();
     assert.equal(await check(), "tagged=true");
   });
