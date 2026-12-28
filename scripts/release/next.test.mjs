@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { copyFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 
 import { isPrerelease, releaseRules } from "./next.mjs";
-import { runScript, sandbox } from "./testing.mjs";
+import { runScript, sandbox, writeTag } from "./testing.mjs";
 
 const CODEC = `[package]
 name = "artic-codec"
@@ -104,21 +105,59 @@ describe("next.mjs", { concurrency: 2 }, () => {
     });
   }
 
+  for (const kind of ["lightweight", "unlisted signer"]) {
+    it(`refuses a complete reachable ${kind} tag`, async () => {
+      const repo = repository().tag("v0.0.0").commit("feat: add a flag");
+      if (kind === "lightweight") {
+        repo.git("update-ref", "refs/tags/v0.1.0", repo.head());
+      } else {
+        const other = box.identity("other-complete");
+        const key = join(other.env.HOME, "other-complete-key.pub");
+        repo.git("-c", `user.signingkey=${key}`, "tag", "-s", "-m", "v", "v0.1.0");
+      }
+      repo.push();
+      await assert.rejects(next(repo, await registry("0.1.0")), (error) => {
+        assert.match(error.stderr, /v0\.1\.0 is not the signed release tag/);
+        assert.match(error.stderr, /restore the signed tag/);
+        return true;
+      });
+    });
+  }
+
+  it("refuses a released tag moved to a later commit", async () => {
+    const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0").push();
+    repo.commit("feat: b");
+    repo.git("update-ref", "refs/tags/v0.1.0", writeTag(repo, "v0.1.0", repo.head()));
+    repo.git("push", "-q", "--force", "origin", "main", "refs/tags/v0.1.0");
+    await assert.rejects(next(repo, await registry("0.1.0")), (error) => {
+      assert.match(error.stderr, /v0\.1\.0 is not the signed release tag/);
+      assert.match(error.stderr, /no signature from a key in/);
+      return true;
+    });
+  });
+
   describe("after a signing key rotation", () => {
     let retired;
     before(() => { retired = box.identity("retired"); });
 
-    function rotatedRepository() {
-      const repo = box.repository(env).write(".github/release-signers", retired.signer + "\n");
+    function rotatedRepository(taggedAt) {
+      const retiredLine = retired.signer.replace('namespaces="git"', 'namespaces="git",valid-before="20210101Z"');
+      const repo = box.repository(env).write(".github/release-signers", retiredLine + "\n");
       repo.commit("feat: add calls");
       const key = join(retired.env.HOME, "retired-key.pub");
-      repo.git("-c", `user.signingkey=${key}`, "tag", "-s", "-m", "first release", "v0.1.0");
-      return repo.write(".github/release-signers", signer + "\n")
+      const tagEnv = taggedAt ? { ...repo.env, GIT_COMMITTER_DATE: taggedAt } : repo.env;
+      execFileSync("git", ["-c", `user.signingkey=${key}`, "tag", "-s", "-m", "first release", "v0.1.0"], {
+        cwd: repo.cwd,
+        env: tagEnv,
+      });
+      return repo.write(".github/release-signers", `${retiredLine}\n${signer}\n`)
         .commit("chore: rotate signer").commit("feat: add flag");
     }
 
+    const WHILE_VALID = "2020-06-01T00:00:00Z";
+
     it("plans past a completed release signed by the retired key", async () => {
-      const repo = rotatedRepository().push();
+      const repo = rotatedRepository(WHILE_VALID).push();
       const fake = await registry("0.1.0");
       const planned = await next(repo, fake);
       assert.equal(planned.version, "0.2.0");
@@ -133,17 +172,27 @@ describe("next.mjs", { concurrency: 2 }, () => {
       ["crate", "ARTIC_CRATES_INDEX"],
       ["GitHub release", "GITHUB_API_URL"],
     ]) {
-      it(`refuses the retired signer while the ${item} is missing`, async () => {
-        const repo = rotatedRepository().push();
+      it(`resumes a tag the retired key signed while valid when the ${item} is missing`, async () => {
+        const repo = rotatedRepository(WHILE_VALID).push();
         const fake = await registry("0.1.0");
         const empty = await registry();
         fake.env[setting] = empty.url;
-        const refused = (error) => /v0\.1\.0 was never a release: .*no signature from a key in/.test(error.stderr);
-        await assert.rejects(next(repo, fake), refused);
+        const resumed = await next(repo, fake);
+        assert.equal(resumed.version, "0.1.0");
+        assert.equal(resumed.resume, true);
         repo.tag("v0.2.0").push();
-        await assert.rejects(next(repo, fake), refused);
+        await assert.rejects(next(repo, fake), /v0\.1\.0 is missing/);
       });
     }
+
+    it("refuses a complete tag the retired key signed after valid-before", async () => {
+      const repo = rotatedRepository().push();
+      await assert.rejects(next(repo, await registry("0.1.0")), (error) => {
+        assert.match(error.stderr, /v0\.1\.0 is not the signed release tag/);
+        assert.match(error.stderr, /no signature from a key in/);
+        return true;
+      });
+    });
   });
 
   for (const kind of ["lightweight", "unlisted signer"]) {

@@ -90,11 +90,15 @@ export async function nextRelease({ cwd, env, repositoryUrl, branch, abandoned, 
       `follows it, 0.0.1 for fixes alone`,
     );
   }
-  function verifyIncompleteTag(tag) {
+  function verifyTag(tag, complete) {
     const commit = git(cwd, env, "rev-parse", "--verify", `refs/tags/${tag}^{commit}`).trim();
     const problem = tagProblem({ cwd, env, tag, commit, signers, branch });
     if (problem) {
-      throw new Error(`${tag} was never a release: ${problem}. A repository admin must delete the protected tag.`);
+      throw new Error(
+        complete
+          ? `${tag} is not the signed release tag: ${problem}. A repository admin must restore the signed tag.`
+          : `${tag} was never a release: ${problem}. A repository admin must delete the protected tag.`,
+      );
     }
   }
 
@@ -119,12 +123,12 @@ export async function nextRelease({ cwd, env, repositoryUrl, branch, abandoned, 
   }
 
   const newestIncomplete = newest && hasMissing(await missing(newest));
-  if (newestIncomplete) {
-    verifyIncompleteTag(newest);
+  if (newest) {
+    verifyTag(newest, !newestIncomplete);
   }
   const unfinished = before && await missing(before);
   if (unfinished && hasMissing(unfinished)) {
-    verifyIncompleteTag(before);
+    verifyTag(before, false);
     const items = [...unfinished.crates];
     const steps = [];
     if (items.length > 0) steps.push("publish the missing packages from the tagged commit");
