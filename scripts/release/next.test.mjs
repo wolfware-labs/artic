@@ -45,6 +45,11 @@ const addCodec = (repo) =>
     .write("crates/artic-codec/Cargo.toml", CODEC)
     .write("crates/artic-codec/src/lib.rs", "");
 
+// The admin's command from CONTRIBUTING.md: the same message on the same commit, signed with the current key.
+const RESIGN =
+  "git tag -l --format='%(contents)' <tag> | sed '/^-----BEGIN SSH SIGNATURE-----$/,$d' | " +
+  "git tag -f -s --cleanup=verbatim -F - <tag> '<tag>^{commit}'";
+
 const abandon = (repo, ...versions) =>
   repo.write("scripts/release/abandoned.txt", versions.map((v) => `${v}\n`).join(""));
 
@@ -119,6 +124,7 @@ describe("next.mjs", { concurrency: 2 }, () => {
       await assert.rejects(next(repo, await registry("0.1.0")), (error) => {
         assert.match(error.stderr, /v0\.1\.0 is not the signed release tag/);
         assert.match(error.stderr, /restore the signed tag/);
+        assert.match(error.stderr, /re-sign it on the same commit with a key in \.github\/release-signers/);
         return true;
       });
     });
@@ -192,6 +198,35 @@ describe("next.mjs", { concurrency: 2 }, () => {
         assert.match(error.stderr, /no signature from a key in/);
         return true;
       });
+    });
+
+    it("re-signs a leaked key's tag on the same commit and plans again", async () => {
+      const leaked = box.identity("leaked");
+      const repo = box.repository(env).write(".github/release-signers", leaked.signer + "\n");
+      repo.commit("feat: add calls");
+      const key = join(leaked.env.HOME, "leaked-key.pub");
+      repo.git("-c", `user.signingkey=${key}`, "tag", "-s", "-m", "first release", "v0.1.0");
+      repo.write(".github/release-signers", signer + "\n").commit("chore: drop the leaked key").commit("feat: b").push();
+      const fake = await registry("0.1.0");
+      await assert.rejects(next(repo, fake), (error) => {
+        assert.match(error.stderr, /v0\.1\.0 is not the signed release tag/);
+        assert.match(error.stderr, /re-sign it on the same commit/);
+        return true;
+      });
+
+      const message = (tag) => repo.git("cat-file", "tag", tag).split("-----BEGIN SSH SIGNATURE-----")[0].split("\n\n").slice(1).join("\n\n");
+      const commit = repo.git("rev-parse", "v0.1.0^{commit}");
+      const text = message("v0.1.0");
+      const object = repo.git("rev-parse", "v0.1.0");
+      execFileSync("sh", ["-c", RESIGN.replaceAll("<tag>", "v0.1.0")], { cwd: repo.cwd, env: repo.env });
+      repo.git("push", "-q", "--force", "origin", "refs/tags/v0.1.0");
+      assert.equal(repo.git("rev-parse", "v0.1.0^{commit}"), commit);
+      assert.equal(message("v0.1.0"), text);
+      assert.notEqual(repo.git("rev-parse", "v0.1.0"), object);
+
+      const planned = await next(repo, fake);
+      assert.equal(planned.version, "0.2.0");
+      assert.equal(planned.resume, false);
     });
   });
 
@@ -343,6 +378,36 @@ describe("next.mjs", { concurrency: 2 }, () => {
     assert.equal(release.version, "0.2.0");
     assert.equal(release.resume, false);
     assert.equal(release.previous, null);
+  });
+
+  it("refuses an unsigned abandoned tag above the newest", async () => {
+    const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0").commit("feat: b");
+    repo.git("update-ref", "refs/tags/v0.2.0", writeTag(repo, "v0.2.0", repo.head()));
+    abandon(repo, "0.2.0").commit("chore: abandon 0.2.0").commit("feat: c").push();
+    await assert.rejects(next(repo, await registry("0.1.0")), (error) => {
+      assert.match(error.stderr, /v0\.2\.0 is listed in scripts\/release\/abandoned\.txt but is not the signed release tag/);
+      assert.match(error.stderr, /no signature from a key in/);
+      return true;
+    });
+  });
+
+  it("refuses an unsigned abandoned tag above the seed", async () => {
+    const repo = repository().tag("v0.0.0").commit("feat: a");
+    repo.git("update-ref", "refs/tags/v0.1.0", writeTag(repo, "v0.1.0", repo.head()));
+    abandon(repo, "0.1.0").commit("chore: abandon 0.1.0").push();
+    await assert.rejects(next(repo, await registry()), (error) => {
+      assert.match(error.stderr, /v0\.1\.0 is listed in scripts\/release\/abandoned\.txt but is not the signed release tag/);
+      assert.match(error.stderr, /no signature from a key in/);
+      return true;
+    });
+  });
+
+  it("plans past a signed abandoned tag above the newest", async () => {
+    const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0").commit("feat: b").tag("v0.2.0");
+    abandon(repo, "0.2.0").commit("chore: abandon 0.2.0").commit("feat: c").push();
+    const release = await next(repo, await registry("0.1.0"));
+    assert.equal(release.version, "0.3.0");
+    assert.equal(release.resume, false);
   });
 
   for (const [packagesPresent, releasePresent, missing] of [

@@ -90,15 +90,21 @@ export async function nextRelease({ cwd, env, repositoryUrl, branch, abandoned, 
       `follows it, 0.0.1 for fixes alone`,
     );
   }
-  function verifyTag(tag, complete) {
+  function verifyTag(tag, state) {
     const commit = git(cwd, env, "rev-parse", "--verify", `refs/tags/${tag}^{commit}`).trim();
     const problem = tagProblem({ cwd, env, tag, commit, signers, branch });
     if (problem) {
-      throw new Error(
-        complete
-          ? `${tag} is not the signed release tag: ${problem}. A repository admin must restore the signed tag.`
-          : `${tag} was never a release: ${problem}. A repository admin must delete the protected tag.`,
-      );
+      const messages = {
+        incomplete: `${tag} was never a release: ${problem}. A repository admin must delete the protected tag.`,
+        complete:
+          `${tag} is not the signed release tag: ${problem}. A repository admin must restore the signed tag, ` +
+          `or re-sign it on the same commit with a key in ${signers}.`,
+        abandoned:
+          `${tag} is listed in ${ABANDONED} but is not the signed release tag: ${problem}. ` +
+          `A repository admin must restore the signed tag, or delete it and remove ${tag.slice(1)} ` +
+          `from ${ABANDONED} in a pull request.`,
+      };
+      throw new Error(messages[state]);
     }
   }
 
@@ -124,11 +130,11 @@ export async function nextRelease({ cwd, env, repositoryUrl, branch, abandoned, 
 
   const newestIncomplete = newest && hasMissing(await missing(newest));
   if (newest) {
-    verifyTag(newest, !newestIncomplete);
+    verifyTag(newest, newestIncomplete ? "incomplete" : "complete");
   }
   const unfinished = before && await missing(before);
   if (unfinished && hasMissing(unfinished)) {
-    verifyTag(before, false);
+    verifyTag(before, "incomplete");
     const items = [...unfinished.crates];
     const steps = [];
     if (items.length > 0) steps.push("publish the missing packages from the tagged commit");
@@ -143,6 +149,10 @@ export async function nextRelease({ cwd, env, repositoryUrl, branch, abandoned, 
   }
   if (newestIncomplete) {
     return resumed({ cwd, env, tag: newest, previous: before ? before.slice(1) : null });
+  }
+
+  if (reachable[0] !== newest && reachable[0] !== SEED) {
+    verifyTag(reachable[0], "abandoned");
   }
 
   delete process.env.GH_TOKEN;
