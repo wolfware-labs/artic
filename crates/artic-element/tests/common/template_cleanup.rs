@@ -724,3 +724,35 @@ fn an_applied_instance_leaves_no_reactive_node_when_its_control_goes() {
         assert_no_reactive_leaks(baseline);
     }
 }
+
+// The pass refuses to run inside an open build scope, before it builds or takes anything.
+#[test]
+fn the_template_pass_inside_an_open_build_scope_panics_before_building() {
+    let baseline = live_counts();
+    let mut tree = UiTree::new();
+    let host = tree.alloc_typed(Body::default()).id();
+
+    let (result, _) = tree.build_owned(Some(host), |tree| {
+        let chip = Chip::default();
+        chip.template()
+            .set(Some(ControlTemplate::new::<Chip>(body)));
+        let chip = tree.alloc_typed(chip);
+        let (count, counts) = (tree.len(), live_counts());
+        let message = panic_message(|| run_pass(tree, chip.id()));
+        (message, chip, (count, counts), (tree.len(), live_counts()))
+    });
+
+    let (message, chip, before, after) = result.unwrap();
+    assert!(
+        message.contains("the template pass cannot run inside an open build scope"),
+        "{message:?}"
+    );
+    assert_eq!(after, before);
+    assert!(tree.dirty(chip.id()).contains(Affects::TEMPLATE));
+    assert_eq!(chip.get(&tree).calls.get(), 0);
+    run_pass(&mut tree, chip.id());
+    assert_eq!(chip.get(&tree).calls.get(), 1);
+    assert_eq!(tree.children(TreeKind::Visual, chip.id()).count(), 1);
+    tree.free(host);
+    assert_no_reactive_leaks(baseline);
+}

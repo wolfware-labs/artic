@@ -193,6 +193,9 @@ pub fn templated_parent(tree: &UiTree, node: NodeId) -> Option<NodeId> {
 ///
 /// # Panics
 ///
+/// Panics, in both builds, before any factory runs, if a build scope is open
+/// ([`UiTree::is_building`]): run the pass after `build_owned` returns.
+///
 /// In debug builds the pass panics once, after it finishes, if it refused any requests. It
 /// reports up to ten reasons. A refusal can mean a wrong target, a factory error or a limit
 /// exceeded.
@@ -215,6 +218,11 @@ pub fn apply_templates(
     root: NodeId,
     limits: TemplateLimits,
 ) {
+    assert!(
+        !tree.is_building(),
+        "the template pass cannot run inside an open build scope: call apply_templates after \
+         build_owned returns"
+    );
     let mut pass = Pass {
         types,
         limits,

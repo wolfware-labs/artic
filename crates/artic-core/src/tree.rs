@@ -561,7 +561,7 @@ impl UiTree {
     pub fn adopt_build(&mut self, owner: NodeId, owned: Owned, scope: Scope) {
         self.check(owner);
         assert!(
-            self.scopes.is_empty(),
+            !self.is_building(),
             "a build scope is open, so a build cannot be adopted"
         );
         assert!(
@@ -591,7 +591,7 @@ impl UiTree {
     #[track_caller]
     pub fn remove_build(&mut self, owner: NodeId) -> bool {
         assert!(
-            self.scopes.is_empty(),
+            !self.is_building(),
             "a build scope is open, so a build cannot be removed"
         );
         let Some(build) = self.adopted.remove(owner.0) else {
@@ -611,7 +611,7 @@ impl UiTree {
     #[track_caller]
     pub fn discard_build(&mut self, owner: NodeId, owned: Owned, scope: Scope) {
         assert!(
-            self.scopes.is_empty(),
+            !self.is_building(),
             "a build scope is open, so a build cannot be discarded"
         );
         self.remove_nodes(owner, &owned, scope);
@@ -621,6 +621,14 @@ impl UiTree {
     #[must_use]
     pub fn has_build(&self, owner: NodeId) -> bool {
         self.adopted.get(owner.0).is_some()
+    }
+
+    /// Whether a [`build_owned`](Self::build_owned) scope is open. While one is, structural writes
+    /// are guarded, and [`adopt_build`](Self::adopt_build), [`remove_build`](Self::remove_build)
+    /// and [`discard_build`](Self::discard_build) panic.
+    #[must_use]
+    pub fn is_building(&self) -> bool {
+        !self.scopes.is_empty()
     }
 
     /// Whether `node` was built for `owner`: its owner, or that owner's owner, and so on, is
@@ -695,7 +703,7 @@ impl UiTree {
     /// drain runs or a build scope is open, and clears `draining` on every exit.
     #[track_caller]
     fn drain_damaged(&mut self) {
-        if self.draining || !self.scopes.is_empty() || self.damaged.is_empty() {
+        if self.draining || self.is_building() || self.damaged.is_empty() {
             return;
         }
         self.draining = true;
@@ -1568,7 +1576,7 @@ impl UiTree {
         self.guard(&[id]);
         let mut subtree = self.subtree(id);
         self.add_owned(&mut subtree);
-        if self.adopted_builds > 0 && self.scopes.is_empty() {
+        if self.adopted_builds > 0 && !self.is_building() {
             self.find_damaged(&subtree);
         }
         for node in &subtree {
