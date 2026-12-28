@@ -86,6 +86,29 @@ pub fn unnamed(tree: &mut UiTree, _: NodeId) -> TemplateInstance {
     }
 }
 
+/// A template whose instance has a root with one part below it.
+pub fn two_level(tree: &mut UiTree, _: NodeId) -> TemplateInstance {
+    let root = tree.alloc_typed(Body::default()).id();
+    let part = tree.alloc_typed(Body::default()).id();
+    tree.add_child(TreeKind::Visual, root, part);
+    TemplateInstance {
+        root,
+        names: Names::new(vec![("PART_Body".into(), part)]),
+    }
+}
+
+/// A two-level template whose part owns a nested build scope holding one node linked under it.
+pub fn scoped_under_part(tree: &mut UiTree, control: NodeId) -> TemplateInstance {
+    let instance = two_level(tree, control);
+    let part = instance
+        .names
+        .get("PART_Body")
+        .expect("two_level names its part");
+    let (result, _) = tree.build_owned(Some(part), |tree| tree.alloc_typed(Body::default()).id());
+    tree.add_child(TreeKind::Visual, part, result.unwrap());
+    instance
+}
+
 /// A different type under the expected name.
 pub fn wrong_type(tree: &mut UiTree, _: NodeId) -> TemplateInstance {
     named(tree.alloc_typed(Other::default()).id())
@@ -350,6 +373,19 @@ fn a_nested_node_names_its_own_control() {
 
     assert_eq!(templated_parent(&tree, inner), Some(outer.id()));
     assert_eq!(templated_parent(&tree, leaf.id()), Some(inner));
+}
+
+// A node built in a scope a part owns names that part, and the part and root name the control.
+#[test]
+fn a_node_of_a_nested_scope_names_the_part_that_owns_it() {
+    let (tree, chip) = apply(ControlTemplate::new::<Chip>(scoped_under_part), false);
+    let root = tree.children(TreeKind::Visual, chip.id()).next().unwrap();
+    let part = tree.children(TreeKind::Visual, root).next().unwrap();
+    let nested = tree.children(TreeKind::Visual, part).next().unwrap();
+
+    assert_eq!(templated_parent(&tree, nested), Some(part));
+    assert_eq!(templated_parent(&tree, part), Some(chip.id()));
+    assert_eq!(templated_parent(&tree, root), Some(chip.id()));
 }
 
 // The control itself and a node the app made are built for no control.

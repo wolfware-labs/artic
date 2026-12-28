@@ -171,10 +171,17 @@ impl TemplateLimits {
     }
 }
 
-/// The control whose template instance built `node`, or `None` for a node built outside any
-/// instance, such as the app's own, and for a stale id.
+/// The owner of `node` ([`UiTree::owner`]): the node whose build scope created it.
 ///
-/// A control inside an instance names the outer control, and the parts of its own instance name it.
+/// A node an instance's factory created directly, its root and parts included, names the control
+/// the instance belongs to. A control inside an instance names the outer control, and the parts of
+/// its own instance name it. A node the factory built in a nested scope owned by one of its created
+/// nodes, such as a part, names that node, not the control. The result is `None` for a node built
+/// outside any build scope or in a scope with no owner, such as the app's own, and for a stale id.
+/// A node built later with `build_owned(Some(x), ..)` names `x`.
+///
+/// Whether a binding to the templated parent resolves past an owning part up to the control is
+/// decided in #85.
 #[must_use]
 pub fn templated_parent(tree: &UiTree, node: NodeId) -> Option<NodeId> {
     tree.owner(node)
