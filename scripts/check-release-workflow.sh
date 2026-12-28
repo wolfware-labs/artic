@@ -12,7 +12,8 @@
 # environment, uses the crates.io login action or names the signing key or the registry token. The
 # exact strings are on purpose: a re-spelled but equal condition fails, and the fix is to keep the
 # one spelling. The checks that refuse what they find match names and keys in any case, since
-# GitHub reads secret names without regard to case.
+# GitHub reads secret names without regard to case, and they read the decoded strings and keys,
+# not the YAML's serialized text, where a tab or newline escape hides the word boundary.
 # Reads the YAML with yq (mikefarah) and jq. Checks .github, or the folder given as the first
 # argument (scripts/test-check-release-workflow.sh). A missing workflow, a yq or jq failure exits 2.
 set -uo pipefail
@@ -54,8 +55,9 @@ problems=$(jq -r --arg if_text "$if_text" --arg guard_text "$guard_text" --arg g
   def say($text): "check-release-workflow: \($text)";
   def list: if type == "string" then [.] elif type == "array" then . else [] end;
   def has_key($name): key_values($name) | length > 0;
+  def texts: [.. | strings] + [.. | objects | keys[]];
   def named($job):
-    .jobs[$job] | tostring | test("\\bsecrets\\b|RELEASE_SIGNING_KEY|CARGO_REGISTRY_TOKEN|crates-io-auth-action|id-token"; "i");
+    .jobs[$job] | any(texts[]; test("\\bsecrets\\b|RELEASE_SIGNING_KEY|CARGO_REGISTRY_TOKEN|crates-io-auth-action|id-token"; "i"));
   (if (.on | type) == "object" and ((.on | keys) == ["pull_request", "workflow_dispatch"]) then empty
    else say("on must be exactly workflow_dispatch and pull_request") end),
   (if (.on | type) == "object" and (.on.pull_request | type) == "object"
@@ -91,7 +93,7 @@ problems=$(jq -r --arg if_text "$if_text" --arg guard_text "$guard_text" --arg g
          else say("release'"'"'s permissions must be exactly contents: write and id-token: write") end),
         (if $release.needs == ["plan", "build"] then empty else say("release must need plan and build") end),
         (if $release | has_key("continue-on-error") then say("release must not set continue-on-error") else empty end),
-        (if ([$release | tostring | match("\\bsecrets\\b[.\\w]*"; "gi") | .string | ascii_downcase]
+        (if ([$release | texts[] | match("\\bsecrets\\b[.\\w]*"; "gi") | .string | ascii_downcase]
               - ["secrets.release_signing_key", "secrets.cargo_registry_token"] | length) > 0
          then say("release names a secret other than RELEASE_SIGNING_KEY and CARGO_REGISTRY_TOKEN") else empty end),
         (if $release.steps[0] == { name: $guard_name, run: $guard_text } then empty

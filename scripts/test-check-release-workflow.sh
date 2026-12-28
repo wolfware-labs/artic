@@ -161,6 +161,20 @@ edit "a secrets key in release" "$release_secret" '.jobs.release.secrets = "inhe
 edit "the word secrets in a release step name" "$release_secret" '.jobs.release.steps[3].name = "Read the secrets"'
 apply "a re-cased release secret passes" '.jobs.release.env.X = "${{ SECRETS.Release_Signing_Key }}"' &&
   expect "a re-cased release secret passes" "$dir" 0 ""
+# A control character before the word is an escape (\t, \n, \r) in JSON text, which has no word
+# boundary before `secrets`; the value reaches yq through the environment so the byte is kept.
+tab=$'${{\tsecrets.OTHER }}'
+newline=$'echo ${{\nsecrets.OTHER }}'
+cr=$'${{\rsecrets.OTHER }}'
+step_edit='.jobs.JOB.steps += [{"name": "x", "run": strenv(V)}] | (.jobs.JOB.steps[-1].run | style) = "literal"'
+V=$tab edit "a tab before secrets in release" "$release_secret" '.jobs.release.env.X = strenv(V)'
+V=$newline edit "a newline before secrets in a release step" "$release_secret" "${step_edit//JOB/release}"
+V=$cr edit "a carriage return before secrets in release" "$release_secret" '.jobs.release.env.X = strenv(V)'
+V=$tab edit "a tab before secrets in plan" "plan $secrets" '.jobs.plan.env.X = strenv(V)'
+V=$newline edit "a newline before secrets in a build step" "build $secrets" "${step_edit//JOB/build}"
+V=$cr edit "a carriage return before secrets in build" "build $secrets" '.jobs.build.env.X = strenv(V)'
+V=$'${{\tsecrets.RELEASE_SIGNING_KEY }}' apply "a tab before an allowed release secret passes" '.jobs.release.env.X = strenv(V)' &&
+  expect "a tab before an allowed release secret passes" "$dir" 0 ""
 
 other "an environment release elsewhere" 1 "check-release-workflow: workflows/other.yml names the release environment" \
   workflows/other.yml $'jobs:\n  x:\n    environment: release\n    runs-on: ubuntu-latest\n    steps: []'
