@@ -584,6 +584,7 @@ impl UiTree {
     /// A node is built for `owner` when its owner, or that owner's owner, and so on, is `owner`.
     /// Nothing is marked or queued. Returns `false` for an owner with no adopted build and for a
     /// stale id.
+    /// It never frees `owner`.
     ///
     /// # Panics
     ///
@@ -709,7 +710,7 @@ impl UiTree {
         self.draining = true;
         let drained = catch_unwind(AssertUnwindSafe(|| {
             while let Some(owner) = self.damaged.pop() {
-                if self.remove_build(owner) && self.objects.get(owner).is_some() {
+                if self.remove_build(owner) {
                     self.dirty_flags.mark(owner, Affects::TEMPLATE);
                 }
             }

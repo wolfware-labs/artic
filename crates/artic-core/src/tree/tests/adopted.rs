@@ -177,6 +177,7 @@ fn a_free_of_a_node_of_an_adopted_build_removes_the_build() {
     tree.free(part);
 
     assert!(!tree.has_build(owner));
+    assert!(tree.contains(owner));
     assert!(tree.dirty(owner).contains(Affects::TEMPLATE));
     assert!(![root, part, extra].iter().any(|&node| tree.contains(node)));
     assert!(tree.contains(app) && tree.contains(below));

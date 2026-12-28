@@ -35,6 +35,10 @@ exclude_re = [
     # Which list a new read is checked against, the reader's few sources or the source's readers,
     # only changes how long the check takes.
     'artic-core/src/reactive/runtime/nodes\.rs:\d+:\d+: replace <= with > in Nodes::add_edge$',
+    # The adopted-build guards only skip a walk or a lookup that finds nothing: no build is
+    # adopted, or a scope is open and every node it frees is newer than every adopted build.
+    'artic-core/src/tree\.rs:\d+:\d+: replace > with >= in UiTree::(free_subtree|free_node)$',
+    'artic-core/src/tree\.rs:\d+:\d+: replace && with \|\| in UiTree::free_subtree$',
     # A glyph run's brush made into paint again gives the same paint: reusing the last one only
     # saves the work.
     'artic-vello/src/translate\.rs:\d+:\d+: replace match guard \*at == slot with false in Translation<.*>::text$',
