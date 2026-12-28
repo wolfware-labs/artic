@@ -106,11 +106,17 @@ jobs:
           if [[ -n "$SOURCE_REPO" ]]; then
             git remote set-url origin "$GITHUB_SERVER_URL/$SOURCE_REPO.git"
           fi
+          release=false
+          plan_args=("$BRANCH")
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main ]]; then
+            release=true
+            plan_args+=(--release)
+          fi
+          if [[ "$release" == true ]]; then
             tags=$(node scripts/release/recheck.mjs --snapshot)
             echo "tags=$tags" >> "$GITHUB_OUTPUT"
           fi
-          scripts/release/plan.sh "$BRANCH" > "$RUNNER_TEMP/next.json"
+          scripts/release/plan.sh "${plan_args[@]}" > "$RUNNER_TEMP/next.json"
           head=$(git rev-parse HEAD)
           echo "head=$head" >> "$GITHUB_OUTPUT"
           if jq -e '. == null' "$RUNNER_TEMP/next.json" > /dev/null; then
@@ -119,8 +125,6 @@ jobs:
           fi
           jq -r '"version=\(.version)\nsha=\(.sha)\nresume=\(.resume)\nprerelease=\(.prerelease)"' "$RUNNER_TEMP/next.json" >> "$GITHUB_OUTPUT"
           jq -j .notes "$RUNNER_TEMP/next.json" > "$RUNNER_TEMP/release-notes.md"
-          release=false
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main ]]; then release=true; fi
           echo "release=$release" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.compute.outputs.release == 'true'

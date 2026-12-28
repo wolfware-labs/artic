@@ -34,7 +34,8 @@ describe("plan.sh", () => {
       const trace = join(repo.cwd, "git.trace");
       writeFileSync(eventFile, JSON.stringify(payload));
       const registry = await box.registry();
-      const { stdout } = await run(join(releaseDir, "plan.sh"), [branch], {
+      const args = event === "workflow_dispatch" ? [branch, "--release"] : [branch];
+      const { stdout } = await run(join(releaseDir, "plan.sh"), args, {
         cwd: repo.cwd,
         env: {
           ...env,
@@ -55,4 +56,12 @@ describe("plan.sh", () => {
       assert.equal(repo.git("ls-remote", "--refs", "--tags", "origin").trim().split("\t")[1], "refs/tags/v0.0.0");
     });
   }
+
+  it("refuses an unknown second argument with a usage error", async () => {
+    await assert.rejects(run(join(releaseDir, "plan.sh"), ["main", "--other"], { env }), (error) => {
+      assert.equal(error.code, 2);
+      assert.match(error.stderr, /usage: scripts\/release\/plan\.sh <branch> \[--release\]/);
+      return true;
+    });
+  });
 });

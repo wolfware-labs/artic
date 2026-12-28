@@ -81,7 +81,9 @@ function hasMissing({ crates, githubRelease }) {
   return crates.length > 0 || githubRelease;
 }
 
-export async function nextRelease({ cwd, env, repositoryUrl, branch, abandoned, missing, signers = SIGNERS }) {
+export async function nextRelease({
+  cwd, env, repositoryUrl, branch, abandoned, missing, release = false, signers = SIGNERS,
+}) {
   const reachable = releaseTags(cwd, env);
   if (reachable.length === 0) {
     throw new Error(
@@ -181,15 +183,17 @@ export async function nextRelease({ cwd, env, repositoryUrl, branch, abandoned, 
     return null;
   }
   const { version, notes } = result.nextRelease;
-  const held = await missing({ version, ref: "HEAD" });
-  const present = [...held.published, ...(held.githubRelease ? [] : [`GitHub release v${version}`])];
-  if (present.length > 0 && git(cwd, env, "tag", "--list", `v${version}`).trim() === "") {
-    throw new Error(
-      `v${version} is already published (${present.join(", ")}) but no tag on this branch holds it: ` +
-      `a release tag was deleted or moved. A repository admin restores the signed tag v${version} on the ` +
-      `commit those packages came from, or re-signs it there with a key in ${signers}; ` +
-      `a published tag is never deleted.`,
-    );
+  if (release) {
+    const held = await missing({ version, ref: "HEAD" });
+    const present = [...held.published, ...(held.githubRelease ? [] : [`GitHub release v${version}`])];
+    if (present.length > 0) {
+      throw new Error(
+        `v${version} is already published (${present.join(", ")}) but no tag on this branch holds it: ` +
+        `a release tag was deleted or moved. A repository admin restores the signed tag v${version} on the ` +
+        `commit those packages came from, or re-signs it there with a key in ${signers}; ` +
+        `a published tag is never deleted.`,
+      );
+    }
   }
   return {
     version,
@@ -202,8 +206,11 @@ export async function nextRelease({ cwd, env, repositoryUrl, branch, abandoned, 
 }
 
 if (import.meta.main) {
-  const usage = "next.mjs [--branch <name>]";
-  const { values } = commandLine(usage, { branch: { type: "string", default: "main" } });
+  const usage = "next.mjs [--branch <name>] [--release]";
+  const { values } = commandLine(usage, {
+    branch: { type: "string", default: "main" },
+    release: { type: "boolean", default: false },
+  });
   if (!BRANCH.test(values.branch)) {
     usageError(usage, `${JSON.stringify(values.branch)} is not a branch name`);
   }
@@ -216,6 +223,7 @@ if (import.meta.main) {
       env,
       repositoryUrl: git(cwd, env, "remote", "get-url", "origin").trim(),
       branch: values.branch,
+      release: values.release,
       abandoned: readAbandoned(cwd),
       missing: ({ version, ref }) => missingForTag({ cwd, env: registryEnv, version, ref }),
     });

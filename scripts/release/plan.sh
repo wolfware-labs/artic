@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
   cat >&2 <<'EOF'
-usage: scripts/release/plan.sh <branch>
+usage: scripts/release/plan.sh <branch> [--release]
 
 Compute the next release with pushes redirected to a local mirror.
 EOF
@@ -17,7 +17,12 @@ fail() {
 case "${1:-}" in
   -h | --help) usage; exit 0 ;;
 esac
-[ "$#" -eq 1 ] || { usage; exit 2; }
+[ "$#" -ge 1 ] && [ "$#" -le 2 ] || { usage; exit 2; }
+release=()
+if [ "$#" -eq 2 ]; then
+  [ "$2" = "--release" ] || { usage; exit 2; }
+  release=(--release)
+fi
 
 [ -d "${RUNNER_TEMP:-}" ] || fail "RUNNER_TEMP must name a directory"
 mirror=$(mktemp -d "$RUNNER_TEMP/release-plan.XXXXXX")
@@ -27,4 +32,4 @@ GIT_CONFIG_VALUE_0=$(git remote get-url origin)
 export GIT_CONFIG_COUNT=1
 export GIT_CONFIG_KEY_0="url.file://$mirror.pushInsteadOf"
 export GIT_CONFIG_VALUE_0
-GITHUB_REF="refs/heads/$1" node scripts/release/next.mjs --branch "$1"
+GITHUB_REF="refs/heads/$1" node scripts/release/next.mjs --branch "$1" ${release[@]+"${release[@]}"}

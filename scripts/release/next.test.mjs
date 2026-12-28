@@ -404,34 +404,55 @@ describe("next.mjs", { concurrency: 2 }, () => {
     });
   }
 
-  it("refuses a version whose published tag was deleted", async () => {
+  it("refuses a version whose published tag was deleted on a release run", async () => {
     const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0").commit("fix: b").push();
     const fake = await registry("0.1.0");
     deleteTag(repo, "v0.1.0");
-    await assert.rejects(next(repo, fake), (error) => {
+    await assert.rejects(next(repo, fake, "--release"), (error) => {
       assert.match(error.stderr, /v0\.1\.0 is already published \(artic-proto, GitHub release v0\.1\.0\)/);
       assert.match(error.stderr, /a published tag is never deleted/);
       return true;
     });
   });
 
-  it("refuses an abandoned version with a crate published after its tag is deleted", async () => {
+  it("refuses an abandoned version with a crate published after its tag is deleted on a release run", async () => {
     const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0").commit("feat: b").tag("v0.2.0");
     abandon(repo, "0.2.0").commit("chore: abandon 0.2.0").push();
     const fake = await registry("0.1.0");
     fake.publish("0.2.0");
     deleteTag(repo, "v0.2.0");
     repo.write("scripts/release/abandoned.txt", "").commit("chore: restore 0.2.0").push();
-    await assert.rejects(next(repo, fake), /v0\.2\.0 is already published \(artic-proto\)/);
+    await assert.rejects(next(repo, fake, "--release"), /v0\.2\.0 is already published \(artic-proto\)/);
   });
 
-  it("refuses a version whose GitHub release alone exists", async () => {
+  it("refuses a version whose GitHub release alone exists on a release run", async () => {
     const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0").commit("fix: b").push();
     const fake = await box.registry();
     fake.release("0.1.0");
     deleteTag(repo, "v0.1.0");
-    await assert.rejects(next(repo, fake), /v0\.1\.0 is already published \(GitHub release v0\.1\.0\)/);
+    await assert.rejects(next(repo, fake, "--release"), /v0\.1\.0 is already published \(GitHub release v0\.1\.0\)/);
   });
+
+  it("plans a held version on a dry run", async () => {
+    const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0").commit("fix: b").push();
+    const fake = await registry("0.1.0");
+    deleteTag(repo, "v0.1.0");
+    const release = await next(repo, fake);
+    assert.equal(release.version, "0.1.0");
+    assert.equal(release.resume, false);
+  });
+
+  for (const [kind, pushed] of [["lightweight", true], ["unsigned", true], ["only in the clone", false]]) {
+    it(`refuses a held version on a release run despite a ${kind} tag elsewhere`, async () => {
+      const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0").commit("fix: b").push();
+      const fake = await registry("0.1.0");
+      deleteTag(repo, "v0.1.0");
+      const orphan = repo.git("commit-tree", "HEAD^{tree}", "-m", "elsewhere").trim();
+      repo.git("update-ref", "refs/tags/v0.1.0", kind === "unsigned" ? writeTag(repo, "v0.1.0", orphan) : orphan);
+      if (pushed) repo.git("push", "-q", "origin", "refs/tags/v0.1.0");
+      await assert.rejects(next(repo, fake, "--release"), /v0\.1\.0 is already published \(artic-proto, GitHub release v0\.1\.0\)/);
+    });
+  }
 
   it("refuses an unsigned abandoned tag above the newest", async () => {
     const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0").commit("feat: b");
