@@ -95,14 +95,17 @@ export async function nextRelease({ cwd, env, repositoryUrl, branch, abandoned, 
     const problem = tagProblem({ cwd, env, tag, commit, signers, branch });
     if (problem) {
       const messages = {
-        incomplete: `${tag} was never a release: ${problem}. A repository admin must delete the protected tag.`,
+        incomplete:
+          `${tag} fails the tag check: ${problem}. If the release job made it, a repository admin re-signs it on ` +
+          `the same commit with a key in ${signers}; otherwise the admin deletes the protected tag, which is safe ` +
+          `only while nothing of ${tag.slice(1)} is published.`,
         complete:
           `${tag} is not the signed release tag: ${problem}. A repository admin must restore the signed tag, ` +
           `or re-sign it on the same commit with a key in ${signers}.`,
         abandoned:
-          `${tag} is listed in ${ABANDONED} but is not the signed release tag: ${problem}. ` +
-          `A repository admin must restore the signed tag, or delete it and remove ${tag.slice(1)} ` +
-          `from ${ABANDONED} in a pull request.`,
+          `${tag} is listed in ${ABANDONED} but fails the tag check: ${problem}. A repository admin re-signs it ` +
+          `on the same commit with a key in ${signers}, or, only while nothing of ${tag.slice(1)} is published, ` +
+          `deletes it and removes ${tag.slice(1)} from ${ABANDONED} in a pull request.`,
       };
       throw new Error(messages[state]);
     }

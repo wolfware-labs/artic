@@ -91,7 +91,7 @@ describe("next.mjs", { concurrency: 2 }, () => {
   });
 
   for (const kind of ["lightweight", "unlisted signer"]) {
-    it(`requires an admin to delete a reachable ${kind} tag`, async () => {
+    it(`names re-signing or deleting a reachable ${kind} tag`, async () => {
       const repo = repository().tag("v0.0.0").commit("feat: add a flag");
       if (kind === "lightweight") {
         repo.git("update-ref", "refs/tags/v0.1.0", repo.head());
@@ -102,8 +102,9 @@ describe("next.mjs", { concurrency: 2 }, () => {
       }
       repo.push();
       await assert.rejects(next(repo, await registry()), (error) => {
-        assert.match(error.stderr, /v0\.1\.0 was never a release/);
-        assert.match(error.stderr, /repository admin must delete/);
+        assert.match(error.stderr, /v0\.1\.0 fails the tag check/);
+        assert.match(error.stderr, /re-signs it on the same commit/);
+        assert.match(error.stderr, /deletes the protected tag/);
         return true;
       });
     });
@@ -418,7 +419,8 @@ describe("next.mjs", { concurrency: 2 }, () => {
     repo.git("update-ref", "refs/tags/v0.2.0", writeTag(repo, "v0.2.0", repo.head()));
     abandon(repo, "0.2.0").commit("chore: abandon 0.2.0").commit("feat: c").push();
     await assert.rejects(next(repo, await registry("0.1.0")), (error) => {
-      assert.match(error.stderr, /v0\.2\.0 is listed in scripts\/release\/abandoned\.txt but is not the signed release tag/);
+      assert.match(error.stderr, /v0\.2\.0 is listed in scripts\/release\/abandoned\.txt but fails the tag check/);
+      assert.match(error.stderr, /only while nothing of 0\.2\.0 is published/);
       assert.match(error.stderr, /no signature from a key in/);
       return true;
     });
@@ -429,7 +431,8 @@ describe("next.mjs", { concurrency: 2 }, () => {
     repo.git("update-ref", "refs/tags/v0.1.0", writeTag(repo, "v0.1.0", repo.head()));
     abandon(repo, "0.1.0").commit("chore: abandon 0.1.0").push();
     await assert.rejects(next(repo, await registry()), (error) => {
-      assert.match(error.stderr, /v0\.1\.0 is listed in scripts\/release\/abandoned\.txt but is not the signed release tag/);
+      assert.match(error.stderr, /v0\.1\.0 is listed in scripts\/release\/abandoned\.txt but fails the tag check/);
+      assert.match(error.stderr, /only while nothing of 0\.1\.0 is published/);
       assert.match(error.stderr, /no signature from a key in/);
       return true;
     });
