@@ -183,7 +183,7 @@ export async function nextRelease({ cwd, env, repositoryUrl, branch, abandoned, 
   const { version, notes } = result.nextRelease;
   const held = await missing({ version, ref: "HEAD" });
   const present = [...held.published, ...(held.githubRelease ? [] : [`GitHub release v${version}`])];
-  if (present.length > 0) {
+  if (present.length > 0 && git(cwd, env, "tag", "--list", `v${version}`).trim() === "") {
     throw new Error(
       `v${version} is already published (${present.join(", ")}) but no tag on this branch holds it: ` +
       `a release tag was deleted or moved. A repository admin restores the signed tag v${version} on the ` +

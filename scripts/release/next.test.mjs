@@ -385,6 +385,25 @@ describe("next.mjs", { concurrency: 2 }, () => {
     repo.git("push", "-q", "origin", `:refs/tags/${tag}`);
   };
 
+  for (const [mainCommit, branchCommit, version] of [
+    ["feat: b", "feat: on the branch", "0.2.0"],
+    ["fix: b", "fix: on the branch", "0.1.1"],
+  ]) {
+    it(`plans ${JSON.stringify(branchCommit)} on a pull request branched before the newest release`, async () => {
+      const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0").push();
+      repo.git("checkout", "-q", "-b", "pr");
+      repo.commit(branchCommit).push("pr");
+      const head = repo.head();
+      repo.git("checkout", "-q", "main");
+      repo.commit(mainCommit).tag(`v${version}`).push();
+      repo.git("checkout", "-q", "pr");
+      const release = await next(repo, await registry("0.1.0", version), "--branch", "pr");
+      assert.equal(release.version, version);
+      assert.equal(release.resume, false);
+      assert.equal(release.sha, head);
+    });
+  }
+
   it("refuses a version whose published tag was deleted", async () => {
     const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0").commit("fix: b").push();
     const fake = await registry("0.1.0");
