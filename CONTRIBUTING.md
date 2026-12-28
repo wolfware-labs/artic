@@ -287,7 +287,7 @@ The `release` workflow (`.github/workflows/release.yml`) cuts every release: run
 
 ### The maintainer's checklist
 
-These settings live outside the repository, and a release needs each of them. The state is what was read on 2026-12-26.
+These settings live outside the repository, and a release needs each of them. The state is what was read on 2026-12-26, except the seed tag's, read on 2026-12-27.
 
 - [ ] **The `release` environment** with required reviewers and a deployment branch policy of `main` only. Set both before `RELEASE_SIGNING_KEY` or `CARGO_REGISTRY_TOKEN` is added: an environment that a workflow names before it exists is created without protection. For a change to `release.yml`, whose run uses the pull request's own copy of the workflow, they are the only barrier, since that copy can loosen the workflow's `if:` and its guard steps. State: missing; the repository's only environment is `copilot`.
 - [ ] **A tag ruleset on `v*`** that lets only the release job create release tags, so nobody can move or forge one by hand. State: missing; the repository has only branch rulesets.
@@ -295,7 +295,7 @@ These settings live outside the repository, and a release needs each of them. Th
 - [ ] **The crates.io owner logins** in `scripts/release/owners.txt`: a publish fails when a crate has an owner outside that list. The file lists the login copied from the sibling project; set it to the accounts that own these crates. State: to confirm.
 - [ ] **A bootstrap `CARGO_REGISTRY_TOKEN`** in the `release` environment, scoped to publish new crates, for the first publish only, and removed after it: crates.io's trusted publishing needs the crate to exist first. State: missing.
 - [ ] **A trusted-publishing entry for each crate** (owner `wolfware-labs`, repository `artic`, workflow `release.yml`, environment `release`) once each of the 20 exists, so later releases need no stored token. State: no crate exists yet.
-- [ ] **The signed seed tag `v0.0.0`** on e4b21974, signed with the release key and pushed before the first dry run and before the tag ruleset exists. The first release is 0.1.0 when a `feat` or a breaking change follows it, 0.0.1 for fixes alone. State: no tag exists.
+- [x] **The signed seed tag `v0.0.0`** on e4b21974, signed with the release key and pushed before the first dry run and before the tag ruleset exists. The first release is 0.1.0 when a `feat` or a breaking change follows it, 0.0.1 for fixes alone. State: pushed on 2026-12-27, an annotated tag on e4b21974 signed with the release key; `git ls-remote origin 'refs/tags/v0.0.0*'` shows it.
 - [ ] **`Release plan` and `Release build`** as required checks of the "Protect main" ruleset, after the pull request that adds them merges, so a failing dry run blocks a merge. State: not required yet.
 - [ ] **A higher new-crate limit** from crates.io (help@crates.io) for the publishing account, before the first publish. Without it, expect the reruns above. State: not requested.
 
