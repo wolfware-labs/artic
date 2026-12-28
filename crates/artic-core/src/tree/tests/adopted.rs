@@ -125,7 +125,9 @@ fn adopt_build_panics_with_an_existing_record() {
 fn adopting_an_inner_build_after_its_outer_one_panics() {
     let mut tree = UiTree::new();
     let [first, second] = nodes(&mut tree);
-    let (inner, outer) = tree.build_owned(None, |tree| tree.build_owned(None, nodes::<1>).1);
+    let (inner, outer) = tree.build_owned(Some(first), |tree| {
+        tree.build_owned(Some(second), nodes::<1>).1
+    });
     let inner = inner.unwrap();
     tree.adopt_build(first, outer, Scope::new_root());
 
@@ -136,6 +138,53 @@ fn adopting_an_inner_build_after_its_outer_one_panics() {
         "{message}"
     );
     assert!(tree.has_build(first) && !tree.has_build(second));
+}
+
+// A build made in a scope with no owner cannot be adopted for an unrelated node.
+#[test]
+fn adopting_a_build_of_no_owner_panics() {
+    let mut tree = UiTree::new();
+    let [unrelated] = nodes(&mut tree);
+    let (made, owned) = tree.build_owned(None, nodes::<1>);
+    let [made] = made.unwrap();
+
+    let message = panic_message(|| tree.adopt_build(unrelated, owned, Scope::new_root()));
+
+    assert!(message.contains("was not made in a scope"), "{message}");
+    assert!(!tree.has_build(unrelated));
+    assert!(tree.contains(made));
+    assert_eq!(tree.owner(made), None);
+}
+
+// An inner scope a part opened is not the build of an unrelated node, even when nothing was
+// adopted before.
+#[test]
+fn adopting_a_build_another_node_owned_panics() {
+    let mut tree = UiTree::new();
+    let [control, unrelated] = nodes(&mut tree);
+    let (inner, _) = tree.build_owned(Some(control), |tree| {
+        let [part] = nodes(tree);
+        tree.build_owned(Some(part), nodes::<1>).1
+    });
+    let inner = inner.unwrap();
+
+    let message = panic_message(|| tree.adopt_build(unrelated, inner, Scope::new_root()));
+
+    assert!(message.contains("was not made in a scope"), "{message}");
+    assert!(!tree.has_build(unrelated));
+}
+
+// A refused build is discarded only by the owner its scope was opened with.
+#[test]
+fn discarding_a_build_of_another_owner_panics() {
+    let mut tree = UiTree::new();
+    let [control, unrelated] = nodes(&mut tree);
+    let (made, owned, scope) = built(&mut tree, control, 2);
+
+    let message = panic_message(|| tree.discard_build(unrelated, owned, scope));
+
+    assert!(message.contains("was not made in a scope"), "{message}");
+    assert!(made.iter().all(|&node| tree.contains(node)));
 }
 
 // A build made later cannot be followed by one made earlier.

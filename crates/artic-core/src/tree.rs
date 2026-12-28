@@ -179,11 +179,13 @@ pub struct UiTree {
 /// An id can already be stale if the scope freed or took the node. Check
 /// [`contains`](UiTree::contains) before using it.
 ///
-/// It also records which build created a node, which [`UiTree::adopt_build`] uses.
+/// It also records which build created a node, and the owner its scope was opened with: only that
+/// owner can adopt or discard it. [`UiTree::adopt_build`] uses both.
 #[derive(Debug)]
 pub struct Owned {
     nodes: Vec<NodeId>,
     stamps: RangeInclusive<u64>,
+    owner: Option<NodeId>,
 }
 
 impl Owned {
@@ -532,7 +534,15 @@ impl UiTree {
             }
         }
         let stamps = scope.start..=self.stamp_counter;
-        (result, Owned { nodes, stamps })
+        let owner = scope.owner;
+        (
+            result,
+            Owned {
+                nodes,
+                stamps,
+                owner,
+            },
+        )
     }
 
     /// Records `owned`, the nodes of a closed [`build_owned`](Self::build_owned) scope, as
@@ -553,10 +563,13 @@ impl UiTree {
     /// refused once the outer one was adopted, and so is any build that does not start after every
     /// build adopted before it. Two adopted builds therefore never claim one node.
     ///
+    /// `scope` must be the reactive scope the build ran in; it is disposed with the build.
+    ///
     /// # Panics
     ///
     /// Panics if `owner` is a stale id, if a build scope is open, if `owner` already has an adopted
-    /// build, or if the build does not start after every build adopted before it.
+    /// build, if the build does not start after every build adopted before it, or if `owned` does
+    /// not come from a [`build_owned`](Self::build_owned) scope opened with `Some(owner)`.
     #[track_caller]
     pub fn adopt_build(&mut self, owner: NodeId, owned: Owned, scope: Scope) {
         self.check(owner);
@@ -564,6 +577,7 @@ impl UiTree {
             !self.is_building(),
             "a build scope is open, so a build cannot be adopted"
         );
+        Self::check_build_owner(&owned, owner);
         assert!(
             self.adopted.get(owner.0).is_none(),
             "node {owner:?} already has an adopted build"
@@ -608,14 +622,25 @@ impl UiTree {
     ///
     /// # Panics
     ///
-    /// Panics if a build scope is open.
+    /// Panics if a build scope is open, or if `owned` does not come from a
+    /// [`build_owned`](Self::build_owned) scope opened with `Some(owner)`.
     #[track_caller]
     pub fn discard_build(&mut self, owner: NodeId, owned: Owned, scope: Scope) {
         assert!(
             !self.is_building(),
             "a build scope is open, so a build cannot be discarded"
         );
+        Self::check_build_owner(&owned, owner);
         self.remove_nodes(owner, &owned, scope);
+    }
+
+    /// Panics at the caller's line unless `owned` comes from a scope opened with `Some(owner)`.
+    #[track_caller]
+    fn check_build_owner(owned: &Owned, owner: NodeId) {
+        assert!(
+            owned.owner == Some(owner),
+            "the build was not made in a scope {owner:?} opened"
+        );
     }
 
     /// Whether `owner` has an adopted build. A stale id has none.
