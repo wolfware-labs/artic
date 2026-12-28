@@ -135,7 +135,11 @@ describe("recheck.mjs", () => {
 
   it("refuses a fresh release when the registries cannot be read", async () => {
     const { check } = await planned({ errors: { "/ar/ti/artic-proto": 500 } });
-    await assert.rejects(check(), (error) => error.code === 1);
+    await assert.rejects(check(), (error) => {
+      assert.equal(error.code, 1);
+      assert.match(error.stderr, /artic-proto answered 500/);
+      return true;
+    });
   });
 
   it("accepts a resumed release whose crates are partly published", async () => {
