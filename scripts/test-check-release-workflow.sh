@@ -152,15 +152,20 @@ edit "a second checkout" "$checkout" '.jobs.release.steps += [.jobs.release.step
 
 compute='(.jobs.plan.steps[] | select(.id == "compute") | .run)'
 one_compute="plan must have exactly one compute step"
-decide="plan's compute step must decide release exactly"
-assign="plan's compute step must not assign release or plan_args outside its decision block"
-call="plan's compute step must call scripts/release/plan.sh exactly once, with the plan arguments"
-edit "a plan step that drops the release flag" "$decide" "$compute"' |= sub("\n *plan_args\\+=\\(--release\\)"; "")'
-edit "a plan step that drops the ref test" "$decide" "$compute"' |= sub(" && \"\\$GITHUB_REF\" == refs/heads/main"; "")'
-edit "a plan step that drops the event test" "$decide" "$compute"' |= sub("\"\\$GITHUB_EVENT_NAME\" == workflow_dispatch && "; "")'
-edit "a plan step that sets release again after the decision" "$assign" "$compute"' |= sub("fi\n(scripts)"; "fi\nrelease=false\n$1")'
-edit "a plan step that calls the plan without its arguments" "$call" "$compute"' |= sub("\\$\\{plan_args\\[@\\]\\}"; "$$BRANCH")'
-edit "a plan step that calls the plan twice" "$call" "$compute"' |= sub("\nhead="; "\nscripts/release/plan.sh main\nhead=")'
+pinned="plan's compute step must run exactly the pinned script"
+edit "a plan step that drops the release flag" "$pinned" "$compute"' |= sub("\n *plan_args\\+=\\(--release\\)"; "")'
+edit "a plan step that drops the ref test" "$pinned" "$compute"' |= sub(" && \"\\$GITHUB_REF\" == refs/heads/main"; "")'
+edit "a plan step that drops the event test" "$pinned" "$compute"' |= sub("\"\\$GITHUB_EVENT_NAME\" == workflow_dispatch && "; "")'
+edit "a plan step that sets release again after the decision" "$pinned" "$compute"' |= sub("fi\n(scripts)"; "fi\nrelease=false\n$1")'
+edit "a plan step that calls the plan without its arguments" "$pinned" "$compute"' |= sub("\\$\\{plan_args\\[@\\]\\}"; "$$BRANCH")'
+edit "a plan step that calls the plan twice" "$pinned" "$compute"' |= sub("\nhead="; "\nscripts/release/plan.sh main\nhead=")'
+edit "a plan step with a true before the plan_args assignment" "$pinned" "$compute"' |= sub("\nscripts/release/plan\\.sh"; "\ntrue; plan_args=(\"$$BRANCH\")\nscripts/release/plan.sh")'
+edit "a plan step that unsets a plan argument" "$pinned" "$compute"' |= sub("\nscripts/release/plan\\.sh"; "\nunset '"'"'plan_args[1]'"'"'\nscripts/release/plan.sh")'
+edit "a plan step that declares plan_args again" "$pinned" "$compute"' |= sub("\nscripts/release/plan\\.sh"; "\ndeclare -a plan_args=(\"$$BRANCH\")\nscripts/release/plan.sh")'
+edit "a plan step that runs the plan directly" "$pinned" "$compute"' |= sub("\nscripts/release/plan\\.sh"; "\nnode scripts/release/next.mjs --branch main\nscripts/release/plan.sh")'
+edit "a plan step that exports release" "$pinned" "$compute"' |= sub("\nscripts/release/plan\\.sh"; "\nexport release=false\nscripts/release/plan.sh")'
+edit "a plan step with a comment line" "$pinned" "$compute"' |= sub("\nscripts/release/plan\\.sh"; "\n# note\nscripts/release/plan.sh")'
+edit "a plan step without its final newline" "$pinned" "$compute"' |= sub("\n$"; "")'
 edit "a plan with no compute step" "$one_compute" '(.jobs.plan.steps[] | select(.id == "compute") | .id) = "other"'
 
 release_secret="release names a secret other than RELEASE_SIGNING_KEY and CARGO_REGISTRY_TOKEN"

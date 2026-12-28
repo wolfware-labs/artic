@@ -5,12 +5,13 @@
 # defaults. Its jobs are exactly plan, build and release. Plan and build have read-only contents,
 # no environment, and no reference to the secrets context, the signing key, the registry token, the
 # crates.io login or an id-token; build stamps the dry-run version unless a release was planned.
-# The plan step that computes the version decides `release` and passes `--release` exactly as
-# pinned. Release has the exact `if:`, the release environment, its concurrency group, contents and id-token
-# write, the guard step and the plan check as its first two steps with their exact text, one
-# checkout at ref `${{ github.sha }}`, and no secret but `secrets.RELEASE_SIGNING_KEY` and
-# `secrets.CARGO_REGISTRY_TOKEN`. No other YAML file under .github names the release
-# environment, uses the crates.io login action or names the signing key or the registry token. The
+# The whole run of the plan's compute step is pinned, which includes the decision of `release` and
+# the `--release` call. Release has the exact `if:`, the release environment, its concurrency
+# group, contents and id-token write, the guard step and the plan check as its first two steps
+# with their exact text, one checkout at ref `${{ github.sha }}`, and no secret but
+# `secrets.RELEASE_SIGNING_KEY` and `secrets.CARGO_REGISTRY_TOKEN`. No other YAML file under
+# .github names the release environment, uses the crates.io login action or names the signing key or
+# the registry token. The
 # exact strings are on purpose: a re-spelled but equal condition fails, and the fix is to keep the
 # one spelling. The checks that refuse what they find match names and keys in any case, since
 # GitHub reads secret names without regard to case, and they read the decoded strings and keys,
@@ -47,20 +48,40 @@ plan_name="Refuse a plan made for another commit"
 sha_ref='${{ github.sha }}'
 gate_text="\${{ !cancelled() && (needs.changes.result != 'success' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.release == 'true') }}"
 version_text="\${{ needs.plan.outputs.release == 'true' && needs.plan.outputs.version || format('0.0.0-dryrun.{0}', github.run_id) }}"
-decision_text='release=false
+IFS= read -r -d '' compute_text <<'EOF' || true
+git check-ref-format --branch "$BRANCH" > /dev/null
+git switch -C "$BRANCH" HEAD
+if [[ -n "$SOURCE_REPO" ]]; then
+  git remote set-url origin "$GITHUB_SERVER_URL/$SOURCE_REPO.git"
+fi
+release=false
 plan_args=("$BRANCH")
 if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main ]]; then
   release=true
   plan_args+=(--release)
-fi'
-plan_call='scripts/release/plan.sh "${plan_args[@]}" > "$RUNNER_TEMP/next.json"'
+fi
+if [[ "$release" == true ]]; then
+  tags=$(node scripts/release/recheck.mjs --snapshot)
+  echo "tags=$tags" >> "$GITHUB_OUTPUT"
+fi
+scripts/release/plan.sh "${plan_args[@]}" > "$RUNNER_TEMP/next.json"
+head=$(git rev-parse HEAD)
+echo "head=$head" >> "$GITHUB_OUTPUT"
+if jq -e '. == null' "$RUNNER_TEMP/next.json" > /dev/null; then
+  echo "release=false" >> "$GITHUB_OUTPUT"
+  exit 0
+fi
+jq -r '"version=\(.version)\nsha=\(.sha)\nresume=\(.resume)\nprerelease=\(.prerelease)"' "$RUNNER_TEMP/next.json" >> "$GITHUB_OUTPUT"
+jq -j .notes "$RUNNER_TEMP/next.json" > "$RUNNER_TEMP/release-notes.md"
+echo "release=$release" >> "$GITHUB_OUTPUT"
+EOF
 key_values='def key_values($name): if type == "object" then [to_entries[] | select(.key | ascii_downcase == $name) | .value] else [] end;'
 
 to_json "$workflow"
 problems=$(jq -r --arg if_text "$if_text" --arg guard_text "$guard_text" --arg guard_name "$guard_name" \
   --arg plan_text "$plan_text" --arg plan_name "$plan_name" --arg sha_ref "$sha_ref" \
   --arg version_text "$version_text" --arg gate_text "$gate_text" \
-  --arg decision_text "$decision_text" --arg plan_call "$plan_call" "$key_values"'
+  --arg compute_text "$compute_text" "$key_values"'
   def say($text): "check-release-workflow: \($text)";
   def list: if type == "string" then [.] elif type == "array" then . else [] end;
   def has_key($name): key_values($name) | length > 0;
@@ -92,17 +113,9 @@ problems=$(jq -r --arg if_text "$if_text" --arg guard_text "$guard_text" --arg g
          (if named($job) then say("\($job) names a secret, the crates.io login or an id-token") else empty end)
      ),
      ([.jobs.plan.steps | arrays[] | objects | select(.id == "compute")] as $compute
-      | if ($compute | length) == 1 and ($compute[0].run | type) == "string" then
-          $compute[0].run as $run
-          | ($run | split($decision_text)) as $parts
-          | if ($parts | length) == 2 then
-              (if ($parts | join("") | split("\n") | any(.[]; test("^[ \\t]*(release|plan_args)\\+?=")))
-               then say("plan'"'"'s compute step must not assign release or plan_args outside its decision block")
-               else empty end)
-            else say("plan'"'"'s compute step must decide release exactly") end,
-            (if [$run | split("\n")[] | select(test("plan\\.sh")) | sub("^[ \\t]+"; "")] == [$plan_call] then empty
-             else say("plan'"'"'s compute step must call scripts/release/plan.sh exactly once, with the plan arguments") end)
-        else say("plan must have exactly one compute step") end),
+      | if ($compute | length) != 1 then say("plan must have exactly one compute step")
+        elif $compute[0].run == $compute_text then empty
+        else say("plan'"'"'s compute step must run exactly the pinned script") end),
      (if .jobs.build.env.VERSION == $version_text then empty
       else say("build'"'"'s VERSION must be exactly: \($version_text)") end),
      (.jobs.release as $release
