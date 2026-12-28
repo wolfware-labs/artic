@@ -2,10 +2,11 @@
 # Runs check-release-workflow.sh on copies of the real .github/workflows/release.yml, each changed
 # by one yq edit that drops or loosens one guard of the release job (the trigger list, the
 # permissions, the job list, the `if:`, the environment, the concurrency group, the guard step, the
-# plan check, the checkout's pinned ref, no secret in it but the two release secrets) or one rule on
-# the other jobs (no secrets context, the dry-run version), or lets another file or the workflow's own env or defaults reach the
-# publishing job's environment, login or secrets. The real shape passes; each edit prints its own
-# message and exits 1. A missing workflow and one yq cannot read exit 2.
+# plan check, the checkout's pinned ref, no secret in it but the two release secrets) or one rule
+# on the other jobs (no secrets context, the dry-run version), or lets another file or the
+# workflow's own env or defaults reach the publishing job's environment, login or secrets. The
+# real shape passes; each edit prints its own message and exits 1. A missing workflow and one yq
+# cannot read exit 2.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 real=.github/workflows/release.yml
@@ -35,14 +36,19 @@ expect() {
   fi
 }
 
-edit() {
-  local name=$1 want=$2 expression=$3
+apply() {
+  local name=$1 expression=$2
   prepare "$name" || return
   if ! yq eval --inplace "$expression" "$dir/workflows/release.yml"; then
     echo "$name: the yq edit failed"
     failed=1
-    return
+    return 1
   fi
+}
+
+edit() {
+  local name=$1 want=$2 expression=$3
+  apply "$name" "$expression" || return
   expect "$name" "$dir" 1 "check-release-workflow: $want"
 }
 
@@ -153,8 +159,7 @@ edit "a bracketed secret in release" "$release_secret" \
 edit "a longer secret name in release" "$release_secret" '.jobs.release.env.X = "${{ secrets.RELEASE_SIGNING_KEY_X }}"'
 edit "a secrets key in release" "$release_secret" '.jobs.release.secrets = "inherit"'
 edit "the word secrets in a release step name" "$release_secret" '.jobs.release.steps[3].name = "Read the secrets"'
-prepare "a re-cased release secret passes" &&
-  yq eval --inplace '.jobs.release.env.X = "${{ SECRETS.Release_Signing_Key }}"' "$dir/workflows/release.yml" &&
+apply "a re-cased release secret passes" '.jobs.release.env.X = "${{ SECRETS.Release_Signing_Key }}"' &&
   expect "a re-cased release secret passes" "$dir" 0 ""
 
 other "an environment release elsewhere" 1 "check-release-workflow: workflows/other.yml names the release environment" \
