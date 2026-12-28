@@ -58,7 +58,7 @@ use crate::object::for_each_property;
 use crate::property::{
     Affects, AnyProperty, AttachedKey, KeyId, Property, PropertyKey, PropertyView,
 };
-use crate::reactive::SignalId;
+use crate::reactive::{Scope, SignalId};
 use attached::AttachedValues;
 use dirty::DirtyFlags;
 pub(crate) use dirty::DirtyHandle;
@@ -78,7 +78,8 @@ use std::collections::HashSet;
 use std::fmt::Debug;
 #[cfg(debug_assertions)]
 use std::hash::{BuildHasherDefault, DefaultHasher};
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::ops::RangeInclusive;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 /// The UI tree: owns every node, links them into the logical and visual trees, and tracks what each
 /// node needs redone.
@@ -125,6 +126,20 @@ pub struct UiTree {
     /// How many lists `owned_roots` holds, so a free that finds none skips its lookups.
     owners_with_roots: usize,
     stamp_counter: u64,
+    /// The builds owners adopted, by owner: a free that reaches a node one of them created removes
+    /// the whole build in the same call (see [`UiTree::adopt_build`]).
+    adopted: SlotMap<AdoptedBuild>,
+    /// How many builds `adopted` holds, so a free that finds none skips its walk.
+    adopted_builds: usize,
+    /// The largest stamp any adopted build holds: the next build adopted starts after it, so the
+    /// stamp ranges of adopted builds never overlap.
+    adopted_end: u64,
+    /// The owners whose adopted build a free found damaged and no drain has removed yet.
+    damaged: Vec<NodeId>,
+    /// Whether a drain of `damaged` is running, so the frees it makes start no second drain.
+    draining: bool,
+    /// The scopes of builds whose owner a free is freeing, disposed once every node is freed.
+    released: Vec<Scope>,
     scopes: Vec<BuildScope>,
     scope_log: Vec<NodeId>,
     logical: Tree,
@@ -163,27 +178,40 @@ pub struct UiTree {
 ///
 /// An id can already be stale if the scope freed or took the node. Check
 /// [`contains`](UiTree::contains) before using it.
+///
+/// It also records which build created a node, which [`UiTree::adopt_build`] uses.
 #[derive(Debug)]
-pub struct Owned(Vec<NodeId>);
+pub struct Owned {
+    nodes: Vec<NodeId>,
+    stamps: RangeInclusive<u64>,
+}
 
 impl Owned {
     /// The ids, in allocation order.
     #[must_use]
     pub fn as_slice(&self) -> &[NodeId] {
-        &self.0
+        &self.nodes
     }
 
     /// How many nodes the scope created, stale ids included.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.nodes.len()
     }
 
     /// Whether the scope created no node.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.nodes.is_empty()
     }
+}
+
+/// A build an owner adopted: the nodes it created and the reactive scope their properties and
+/// effects live in.
+#[derive(Debug)]
+struct AdoptedBuild {
+    owned: Owned,
+    scope: Scope,
 }
 
 /// What the tree keeps for each slot about the build that created its node: a stamp that grows with
@@ -319,6 +347,8 @@ impl Drop for UiTree {
         for node in nodes {
             self.free_node(node);
         }
+        self.damaged.clear();
+        self.dispose_released();
     }
 }
 
@@ -334,6 +364,12 @@ impl UiTree {
             owned_roots: SlotMap::new(),
             owners_with_roots: 0,
             stamp_counter: 0,
+            adopted: SlotMap::new(),
+            adopted_builds: 0,
+            adopted_end: 0,
+            damaged: Vec::new(),
+            draining: false,
+            released: Vec::new(),
             scopes: Vec::new(),
             scope_log: Vec::new(),
             logical: Tree::new(),
@@ -447,6 +483,11 @@ impl UiTree {
     ///
     /// The owner frees the nodes its scopes built when it is freed, wherever they are linked.
     ///
+    /// A build the owner [adopts](Self::adopt_build) is also removed when anything else frees one
+    /// of its nodes: its other nodes are freed and its reactive scope is disposed in the same
+    /// call, and the owner is marked for [`Affects::TEMPLATE`]. A node built for the owner later,
+    /// outside the adopted build, is freed alone.
+    ///
     /// Code that creates nodes for an owner after the owner's instance was applied, such as a
     /// presenter's generated content, builds them with `build_owned(Some(<the node that owns
     /// them>), ..)` so they belong to that instance and go with it. A node built outside a scope
@@ -490,7 +531,192 @@ impl UiTree {
                 self.record_if_root(owner, node);
             }
         }
-        (result, Owned(nodes))
+        let stamps = scope.start..=self.stamp_counter;
+        (result, Owned { nodes, stamps })
+    }
+
+    /// Records `owned`, the nodes of a closed [`build_owned`](Self::build_owned) scope, as
+    /// `owner`'s build, together with the reactive `scope` their properties and effects live in.
+    ///
+    /// From then on, a [`free`](Self::free) or [`take`](Self::take) outside any build scope that
+    /// frees a node the build created, and not `owner` with it, removes the whole build in the same
+    /// call, as [`remove_build`](Self::remove_build) does, and marks `owner` for
+    /// [`Affects::TEMPLATE`], the stage that asks for a new build. A node the build created is one
+    /// whose chain of owners leads to `owner` and whose creation fell in the scope, so a node built
+    /// for `owner` or one of its nodes later, by another scope, is not damaging. When the free also
+    /// frees `owner`, the record goes with it and the scope is disposed after every node is freed,
+    /// as when the tree is dropped.
+    ///
+    /// The stamp ranges of adopted builds never overlap: only the `Owned` of a closed scope is
+    /// adopted, and adoption panics while a scope is open, so a build's stamps are all older than
+    /// the next scope's. A nested scope's `Owned`, which lies inside its outer scope's range, is
+    /// refused once the outer one was adopted, and so is any build that does not start after every
+    /// build adopted before it. Two adopted builds therefore never claim one node.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `owner` is a stale id, if a build scope is open, if `owner` already has an adopted
+    /// build, or if the build does not start after every build adopted before it.
+    #[track_caller]
+    pub fn adopt_build(&mut self, owner: NodeId, owned: Owned, scope: Scope) {
+        self.check(owner);
+        assert!(
+            self.scopes.is_empty(),
+            "a build scope is open, so a build cannot be adopted"
+        );
+        assert!(
+            self.adopted.get(owner.0).is_none(),
+            "node {owner:?} already has an adopted build"
+        );
+        assert!(
+            *owned.stamps.start() > self.adopted_end,
+            "the build does not start after every build adopted before it"
+        );
+        self.adopted_end = self.adopted_end.max(*owned.stamps.end());
+        self.adopted.insert(owner.0, AdoptedBuild { owned, scope });
+        self.adopted_builds += 1;
+    }
+
+    /// Removes the build `owner` adopted and returns whether it had one: detaches and keeps the
+    /// children of its nodes that were not built for `owner`, frees the nodes still live, and
+    /// disposes its reactive scope.
+    ///
+    /// A node is built for `owner` when its owner, or that owner's owner, and so on, is `owner`.
+    /// Nothing is marked or queued. Returns `false` for an owner with no adopted build and for a
+    /// stale id.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a build scope is open.
+    #[track_caller]
+    pub fn remove_build(&mut self, owner: NodeId) -> bool {
+        assert!(
+            self.scopes.is_empty(),
+            "a build scope is open, so a build cannot be removed"
+        );
+        let Some(build) = self.adopted.remove(owner.0) else {
+            return false;
+        };
+        self.adopted_builds -= 1;
+        self.remove_nodes(owner, &build.owned, build.scope);
+        true
+    }
+
+    /// Removes a build that was never adopted, as [`remove_build`](Self::remove_build) removes an
+    /// adopted one: a build a caller refused after its scope closed.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a build scope is open.
+    #[track_caller]
+    pub fn discard_build(&mut self, owner: NodeId, owned: Owned, scope: Scope) {
+        assert!(
+            self.scopes.is_empty(),
+            "a build scope is open, so a build cannot be discarded"
+        );
+        self.remove_nodes(owner, &owned, scope);
+    }
+
+    /// Whether `owner` has an adopted build. A stale id has none.
+    #[must_use]
+    pub fn has_build(&self, owner: NodeId) -> bool {
+        self.adopted.get(owner.0).is_some()
+    }
+
+    /// Whether `node` was built for `owner`: its owner, or that owner's owner, and so on, is
+    /// `owner`.
+    fn belongs_to(&self, node: NodeId, owner: NodeId) -> bool {
+        let mut at = node;
+        while let Some(next) = self.owner(at) {
+            if next == owner {
+                return true;
+            }
+            at = next;
+        }
+        false
+    }
+
+    /// The rule behind [`remove_build`](Self::remove_build) and
+    /// [`discard_build`](Self::discard_build): the children of the build's nodes that were not
+    /// built for `owner` are detached and kept, the nodes still live are freed, and `scope` is
+    /// disposed last.
+    #[track_caller]
+    fn remove_nodes(&mut self, owner: NodeId, owned: &Owned, scope: Scope) {
+        let mut kept = Vec::new();
+        for &node in owned.as_slice() {
+            for kind in TreeKind::ALL {
+                kept.extend(
+                    self.children(kind, node)
+                        .filter(|&child| !self.belongs_to(child, owner))
+                        .map(|child| (kind, child)),
+                );
+            }
+        }
+        for (kind, child) in kept {
+            self.detach(kind, child);
+        }
+        for &node in owned.as_slice() {
+            if self.contains(node) {
+                self.free(node);
+            }
+        }
+        scope.dispose();
+    }
+
+    /// Notes in `damaged` each owner whose adopted build created a node of `freed`, unless the
+    /// owner is in `freed` too. Each node's chain of owners is walked up to the first owner in
+    /// `freed`, or whose build's stamps hold the node's own. An adopted owner whose build lacks
+    /// the stamp is passed over: the node was made for it by the build of an owner above.
+    fn find_damaged(&mut self, freed: &HashSet<NodeId>) {
+        for &node in freed {
+            let slot = self.build_slots[node.0.index()];
+            let mut owner = slot.owner;
+            while let Some(at) = owner {
+                if freed.contains(&at) {
+                    break;
+                }
+                if self
+                    .adopted
+                    .get(at.0)
+                    .is_some_and(|build| build.owned.stamps.contains(&slot.stamp))
+                {
+                    if !self.damaged.contains(&at) {
+                        self.damaged.push(at);
+                    }
+                    break;
+                }
+                owner = self.owner(at);
+            }
+        }
+    }
+
+    /// Removes each build `damaged` names and marks its live owner for [`Affects::TEMPLATE`].
+    /// Frees that the removals make add to the list, which the loop empties. Does nothing while a
+    /// drain runs or a build scope is open, and clears `draining` on every exit.
+    #[track_caller]
+    fn drain_damaged(&mut self) {
+        if self.draining || !self.scopes.is_empty() || self.damaged.is_empty() {
+            return;
+        }
+        self.draining = true;
+        let drained = catch_unwind(AssertUnwindSafe(|| {
+            while let Some(owner) = self.damaged.pop() {
+                if self.remove_build(owner) && self.objects.get(owner).is_some() {
+                    self.dirty_flags.mark(owner, Affects::TEMPLATE);
+                }
+            }
+        }));
+        self.draining = false;
+        if let Err(panic) = drained {
+            resume_unwind(panic);
+        }
+    }
+
+    /// Disposes the scopes of the builds whose owners were freed, once every node of the free is.
+    fn dispose_released(&mut self) {
+        for scope in std::mem::take(&mut self.released) {
+            scope.dispose_if_reachable();
+        }
     }
 
     /// Records `node` among `owner`'s roots when it is live, owned by `owner` and either has no
@@ -615,6 +841,12 @@ impl UiTree {
         }
         self.logical.remove(node_id);
         self.visual.remove(node_id);
+        if self.adopted_builds > 0
+            && let Some(build) = self.adopted.remove(node_id.0)
+        {
+            self.adopted_builds -= 1;
+            self.released.push(build.scope);
+        }
         self.structure_generation += 1;
         object
     }
@@ -1205,10 +1437,16 @@ impl UiTree {
     /// Each freed node's properties and attached values are disposed with it: a copy of one kept
     /// outside the tree panics when used. An effect or memo that read one stops depending on it,
     /// and panics if it runs again for another reason and reads it; give such observers a
-    /// [`Scope`](crate::reactive::Scope) disposed with the nodes they read. A property its scope
-    /// already disposed is skipped, so freeing a node after disposing that scope is fine.
+    /// [`Scope`] disposed with the nodes they read. A property its scope already disposed is
+    /// skipped, so freeing a node after disposing that scope is fine.
     ///
     /// Freeing also removes the node's event handlers. Saved [`HandlerRef`]s then return `None`.
+    ///
+    /// When the call, outside any build scope, frees a node an [adopted build](UiTree::adopt_build)
+    /// created, without freeing that build's owner, the call also removes the whole build before it
+    /// returns and marks the owner for [`Affects::TEMPLATE`]: a free it makes in turn can damage
+    /// another build, which goes the same way. A node the app linked under what the removal frees
+    /// stays alive, detached. Freeing the owner too disposes the build's scope with it.
     ///
     /// Freeing bumps each slot's generation, which invalidates the freed ids and every copy of
     /// them. The generation wraps around after `u32::MAX` reuses of the same slot, so an id kept
@@ -1247,6 +1485,7 @@ impl UiTree {
     #[track_caller]
     pub fn free(&mut self, id: NodeId) {
         drop(self.free_subtree(id));
+        self.drain_damaged();
     }
 
     /// Frees `id` as [`free`](UiTree::free) does, and returns its object instead of dropping it.
@@ -1284,7 +1523,9 @@ impl UiTree {
     #[track_caller]
     #[must_use = "the object is dropped if unused; free the node instead"]
     pub fn take(&mut self, id: NodeId) -> Box<dyn Object> {
-        self.free_subtree(id)
+        let object = self.free_subtree(id);
+        self.drain_damaged();
+        object
     }
 
     /// Adds to `set` every live node a node in it owns, with its subtree, and repeats for the
@@ -1327,6 +1568,9 @@ impl UiTree {
         self.guard(&[id]);
         let mut subtree = self.subtree(id);
         self.add_owned(&mut subtree);
+        if self.adopted_builds > 0 && self.scopes.is_empty() {
+            self.find_damaged(&subtree);
+        }
         for node in &subtree {
             let sides = self.mirrored(*node);
             for tree in TreeKind::ALL {
@@ -1342,7 +1586,9 @@ impl UiTree {
         for node in subtree {
             drop(self.free_node(node));
         }
-        self.free_node(id)
+        let object = self.free_node(id);
+        self.dispose_released();
+        object
     }
 
     /// Returns the frame stages `id` needs redone, or none if `id` is stale.
