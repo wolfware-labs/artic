@@ -2,11 +2,13 @@
 
 use super::controls::*;
 use artic_core::property::Affects;
-use artic_core::reactive::{assert_no_reactive_leaks, effect, live_counts};
+use artic_core::reactive::{assert_no_reactive_leaks, effect, flush_effects, live_counts};
 use artic_core::tree::{Handle, Names, NodeId, TreeKind, UiTree};
-use artic_element::{ControlTemplate, TemplateInstance, Templated};
+use artic_element::{ControlTemplate, TemplateInstance, Templated, templated_parent};
 use pretty_assertions::assert_eq;
+use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
 
 // Even without a returned root, every allocation belongs to the failed attempt.
 #[test]
@@ -492,4 +494,233 @@ fn a_nested_instance_goes_with_its_control() {
     assert_eq!(live_counts().effects, baseline.effects);
     tree.free(outer.id());
     assert_no_reactive_leaks(baseline);
+}
+
+/// Writes the control's `IsEnabled` and runs the effects that read it, as the dispatcher does after
+/// every task.
+fn write_enabled(tree: &UiTree, chip: Handle<Chip>, value: bool) {
+    chip.get(tree).interaction.is_enabled.set(value);
+    flush_effects();
+}
+
+/// Checks what an app's free of a node of the instance must leave: a write to the control and the
+/// effects that follow it do not panic, the control waits for the template stage, and the next pass
+/// builds one live visual child, runs the hook again and watches the control again.
+fn assert_removed_and_rebuilt(tree: &mut UiTree, chip: Handle<Chip>, runs: &Cell<usize>) {
+    write_enabled(tree, chip, false);
+    assert!(tree.dirty(chip.id()).contains(Affects::TEMPLATE));
+
+    run_pass(tree, chip.id());
+
+    assert_eq!(tree.children(TreeKind::Visual, chip.id()).count(), 1);
+    assert_eq!(chip.get(tree).calls.get(), 2);
+    let before = runs.get();
+    write_enabled(tree, chip, true);
+    assert_eq!(runs.get(), before + 1);
+}
+
+// An app that moves the root under one of its own nodes and frees that node loses the instance.
+#[test]
+fn an_app_free_of_a_moved_root_removes_and_rebuilds_the_instance() {
+    let baseline = live_counts();
+    let runs = Rc::new(Cell::new(0));
+    let template = ControlTemplate::new::<Chip>(watching(&runs, two_level));
+    let (mut tree, chip) = apply(template, false);
+    let root = tree.children(TreeKind::Visual, chip.id()).next().unwrap();
+    let app = tree.alloc_typed(Body::default()).id();
+    assert_eq!(tree.detach(TreeKind::Visual, root), Some(chip.id()));
+    tree.add_child(TreeKind::Visual, app, root);
+
+    tree.free(app);
+
+    assert_removed_and_rebuilt(&mut tree, chip, &runs);
+    tree.free(chip.id());
+    assert_no_reactive_leaks(baseline);
+}
+
+// Freeing the root itself removes the instance at once.
+#[test]
+fn an_app_free_of_the_root_removes_and_rebuilds_the_instance() {
+    let baseline = live_counts();
+    let runs = Rc::new(Cell::new(0));
+    let template = ControlTemplate::new::<Chip>(watching(&runs, two_level));
+    let (mut tree, chip) = apply(template, false);
+    let root = tree.children(TreeKind::Visual, chip.id()).next().unwrap();
+
+    tree.free(root);
+
+    assert_removed_and_rebuilt(&mut tree, chip, &runs);
+    tree.free(chip.id());
+    assert_no_reactive_leaks(baseline);
+}
+
+// Freeing a part removes the instance, and a node the app linked under its root stays alive.
+#[test]
+fn an_app_free_of_a_part_removes_and_rebuilds_the_instance() {
+    let baseline = live_counts();
+    let runs = Rc::new(Cell::new(0));
+    let template = ControlTemplate::new::<Chip>(watching(&runs, two_level));
+    let (mut tree, chip) = apply(template, false);
+    let root = tree.children(TreeKind::Visual, chip.id()).next().unwrap();
+    let part = tree.children(TreeKind::Visual, root).next().unwrap();
+    let app = tree.alloc_typed(Body::default()).id();
+    tree.add_child(TreeKind::Visual, root, app);
+
+    tree.free(part);
+
+    assert_removed_and_rebuilt(&mut tree, chip, &runs);
+    assert!(tree.contains(app));
+    for kind in TreeKind::ALL {
+        assert_eq!(tree.parent(kind, app), None);
+    }
+    tree.free(app);
+    tree.free(chip.id());
+    assert_no_reactive_leaks(baseline);
+}
+
+// Freeing a node of a scope a part owns removes the instance that holds the part.
+#[test]
+fn an_app_free_of_a_nested_scope_node_removes_and_rebuilds_the_instance() {
+    let baseline = live_counts();
+    let runs = Rc::new(Cell::new(0));
+    let template = ControlTemplate::new::<Chip>(watching(&runs, scoped_under_part));
+    let (mut tree, chip) = apply(template, false);
+    let root = tree.children(TreeKind::Visual, chip.id()).next().unwrap();
+    let part = tree.children(TreeKind::Visual, root).next().unwrap();
+    let nested = tree.children(TreeKind::Visual, part).next().unwrap();
+
+    tree.free(nested);
+
+    assert_removed_and_rebuilt(&mut tree, chip, &runs);
+    tree.free(chip.id());
+    assert_no_reactive_leaks(baseline);
+}
+
+// A node the factory built for a nested control, which later got an instance of its own, still
+// belongs to the outer instance: freeing it rebuilds the outer control.
+#[test]
+fn an_app_free_of_a_node_built_for_a_nested_control_rebuilds_the_outer_one() {
+    let baseline = live_counts();
+    let built = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&built);
+    let template = ControlTemplate::new::<Chip>(move |tree, _| {
+        counted.set(counted.get() + 1);
+        let inner = Chip::default();
+        inner
+            .template()
+            .set(Some(ControlTemplate::new::<Chip>(body)));
+        let inner = tree.alloc_typed(inner).id();
+        let (filled, _) =
+            tree.build_owned(Some(inner), |tree| tree.alloc_typed(Body::default()).id());
+        tree.add_child(TreeKind::Visual, inner, filled.unwrap());
+        TemplateInstance {
+            root: inner,
+            names: Names::default(),
+        }
+    });
+    let (mut tree, outer) = apply(template, false);
+    let inner = tree.children(TreeKind::Visual, outer.id()).next().unwrap();
+    let filled = tree.children(TreeKind::Visual, inner).next().unwrap();
+    assert_eq!(templated_parent(&tree, filled), Some(inner));
+    assert_eq!(built.get(), 1);
+
+    tree.free(filled);
+
+    assert!(tree.dirty(outer.id()).contains(Affects::TEMPLATE));
+    assert!(!tree.contains(inner));
+    run_pass(&mut tree, outer.id());
+    assert_eq!(built.get(), 2);
+    assert_eq!(outer.get(&tree).calls.get(), 2);
+    tree.free(outer.id());
+    assert_no_reactive_leaks(baseline);
+}
+
+// A node a presenter builds for a part after the apply is not part of the instance's build.
+#[test]
+fn a_node_built_for_a_part_after_the_apply_frees_alone() {
+    let baseline = live_counts();
+    let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(two_level), false);
+    let root = tree.children(TreeKind::Visual, chip.id()).next().unwrap();
+    let part = chip.get(&tree).optional.get().unwrap().id();
+    let (later, _) = tree.build_owned(Some(part), |tree| tree.alloc_typed(Body::default()).id());
+    let later = later.unwrap();
+    tree.add_child(TreeKind::Visual, part, later);
+
+    tree.free(later);
+
+    assert!(!tree.contains(later));
+    assert_eq!(
+        tree.children(TreeKind::Visual, chip.id()).next(),
+        Some(root)
+    );
+    assert_eq!(chip.get(&tree).calls.get(), 1);
+    assert!(!tree.dirty(chip.id()).contains(Affects::TEMPLATE));
+    tree.free(chip.id());
+    assert_no_reactive_leaks(baseline);
+}
+
+// A refusal, a replacement and a clear leave the control clean, and a second pass builds nothing.
+#[test]
+fn a_refusal_a_replacement_and_a_clear_leave_the_control_clean() {
+    type Request = fn(&Rc<Cell<usize>>) -> Option<ControlTemplate>;
+    let rows: [(&str, Request); 3] = [
+        ("refusal", |runs| {
+            let runs = Rc::clone(runs);
+            Some(ControlTemplate::fallible::<Chip>(move |tree, control| {
+                runs.set(runs.get() + 1);
+                failing(tree, control)
+            }))
+        }),
+        ("replacement", |runs| {
+            let runs = Rc::clone(runs);
+            Some(ControlTemplate::new::<Chip>(move |tree, control| {
+                runs.set(runs.get() + 1);
+                unnamed(tree, control)
+            }))
+        }),
+        ("clear", |_| None),
+    ];
+
+    for (row, request) in rows {
+        let baseline = live_counts();
+        let (mut tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
+        let runs = Rc::new(Cell::new(0));
+        chip.get(&tree).template().set(request(&runs));
+
+        if row == "refusal" {
+            assert_refused("the template could not be built: missing body", || {
+                run_pass(&mut tree, chip.id());
+            });
+        } else {
+            run_pass(&mut tree, chip.id());
+        }
+
+        assert!(!tree.dirty(chip.id()).contains(Affects::TEMPLATE), "{row}");
+        let built = runs.get();
+        run_pass(&mut tree, chip.id());
+        assert_eq!(runs.get(), built, "{row}");
+        tree.free(chip.id());
+        assert_no_reactive_leaks(baseline);
+    }
+}
+
+// However the control goes, the scope of its applied instance goes with it.
+#[test]
+fn an_applied_instance_leaves_no_reactive_node_when_its_control_goes() {
+    type Way = fn(UiTree, NodeId);
+    let ways: [(&str, Way); 3] = [
+        ("freeing the control", |mut tree, id| tree.free(id)),
+        ("taking the control", |mut tree, id| drop(tree.take(id))),
+        ("dropping the tree", |tree, _| drop(tree)),
+    ];
+
+    for (way, go) in ways {
+        let baseline = live_counts();
+        let (tree, chip) = apply(ControlTemplate::new::<Chip>(body), false);
+        assert_eq!(live_counts().effects, baseline.effects + 1, "{way}");
+
+        go(tree, chip.id());
+
+        assert_no_reactive_leaks(baseline);
+    }
 }

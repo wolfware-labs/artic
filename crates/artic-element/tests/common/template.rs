@@ -131,6 +131,39 @@ pub fn nested(tree: &mut UiTree, _: NodeId) -> TemplateInstance {
     }
 }
 
+/// Wraps `build`, which names its part `PART_Body`, with an effect in the template's scope that
+/// reads the control's and the part's `IsEnabled` and adds one to `runs` each time it runs.
+pub fn watching(
+    runs: &Rc<Cell<usize>>,
+    build: fn(&mut UiTree, NodeId) -> TemplateInstance,
+) -> impl Fn(&mut UiTree, NodeId) -> TemplateInstance + use<> {
+    let runs = Rc::clone(runs);
+    move |tree, control| {
+        let instance = build(tree, control);
+        let part = instance
+            .names
+            .get("PART_Body")
+            .expect("build names its part");
+        let mine = tree
+            .get_as::<Body>(part)
+            .expect("the part is a body")
+            .interaction
+            .is_enabled;
+        let theirs = tree
+            .get_as::<Chip>(control)
+            .expect("the control is a chip")
+            .interaction
+            .is_enabled;
+        let runs = Rc::clone(&runs);
+        effect(move || {
+            theirs.get();
+            mine.get();
+            runs.set(runs.get() + 1);
+        });
+        instance
+    }
+}
+
 /// Builds a chip with its first request still queued.
 pub fn queued(template: ControlTemplate, required: bool) -> (UiTree, Handle<Chip>) {
     let chip = Chip {
