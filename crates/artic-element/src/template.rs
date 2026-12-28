@@ -14,37 +14,23 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::panic::resume_unwind;
 
-/// A control's template property and current instance.
+/// A control's template property and the template of its current instance.
 ///
-/// The instance owns the nodes its factory created and a scope that holds the reactive nodes
-/// created by the factory and the control's hook, including the properties of the template's
-/// nodes. Removing an instance frees the nodes it owns and disposes the scope. A node the app
-/// linked under one of them after the apply is detached and kept. A refused replacement leaves
-/// the earlier instance in place.
+/// The tree holds the instance as the control's adopted build ([`UiTree::adopt_build`]): the nodes
+/// its factory created and a scope that holds the reactive nodes created by the factory and the
+/// control's hook, including the properties of the template's nodes. Removing an instance frees
+/// the nodes it owns and disposes the scope, and freeing the control does the same. A node the app
+/// linked under one of them after the apply is detached and kept. A refused replacement leaves the
+/// earlier instance in place. When app code frees a node of the instance, the tree removes the
+/// whole instance at once and queues the control, and the next pass builds the template again,
+/// even though its value did not change.
 #[derive(Debug, UiProperties)]
 pub struct TemplateState {
     /// The template to apply, or `None` to remove the current instance.
     #[ui(affects = template)]
     pub template: Property<Option<ControlTemplate>>,
-    /// The instance currently linked to the control.
-    applied: Option<Instance>,
-}
-
-/// One built instance: what the control asked for, what its factory created and the scope of it.
-#[derive(Debug)]
-struct Instance {
-    template: ControlTemplate,
-    control: NodeId,
-    owned: Owned,
-    scope: Scope,
-}
-
-impl Drop for TemplateState {
-    fn drop(&mut self) {
-        if let Some(applied) = &self.applied {
-            applied.scope.dispose_if_reachable();
-        }
-    }
+    /// The template the control's adopted build was made from.
+    applied: Option<ControlTemplate>,
 }
 
 /// An element with a control template.
@@ -199,6 +185,12 @@ pub fn templated_parent(tree: &UiTree, node: NodeId) -> Option<NodeId> {
 /// earlier instance in place if the control survives. Exceeding the node limit stops work for
 /// that origin alone. Exceeding the round limit stops the whole pass.
 ///
+/// A new instance is adopted by the tree as the control's build ([`UiTree::adopt_build`]) and the
+/// earlier one is removed through it ([`UiTree::remove_build`]); a refusal discards what the
+/// attempt created ([`UiTree::discard_build`]). An instance the app's free of one of its nodes
+/// removed has no build left, so the pass builds the control's template again, even for a value
+/// equal to the one applied.
+///
 /// # Panics
 ///
 /// In debug builds the pass panics once, after it finishes, if it refused any requests. It
@@ -345,20 +337,23 @@ impl Pass<'_> {
         if origin.is_some_and(|index| self.budgets[index].remaining.is_none()) {
             return Ok(());
         }
+        let lost = !tree.has_build(node);
         let Some(element) = element_mut(tree, self.types, node) else {
             return Ok(());
         };
         let Some(state) = state_mut::<TemplateState>(element) else {
             return Ok(());
         };
+        if lost {
+            state.applied = None;
+        }
         let requested = state.template.get();
-        if requested.as_ref() == state.applied.as_ref().map(|old| &old.template) {
+        if requested == state.applied {
             return Ok(());
         }
         let Some(template) = requested else {
-            if let Some(old) = state.applied.take() {
-                old.dispose(tree);
-            }
+            state.applied = None;
+            tree.remove_build(node);
             return Ok(());
         };
         let control = control_name(tree, self.types, node);
@@ -377,14 +372,13 @@ impl Pass<'_> {
             self.origins.insert(node, index);
             index
         });
-        let (instance, names) = self.build(tree, node, control, origin, template)?;
-        let scope = instance.scope;
+        let (names, owned, scope) = self.build(tree, node, control, origin, &template)?;
+        tree.remove_build(node);
+        tree.adopt_build(node, owned, scope);
         let element =
             element_mut(tree, self.types, node).expect("the control is still in the tree");
         let state = state_mut::<TemplateState>(element).expect("the control has template state");
-        if let Some(old) = state.applied.replace(instance) {
-            old.dispose(tree);
-        }
+        state.applied = Some(template);
         let mut cx = TemplateCx::new(control, &names, self.types, tree);
         let element =
             element_mut(tree, self.types, node).expect("the control is still in the tree");
@@ -400,8 +394,8 @@ impl Pass<'_> {
         node: NodeId,
         control: &'static str,
         origin: usize,
-        template: ControlTemplate,
-    ) -> Result<(Instance, Names), Refusal> {
+        template: &ControlTemplate,
+    ) -> Result<(Names, Owned, Scope), Refusal> {
         let scope = Scope::new_root();
         let (outcome, owned) = tree.build_owned(Some(node), |tree| {
             scope.run(|| template.instantiate(tree, node))
@@ -409,7 +403,7 @@ impl Pass<'_> {
         let result = match outcome {
             Ok(result) => result,
             Err(panic) => {
-                dispose(tree, node, &owned, scope);
+                tree.discard_build(node, owned, scope);
                 resume_unwind(panic);
             }
         };
@@ -418,7 +412,7 @@ impl Pass<'_> {
             .remaining
             .and_then(|left| left.checked_sub(owned.len()));
         if budget.remaining.is_none() {
-            dispose(tree, node, &owned, scope);
+            tree.discard_build(node, owned, scope);
             return Err(Refusal::NodeBudget {
                 origin: budget.control,
                 limit: self.limits.max_nodes(),
@@ -427,12 +421,12 @@ impl Pass<'_> {
         let instance = match result {
             Ok(instance) => instance,
             Err(error) => {
-                dispose(tree, node, &owned, scope);
+                tree.discard_build(node, owned, scope);
                 return Err(Refusal::FactoryFailed { control, error });
             }
         };
         if let Some(breach) = contract_breach(tree, node, &owned, &instance) {
-            dispose(tree, node, &owned, scope);
+            tree.discard_build(node, owned, scope);
             panic!("{control}'s template factory broke its contract: {breach}");
         }
         tree.link(TreeKind::Visual, node, None, instance.root)
@@ -441,13 +435,7 @@ impl Pass<'_> {
             );
         self.origins
             .extend(owned.as_slice().iter().map(|&id| (id, origin)));
-        let built = Instance {
-            template,
-            control: node,
-            owned,
-            scope,
-        };
-        Ok((built, instance.names))
+        Ok((instance.names, owned, scope))
     }
 }
 
@@ -518,49 +506,4 @@ fn repeated_name(names: &Names) -> Option<&str> {
         .windows(2)
         .find(|pair| pair[0] == pair[1])
         .map(|pair| pair[0])
-}
-
-/// Whether `node` was built for `control`: its owner, or that owner's owner, and so on, is
-/// `control`.
-fn belongs_to(tree: &UiTree, node: NodeId, control: NodeId) -> bool {
-    let mut at = node;
-    while let Some(owner) = tree.owner(at) {
-        if owner == control {
-            return true;
-        }
-        at = owner;
-    }
-    false
-}
-
-/// Frees what an instance's build created and disposes its scope. A node linked under a created
-/// node that was not built for `control` is detached first and kept, so only nodes the factory
-/// created, and the instances of the controls among them, are freed.
-fn dispose(tree: &mut UiTree, control: NodeId, owned: &Owned, scope: Scope) {
-    let mut kept = Vec::new();
-    for &node in owned.as_slice() {
-        for kind in TreeKind::ALL {
-            kept.extend(
-                tree.children(kind, node)
-                    .filter(|&child| !belongs_to(tree, child, control))
-                    .map(|child| (kind, child)),
-            );
-        }
-    }
-    for (kind, child) in kept {
-        tree.detach(kind, child);
-    }
-    for &node in owned.as_slice() {
-        if tree.contains(node) {
-            tree.free(node);
-        }
-    }
-    scope.dispose();
-}
-
-impl Instance {
-    /// Removes the instance: frees what it owns and disposes its scope.
-    fn dispose(self, tree: &mut UiTree) {
-        dispose(tree, self.control, &self.owned, self.scope);
-    }
 }

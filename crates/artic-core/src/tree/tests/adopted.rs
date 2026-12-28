@@ -208,8 +208,7 @@ fn a_take_of_a_node_of_an_adopted_build_removes_the_build() {
     assert_eq!(live_counts(), baseline);
 }
 
-// A node of a scope a part opened, or a node of an unowned scope nested in the build, is made while
-// the build's scope is open, so it belongs to the build.
+// A node of a scope a part opened is made inside the build's scope, so it belongs to the build.
 #[test]
 fn a_free_of_a_node_of_a_nested_scope_removes_the_build() {
     let baseline = live_counts();
@@ -387,6 +386,43 @@ fn one_drain_removes_every_build_the_removals_damage() {
     assert!(tree.dirty(other).contains(Affects::TEMPLATE));
     assert!(!tree.contains(content) && !tree.contains(leaf));
     assert!(tree.damaged.is_empty());
+    assert_eq!(live_counts(), baseline);
+}
+
+// Builds that each damage the next go in one flat drain: a chain this long would overflow the stack
+// if each removal started a drain of its own.
+#[test]
+fn a_long_chain_of_damaged_builds_drains_without_recursion() {
+    const LENGTH: usize = 20_000;
+    let baseline = live_counts();
+    let mut tree = UiTree::new();
+    let mut owners = Vec::with_capacity(LENGTH);
+    let mut firsts = Vec::with_capacity(LENGTH);
+    let mut seconds = Vec::with_capacity(LENGTH);
+    let mut contents = Vec::with_capacity(LENGTH);
+    for _ in 0..LENGTH {
+        let [owner] = nodes(&mut tree);
+        let [first, second] = adopted(&mut tree, owner, 2)[..] else {
+            unreachable!("two nodes were built");
+        };
+        let (content, _) = tree.build_owned(Some(first), nodes::<1>);
+        let [content] = content.unwrap();
+        tree.add_child(TreeKind::Visual, first, content);
+        owners.push(owner);
+        firsts.push(first);
+        seconds.push(second);
+        contents.push(content);
+    }
+    for index in 1..LENGTH {
+        tree.add_child(TreeKind::Visual, contents[index - 1], seconds[index]);
+    }
+
+    tree.free(firsts[0]);
+
+    assert_eq!(tree.adopted_builds, 0);
+    assert!(tree.damaged.is_empty());
+    assert!(tree.dirty(owners[0]).contains(Affects::TEMPLATE));
+    assert!(tree.dirty(owners[LENGTH - 1]).contains(Affects::TEMPLATE));
     assert_eq!(live_counts(), baseline);
 }
 

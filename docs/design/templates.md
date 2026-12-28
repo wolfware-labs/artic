@@ -12,8 +12,9 @@ A control can change its appearance without changing the code that handles input
 | `TemplateInstance` | `artic-registry` | Gives the factory's caller a root and the instance's own `Names` |
 | `TemplateError` | `artic-registry` | Reports why a fallible factory could not build an instance |
 | `UiTree::build_owned`, `UiTree::owner` | `artic-core` | Run a factory in a scope that lists the nodes it creates and remembers their owner |
+| `UiTree::adopt_build`, `UiTree::remove_build`, `UiTree::discard_build`, `UiTree::has_build` | `artic-core` | Record a finished build and its reactive scope for its owner, remove one by a single rule (a refused build too), and ask whether an owner has one |
 | `TemplateLimits` | `artic-element` | Sets the round limit and the node budget for each origin control |
-| `TemplateState` | `artic-element` | Holds the template property and the instance in use |
+| `TemplateState` | `artic-element` | Holds the template property and the template of the instance in use |
 | `Templated` | `artic-element` | Gives the control its `template()` accessor |
 | `TemplateCx` | `artic-element` | Finds the instance's named parts while the control's hook runs |
 | `templated_parent` | `artic-element` | Names a node's owner: the control for its instance's own nodes |
@@ -44,12 +45,14 @@ A node drawn by its parent forwards its marks to that parent. Such a node cannot
 
 ## 3. Building and replacing an instance
 
-1. Read the property. A clone shares the same factory and compares equal, so reapplying the current value does nothing. Creating a fresh template from the same function gives a distinct value. An effective value of `None` removes the current instance.
+1. Read the property. A clone shares the same factory and compares equal, so reapplying the current value does nothing. Creating a fresh template from the same function gives a distinct value. An effective value of `None` removes the current instance. An instance that the app's free of one of its nodes removed is built again, even for an equal value.
 2. Check the control against the template's exact target type. Build in an owned scope: run the factory, owned by the control, in a fresh reactive scope. `ControlTemplate::new::<T>` takes a factory that returns an instance. `ControlTemplate::fallible::<T>` also lets the factory return a `TemplateError`.
 3. Check the result. The root and every name must point to a live node the factory created, no name may be given twice, every node the factory created must be owned by the control or by a node the factory created (a nested build scope must be owned by one of those), the root must have no parent in either tree, and every live node the factory created must be the root or reachable from it through child links of either tree. Link the new root as a visual child of the control. It has no logical parent.
-4. Swap. Store the new instance, remove the earlier one, and call `on_apply_template` in the new scope.
+4. Swap. Remove the earlier instance through the tree, adopt the new build, store its template, and call `on_apply_template` in the new scope.
 
-One removal serves a refusal, a replacement and an explicit clear. It frees the nodes the instance owns that are still live, then disposes its scope. A node the app linked under one of them after the apply is detached first and kept, with its own subtree. Freeing the control reclaims every node the instance owns wherever the app linked it, as a removal does, and frees with them what the app linked under them, as any free does; a removal detaches and keeps those. The instance of a control the factory created goes with that control.
+The tree owns the removal rule, and one rule serves a refusal, a replacement and an explicit clear. It frees the nodes the instance owns that are still live, then disposes its scope. A node the app linked under one of them after the apply is detached first and kept, with its own subtree. Freeing the control reclaims every node the instance owns wherever the app linked it, as a removal does, and frees with them what the app linked under them, as any free does; a removal detaches and keeps those. The instance of a control the factory created goes with that control.
+
+When the app frees a node of an instance, whether its root, a part, a node of a scope a part owns, or an app node the root was moved under, the tree removes the instance inside that free, as a removal does: it frees the rest, keeps and detaches an app node linked under it, disposes its scope, and queues the control for the template stage. The next pass builds the instance again, even for an equal value. A node built for a part after the apply, with `build_owned(Some(<the part>), ..)`, is not one of the instance's own nodes, so freeing it removes nothing.
 
 Code that creates nodes for an instance after the apply, such as a presenter's generated content, builds them with `build_owned(Some(<the node that owns them>), ..)` so they belong to the instance and go with it. A node built outside a scope and linked in stays its creator's to free.
 
@@ -57,7 +60,7 @@ Four outcomes are refusals: a wrong target, which the pass finds before the fact
 
 A factory's own panic is cleaned up the same way and resumes at once, so refusals recorded earlier in that pass are not reported. Taking the queue already cleared the template stage, so the remaining requests in that round stay unapplied.
 
-The instance's scope owns the reactive nodes created by the factory and the hook, including the properties of the subtree. Dropping the control disposes the scope if the reactive runtime is still reachable.
+The instance's scope owns the reactive nodes created by the factory and the hook, including the properties of the subtree. The tree disposes it with the instance's record: when the instance is removed, when the app's free of one of its nodes removes it, and when the control is freed or the tree is dropped, where it does so only if the reactive runtime is still reachable.
 
 ## 4. Finding parts
 
