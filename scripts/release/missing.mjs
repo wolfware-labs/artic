@@ -197,6 +197,7 @@ export async function missingForTag({ cwd, env, version, ref, fetch = globalThis
   await checkOwners({ names, listed, api, fetch });
   return {
     crates,
+    published: names.filter((name) => !crates.includes(name)),
     githubRelease: await githubMissing({ env, version, fetch }),
   };
 }

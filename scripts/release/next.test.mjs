@@ -45,7 +45,6 @@ const addCodec = (repo) =>
     .write("crates/artic-codec/Cargo.toml", CODEC)
     .write("crates/artic-codec/src/lib.rs", "");
 
-// The admin's command from CONTRIBUTING.md: the same message on the same commit, signed with the current key.
 const RESIGN =
   "git tag -l --format='%(contents)' <tag> | sed '/^-----BEGIN SSH SIGNATURE-----$/,$d' | " +
   "git tag -f -s --cleanup=verbatim -F - <tag> '<tag>^{commit}'";
@@ -378,6 +377,40 @@ describe("next.mjs", { concurrency: 2 }, () => {
     assert.equal(release.version, "0.2.0");
     assert.equal(release.resume, false);
     assert.equal(release.previous, null);
+  });
+
+  const deleteTag = (repo, tag) => {
+    repo.git("tag", "-d", tag);
+    repo.git("push", "-q", "origin", `:refs/tags/${tag}`);
+  };
+
+  it("refuses a version whose published tag was deleted", async () => {
+    const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0").commit("fix: b").push();
+    const fake = await registry("0.1.0");
+    deleteTag(repo, "v0.1.0");
+    await assert.rejects(next(repo, fake), (error) => {
+      assert.match(error.stderr, /v0\.1\.0 is already published \(artic-proto, GitHub release v0\.1\.0\)/);
+      assert.match(error.stderr, /a published tag is never deleted/);
+      return true;
+    });
+  });
+
+  it("refuses an abandoned version with a crate published after its tag is deleted", async () => {
+    const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0").commit("feat: b").tag("v0.2.0");
+    abandon(repo, "0.2.0").commit("chore: abandon 0.2.0").push();
+    const fake = await registry("0.1.0");
+    fake.publish("0.2.0");
+    deleteTag(repo, "v0.2.0");
+    repo.write("scripts/release/abandoned.txt", "").commit("chore: restore 0.2.0").push();
+    await assert.rejects(next(repo, fake), /v0\.2\.0 is already published \(artic-proto\)/);
+  });
+
+  it("refuses a version whose GitHub release alone exists", async () => {
+    const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0").commit("fix: b").push();
+    const fake = await box.registry();
+    fake.release("0.1.0");
+    deleteTag(repo, "v0.1.0");
+    await assert.rejects(next(repo, fake), /v0\.1\.0 is already published \(GitHub release v0\.1\.0\)/);
   });
 
   it("refuses an unsigned abandoned tag above the newest", async () => {

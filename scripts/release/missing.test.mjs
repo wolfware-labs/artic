@@ -301,11 +301,11 @@ describe("missingForTag", () => {
     const repo = box.repository(env).tag("v0.1.0");
     const fake = await box.registry();
     const check = () => missingForTag({ cwd: repo.cwd, env: { ...env, ...fake.env }, version: "0.1.0", ref: "v0.1.0" });
-    assert.deepEqual(await check(), { crates: ["artic-proto"], githubRelease: true });
+    assert.deepEqual(await check(), { crates: ["artic-proto"], published: [], githubRelease: true });
     fake.publish("0.1.0");
-    assert.deepEqual(await check(), { crates: [], githubRelease: true });
+    assert.deepEqual(await check(), { crates: [], published: ["artic-proto"], githubRelease: true });
     fake.release("0.1.0");
-    assert.deepEqual(await check(), { crates: [], githubRelease: false });
+    assert.deepEqual(await check(), { crates: [], published: ["artic-proto"], githubRelease: false });
   });
 });
 

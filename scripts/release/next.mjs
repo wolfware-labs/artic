@@ -128,11 +128,11 @@ export async function nextRelease({ cwd, env, repositoryUrl, branch, abandoned, 
     verifySeed();
   }
 
-  const newestIncomplete = newest && hasMissing(await missing(newest));
+  const newestIncomplete = newest && hasMissing(await missing({ version: newest.slice(1), ref: `refs/tags/${newest}` }));
   if (newest) {
     verifyTag(newest, newestIncomplete ? "incomplete" : "complete");
   }
-  const unfinished = before && await missing(before);
+  const unfinished = before && await missing({ version: before.slice(1), ref: `refs/tags/${before}` });
   if (unfinished && hasMissing(unfinished)) {
     verifyTag(before, "incomplete");
     const items = [...unfinished.crates];
@@ -178,6 +178,16 @@ export async function nextRelease({ cwd, env, repositoryUrl, branch, abandoned, 
     return null;
   }
   const { version, notes } = result.nextRelease;
+  const held = await missing({ version, ref: "HEAD" });
+  const present = [...held.published, ...(held.githubRelease ? [] : [`GitHub release v${version}`])];
+  if (present.length > 0) {
+    throw new Error(
+      `v${version} is already published (${present.join(", ")}) but no tag on this branch holds it: ` +
+      `a release tag was deleted or moved. A repository admin restores the signed tag v${version} on the ` +
+      `commit those packages came from, or re-signs it there with a key in ${signers}; ` +
+      `a published tag is never deleted.`,
+    );
+  }
   return {
     version,
     notes: endLine(notes),
@@ -196,6 +206,7 @@ if (import.meta.main) {
   }
   const cwd = process.cwd();
   const env = process.env;
+  const registryEnv = { ...env };
   try {
     const release = await nextRelease({
       cwd,
@@ -203,7 +214,7 @@ if (import.meta.main) {
       repositoryUrl: git(cwd, env, "remote", "get-url", "origin").trim(),
       branch: values.branch,
       abandoned: readAbandoned(cwd),
-      missing: (tag) => missingForTag({ cwd, env, version: tag.slice(1), ref: `refs/tags/${tag}` }),
+      missing: ({ version, ref }) => missingForTag({ cwd, env: registryEnv, version, ref }),
     });
     process.stdout.write(`${JSON.stringify(release)}\n`);
   } catch (error) {
