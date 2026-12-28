@@ -6,8 +6,9 @@
 # no environment, and no reference to the secrets context, the signing key, the registry token, the
 # crates.io login or an id-token; build stamps the dry-run version unless a release was planned.
 # Release has the exact `if:`, the release environment, its concurrency group, contents and id-token
-# write, the guard step and the plan check as its first two steps with their exact text, and one
-# checkout at ref `${{ github.sha }}`. No other YAML file under .github names the release
+# write, the guard step and the plan check as its first two steps with their exact text, one
+# checkout at ref `${{ github.sha }}`, and no secret but `secrets.RELEASE_SIGNING_KEY` and
+# `secrets.CARGO_REGISTRY_TOKEN`. No other YAML file under .github names the release
 # environment, uses the crates.io login action or names the signing key or the registry token. The
 # exact strings are on purpose: a re-spelled but equal condition fails, and the fix is to keep the
 # one spelling. The checks that refuse what they find match names and keys in any case, since
@@ -90,6 +91,9 @@ problems=$(jq -r --arg if_text "$if_text" --arg guard_text "$guard_text" --arg g
          else say("release'"'"'s permissions must be exactly contents: write and id-token: write") end),
         (if $release.needs == ["plan", "build"] then empty else say("release must need plan and build") end),
         (if $release | has_key("continue-on-error") then say("release must not set continue-on-error") else empty end),
+        (if ([$release | tostring | match("\\bsecrets\\b[.\\w]*"; "gi") | .string | ascii_downcase]
+              - ["secrets.release_signing_key", "secrets.cargo_registry_token"] | length) > 0
+         then say("release names a secret other than RELEASE_SIGNING_KEY and CARGO_REGISTRY_TOKEN") else empty end),
         (if $release.steps[0] == { name: $guard_name, run: $guard_text } then empty
          else say("release'"'"'s first step must be the guard step, exactly") end),
         (if $release.steps[1] == { name: $plan_name, run: $plan_text } then empty
