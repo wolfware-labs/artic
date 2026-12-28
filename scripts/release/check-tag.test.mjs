@@ -56,6 +56,37 @@ describe("tagProblem", () => {
     assert.match(problem(repo, "v0.2.0"), /no signature from a key in/);
   });
 
+  describe("with a key that has a valid-before", () => {
+    const BEFORE = 1590969600;
+    let retiring;
+
+    before(() => {
+      retiring = join(box.dir, "retiring-signers");
+      const line = release.signer.replace('namespaces="git"', 'namespaces="git",valid-before="20210101Z"');
+      writeFileSync(retiring, `${line}\n`);
+    });
+
+    function tagged(date) {
+      const repo = box.repository(release.env).commit("feat: a");
+      const env = date ? { ...release.env, GIT_COMMITTER_DATE: date } : release.env;
+      execFileSync("git", ["tag", "-s", "-m", "v0.1.0", "v0.1.0"], { cwd: repo.cwd, env });
+      return repo.push();
+    }
+
+    const retiringProblem = (repo) =>
+      tagProblem({ cwd: repo.cwd, env: release.env, tag: "v0.1.0", commit: repo.head(), signers: retiring, branch: "origin/main" });
+
+    it("accepts a tag dated before valid-before, backdated or not", () => {
+      const repo = tagged("2020-06-01T00:00:00Z");
+      assert.match(repo.git("cat-file", "tag", "v0.1.0"), new RegExp(`^tagger .* ${BEFORE} `, "m"));
+      assert.equal(retiringProblem(repo), null);
+    });
+
+    it("refuses a tag dated after valid-before", () => {
+      assert.match(retiringProblem(tagged()), /no signature from a key in/);
+    });
+  });
+
   it("refuses a signed tag object reused under another name", () => {
     const repo = released();
     repo.git("update-ref", "refs/tags/v0.9.0", repo.git("rev-parse", "refs/tags/v0.1.0").trim());
