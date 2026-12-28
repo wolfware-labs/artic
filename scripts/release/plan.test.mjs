@@ -57,6 +57,50 @@ describe("plan.sh", () => {
     });
   }
 
+  async function heldVersion(event, branch) {
+    const repo = box.repository(env).write(".github/release-signers", signer + "\n").commit("chore: add signer")
+      .tag("v0.0.0").commit("feat: a").tag("v0.1.0").commit("fix: b").push();
+    repo.git("tag", "-d", "v0.1.0");
+    repo.git("push", "-q", "origin", ":refs/tags/v0.1.0");
+    if (branch !== "main") repo.git("switch", "-c", branch);
+    repo.push(branch);
+    mkdirSync(join(repo.cwd, "scripts"));
+    symlinkSync(releaseDir, join(repo.cwd, "scripts/release"));
+    const eventFile = join(repo.cwd, "event.json");
+    writeFileSync(eventFile, JSON.stringify(event === "pull_request" ? { pull_request: { number: 1, base: { ref: "main" } } } : {}));
+    const registry = await box.registry();
+    registry.publish("0.1.0");
+    registry.release("0.1.0");
+    return {
+      cwd: repo.cwd,
+      env: {
+        ...env,
+        ...registry.env,
+        GITHUB_ACTIONS: "true",
+        GITHUB_EVENT_NAME: event,
+        GITHUB_REF: event === "pull_request" ? "refs/pull/1/merge" : "refs/heads/main",
+        GITHUB_BASE_REF: event === "pull_request" ? "main" : "",
+        GITHUB_EVENT_PATH: eventFile,
+        RUNNER_TEMP: box.dir,
+      },
+    };
+  }
+
+  it("refuses a held version on a dispatch with --release", async () => {
+    const options = await heldVersion("workflow_dispatch", "main");
+    await assert.rejects(run(join(releaseDir, "plan.sh"), ["main", "--release"], options), (error) => {
+      assert.equal(error.code, 1);
+      assert.match(error.stderr, /v0\.1\.0 is already published/);
+      return true;
+    });
+  });
+
+  it("plans a held version on a pull request without --release", async () => {
+    const options = await heldVersion("pull_request", "feature");
+    const { stdout } = await run(join(releaseDir, "plan.sh"), ["feature"], options);
+    assert.equal(JSON.parse(stdout)?.version, "0.1.0");
+  });
+
   it("refuses an unknown second argument with a usage error", async () => {
     await assert.rejects(run(join(releaseDir, "plan.sh"), ["main", "--other"], { env }), (error) => {
       assert.equal(error.code, 2);
