@@ -5,7 +5,8 @@
 # defaults. Its jobs are exactly plan, build and release. Plan and build have read-only contents,
 # no environment, and no reference to the secrets context, the signing key, the registry token, the
 # crates.io login or an id-token; build stamps the dry-run version unless a release was planned.
-# Release has the exact `if:`, the release environment, its concurrency group, contents and id-token
+# The plan step that computes the version decides `release` and passes `--release` exactly as
+# pinned. Release has the exact `if:`, the release environment, its concurrency group, contents and id-token
 # write, the guard step and the plan check as its first two steps with their exact text, one
 # checkout at ref `${{ github.sha }}`, and no secret but `secrets.RELEASE_SIGNING_KEY` and
 # `secrets.CARGO_REGISTRY_TOKEN`. No other YAML file under .github names the release
@@ -46,12 +47,20 @@ plan_name="Refuse a plan made for another commit"
 sha_ref='${{ github.sha }}'
 gate_text="\${{ !cancelled() && (needs.changes.result != 'success' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.release == 'true') }}"
 version_text="\${{ needs.plan.outputs.release == 'true' && needs.plan.outputs.version || format('0.0.0-dryrun.{0}', github.run_id) }}"
+decision_text='release=false
+plan_args=("$BRANCH")
+if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main ]]; then
+  release=true
+  plan_args+=(--release)
+fi'
+plan_call='scripts/release/plan.sh "${plan_args[@]}" > "$RUNNER_TEMP/next.json"'
 key_values='def key_values($name): if type == "object" then [to_entries[] | select(.key | ascii_downcase == $name) | .value] else [] end;'
 
 to_json "$workflow"
 problems=$(jq -r --arg if_text "$if_text" --arg guard_text "$guard_text" --arg guard_name "$guard_name" \
   --arg plan_text "$plan_text" --arg plan_name "$plan_name" --arg sha_ref "$sha_ref" \
-  --arg version_text "$version_text" --arg gate_text "$gate_text" "$key_values"'
+  --arg version_text "$version_text" --arg gate_text "$gate_text" \
+  --arg decision_text "$decision_text" --arg plan_call "$plan_call" "$key_values"'
   def say($text): "check-release-workflow: \($text)";
   def list: if type == "string" then [.] elif type == "array" then . else [] end;
   def has_key($name): key_values($name) | length > 0;
@@ -82,6 +91,18 @@ problems=$(jq -r --arg if_text "$if_text" --arg guard_text "$guard_text" --arg g
           else say("\($job)'"'"'s permissions must be exactly contents: read") end),
          (if named($job) then say("\($job) names a secret, the crates.io login or an id-token") else empty end)
      ),
+     ([.jobs.plan.steps | arrays[] | objects | select(.id == "compute")] as $compute
+      | if ($compute | length) == 1 and ($compute[0].run | type) == "string" then
+          $compute[0].run as $run
+          | ($run | split($decision_text)) as $parts
+          | if ($parts | length) == 2 then
+              (if ($parts | join("") | split("\n") | any(.[]; test("^[ \\t]*(release|plan_args)\\+?=")))
+               then say("plan'"'"'s compute step must not assign release or plan_args outside its decision block")
+               else empty end)
+            else say("plan'"'"'s compute step must decide release exactly") end,
+            (if [$run | split("\n")[] | select(test("plan\\.sh")) | sub("^[ \\t]+"; "")] == [$plan_call] then empty
+             else say("plan'"'"'s compute step must call scripts/release/plan.sh exactly once, with the plan arguments") end)
+        else say("plan must have exactly one compute step") end),
      (if .jobs.build.env.VERSION == $version_text then empty
       else say("build'"'"'s VERSION must be exactly: \($version_text)") end),
      (.jobs.release as $release

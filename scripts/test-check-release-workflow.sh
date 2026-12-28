@@ -150,6 +150,19 @@ edit "a checkout of the planned head" "$checkout" '.jobs.release.steps[2].with.r
 edit "a checkout with no ref" "$checkout" 'del(.jobs.release.steps[2].with.ref)'
 edit "a second checkout" "$checkout" '.jobs.release.steps += [.jobs.release.steps[2]]'
 
+compute='(.jobs.plan.steps[] | select(.id == "compute") | .run)'
+one_compute="plan must have exactly one compute step"
+decide="plan's compute step must decide release exactly"
+assign="plan's compute step must not assign release or plan_args outside its decision block"
+call="plan's compute step must call scripts/release/plan.sh exactly once, with the plan arguments"
+edit "a plan step that drops the release flag" "$decide" "$compute"' |= sub("\n *plan_args\\+=\\(--release\\)"; "")'
+edit "a plan step that drops the ref test" "$decide" "$compute"' |= sub(" && \"\\$GITHUB_REF\" == refs/heads/main"; "")'
+edit "a plan step that drops the event test" "$decide" "$compute"' |= sub("\"\\$GITHUB_EVENT_NAME\" == workflow_dispatch && "; "")'
+edit "a plan step that sets release again after the decision" "$assign" "$compute"' |= sub("fi\n(scripts)"; "fi\nrelease=false\n$1")'
+edit "a plan step that calls the plan without its arguments" "$call" "$compute"' |= sub("\\$\\{plan_args\\[@\\]\\}"; "$$BRANCH")'
+edit "a plan step that calls the plan twice" "$call" "$compute"' |= sub("\nhead="; "\nscripts/release/plan.sh main\nhead=")'
+edit "a plan with no compute step" "$one_compute" '(.jobs.plan.steps[] | select(.id == "compute") | .id) = "other"'
+
 release_secret="release names a secret other than RELEASE_SIGNING_KEY and CARGO_REGISTRY_TOKEN"
 edit "another secret in release" "$release_secret" '.jobs.release.env.X = "${{ secrets.OTHER }}"'
 edit "another secret in release in upper case" "$release_secret" '.jobs.release.env.X = "${{ SECRETS.OTHER }}"'
