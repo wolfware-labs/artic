@@ -20,6 +20,10 @@ export function releaseTags(cwd, env, commit = "HEAD") {
     .filter((name) => RELEASE_TAG.test(name));
 }
 
+function presentItems(held, version) {
+  return [...held.published, ...(held.githubRelease ? [] : [`GitHub release v${version}`])];
+}
+
 function endLine(text) {
   return `${text.trimEnd()}\n`;
 }
@@ -133,6 +137,19 @@ export async function nextRelease({
     verifySeed();
   }
 
+  const above = newest ? reachable.slice(0, reachable.indexOf(newest)) : reachable;
+  for (const tag of above.filter((name) => name !== SEED && abandoned.includes(name.slice(1)))) {
+    const version = tag.slice(1);
+    const present = presentItems(await missing({ version, ref: `refs/tags/${tag}` }), version);
+    if (present.length > 0) {
+      throw new Error(
+        `${tag} is listed in ${ABANDONED} but ${present.join(", ")} is already published; a version is ` +
+        `abandoned only while nothing of it is published. Remove ${version} from ${ABANDONED} in a pull ` +
+        `request; the plan then resumes ${tag} or names what it still lacks.`,
+      );
+    }
+  }
+
   const newestIncomplete = newest && hasMissing(await missing({ version: newest.slice(1), ref: `refs/tags/${newest}` }));
   if (newest) {
     verifyTag(newest, newestIncomplete ? "incomplete" : "complete");
@@ -147,10 +164,11 @@ export async function nextRelease({
       items.push(`GitHub release ${before}`);
       steps.push(`run gh release create ${before} --verify-tag`);
     }
-    throw new Error(
-      `${before} is missing ${items.join(", ")}. To finish it by hand, ${steps.join(", then ")}. ` +
-      `To abandon it, add ${before.slice(1)} to ${ABANDONED} in a pull request.`,
-    );
+    const present = presentItems(unfinished, before.slice(1));
+    const abandoning = present.length === 0
+      ? `To abandon it, add ${before.slice(1)} to ${ABANDONED} in a pull request.`
+      : `${present.join(", ")} is already published, so ${before.slice(1)} can only be finished, not abandoned.`;
+    throw new Error(`${before} is missing ${items.join(", ")}. To finish it by hand, ${steps.join(", then ")}. ${abandoning}`);
   }
   if (newestIncomplete) {
     return resumed({ cwd, env, tag: newest, previous: before ? before.slice(1) : null });
@@ -185,7 +203,7 @@ export async function nextRelease({
   const { version, notes } = result.nextRelease;
   if (release) {
     const held = await missing({ version, ref: "HEAD" });
-    const present = [...held.published, ...(held.githubRelease ? [] : [`GitHub release v${version}`])];
+    const present = presentItems(held, version);
     if (present.length > 0) {
       throw new Error(
         `v${version} is already published (${present.join(", ")}) but no tag on this branch holds it: ` +

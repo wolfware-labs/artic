@@ -45,6 +45,14 @@ const addCodec = (repo) =>
     .write("crates/artic-codec/Cargo.toml", CODEC)
     .write("crates/artic-codec/src/lib.rs", "");
 
+const UNPUBLISHED_CRATE = `[package]
+name = "artic-proto"
+version = "0.0.0"
+edition = "2024"
+description = "A crate of the throwaway repository"
+license = "MIT"
+`;
+
 const RESIGN =
   "git tag -l --format='%(contents)' <tag> | sed '/^-----BEGIN SSH SIGNATURE-----$/,$d' | " +
   "git tag -f -s --cleanup=verbatim -F - <tag> '<tag>^{commit}'";
@@ -321,6 +329,13 @@ describe("next.mjs", { concurrency: 2 }, () => {
     assert.equal(release.previous, null);
   });
 
+  it("ignores a tag with a leading zero", async () => {
+    const repo = repository().tag("v0.0.0").commit("chore: a").tag("v01.0.0").commit("feat: a").push();
+    const release = await next(repo, await registry());
+    assert.equal(release.version, "0.1.0");
+    assert.equal(release.previous, null);
+  });
+
   it("counts from the highest of two tags on one commit", async () => {
     const repo = repository().commit("feat: a").tag("v0.1.0").tag("v0.1.1").commit("fix: b").push();
     const release = await next(repo, await registry("0.1.0", "0.1.1"));
@@ -486,6 +501,66 @@ describe("next.mjs", { concurrency: 2 }, () => {
     assert.equal(release.resume, false);
   });
 
+  const abandonedAbove = (...versions) => {
+    const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0");
+    for (const version of versions) repo.commit(`feat: ${version}`).tag(`v${version}`);
+    return abandon(repo, ...versions).commit("chore: abandon").commit("feat: c").push();
+  };
+
+  it("refuses an abandoned tag above the newest whose crates are published", async () => {
+    const repo = abandonedAbove("0.2.0");
+    const fake = await registry("0.1.0");
+    fake.publish("0.2.0");
+    await assert.rejects(next(repo, fake), (error) => {
+      assert.match(error.stderr, /v0\.2\.0 is listed in scripts\/release\/abandoned\.txt but artic-proto is already published/);
+      assert.match(error.stderr, /Remove 0\.2\.0 from/);
+      return true;
+    });
+  });
+
+  it("refuses an abandoned tag above the newest whose GitHub release alone exists", async () => {
+    const repo = abandonedAbove("0.2.0");
+    const fake = await registry("0.1.0");
+    fake.release("0.2.0");
+    await assert.rejects(next(repo, fake), /but GitHub release v0\.2\.0 is already published/);
+  });
+
+  it("refuses a published abandoned tag below another abandoned one", async () => {
+    const repo = abandonedAbove("0.2.0", "0.3.0");
+    const fake = await registry("0.1.0");
+    fake.publish("0.2.0");
+    await assert.rejects(next(repo, fake), /v0\.2\.0 is listed in .* but artic-proto is already published/);
+  });
+
+  it("judges an abandoned tag by the crates of its own commit", async () => {
+    const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0").commit("feat: b").tag("v0.2.0");
+    abandon(repo, "0.2.0").commit("chore: abandon");
+    repo.write("crates/artic-proto/Cargo.toml", `${UNPUBLISHED_CRATE}publish = false\n`).commit("chore: stop publishing");
+    repo.commit("feat: c").push();
+    const fake = await registry("0.1.0");
+    fake.publish("0.2.0");
+    await assert.rejects(next(repo, fake), /v0\.2\.0 is listed in .* but artic-proto is already published/);
+  });
+
+  it("refuses a published abandoned tag above the seed", async () => {
+    const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0");
+    abandon(repo, "0.1.0").commit("chore: abandon 0.1.0").push();
+    const fake = await registry();
+    fake.publish("0.1.0");
+    await assert.rejects(next(repo, fake), /v0\.1\.0 is listed in .* but artic-proto is already published/);
+  });
+
+  it("fails closed when an abandoned tag cannot be read", async () => {
+    const repo = abandonedAbove("0.2.0");
+    const fake = await box.registry({ "/repos/artic-test/artic/releases/tags/v0.2.0": 500 });
+    fake.publish("0.1.0");
+    fake.release("0.1.0");
+    await assert.rejects(next(repo, fake), (error) => {
+      assert.match(error.stderr, /answered 500/);
+      return true;
+    });
+  });
+
   for (const [packagesPresent, releasePresent, missing] of [
     [true, false, "GitHub release v0.1.0"],
     [false, true, "artic-proto"],
@@ -508,7 +583,9 @@ describe("next.mjs", { concurrency: 2 }, () => {
           assert.ok(error.stderr.includes(`v0.1.0 is missing ${missing}.`), error.stderr);
           assert.equal(error.stderr.includes("gh release create v0.1.0 --verify-tag"), !releasePresent);
           assert.equal(error.stderr.includes("publish the missing packages"), !packagesPresent);
-          assert.match(error.stderr, /add 0\.1\.0 to scripts\/release\/abandoned\.txt/);
+          const offered = !packagesPresent && !releasePresent;
+          assert.equal(/add 0\.1\.0 to scripts\/release\/abandoned\.txt/.test(error.stderr), offered);
+          assert.equal(error.stderr.includes("can only be finished"), !offered);
           return true;
         });
       });

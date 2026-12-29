@@ -19,21 +19,26 @@ function run(program, args) {
 }
 
 describe("the release scripts' patterns", () => {
-  for (const version of ["0.1.0", "10.20.30", "0.0.0-dryrun.123", "1.0.0-rc.1"]) {
+  for (const version of ["0.1.0", "10.20.30", "0.0.0-dryrun.123", "1.0.0-rc.1", "1.2.3-0a", "1.2.3-0", "0.0.0", "1.2.3-x.0.10"]) {
     it(`accepts the version ${version}`, () => {
       assert.match(version, VERSION);
     });
   }
 
-  for (const version of ["v0.1.0", "1.0", "1.0.0+build", "1.0.0-", "1.0.0-a..b", " 1.0.0", "1.0.0\n"]) {
+  for (const version of [
+    "v0.1.0", "1.0", "1.0.0+build", "1.0.0-", "1.0.0-a..b", " 1.0.0", "1.0.0\n",
+    "01.2.3", "1.02.3", "1.2.03", "1.2.3-01", "1.2.3-rc.01",
+  ]) {
     it(`refuses the version ${JSON.stringify(version)}`, () => {
       assert.doesNotMatch(version, VERSION);
     });
   }
 
   it("takes only a plain tag of three numbers as a release tag", () => {
-    assert.match("v0.1.0", RELEASE_TAG);
-    for (const tag of ["0.1.0", "v0.1", "v0.1.0-rc.1", "v0.1.0\n", "xv0.1.0"]) {
+    for (const tag of ["v0.1.0", "v0.0.0", "v10.20.30"]) {
+      assert.match(tag, RELEASE_TAG);
+    }
+    for (const tag of ["0.1.0", "v0.1", "v0.1.0-rc.1", "v0.1.0\n", "xv0.1.0", "v01.2.3", "v1.02.3", "v1.2.03"]) {
       assert.doesNotMatch(tag, RELEASE_TAG, tag);
     }
   });
