@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 
-import { BRANCH, RELEASE_TAG, VERSION } from "./cli.mjs";
+import * as cli from "./cli.mjs";
 import { runScript } from "./testing.mjs";
 
 const cliUrl = new URL("./cli.mjs", import.meta.url).href;
@@ -19,36 +19,44 @@ function run(program, args) {
 }
 
 describe("the release scripts' patterns", () => {
-  for (const version of ["0.1.0", "10.20.30", "0.0.0-dryrun.123", "1.0.0-rc.1", "1.2.3-0a", "1.2.3-0", "0.0.0", "1.2.3-x.0.10"]) {
+  for (const version of ["0.1.0", "10.20.30", "0.0.0-dryrun.123", "1.0.0-rc.1", "1.2.3-0a", "1.2.3-0", "0.0.0", "1.2.3-x.0.10",
+    "9007199254740991.0.0", "0.9007199254740991.0", "0.0.9007199254740991", "1.2.3-9007199254740991",
+    "1.2.3-rc.9007199254740991", "1.2.3-9007199254740992a",
+  ]) {
     it(`accepts the version ${version}`, () => {
-      assert.match(version, VERSION);
+      assert.ok(cli.isVersion(version), version);
     });
   }
 
   for (const version of [
     "v0.1.0", "1.0", "1.0.0+build", "1.0.0-", "1.0.0-a..b", " 1.0.0", "1.0.0\n",
     "01.2.3", "1.02.3", "1.2.03", "1.2.3-01", "1.2.3-rc.01",
+    "9007199254740992.0.0", "0.9007199254740992.0", "0.0.9007199254740992", "1.2.3-9007199254740992",
+    "1.2.3-rc.9007199254740992", "99999999999999999999.9.10-beta1",
   ]) {
     it(`refuses the version ${JSON.stringify(version)}`, () => {
-      assert.doesNotMatch(version, VERSION);
+      assert.ok(!cli.isVersion(version), JSON.stringify(version));
     });
   }
 
   it("takes only a plain tag of three numbers as a release tag", () => {
-    for (const tag of ["v0.1.0", "v0.0.0", "v10.20.30"]) {
-      assert.match(tag, RELEASE_TAG);
+    for (const tag of ["v0.1.0", "v0.0.0", "v10.20.30", "v9007199254740991.0.0", "v0.0.9007199254740991"]) {
+      assert.ok(cli.isReleaseTag(tag), tag);
     }
-    for (const tag of ["0.1.0", "v0.1", "v0.1.0-rc.1", "v0.1.0\n", "xv0.1.0", "v01.2.3", "v1.02.3", "v1.2.03"]) {
-      assert.doesNotMatch(tag, RELEASE_TAG, tag);
+    for (const tag of [
+      "0.1.0", "v0.1", "v0.1.0-rc.1", "v0.1.0\n", "xv0.1.0", "v01.2.3", "v1.02.3", "v1.2.03",
+      "v9007199254740992.0.0", "v0.0.9007199254740992", "v9.10.99999999999999999999",
+    ]) {
+      assert.ok(!cli.isReleaseTag(tag), JSON.stringify(tag));
     }
   });
 
   it("takes only a plain branch name", () => {
     for (const branch of ["main", "release/1.x", "a.b_c-d"]) {
-      assert.match(branch, BRANCH, branch);
+      assert.match(branch, cli.BRANCH, branch);
     }
     for (const branch of ["", "-x", "has space", ".hidden", "a\nb"]) {
-      assert.doesNotMatch(branch, BRANCH, JSON.stringify(branch));
+      assert.doesNotMatch(branch, cli.BRANCH, JSON.stringify(branch));
     }
   });
 });
@@ -91,11 +99,14 @@ describe("the release scripts' usage errors", () => {
     ["stamp.mjs"],
     ["stamp.mjs", "1.0.0", "2.0.0"],
     ["stamp.mjs", "1.0"],
+    ["stamp.mjs", "9007199254740992.0.0"],
     ["publish.mjs", "unknown", "0.1.0", "input"],
     ["publish.mjs", "crates", "v0.1.0", "input"],
+    ["publish.mjs", "crates", "9007199254740992.0.0", "input"],
     ["missing.mjs", "crates"],
     ["missing.mjs", "docker", "0.1.0"],
     ["missing.mjs", "crates", "v0.1.0"],
+    ["missing.mjs", "crates", "9007199254740992.0.0"],
   ]) {
     it(`exits 2 for ${script} ${JSON.stringify(args)}`, async () => {
       await assert.rejects(runScript(script, args), (error) => {

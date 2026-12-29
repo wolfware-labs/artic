@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { after, describe, it } from "node:test";
 import { promisify } from "node:util";
 
-import { VERSION } from "./cli.mjs";
+import { isVersion } from "./cli.mjs";
 
 const CARGO = "Cargo.toml";
 const LOCK = "Cargo.lock";
@@ -281,10 +281,10 @@ describe("stamp.mjs", () => {
 describe("VERSION", () => {
   it("accepts plain and pre-release versions only", () => {
     for (const ok of ["0.0.0", "1.2.3", "0.1.0-rc.1", "10.20.30-a-b.c.0"]) {
-      assert.ok(VERSION.test(ok), ok);
+      assert.ok(isVersion(ok), ok);
     }
-    for (const bad of ["1.0", "v1.0.0", "1.0.0+meta", "", "1.0.0\n", "1.0.0-"]) {
-      assert.ok(!VERSION.test(bad), JSON.stringify(bad));
+    for (const bad of ["1.0", "v1.0.0", "1.0.0+meta", "", "1.0.0\n", "1.0.0-", "9007199254740992.0.0"]) {
+      assert.ok(!isVersion(bad), JSON.stringify(bad));
     }
   });
 });

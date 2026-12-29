@@ -1,13 +1,13 @@
 import { execFileSync } from "node:child_process";
 
 import { COMMIT, SIGNERS, verifyTagArgs } from "./check-tag.mjs";
-import { RELEASE_TAG, commandLine, usageError } from "./cli.mjs";
+import { commandLine, isReleaseTag, usageError } from "./cli.mjs";
 
 const usage = "tag.mjs <key-file> <version> <commit> <notes-file>";
 const { positionals } = commandLine(usage, {}, 4);
 const [key, version, commit, notes] = positionals;
 const tag = `v${version}`;
-if (!RELEASE_TAG.test(tag) || !COMMIT.test(commit)) usageError(usage, "expected a release version and full commit id");
+if (!isReleaseTag(tag) || !COMMIT.test(commit)) usageError(usage, "expected a release version and full commit id");
 
 try {
   const git = (...args) => execFileSync("git", args, { encoding: "utf8", timeout: 60_000 });

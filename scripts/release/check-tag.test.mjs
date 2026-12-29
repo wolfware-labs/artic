@@ -118,7 +118,7 @@ describe("tagProblem", () => {
 describe("tagProblem arguments", () => {
   it("refuses a tag name that is not a release version", () => {
     const repo = released();
-    for (const name of ["-x", "v1", "main", "v0.1.0-rc.1", "v0.1.0\n", "refs/tags/v0.1.0"]) {
+    for (const name of ["-x", "v1", "main", "v0.1.0-rc.1", "v0.1.0\n", "refs/tags/v0.1.0", "v9007199254740992.0.0"]) {
       assert.match(problem(repo, name), /not a release tag name/, JSON.stringify(name));
     }
   });

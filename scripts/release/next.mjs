@@ -2,8 +2,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 import { SIGNERS, tagProblem } from "./check-tag.mjs";
-import { BRANCH, RELEASE_TAG, VERSION, commandLine, usageError } from "./cli.mjs";
-import { missingForTag } from "./missing.mjs";
+import { BRANCH, commandLine, isReleaseTag, isVersion, usageError } from "./cli.mjs";
+import { missingForTag, publishedForTag } from "./missing.mjs";
 
 export const ABANDONED = "scripts/release/abandoned.txt";
 
@@ -17,11 +17,22 @@ function git(cwd, env, ...args) {
 export function releaseTags(cwd, env, commit = "HEAD") {
   return git(cwd, env, "tag", "--list", "v*", "--merged", commit, "--sort=-v:refname")
     .split("\n")
-    .filter((name) => RELEASE_TAG.test(name));
+    .filter((name) => isReleaseTag(name));
 }
 
 function presentItems(held, version) {
   return [...held.published, ...(held.githubRelease ? [] : [`GitHub release v${version}`])];
+}
+
+function handSteps(held, tag) {
+  const items = [...held.crates];
+  const steps = [];
+  if (items.length > 0) steps.push("publish the missing packages from the tagged commit");
+  if (held.githubRelease) {
+    items.push(`GitHub release ${tag}`);
+    steps.push(`run gh release create ${tag} --verify-tag`);
+  }
+  return { items, steps };
 }
 
 function endLine(text) {
@@ -45,7 +56,7 @@ export function parseAbandoned(text, path) {
     throw new Error(`${path}: the last line must end with a newline`);
   }
   lines.forEach((line, index) => {
-    if (!VERSION.test(line)) {
+    if (!isVersion(line)) {
       throw new Error(`${path} line ${index + 1}: ${JSON.stringify(line)} is not a version`);
     }
   });
@@ -86,7 +97,7 @@ function hasMissing({ crates, githubRelease }) {
 }
 
 export async function nextRelease({
-  cwd, env, repositoryUrl, branch, abandoned, missing, release = false, signers = SIGNERS,
+  cwd, env, repositoryUrl, branch, abandoned, missing, published, release = false, signers = SIGNERS,
 }) {
   const reachable = releaseTags(cwd, env);
   if (reachable.length === 0) {
@@ -137,15 +148,22 @@ export async function nextRelease({
     verifySeed();
   }
 
-  const above = newest ? reachable.slice(0, reachable.indexOf(newest)) : reachable;
-  for (const tag of above.filter((name) => name !== SEED && abandoned.includes(name.slice(1)))) {
+  for (const tag of reachable.filter((name) => name !== SEED && abandoned.includes(name.slice(1)))) {
     const version = tag.slice(1);
-    const present = presentItems(await missing({ version, ref: `refs/tags/${tag}` }), version);
+    let held;
+    try {
+      held = await published({ version, ref: `refs/tags/${tag}` });
+    } catch (error) {
+      throw new Error(`reading the abandoned tag ${tag} listed in ${ABANDONED}: ${error.message}`, { cause: error });
+    }
+    const present = presentItems(held, version);
     if (present.length > 0) {
+      const { steps } = handSteps(held, tag);
+      const ending = steps.length > 0 ? `, then finish ${tag} by hand: ${steps.join(", then ")}.` : `; ${tag} is complete.`;
       throw new Error(
         `${tag} is listed in ${ABANDONED} but ${present.join(", ")} is already published; a version is ` +
         `abandoned only while nothing of it is published. Remove ${version} from ${ABANDONED} in a pull ` +
-        `request; the plan then resumes ${tag} or names what it still lacks.`,
+        `request${ending}`,
       );
     }
   }
@@ -157,13 +175,7 @@ export async function nextRelease({
   const unfinished = before && await missing({ version: before.slice(1), ref: `refs/tags/${before}` });
   if (unfinished && hasMissing(unfinished)) {
     verifyTag(before, "incomplete");
-    const items = [...unfinished.crates];
-    const steps = [];
-    if (items.length > 0) steps.push("publish the missing packages from the tagged commit");
-    if (unfinished.githubRelease) {
-      items.push(`GitHub release ${before}`);
-      steps.push(`run gh release create ${before} --verify-tag`);
-    }
+    const { items, steps } = handSteps(unfinished, before);
     const present = presentItems(unfinished, before.slice(1));
     const abandoning = present.length === 0
       ? `To abandon it, add ${before.slice(1)} to ${ABANDONED} in a pull request.`
@@ -244,6 +256,7 @@ if (import.meta.main) {
       release: values.release,
       abandoned: readAbandoned(cwd),
       missing: ({ version, ref }) => missingForTag({ cwd, env: registryEnv, version, ref }),
+      published: ({ version, ref }) => publishedForTag({ cwd, env: registryEnv, version, ref }),
     });
     process.stdout.write(`${JSON.stringify(release)}\n`);
   } catch (error) {

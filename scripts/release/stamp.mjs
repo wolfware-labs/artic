@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 
-import { VERSION, commandLine, usageError } from "./cli.mjs";
+import { commandLine, isVersion, usageError } from "./cli.mjs";
 
 import { CargoMetadataError, workspaceMembers } from "./crates.mjs";
 
@@ -145,7 +145,7 @@ if (import.meta.main) {
   const usage = "stamp.mjs <version>";
   const { positionals } = commandLine(usage, {}, 1);
   const [version] = positionals;
-  if (!VERSION.test(version)) {
+  if (!isVersion(version)) {
     usageError(usage, `${JSON.stringify(version)} is not a version`);
   }
   try {

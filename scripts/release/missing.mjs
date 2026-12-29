@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleepFor } from "node:timers/promises";
 
-import { VERSION, commandLine, usageError } from "./cli.mjs";
+import { commandLine, isVersion, usageError } from "./cli.mjs";
 import { workspaceMembers } from "./crates.mjs";
 
 const CRATES_READ_INTERVAL_MS = 1_000;
@@ -202,6 +202,17 @@ export async function missingForTag({ cwd, env, version, ref, fetch = globalThis
   };
 }
 
+export async function publishedForTag({ cwd, env, version, ref, fetch = globalThis.fetch }) {
+  const { index } = registriesFrom(env);
+  const names = publishableCratesAt(cwd, env, ref);
+  const { missing: crates } = await readCrateIndex({ names, version, fetch, index });
+  return {
+    crates,
+    published: names.filter((name) => !crates.includes(name)),
+    githubRelease: await githubMissing({ env, version, fetch }),
+  };
+}
+
 if (import.meta.main) {
   const usage = "missing.mjs <crates|github> <version>";
   const { positionals } = commandLine(usage, {}, 2);
@@ -209,7 +220,7 @@ if (import.meta.main) {
   if (!["crates", "github"].includes(kind)) {
     usageError(usage, `${JSON.stringify(kind)} is not crates or github`);
   }
-  if (!VERSION.test(version)) {
+  if (!isVersion(version)) {
     usageError(usage, `${JSON.stringify(version)} is not a version`);
   }
   const { api, index } = registriesFrom(process.env);

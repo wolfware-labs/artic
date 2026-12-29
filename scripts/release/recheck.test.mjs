@@ -79,6 +79,12 @@ describe("recheck.mjs", () => {
     });
   }
 
+  it("refuses a planned version with an unsafe number", async () => {
+    const { env, check } = await planned();
+    env.VERSION = "9007199254740992.0.0";
+    await assert.rejects(check(), /invalid planned version/);
+  });
+
   it("counts an abandoned tag as an occupied version", async () => {
     const { env, check } = await planned({ base: "0.1.0", abandoned: true });
     env.VERSION = "0.2.0";

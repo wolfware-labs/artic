@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 
-import { BRANCH, RELEASE_TAG, commandLine } from "./cli.mjs";
+import { BRANCH, commandLine, isReleaseTag } from "./cli.mjs";
 
 export const SIGNERS = ".github/release-signers";
 
@@ -11,7 +11,7 @@ export function verifyTagArgs(signers, tag) {
 }
 
 export function tagProblem({ cwd, env, tag, commit, signers, branch }) {
-  if (!RELEASE_TAG.test(tag)) {
+  if (!isReleaseTag(tag)) {
     return `${JSON.stringify(tag)} is not a release tag name`;
   }
   if (!COMMIT.test(commit)) {

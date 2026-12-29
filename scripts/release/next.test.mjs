@@ -336,6 +336,13 @@ describe("next.mjs", { concurrency: 2 }, () => {
     assert.equal(release.previous, null);
   });
 
+  it("ignores a tag with an unsafe number", async () => {
+    const repo = repository().tag("v0.0.0").commit("chore: a").tag("v9007199254740992.0.0").commit("feat: a").push();
+    const release = await next(repo, await registry());
+    assert.equal(release.version, "0.1.0");
+    assert.equal(release.previous, null);
+  });
+
   it("counts from the highest of two tags on one commit", async () => {
     const repo = repository().commit("feat: a").tag("v0.1.0").tag("v0.1.1").commit("fix: b").push();
     const release = await next(repo, await registry("0.1.0", "0.1.1"));
@@ -557,6 +564,7 @@ describe("next.mjs", { concurrency: 2 }, () => {
     fake.release("0.1.0");
     await assert.rejects(next(repo, fake), (error) => {
       assert.match(error.stderr, /answered 500/);
+      assert.match(error.stderr, /reading the abandoned tag v0\.2\.0 listed in scripts\/release\/abandoned\.txt/);
       return true;
     });
   });
@@ -599,6 +607,54 @@ describe("next.mjs", { concurrency: 2 }, () => {
     assert.equal(release.version, "0.2.0");
     assert.equal(release.resume, true);
     assert.equal(release.previous, null);
+  });
+
+  it("refuses a partly published abandoned tag below an incomplete newest", async () => {
+    const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0").commit("feat: b").tag("v0.2.0");
+    abandon(repo, "0.1.0").commit("chore: abandon 0.1.0").push();
+    const fake = await registry();
+    fake.publish("0.1.0");
+    await assert.rejects(next(repo, fake), (error) => {
+      assert.match(error.stderr, /v0\.1\.0 is listed in scripts\/release\/abandoned\.txt but artic-proto is already published/);
+      assert.ok(error.stderr.includes("gh release create v0.1.0 --verify-tag"), error.stderr);
+      return true;
+    });
+  });
+
+  it("refuses a partly published abandoned tag below a complete newest", async () => {
+    const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0").commit("feat: b").tag("v0.2.0");
+    abandon(repo, "0.1.0").commit("chore: abandon 0.1.0").commit("feat: c").push();
+    const fake = await registry("0.2.0");
+    fake.publish("0.1.0");
+    await assert.rejects(next(repo, fake), (error) => {
+      assert.match(error.stderr, /v0\.1\.0 is listed in scripts\/release\/abandoned\.txt but artic-proto is already published/);
+      assert.ok(error.stderr.includes("gh release create v0.1.0 --verify-tag"), error.stderr);
+      return true;
+    });
+  });
+
+  it("says a fully published abandoned tag is complete", async () => {
+    const repo = abandonedAbove("0.2.0");
+    const fake = await registry("0.1.0", "0.2.0");
+    await assert.rejects(next(repo, fake), /v0\.2\.0 is complete/);
+  });
+
+  it("plans past an unpublished abandoned tag below a complete newest", async () => {
+    const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0").commit("feat: b").tag("v0.2.0");
+    abandon(repo, "0.1.0").commit("chore: abandon 0.1.0").commit("feat: c").push();
+    const release = await next(repo, await registry("0.2.0"));
+    assert.equal(release.version, "0.3.0");
+    assert.equal(release.resume, false);
+  });
+
+  it("plans with a foreign owner on an abandoned tag's crate", async () => {
+    const repo = repository().tag("v0.0.0").commit("feat: a").tag("v0.1.0");
+    abandon(repo, "0.1.0").commit("chore: abandon 0.1.0").commit("feat: c").push();
+    const fake = await box.registry({}, ["someone-else"]);
+    fake.publish("0.0.5");
+    const release = await next(repo, fake);
+    assert.equal(release.version, "0.2.0");
+    assert.equal(release.resume, false);
   });
 
   for (const [name, content, problem] of [

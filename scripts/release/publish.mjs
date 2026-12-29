@@ -2,7 +2,7 @@ import { spawn as spawnChild } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleepFor } from "node:timers/promises";
 
-import { VERSION, commandLine, usageError } from "./cli.mjs";
+import { commandLine, isVersion, usageError } from "./cli.mjs";
 import { checkOwners, crateVersionsMissing, registriesFrom } from "./missing.mjs";
 
 export const MAX_WAIT_MS = 11 * 60_000;
@@ -163,7 +163,7 @@ export async function publishCrates({ names, version, api, fetch, run = runPubli
 if (import.meta.main) {
   const usage = "publish.mjs crates <version> <missing-crates-file>";
   const { positionals: [kind, version, file] } = commandLine(usage, {}, 3);
-  if (kind !== "crates" || !VERSION.test(version)) usageError(usage, "invalid package kind or version");
+  if (kind !== "crates" || !isVersion(version)) usageError(usage, "invalid package kind or version");
   const { api } = registriesFrom(process.env);
   try {
     const names = readFileSync(file, "utf8").split("\n").filter(Boolean);

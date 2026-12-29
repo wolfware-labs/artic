@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 
 import { SIGNERS, tagProblem } from "./check-tag.mjs";
-import { RELEASE_TAG, commandLine } from "./cli.mjs";
+import { commandLine, isReleaseTag } from "./cli.mjs";
 import { missingForTag } from "./missing.mjs";
 import { releaseRules, releaseTags } from "./next.mjs";
 
@@ -43,7 +43,7 @@ function requireNextVersion(baseTag, version) {
 async function recheck(remote, env) {
   const { PLANNED_HEAD, PLANNED_TAGS, PLANNED_SHA, PLANNED_RESUME, VERSION } = env;
   const tag = `v${VERSION}`;
-  if (!RELEASE_TAG.test(tag) || !["true", "false"].includes(PLANNED_RESUME)) {
+  if (!isReleaseTag(tag) || !["true", "false"].includes(PLANNED_RESUME)) {
     throw new Error("invalid planned version or resume flag");
   }
   requireEqual("main", PLANNED_HEAD, remote.get("refs/heads/main"));
