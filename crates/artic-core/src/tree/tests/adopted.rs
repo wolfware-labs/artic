@@ -124,11 +124,12 @@ fn adopt_build_panics_with_an_existing_record() {
 #[test]
 fn adopting_an_inner_build_after_its_outer_one_panics() {
     let mut tree = UiTree::new();
-    let [first, second] = nodes(&mut tree);
-    let (inner, outer) = tree.build_owned(Some(first), |tree| {
-        tree.build_owned(Some(second), nodes::<1>).1
+    let [first] = nodes(&mut tree);
+    let (made, outer) = tree.build_owned(Some(first), |tree| {
+        let [second] = nodes(tree);
+        (second, tree.build_owned(Some(second), nodes::<1>).1)
     });
-    let inner = inner.unwrap();
+    let (second, inner) = made.unwrap();
     tree.adopt_build(first, outer, Scope::new_root());
 
     let message = panic_message(|| tree.adopt_build(second, inner, Scope::new_root()));
@@ -240,6 +241,64 @@ fn adopting_a_build_made_in_another_tree_panics_after_the_receiver_built() {
     assert!(b.contains(owner_b) && b.contains(other));
     assert_eq!(b.len(), 2);
     assert!(made.iter().all(|&node| a.contains(node)));
+}
+
+// A node of a nested scope with no owner was not built for the build's owner: refused.
+#[test]
+fn adopting_a_build_with_a_node_of_no_owner_panics() {
+    let mut tree = UiTree::new();
+    let [owner] = nodes(&mut tree);
+    let (_, outer) = tree.build_owned(Some(owner), |tree| {
+        nodes::<1>(tree);
+        tree.build_owned(None, nodes::<1>).1
+    });
+    let made = outer.as_slice().to_vec();
+
+    let message = panic_message(|| tree.adopt_build(owner, outer, Scope::new_root()));
+
+    assert!(message.contains("was not built for"), "{message}");
+    assert!(!tree.has_build(owner));
+    assert!(made.iter().all(|&node| tree.contains(node)));
+}
+
+// Nor is a node of a nested scope an unrelated live node owns.
+#[test]
+fn adopting_a_build_with_a_node_of_an_unrelated_owner_panics() {
+    let mut tree = UiTree::new();
+    let [owner, unrelated] = nodes(&mut tree);
+    let (_, outer) = tree.build_owned(Some(owner), |tree| {
+        nodes::<1>(tree);
+        tree.build_owned(Some(unrelated), nodes::<1>).1
+    });
+    let made = outer.as_slice().to_vec();
+
+    let message = panic_message(|| tree.adopt_build(owner, outer, Scope::new_root()));
+
+    assert!(message.contains("was not built for"), "{message}");
+    assert!(!tree.has_build(owner));
+    assert!(made.iter().all(|&node| tree.contains(node)));
+}
+
+// A nested scope a created node owns is built for the build's owner, and a freed node is skipped.
+#[test]
+fn a_build_whose_nested_scope_a_created_node_owns_is_adopted_and_removed() {
+    let mut tree = UiTree::new();
+    let [owner] = nodes(&mut tree);
+    let (nested, outer) = tree.build_owned(Some(owner), |tree| {
+        let [part] = nodes(tree);
+        let (nested, _) = tree.build_owned(Some(part), nodes::<1>);
+        let [gone] = nodes(tree);
+        tree.free(gone);
+        nested.unwrap()[0]
+    });
+    let nested = nested.unwrap();
+
+    tree.adopt_build(owner, outer, Scope::new_root());
+    assert!(tree.has_build(owner));
+    tree.free(nested);
+
+    assert!(!tree.has_build(owner));
+    assert!(tree.dirty(owner).contains(Affects::TEMPLATE));
 }
 
 // A build made later cannot be followed by one made earlier.

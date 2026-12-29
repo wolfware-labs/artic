@@ -570,9 +570,10 @@ impl UiTree {
     /// call, as [`remove_build`](Self::remove_build) does, and marks `owner` for
     /// [`Affects::TEMPLATE`], the stage that asks for a new build. A node the build created is one
     /// whose chain of owners leads to `owner` and whose creation fell in the scope, so a node built
-    /// for `owner` or one of its nodes later, by another scope, is not damaging. When the free also
-    /// frees `owner`, the record goes with it and the scope is disposed after every node is freed,
-    /// as when the tree is dropped.
+    /// for `owner` or one of its nodes later, by another scope, is not damaging. Adoption checks
+    /// that every live node of `owned` was built for `owner`. When the free also frees `owner`, the
+    /// record goes with it and the scope is disposed after every node is freed, as when the tree is
+    /// dropped.
     ///
     /// The stamp ranges of adopted builds never overlap: only the `Owned` of a closed scope is
     /// adopted, and adoption panics while a scope is open, so a build's stamps are all older than
@@ -586,8 +587,9 @@ impl UiTree {
     ///
     /// Panics if `owner` is a stale id, if a build scope is open, if `owner` already has an adopted
     /// build, if the build does not start after every build adopted before it, if `owned` does not
-    /// come from a [`build_owned`](Self::build_owned) scope opened with `Some(owner)`, or if
-    /// `owned` was made in another tree.
+    /// come from a [`build_owned`](Self::build_owned) scope opened with `Some(owner)`, if `owned`
+    /// was made in another tree, or if a live node of `owned` was not built for `owner` (its chain
+    /// of owners does not reach `owner`).
     #[track_caller]
     pub fn adopt_build(&mut self, owner: NodeId, owned: Owned, scope: Scope) {
         self.check(owner);
@@ -604,6 +606,13 @@ impl UiTree {
             *owned.stamps.start() > self.adopted_end,
             "the build does not start after every build adopted before it"
         );
+        if let Some(&node) = owned
+            .as_slice()
+            .iter()
+            .find(|&&node| self.contains(node) && !self.belongs_to(node, owner))
+        {
+            panic!("node {node:?} of the build was not built for {owner:?}");
+        }
         self.adopted_end = self.adopted_end.max(*owned.stamps.end());
         self.adopted.insert(owner.0, AdoptedBuild { owned, scope });
         self.adopted_builds += 1;
@@ -636,7 +645,9 @@ impl UiTree {
     }
 
     /// Removes a build that was never adopted, as [`remove_build`](Self::remove_build) removes an
-    /// adopted one: a build a caller refused after its scope closed.
+    /// adopted one: a build a caller refused after its scope closed. Unlike
+    /// [`adopt_build`](Self::adopt_build), it accepts nodes not built for `owner`: they are the
+    /// refused attempt's, and it frees them.
     ///
     /// # Panics
     ///
