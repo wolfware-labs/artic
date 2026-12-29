@@ -37,6 +37,9 @@
 // build in the tree, so each freed node pays its owner chain. tree/free_later_built frees a node
 // built later for a part, whose chain passes two adopted owners; tree/free_later_built/unadopted
 // is the same shape with no build adopted. Each checks, before timing, what the free left.
+// tree/adopt_chain/{100,1000,10000} adopts a build of that many nodes, each in a nested scope the
+// node before it owns, and checks once that the build was adopted: the check of each node reads
+// its owner and two stamps, so the count should grow in step with the length.
 
 #[path = "common/mod.rs"]
 mod common;
@@ -557,6 +560,40 @@ fn free_instance_node(c: &mut Criterion) {
     });
 }
 
+/// A tree whose owner has an unadopted build of `length` nodes, each made in a scope the node
+/// before it owns, opened one after another from the outer scope. Returns the tree, the owner and
+/// the build.
+fn chain_build(length: usize) -> (UiTree, NodeId, Owned) {
+    let mut tree = UiTree::new();
+    let owner = tree.alloc(Box::new(Part));
+    let (result, owned) = tree.build_owned(Some(owner), |tree| {
+        let mut last = tree.alloc(Box::new(Part));
+        for _ in 1..length {
+            let (next, _) = tree.build_owned(Some(last), |tree| tree.alloc(Box::new(Part)));
+            last = next.unwrap();
+        }
+    });
+    result.unwrap();
+    (tree, owner, owned)
+}
+
+// Adopting a build whose nodes each own the nested scope of the next.
+fn adopt_chain(c: &mut Criterion) {
+    let mut group = c.benchmark_group("tree/adopt_chain");
+    for length in [100, 1000, 10_000] {
+        let adopt = |(mut tree, owner, owned): (UiTree, NodeId, Owned)| {
+            tree.adopt_build(black_box(owner), owned, Scope::new_root());
+            (tree, owner)
+        };
+        let (tree, owner) = adopt(chain_build(length));
+        assert!(tree.has_build(owner));
+        group.bench_function(BenchmarkId::from_parameter(length), |b| {
+            b.iter_batched(|| chain_build(length), adopt, BatchSize::LargeInput);
+        });
+    }
+    group.finish();
+}
+
 static EVENT: AtomicBool = AtomicBool::new(false);
 
 /// One node with `count` subscriptions, all live or all disposed together.
@@ -953,6 +990,7 @@ criterion_group!(
     free_owner_adopted,
     free_later_built,
     free_instance_node,
+    adopt_chain,
     add_handler,
     handlers,
     free_with_handlers,

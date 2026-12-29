@@ -571,9 +571,9 @@ impl UiTree {
     /// [`Affects::TEMPLATE`], the stage that asks for a new build. A node the build created is one
     /// whose chain of owners leads to `owner` and whose creation fell in the scope, so a node built
     /// for `owner` or one of its nodes later, by another scope, is not damaging. Adoption checks
-    /// that every live node of `owned` was built for `owner`. When the free also frees `owner`, the
-    /// record goes with it and the scope is disposed after every node is freed, as when the tree is
-    /// dropped.
+    /// that the owner of every live node of `owned` is `owner` or a node of `owned`, the rule the
+    /// template pass applies. When the free also frees `owner`, the record goes with it and the
+    /// scope is disposed after every node is freed, as when the tree is dropped.
     ///
     /// The stamp ranges of adopted builds never overlap: only the `Owned` of a closed scope is
     /// adopted, and adoption panics while a scope is open, so a build's stamps are all older than
@@ -588,8 +588,8 @@ impl UiTree {
     /// Panics if `owner` is a stale id, if a build scope is open, if `owner` already has an adopted
     /// build, if the build does not start after every build adopted before it, if `owned` does not
     /// come from a [`build_owned`](Self::build_owned) scope opened with `Some(owner)`, if `owned`
-    /// was made in another tree, or if a live node of `owned` was not built for `owner` (its chain
-    /// of owners does not reach `owner`).
+    /// was made in another tree, or if a live node of `owned` is owned by neither `owner` nor a
+    /// node of `owned`.
     #[track_caller]
     pub fn adopt_build(&mut self, owner: NodeId, owned: Owned, scope: Scope) {
         self.check(owner);
@@ -606,11 +606,12 @@ impl UiTree {
             *owned.stamps.start() > self.adopted_end,
             "the build does not start after every build adopted before it"
         );
-        if let Some(&node) = owned
-            .as_slice()
-            .iter()
-            .find(|&&node| self.contains(node) && !self.belongs_to(node, owner))
-        {
+        if let Some(&node) = owned.as_slice().iter().find(|&&node| {
+            self.contains(node)
+                && !self
+                    .owner(node)
+                    .is_some_and(|o| o == owner || self.made_in(o, &owned))
+        }) {
             panic!("node {node:?} of the build was not built for {owner:?}");
         }
         self.adopted_end = self.adopted_end.max(*owned.stamps.end());
@@ -673,6 +674,15 @@ impl UiTree {
             owned.owner == Some(owner),
             "the build was not made in a scope {owner:?} opened"
         );
+    }
+
+    /// Whether `node` is live and one of the nodes `owned` lists: it was allocated while the scope
+    /// was open, which is exactly when its stamp lies in the scope's range. A stale id is not.
+    fn made_in(&self, node: NodeId, owned: &Owned) -> bool {
+        self.contains(node)
+            && owned
+                .stamps
+                .contains(&self.build_slots[node.0.index()].stamp)
     }
 
     /// Whether `owner` has an adopted build. A stale id has none.

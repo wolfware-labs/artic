@@ -301,6 +301,74 @@ fn a_build_whose_nested_scope_a_created_node_owns_is_adopted_and_removed() {
     assert!(tree.dirty(owner).contains(Affects::TEMPLATE));
 }
 
+// A node whose owner is an older node the build did not create is refused, though its chain of
+// owners reaches the build's owner.
+#[test]
+fn adopting_a_build_with_a_node_an_older_unadopted_node_owns_panics() {
+    let mut tree = UiTree::new();
+    let [owner] = nodes(&mut tree);
+    let (older, _) = tree.build_owned(Some(owner), nodes::<1>);
+    let [older] = older.unwrap();
+    let (_, second) = tree.build_owned(Some(owner), |tree| {
+        nodes::<1>(tree);
+        tree.build_owned(Some(older), |tree| {
+            let [middle] = nodes(tree);
+            tree.build_owned(Some(middle), nodes::<1>).1
+        })
+        .1
+    });
+    let made = second.as_slice().to_vec();
+
+    let message = panic_message(|| tree.adopt_build(owner, second, Scope::new_root()));
+
+    assert!(message.contains("was not built for"), "{message}");
+    assert!(!tree.has_build(owner));
+    assert!(tree.contains(older));
+    assert!(made.iter().all(|&node| tree.contains(node)));
+}
+
+// A long sequential chain of nested scopes, each owned by the node before it, is one legal build.
+#[test]
+fn adopting_a_long_sequential_chain_checks_each_node_once() {
+    const LENGTH: usize = 10_000;
+    let mut tree = UiTree::new();
+    let [owner] = nodes(&mut tree);
+    let (last, outer) = tree.build_owned(Some(owner), |tree| {
+        let [mut last] = nodes(tree);
+        for _ in 0..LENGTH {
+            let (next, _) = tree.build_owned(Some(last), nodes::<1>);
+            [last] = next.unwrap();
+        }
+        last
+    });
+    let last = last.unwrap();
+
+    tree.adopt_build(owner, outer, Scope::new_root());
+    assert!(tree.has_build(owner));
+    tree.free(last);
+
+    assert!(!tree.has_build(owner));
+    assert!(tree.dirty(owner).contains(Affects::TEMPLATE));
+}
+
+// A node of the build owns a nested scope whose node owns another: each owner is in the build.
+#[test]
+fn adopting_with_a_node_of_the_build_as_owner_needs_no_chain() {
+    let mut tree = UiTree::new();
+    let [owner] = nodes(&mut tree);
+    let (_, outer) = tree.build_owned(Some(owner), |tree| {
+        let [first] = nodes(tree);
+        tree.build_owned(Some(first), |tree| {
+            let [second] = nodes(tree);
+            tree.build_owned(Some(second), nodes::<1>)
+        })
+    });
+
+    tree.adopt_build(owner, outer, Scope::new_root());
+
+    assert!(tree.has_build(owner));
+}
+
 // A build made later cannot be followed by one made earlier.
 #[test]
 fn adopting_builds_out_of_order_panics() {
