@@ -34,14 +34,20 @@ describe("the workspace's members", () => {
         closed: "publish = false",
         empty: "publish = []",
         listed: 'publish = ["other-registry"]',
+        crates: 'publish = ["crates-io"]',
+        both: 'publish = ["crates-io", "other-registry"]',
+        mirror: 'publish = ["crates-io-mirror"]',
       },
       { listed: "0.3.0" },
     );
     const members = workspaceMembers(root).sort((a, b) => a.name.localeCompare(b.name));
     assert.deepEqual(members, [
+      { name: "both", version: "0.0.0", publishable: true },
       { name: "closed", version: "0.0.0", publishable: false },
+      { name: "crates", version: "0.0.0", publishable: true },
       { name: "empty", version: "0.0.0", publishable: false },
-      { name: "listed", version: "0.3.0", publishable: true },
+      { name: "listed", version: "0.3.0", publishable: false },
+      { name: "mirror", version: "0.0.0", publishable: false },
       { name: "open", version: "0.0.0", publishable: true },
     ]);
   });

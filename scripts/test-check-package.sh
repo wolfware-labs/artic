@@ -150,8 +150,26 @@ expect "a crate with an empty publish list is skipped" 0 "$ordered" ""
 dir=$(copy registry-list)
 edit "$dir/crates/internal/Cargo.toml" 's/^publish = false$/publish = ["other"]/'
 edit "$dir/crates/internal/Cargo.toml" '/^description = /d'
+run "$dir"
+expect "a crate restricted to another registry is skipped" 0 "$ordered" ""
+
+dir=$(copy crates-io-list)
+edit "$dir/crates/internal/Cargo.toml" 's/^publish = false$/publish = ["crates-io"]/'
+edit "$dir/crates/internal/Cargo.toml" '/^description = /d'
 run "$dir" --rules
-expect "a crate with a registry in its publish list is publishable" 1 "check-package: internal has no description" ""
+expect "a crate whose publish list names crates-io is publishable" 1 "check-package: internal has no description" ""
+
+dir=$(copy mirror-list)
+edit "$dir/crates/internal/Cargo.toml" 's/^publish = false$/publish = ["crates-io-mirror"]/'
+edit "$dir/crates/internal/Cargo.toml" '/^description = /d'
+run "$dir"
+expect "a crate whose publish list names a crates-io mirror is skipped" 0 "$ordered" ""
+
+dir=$(copy restricted-normal)
+edit "$dir/crates/internal/Cargo.toml" 's/^publish = false$/publish = ["other"]/'
+echo 'internal = { path = "../internal", version = "=0.0.0" }' >>"$dir/crates/beta/Cargo.toml"
+run "$dir" --rules
+expect "a normal dependency on a crate restricted to another registry fails" 1 "check-package: beta depends on internal, which is not published" ""
 
 dir=$(copy stale-readme)
 edit "$dir/crates/beta/Cargo.toml" 's/^description = .*/description = "A changed description"/'

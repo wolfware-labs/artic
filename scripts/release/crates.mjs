@@ -22,6 +22,6 @@ export function workspaceMembers(cwd, env = process.env) {
   return JSON.parse(output).packages.map(({ name, version, publish }) => ({
     name,
     version,
-    publishable: publish === null || publish.length > 0,
+    publishable: publish === null || publish.includes("crates-io"),
   }));
 }
