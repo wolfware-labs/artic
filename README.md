@@ -129,6 +129,10 @@ flowchart BT
 
 App-facing APIs are target-neutral, so one app crate runs on every platform above, the web included, without changes to app code (D29).
 
+## Versions
+
+artic is pre-release: every version is 0.x, so any minor release may break the API until it settles. The release workflow tags each release from the Conventional Commits since the last tag and publishes the crates to crates.io, and each 0.x release on GitHub is marked as a pre-release. The `main` branch carries the placeholder version `0.0.0`, which the workflow replaces when it stamps a release.
+
 ## Building
 
 The toolchain is pinned in `rust-toolchain.toml`, and `rustup` installs it on first use.

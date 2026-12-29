@@ -7,6 +7,9 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["gui", "ui", "framework", "cross-platform"]
+categories = ["gui"]
 
 [features]
 default = []
@@ -41,7 +44,7 @@ notify = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
 [dev-dependencies]
-artic = { workspace = true, features = ["testing", "xaml-runtime", "xaml-hot-reload"] }
+artic = { path = "../artic", features = ["testing", "xaml-runtime", "xaml-hot-reload"] }
 accesskit.workspace = true
 accesskit_consumer.workspace = true
 artic-test.workspace = true

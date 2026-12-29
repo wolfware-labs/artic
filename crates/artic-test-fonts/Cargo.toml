@@ -1,6 +1,7 @@
 [package]
 name = "artic-test-fonts"
 description = "The font artic's tests shape and draw text with."
+publish = false
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

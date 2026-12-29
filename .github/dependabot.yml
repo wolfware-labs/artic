@@ -33,6 +33,18 @@ updates:
     allow:
       - dependency-name: "libfuzzer-sys"
       - dependency-name: "arbitrary"
+  # The release scripts' two npm packages, pinned exactly in their pnpm lock.
+  - package-ecosystem: npm
+    directory: /scripts/release
+    schedule:
+      interval: weekly
+    # No version younger than 14 days: a fresh release has had no time to be yanked or found compromised.
+    cooldown:
+      default-days: 14
+    commit-message:
+      prefix: build
+      include: scope
+    labels: ["kind/infra", "area/workspace"]
   - package-ecosystem: github-actions
     directories: ["/", "/.github/actions/*"]
     schedule:

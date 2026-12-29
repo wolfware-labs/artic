@@ -7,6 +7,9 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["gui", "ui", "windowing"]
+categories = ["gui"]
 
 [dependencies]
 accesskit.workspace = true
@@ -18,9 +21,9 @@ thiserror.workspace = true
 
 [dev-dependencies]
 accesskit_consumer.workspace = true
-artic-core = { workspace = true, features = ["testing"] }
-artic-element = { workspace = true, features = ["testing"] }
-artic-text.workspace = true
+artic-core = { path = "../artic-core", features = ["testing"] }
+artic-element = { path = "../artic-element", features = ["testing"] }
+artic-text = { path = "../artic-text" }
 artic-test-fonts.workspace = true
 criterion.workspace = true
 pretty_assertions.workspace = true

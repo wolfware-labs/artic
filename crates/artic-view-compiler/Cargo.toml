@@ -7,6 +7,9 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["gui", "ui", "compiler", "codegen"]
+categories = ["compilers", "gui"]
 
 [dependencies]
 artic-core.workspace = true
@@ -25,8 +28,8 @@ name = "compile_dir"
 harness = false
 
 [dev-dependencies]
-artic-core = { workspace = true, features = ["testing"] }
-artic-view = { workspace = true, features = ["testing"] }
+artic-core = { path = "../artic-core", features = ["testing"] }
+artic-view = { path = "../artic-view", features = ["testing"] }
 pretty_assertions.workspace = true
 syn = { workspace = true, features = ["full"] }
 tempfile.workspace = true

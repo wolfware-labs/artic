@@ -7,6 +7,9 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["gui", "ui", "registry", "reflection"]
+categories = ["gui"]
 
 [dependencies]
 artic-core.workspace = true
@@ -22,7 +25,7 @@ literals = []
 access = []
 
 [dev-dependencies]
-artic-macros.workspace = true
+artic-macros = { path = "../artic-macros" }
 criterion.workspace = true
 pretty_assertions.workspace = true
 static_assertions.workspace = true

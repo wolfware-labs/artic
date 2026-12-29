@@ -7,6 +7,9 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["gui", "ui", "winit", "windowing"]
+categories = ["gui"]
 
 [features]
 # Adds the hidden `testing` module, which the crate's benches reach the translation and driver through.
@@ -26,8 +29,8 @@ winit = { workspace = true, features = ["rwh_06", "x11", "wayland", "wayland-dlo
 cfg_aliases.workspace = true
 
 [dev-dependencies]
-artic-core = { workspace = true, features = ["testing"] }
-artic-winit = { workspace = true, features = ["testing"] }
+artic-core = { path = "../artic-core", features = ["testing"] }
+artic-winit = { path = "../artic-winit", features = ["testing"] }
 criterion.workspace = true
 pretty_assertions.workspace = true
 

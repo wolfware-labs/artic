@@ -76,6 +76,9 @@ jobs:
               - 'fuzz/**'
               - 'codecov.yml'
               - '.gitattributes'
+              # The crates' license links resolve to the two root texts.
+              - 'LICENSE-MIT'
+              - 'LICENSE-APACHE'
             # What can break a bench, or how the benches run.
             benches:
               - 'crates/**'
@@ -451,6 +454,31 @@ jobs:
         run: |
           scripts/test-check-cargo-locked.sh
           scripts/check-cargo-locked.sh
+      # The release scripts' tests sign tags with throwaway keys and run cargo offline on throwaway
+      # workspaces. The install reads the pinned lock and runs no package script.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: ${{ !cancelled() }}
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Release scripts
+        if: ${{ !cancelled() }}
+        run: |
+          (cd scripts/release && corepack pnpm install --frozen-lockfile --ignore-scripts)
+          node --test scripts/release/*.test.mjs
+      # Every publishable crate keeps its metadata, README and license files, and packages on its own.
+      # The full packaging runs in release.yml, since it builds each crate again.
+      - name: Publishable crates
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/test-check-package.sh
+          scripts/check-package.sh --rules
+      # The release job's guards: yq reads the workflow, and the script holds an allowlist of them.
+      - name: Release workflow guards
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/test-check-release-workflow.sh
+          scripts/check-release-workflow.sh
       # cargo-fuzz has no `--locked`, so the fuzz crate's lock is held here and again first in the
       # Fuzz job. The check that it keeps the root lock's versions runs in fuzz.yml: a dependency
       # bump on the root lock must not fail every pull request until the fuzz lock is refreshed.

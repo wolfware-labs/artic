@@ -7,6 +7,9 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["gui", "ui", "rendering", "scene"]
+categories = ["rendering", "gui"]
 
 [dependencies]
 artic-core.workspace = true
@@ -21,7 +24,7 @@ thiserror.workspace = true
 testing = []
 
 [dev-dependencies]
-artic-render = { workspace = true, features = ["testing"] }
+artic-render = { path = "../artic-render", features = ["testing"] }
 criterion.workspace = true
 pretty_assertions.workspace = true
 static_assertions.workspace = true
