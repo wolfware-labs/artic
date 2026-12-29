@@ -115,6 +115,20 @@ edit "a plan that continues on error" "plan must not set continue-on-error" '.jo
 edit "a build that continues on error in mixed case" "build must not set continue-on-error" \
   '.jobs.build.Continue-On-Error = true'
 
+plan_keys="plan's keys must be exactly name, runs-on, timeout-minutes, permissions, outputs and steps"
+build_keys="build's keys must be exactly name, needs, runs-on, timeout-minutes, permissions, env and steps"
+edit "a shell default on build" "$build_keys" '.jobs.build.defaults = {"run": {"shell": "true {0}"}}'
+edit "a working directory default on plan" "$plan_keys" '.jobs.plan.defaults = {"run": {"working-directory": "/tmp"}}'
+edit "a BASH_ENV on build" "build's env must hold only VERSION" '.jobs.build.env.BASH_ENV = "/tmp/x"'
+edit "an env on plan" "$plan_keys" '.jobs.plan.env = {"X": "y"}'
+edit "a container on build" "$build_keys" '.jobs.build.container = "ubuntu:24.04"'
+edit "a strategy on plan" "$plan_keys" '.jobs.plan.strategy = {"matrix": {"x": [1]}}'
+edit "services on build" "$build_keys" '.jobs.build.services = {"db": {"image": "postgres"}}'
+edit "an unknown key on plan" "$plan_keys" '.jobs.plan.foo = 1'
+edit "a re-cased Defaults on build" "$build_keys" '.jobs.build.Defaults = {"run": {"shell": "true {0}"}}'
+edit "a re-cased Timeout-Minutes on plan" "$plan_keys" \
+  '.jobs.plan.Timeout-Minutes = .jobs.plan.timeout-minutes | del(.jobs.plan.timeout-minutes)'
+
 nopaths="the pull_request trigger must have no paths or paths-ignore"
 edit "a pull_request paths filter" "$nopaths" '.on.pull_request.paths = ["scripts/**"]'
 edit "a pull_request paths-ignore filter" "$nopaths" '.on.pull_request.paths-ignore = ["**.md"]'
@@ -200,9 +214,9 @@ step_edit='.jobs.JOB.steps += [{"name": "x", "run": strenv(V)}] | (.jobs.JOB.ste
 V=$tab edit "a tab before secrets in release" "$release_secret" '.jobs.release.env.X = strenv(V)'
 V=$newline edit "a newline before secrets in a release step" "$release_secret" "${step_edit//JOB/release}"
 V=$cr edit "a carriage return before secrets in release" "$release_secret" '.jobs.release.env.X = strenv(V)'
-V=$tab edit "a tab before secrets in plan" "plan $secrets" '.jobs.plan.env.X = strenv(V)'
+V=$tab edit "a tab before secrets in plan" "plan $secrets" '.jobs.plan.steps[0].env.X = strenv(V)'
 V=$newline edit "a newline before secrets in a build step" "build $secrets" "${step_edit//JOB/build}"
-V=$cr edit "a carriage return before secrets in build" "build $secrets" '.jobs.build.env.X = strenv(V)'
+V=$cr edit "a carriage return before secrets in build" "build $secrets" '.jobs.build.steps[0].env.X = strenv(V)'
 V=$'${{\tsecrets.RELEASE_SIGNING_KEY }}' apply "a tab before an allowed release secret passes" '.jobs.release.env.X = strenv(V)' &&
   expect "a tab before an allowed release secret passes" "$dir" 0 ""
 

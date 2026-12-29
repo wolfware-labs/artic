@@ -4,11 +4,12 @@
 # workflow_dispatch and pull_request, its permissions start empty, and it has no top-level env or
 # defaults. Its jobs are exactly plan, build and release. Plan and build have read-only contents, no
 # environment, no `if:` and no continue-on-error, so a dry run is never skipped and a skipped job
-# never satisfies a required check; plan needs no job and build needs plan. They have no reference
-# to the secrets context, the signing key, the registry token, the crates.io login or an id-token;
-# build stamps the dry-run version unless a release was planned. Plan's compute step is pinned as a
-# whole step, which includes the decision of `release` and the `--release` call, and build's package
-# step is pinned as a whole step too. Release has the exact `if:`, the release environment, its
+# never satisfies a required check; plan needs no job and build needs plan. The key set of plan and
+# of build is an exact allowlist, and build's env holds only VERSION. They have no reference to the
+# secrets context, the signing key, the registry token, the crates.io login or an id-token; build
+# stamps the dry-run version unless a release was planned. Plan's compute step is pinned as a whole
+# step, which includes the decision of `release` and the `--release` call, and build's package step
+# is pinned as a whole step too. Release has the exact `if:`, the release environment, its
 # concurrency group, contents and id-token write, the guard step and the plan check as its first two
 # steps with their exact text, one checkout at ref `${{ github.sha }}`, and no secret but
 # `secrets.RELEASE_SIGNING_KEY` and `secrets.CARGO_REGISTRY_TOKEN`. No other YAML file under .github
@@ -117,7 +118,13 @@ problems=$(jq -r --arg if_text "$if_text" --arg guard_text "$guard_text" --arg g
          (if .jobs[$job] | has_key("environment") then say("\($job) must not have an environment") else empty end),
          (if .jobs[$job].permissions == { contents: "read" } then empty
           else say("\($job)'"'"'s permissions must be exactly contents: read") end),
-         (if named($job) then say("\($job) names a secret, the crates.io login or an id-token") else empty end)
+         (if named($job) then say("\($job) names a secret, the crates.io login or an id-token") else empty end),
+         (if ([.jobs[$job] | keys[] | select(ascii_downcase as $k | ["if", "continue-on-error", "environment", "needs", "permissions"] | index($k) | not)] | sort)
+              == ({ plan: ["name", "outputs", "runs-on", "steps", "timeout-minutes"],
+                    build: ["env", "name", "runs-on", "steps", "timeout-minutes"] } | .[$job])
+          then empty
+          else say({ plan: "plan'"'"'s keys must be exactly name, runs-on, timeout-minutes, permissions, outputs and steps",
+                     build: "build'"'"'s keys must be exactly name, needs, runs-on, timeout-minutes, permissions, env and steps" } | .[$job]) end)
      ),
      (if .jobs.plan | has_key("needs") then say("plan must need no job") else empty end),
      (if (.jobs.build.needs | list) == ["plan"] then empty else say("build must need plan") end),
@@ -133,6 +140,8 @@ problems=$(jq -r --arg if_text "$if_text" --arg guard_text "$guard_text" --arg g
         else say("build'"'"'s package step must be exactly the pinned step") end),
      (if .jobs.build.env.VERSION == $version_text then empty
       else say("build'"'"'s VERSION must be exactly: \($version_text)") end),
+     (if (.jobs.build.env | type) == "object" and ((.jobs.build.env | keys) - ["VERSION"] | length) > 0
+      then say("build'"'"'s env must hold only VERSION") else empty end),
      (.jobs.release as $release
       | (if $release.if == $if_text then empty else say("release'"'"'s if must be exactly: \($if_text)") end),
         (if $release.environment == "release" then empty else say("release must use the release environment") end),
