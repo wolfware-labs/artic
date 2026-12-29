@@ -73,7 +73,7 @@ edit "a trigger given as a string" "$on" '.on = "push"'
 edit "write permissions at the top" "the workflow's permissions must be empty" '.permissions = {"contents": "write"}'
 edit "no top-level permissions" "the workflow's permissions must be empty" 'del(.permissions)'
 
-jobs="jobs must be exactly changes, plan, build and release"
+jobs="jobs must be exactly plan, build and release"
 edit "an extra job" "$jobs" '.jobs.extra = .jobs.plan'
 edit "no build job" "$jobs" 'del(.jobs.build)'
 
@@ -101,18 +101,19 @@ edit "a release secret in plan" "plan names a secret, the crates.io login or an 
 edit "the crates.io login in build" "build names a secret, the crates.io login or an id-token" \
   '.jobs.build.steps += [{"uses": "rust-lang/crates-io-auth-action@v1"}]'
 
-edit "no changes job" "$jobs" 'del(.jobs.changes)'
-edit "an environment on changes" "changes must not have an environment" '.jobs.changes.environment = "release"'
-changes_permissions="changes's permissions must be exactly contents: read and pull-requests: read"
-edit "write access to pull requests on changes" "$changes_permissions" '.jobs.changes.permissions.pull-requests = "write"'
-edit "no permissions on changes" "$changes_permissions" 'del(.jobs.changes.permissions)'
-edit "a secret in changes" "changes $secrets" '.jobs.changes.steps[0].env.KEY = "${{ secrets.OTHER }}"'
-
-gate="\${{ !cancelled() && (needs.changes.result != 'success' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.release == 'true') }}"
-edit "a loosened if on plan" "plan's if must be exactly: $gate" '.jobs.plan.if = "true"'
-edit "no if on build" "build's if must be exactly: $gate" 'del(.jobs.build.if)'
-edit "a plan that does not need changes" "plan must need changes" 'del(.jobs.plan.needs)'
-edit "a build that does not need changes" "build must need changes and plan" '.jobs.build.needs = ["plan"]'
+if_plan="plan must have no if: it runs on every pull request and dispatch"
+if_build="build must have no if: it runs on every pull request and dispatch"
+edit "a changes job added back" "$jobs" '.jobs.changes = {"runs-on": "ubuntu-latest", "steps": []}'
+edit "an if on plan" "$if_plan" '.jobs.plan.if = "true"'
+edit "a path skip on plan" "$if_plan" \
+  '.jobs.plan.if = "${{ contains(github.event.pull_request.title, '"'"'release'"'"') }}"'
+edit "an If key on build" "$if_build" '.jobs.build.If = "true"'
+edit "a plan that needs a job" "plan must need no job" '.jobs.plan.needs = ["release"]'
+edit "a build that needs nothing" "build must need plan" 'del(.jobs.build.needs)'
+edit "a build that needs another job" "build must need plan" '.jobs.build.needs = ["plan", "release"]'
+edit "a plan that continues on error" "plan must not set continue-on-error" '.jobs.plan.continue-on-error = true'
+edit "a build that continues on error in mixed case" "build must not set continue-on-error" \
+  '.jobs.build.Continue-On-Error = true'
 
 nopaths="the pull_request trigger must have no paths or paths-ignore"
 edit "a pull_request paths filter" "$nopaths" '.on.pull_request.paths = ["scripts/**"]'
@@ -152,7 +153,7 @@ edit "a second checkout" "$checkout" '.jobs.release.steps += [.jobs.release.step
 
 compute='(.jobs.plan.steps[] | select(.id == "compute") | .run)'
 one_compute="plan must have exactly one compute step"
-pinned="plan's compute step must run exactly the pinned script"
+pinned="plan's compute step must be exactly the pinned step"
 edit "a plan step that drops the release flag" "$pinned" "$compute"' |= sub("\n *plan_args\\+=\\(--release\\)"; "")'
 edit "a plan step that drops the ref test" "$pinned" "$compute"' |= sub(" && \"\\$GITHUB_REF\" == refs/heads/main"; "")'
 edit "a plan step that drops the event test" "$pinned" "$compute"' |= sub("\"\\$GITHUB_EVENT_NAME\" == workflow_dispatch && "; "")'
@@ -167,6 +168,17 @@ edit "a plan step that exports release" "$pinned" "$compute"' |= sub("\nscripts/
 edit "a plan step with a comment line" "$pinned" "$compute"' |= sub("\nscripts/release/plan\\.sh"; "\n# note\nscripts/release/plan.sh")'
 edit "a plan step without its final newline" "$pinned" "$compute"' |= sub("\n$"; "")'
 edit "a plan with no compute step" "$one_compute" '(.jobs.plan.steps[] | select(.id == "compute") | .id) = "other"'
+step='(.jobs.plan.steps[] | select(.id == "compute")'
+edit "a compute step that may be skipped" "$pinned" "$step | .if) = \"false\""
+edit "a compute step that continues on error" "$pinned" "$step | .continue-on-error) = true"
+edit "a compute step with another source repository" "$pinned" "$step | .env.SOURCE_REPO) = \"other/repo\""
+
+package='(.jobs.build.steps[] | select(.name == "Stamp and package the crates")'
+package_pinned="build's package step must be exactly the pinned step"
+edit "a package step that may be skipped" "$package_pinned" "$package | .if) = \"false\""
+edit "a package step that continues on error" "$package_pinned" "$package | .continue-on-error) = true"
+edit "a package step that skips the packaging" "$package_pinned" "$package | .run) |= sub(\"scripts/check-package.sh\\n\"; \"\")"
+edit "no package step" "build must have exactly one package step" "$package | .name) = \"Package\""
 
 release_secret="release names a secret other than RELEASE_SIGNING_KEY and CARGO_REGISTRY_TOKEN"
 edit "another secret in release" "$release_secret" '.jobs.release.env.X = "${{ secrets.OTHER }}"'
@@ -232,7 +244,6 @@ edit "an upper-case id-token on build" "build's permissions must be exactly cont
 check-release-workflow: build $secrets" '.jobs.build.permissions.ID-TOKEN = "write"'
 edit "an Environment key on plan" "plan must not have an environment" '.jobs.plan.Environment = "release"'
 edit "an Environment key on build" "build must not have an environment" '.jobs.build.Environment = "release"'
-edit "an Environment key on changes" "changes must not have an environment" '.jobs.changes.Environment = "release"'
 edit "a pull_request Paths filter" "$nopaths" '.on.pull_request.Paths = ["x"]'
 edit "a top-level Env" "the workflow must have no top-level env or defaults" '.Env.KEY = "value"'
 edit "a release that continues on error in mixed case" "release must not set continue-on-error" \
@@ -246,6 +257,6 @@ prepare unreadable && printf 'a: [\n' >"$dir/workflows/release.yml" &&
 prepare empty && : >"$dir/workflows/release.yml" &&
   expect "an empty workflow" "$dir" 1 "check-release-workflow: on must be exactly workflow_dispatch and pull_request
 check-release-workflow: the workflow's permissions must be empty
-check-release-workflow: jobs must be exactly changes, plan, build and release"
+check-release-workflow: jobs must be exactly plan, build and release"
 
 exit "$failed"

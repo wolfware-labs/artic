@@ -1,10 +1,14 @@
 # Releases the workspace's crates to crates.io and GitHub. A dispatch on main plans the next version
 # from the Conventional Commits since the newest signed tag, waits for the approval of the `release`
-# environment, then tags, publishes and creates the release. A pull request that touches a release file,
-# and a dispatch on another branch, run `plan` and `build` only, with a read-only token, no environment
-# and no secret: the dry run stamps `0.0.0-dryrun.<run id>` and packages every publishable crate. The
-# workflow runs on every pull request, and `Release plan` and `Release build` skip unless a release
-# path changed.
+# environment, then tags, publishes and creates the release. A pull request and a dispatch on
+# another branch run `plan` and `build` only, with a read-only token, no environment and no secret:
+# the dry run stamps `0.0.0-dryrun.<run id>` and packages every publishable crate. They run on every
+# pull request and every dispatch, with no path filter, so that a failing dry run can block a merge
+# once the ruleset requires them by name; a filter that could skip them would satisfy a required
+# check. The cost is about 3.3 job-minutes per push to a pull request (`Release plan` 20 s, `Release
+# build` 176 s in run 52407549499), and a later push does not cancel the earlier run. The workflow
+# has no concurrency group, since a workflow-level group would cancel a release run waiting for
+# approval when a second dispatch starts.
 # scripts/check-release-workflow.sh holds the guards on the `release` job, and CONTRIBUTING.md
 # ("Releasing") the maintainer's checklist.
 name: release
@@ -16,59 +20,8 @@ on:
 permissions: {}
 
 jobs:
-  # If the change filter itself fails, `Release plan` and `Release build` run: a broken filter must
-  # cost minutes, never skip a check, since a skipped job satisfies a required one. They run on
-  # every pull request, so that a failing dry run can block a merge once the ruleset requires them
-  # by name, and a pull request that touches no release path skips them.
-  changes:
-    name: Changes
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    # The filter lists a pull request's files through the API.
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      release: ${{ steps.filter.outputs.release }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        id: filter
-        if: github.event_name != 'workflow_dispatch'
-        with:
-          filters: |
-            # Each path is a file `Release plan` or `Release build` reads, and `scripts/release/**`
-            # takes the whole folder, its self-tests included. Left out on purpose:
-            # `scripts/check-release-workflow.sh`, `scripts/test-check-release-workflow.sh` and
-            # `scripts/test-check-package.sh`, which run in ci.yml's Lint on any script or
-            # workflow change; and the crates' sources, which the workspace build in ci.yml
-            # compiles on every change (only the full packaging here builds each crate from its
-            # own files).
-            release:
-              - '.github/workflows/release.yml'
-              - '.github/release-signers'
-              - 'scripts/release/**'
-              - 'scripts/check-package.sh'
-              - '.cargo/config.toml'
-              - '.cargo/config'
-              - 'Cargo.toml'
-              - 'Cargo.lock'
-              - 'rust-toolchain.toml'
-              - 'fuzz/Cargo.toml'
-              - 'fuzz/Cargo.lock'
-              - 'crates/**/Cargo.toml'
-              - 'crates/*/README.md'
-              # The crates' license links resolve to the two root texts.
-              - 'crates/*/LICENSE-*'
-              - 'LICENSE-MIT'
-              - 'LICENSE-APACHE'
-
   plan:
     name: Release plan
-    needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.release == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -138,8 +91,7 @@ jobs:
 
   build:
     name: Release build
-    needs: [changes, plan]
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.release == 'true') }}
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
