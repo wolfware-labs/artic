@@ -222,6 +222,26 @@ fn discarding_a_build_made_in_another_tree_panics() {
     assert!(made.iter().all(|&node| a.contains(node)));
 }
 
+// A tree that has built is still another tree: a build made in an older tree is refused there.
+#[test]
+fn adopting_a_build_made_in_another_tree_panics_after_the_receiver_built() {
+    let (mut a, mut b) = (UiTree::new(), UiTree::new());
+    let [owner_a] = nodes(&mut a);
+    let (made, owned, scope) = built(&mut a, owner_a, 2);
+    let [owner_b, other] = nodes(&mut b);
+    let (result, _) = b.build_owned(None, |_| ());
+    result.unwrap();
+    assert_eq!(owner_a, owner_b);
+
+    let message = panic_message(|| b.adopt_build(owner_b, owned, scope));
+
+    assert!(message.contains("made in another tree"), "{message}");
+    assert!(!b.has_build(owner_b));
+    assert!(b.contains(owner_b) && b.contains(other));
+    assert_eq!(b.len(), 2);
+    assert!(made.iter().all(|&node| a.contains(node)));
+}
+
 // A build made later cannot be followed by one made earlier.
 #[test]
 fn adopting_builds_out_of_order_panics() {
