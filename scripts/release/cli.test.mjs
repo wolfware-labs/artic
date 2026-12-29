@@ -109,7 +109,7 @@ describe("the release scripts' usage errors", () => {
     ["missing.mjs", "crates", "9007199254740992.0.0"],
   ]) {
     it(`exits 2 for ${script} ${JSON.stringify(args)}`, async () => {
-      await assert.rejects(runScript(script, args), (error) => {
+      await assert.rejects(runScript(script, args, { cwd: scratch }), (error) => {
         assert.equal(error.code, 2);
         assert.match(error.stderr, new RegExp(`usage: ${script}`));
         return true;
