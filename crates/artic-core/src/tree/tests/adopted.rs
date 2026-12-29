@@ -119,8 +119,8 @@ fn adopt_build_panics_with_an_existing_record() {
     );
 }
 
-// An inner scope's nodes lie inside the outer scope's range, so they are refused once the outer
-// build was adopted, whichever owner asks.
+// An inner scope's nodes lie inside the outer scope's range, so once the outer build was adopted
+// they are refused even for the inner scope's own owner.
 #[test]
 fn adopting_an_inner_build_after_its_outer_one_panics() {
     let mut tree = UiTree::new();
@@ -185,6 +185,41 @@ fn discarding_a_build_of_another_owner_panics() {
 
     assert!(message.contains("was not made in a scope"), "{message}");
     assert!(made.iter().all(|&node| tree.contains(node)));
+}
+
+// A build made in one tree cannot be adopted in another, even for a node with the same id.
+#[test]
+fn adopting_a_build_made_in_another_tree_panics() {
+    let (mut a, mut b) = (UiTree::new(), UiTree::new());
+    let [owner_a] = nodes(&mut a);
+    let (made, owned, scope) = built(&mut a, owner_a, 2);
+    let [owner_b, other] = nodes(&mut b);
+    assert_eq!(owner_a, owner_b);
+
+    let message = panic_message(|| b.adopt_build(owner_b, owned, scope));
+
+    assert!(message.contains("made in another tree"), "{message}");
+    assert!(!b.has_build(owner_b));
+    assert!(b.contains(owner_b) && b.contains(other));
+    assert_eq!(b.len(), 2);
+    assert!(made.iter().all(|&node| a.contains(node)));
+}
+
+// Nor can it be discarded there, where it would free the other tree's nodes.
+#[test]
+fn discarding_a_build_made_in_another_tree_panics() {
+    let (mut a, mut b) = (UiTree::new(), UiTree::new());
+    let [owner_a] = nodes(&mut a);
+    let (made, owned, scope) = built(&mut a, owner_a, 2);
+    let [owner_b, other] = nodes(&mut b);
+    assert_eq!(owner_a, owner_b);
+
+    let message = panic_message(|| b.discard_build(owner_b, owned, scope));
+
+    assert!(message.contains("made in another tree"), "{message}");
+    assert!(b.contains(owner_b) && b.contains(other));
+    assert_eq!(b.len(), 2);
+    assert!(made.iter().all(|&node| a.contains(node)));
 }
 
 // A build made later cannot be followed by one made earlier.

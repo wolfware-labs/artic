@@ -80,6 +80,7 @@ use std::fmt::Debug;
 use std::hash::{BuildHasherDefault, DefaultHasher};
 use std::ops::RangeInclusive;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The UI tree: owns every node, links them into the logical and visual trees, and tracks what each
 /// node needs redone.
@@ -126,6 +127,10 @@ pub struct UiTree {
     /// How many lists `owned_roots` holds, so a free that finds none skips its lookups.
     owners_with_roots: usize,
     stamp_counter: u64,
+    /// Which tree this is among all trees of the process, so an [`Owned`] is adopted or discarded
+    /// only by the tree that made it. Zero until the tree opens its first build scope, then
+    /// nonzero for the tree's life. `UiTree` is not `Clone`, so no two trees share one.
+    id: u64,
     /// The builds owners adopted, by owner: a free that reaches a node one of them created removes
     /// the whole build in the same call (see [`UiTree::adopt_build`]).
     adopted: SlotMap<AdoptedBuild>,
@@ -179,13 +184,15 @@ pub struct UiTree {
 /// An id can already be stale if the scope freed or took the node. Check
 /// [`contains`](UiTree::contains) before using it.
 ///
-/// It also records which build created a node, and the owner its scope was opened with: only that
-/// owner can adopt or discard it. [`UiTree::adopt_build`] uses both.
+/// It also records which build created a node, the owner its scope was opened with and the tree it
+/// was made in: only that owner, in that tree, can adopt or discard it. [`UiTree::adopt_build`]
+/// uses all three.
 #[derive(Debug)]
 pub struct Owned {
     nodes: Vec<NodeId>,
     stamps: RangeInclusive<u64>,
     owner: Option<NodeId>,
+    tree: u64,
 }
 
 impl Owned {
@@ -207,6 +214,10 @@ impl Owned {
         self.nodes.is_empty()
     }
 }
+
+/// The id the next tree to open a build scope takes. `Relaxed` is enough: only the uniqueness of
+/// each value matters, and nothing else is published through the counter.
+static NEXT_TREE: AtomicU64 = AtomicU64::new(1);
 
 /// A build an owner adopted: the nodes it created and the reactive scope their properties and
 /// effects live in.
@@ -366,6 +377,7 @@ impl UiTree {
             owned_roots: SlotMap::new(),
             owners_with_roots: 0,
             stamp_counter: 0,
+            id: 0,
             adopted: SlotMap::new(),
             adopted_builds: 0,
             adopted_end: 0,
@@ -516,6 +528,9 @@ impl UiTree {
         if let Some(owner) = owner {
             self.check(owner);
         }
+        if self.id == 0 {
+            self.id = NEXT_TREE.fetch_add(1, Ordering::Relaxed);
+        }
         self.scopes.push(BuildScope {
             owner,
             start: self.stamp_counter + 1,
@@ -535,12 +550,14 @@ impl UiTree {
         }
         let stamps = scope.start..=self.stamp_counter;
         let owner = scope.owner;
+        let tree = self.id;
         (
             result,
             Owned {
                 nodes,
                 stamps,
                 owner,
+                tree,
             },
         )
     }
@@ -568,8 +585,9 @@ impl UiTree {
     /// # Panics
     ///
     /// Panics if `owner` is a stale id, if a build scope is open, if `owner` already has an adopted
-    /// build, if the build does not start after every build adopted before it, or if `owned` does
-    /// not come from a [`build_owned`](Self::build_owned) scope opened with `Some(owner)`.
+    /// build, if the build does not start after every build adopted before it, if `owned` does not
+    /// come from a [`build_owned`](Self::build_owned) scope opened with `Some(owner)`, or if
+    /// `owned` was made in another tree.
     #[track_caller]
     pub fn adopt_build(&mut self, owner: NodeId, owned: Owned, scope: Scope) {
         self.check(owner);
@@ -577,7 +595,7 @@ impl UiTree {
             !self.is_building(),
             "a build scope is open, so a build cannot be adopted"
         );
-        Self::check_build_owner(&owned, owner);
+        self.check_build(&owned, owner);
         assert!(
             self.adopted.get(owner.0).is_none(),
             "node {owner:?} already has an adopted build"
@@ -622,21 +640,24 @@ impl UiTree {
     ///
     /// # Panics
     ///
-    /// Panics if a build scope is open, or if `owned` does not come from a
-    /// [`build_owned`](Self::build_owned) scope opened with `Some(owner)`.
+    /// Panics if a build scope is open, if `owned` does not come from a
+    /// [`build_owned`](Self::build_owned) scope opened with `Some(owner)`, or if `owned` was made
+    /// in another tree.
     #[track_caller]
     pub fn discard_build(&mut self, owner: NodeId, owned: Owned, scope: Scope) {
         assert!(
             !self.is_building(),
             "a build scope is open, so a build cannot be discarded"
         );
-        Self::check_build_owner(&owned, owner);
+        self.check_build(&owned, owner);
         self.remove_nodes(owner, &owned, scope);
     }
 
-    /// Panics at the caller's line unless `owned` comes from a scope opened with `Some(owner)`.
+    /// Panics at the caller's line unless `owned` was made in this tree, in a scope opened with
+    /// `Some(owner)`.
     #[track_caller]
-    fn check_build_owner(owned: &Owned, owner: NodeId) {
+    fn check_build(&self, owned: &Owned, owner: NodeId) {
+        assert!(owned.tree == self.id, "the build was made in another tree");
         assert!(
             owned.owner == Some(owner),
             "the build was not made in a scope {owner:?} opened"
