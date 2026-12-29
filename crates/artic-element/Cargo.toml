@@ -7,6 +7,9 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["gui", "ui", "element"]
+categories = ["gui"]
 
 [dependencies]
 accesskit.workspace = true
@@ -18,8 +21,8 @@ artic-render.workspace = true
 linkme.workspace = true
 
 [dev-dependencies]
-artic-core = { workspace = true, features = ["testing"] }
-artic-text.workspace = true
+artic-core = { path = "../artic-core", features = ["testing"] }
+artic-text = { path = "../artic-text" }
 criterion.workspace = true
 pretty_assertions.workspace = true
 static_assertions.workspace = true

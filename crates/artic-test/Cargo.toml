@@ -1,6 +1,7 @@
 [package]
 name = "artic-test"
 description = "Test utilities for artic: golden images, headless layout, shared scenes, the test text engine, and a renderer and a host context that do nothing."
+publish = false
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

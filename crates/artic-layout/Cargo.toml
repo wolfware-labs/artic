@@ -7,6 +7,9 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["gui", "ui", "layout"]
+categories = ["gui"]
 
 [dependencies]
 artic-core.workspace = true

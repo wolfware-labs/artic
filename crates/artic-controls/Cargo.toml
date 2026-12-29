@@ -7,6 +7,9 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["gui", "ui", "controls"]
+categories = ["gui"]
 
 [dependencies]
 accesskit.workspace = true
@@ -18,11 +21,11 @@ artic-render.workspace = true
 artic-macros.workspace = true
 
 [dev-dependencies]
-artic-diagnostics.workspace = true
-artic-registry = { workspace = true, features = ["access"] }
+artic-diagnostics = { path = "../artic-diagnostics" }
+artic-registry = { path = "../artic-registry", features = ["access"] }
 artic-test.workspace = true
-artic-view = { workspace = true, features = ["testing"] }
-artic-view-loader.workspace = true
+artic-view = { path = "../artic-view", features = ["testing"] }
+artic-view-loader = { path = "../artic-view-loader" }
 criterion.workspace = true
 insta.workspace = true
 proptest.workspace = true

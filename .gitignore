@@ -28,3 +28,6 @@ Thumbs.db
 # insta writes these while a snapshot awaits review.
 *.pending-snap
 *.snap.new
+
+# What pnpm install writes in scripts/release
+node_modules/
