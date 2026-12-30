@@ -1,6 +1,7 @@
 [package]
 name = "artic-cli"
 description = "The cargo artic command."
+publish = false
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

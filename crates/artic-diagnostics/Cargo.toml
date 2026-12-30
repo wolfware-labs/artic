@@ -7,6 +7,9 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["diagnostics", "spans", "ui"]
+categories = ["development-tools"]
 
 [dev-dependencies]
 insta.workspace = true

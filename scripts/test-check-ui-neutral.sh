@@ -38,6 +38,7 @@ crates/artic/Cargo.toml:6:artic = { workspace = true, features = [\"xaml-runtime
 crates/artic/Cargo.toml:7:artic = { workspace = true, features = [\"xaml-runtime\"] }
 crates/artic/Cargo.toml:8:name = \"xaml_hot_reload\" # and more
 crates/artic/Cargo.toml:9:artic = { workspace = true, features = [\"xaml-runtime\", \"xaml-hot-reload\"] }
+crates/artic/Cargo.toml:10:artic = { workspace = true, features = [\"testing\", \"xaml-runtime\", \"xaml-hot-reload\"] }
 crates/artic/src/__private.rs:1:#[cfg(feature = \"xaml-hot-reload\")] // and more
 crates/artic/src/__private.rs:2:    crate::xaml::reload::create_view(tree, other)
 crates/artic/src/__private.rs:3:    crate::xaml::reload::create_view(tree, file, build)

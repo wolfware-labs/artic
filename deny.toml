@@ -10,7 +10,7 @@ yanked = "deny"
 unsound = "all"
 # zbus folded these crates into itself (https://github.com/z-galaxy/zbus/issues/2043). They come only
 # through accesskit_unix 0.24, the Linux screen reader backend of accesskit_winit, on zbus 5, and no
-# accesskit_unix on the merged zbus exists yet. Drop these once one does.
+# accesskit_unix on the merged zbus exists yet. Drop these once one does (#577).
 ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant, folded into zbus; only through accesskit_unix" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names, folded into zbus; only through accesskit_unix" },

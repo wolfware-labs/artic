@@ -7,6 +7,9 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["gui", "ui", "vello", "wgpu", "renderer"]
+categories = ["rendering::graphics-api", "gui"]
 
 [dependencies]
 artic-core = { workspace = true, optional = true }
@@ -22,13 +25,13 @@ vello.workspace = true
 testing = ["dep:artic-core"]
 
 [dev-dependencies]
-artic-vello = { workspace = true, features = ["testing"] }
-artic-controls.workspace = true
-artic-core.workspace = true
-artic-element.workspace = true
+artic-vello = { path = "../artic-vello", features = ["testing"] }
+artic-controls = { path = "../artic-controls" }
+artic-core = { path = "../artic-core" }
+artic-element = { path = "../artic-element" }
 artic-test.workspace = true
 artic-test-fonts.workspace = true
-artic-text.workspace = true
+artic-text = { path = "../artic-text" }
 criterion.workspace = true
 pretty_assertions.workspace = true
 

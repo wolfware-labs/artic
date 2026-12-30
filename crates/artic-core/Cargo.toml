@@ -7,6 +7,9 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["gui", "ui", "signals", "reactive"]
+categories = ["gui"]
 
 [dependencies]
 thiserror.workspace = true
@@ -17,7 +20,7 @@ unicode-segmentation.workspace = true
 testing = []
 
 [dev-dependencies]
-artic-core = { workspace = true, features = ["testing"] }
+artic-core = { path = "../artic-core", features = ["testing"] }
 criterion.workspace = true
 pretty_assertions.workspace = true
 proptest.workspace = true

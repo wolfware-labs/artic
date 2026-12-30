@@ -7,6 +7,9 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["gui", "ui", "views", "loader"]
+categories = ["gui"]
 
 [dependencies]
 artic-core.workspace = true
@@ -15,8 +18,8 @@ artic-registry = { workspace = true, features = ["access"] }
 artic-view.workspace = true
 
 [dev-dependencies]
-artic-macros.workspace = true
-artic-view = { workspace = true, features = ["testing"] }
+artic-macros = { path = "../artic-macros" }
+artic-view = { path = "../artic-view", features = ["testing"] }
 pretty_assertions.workspace = true
 
 [lints]
