@@ -140,7 +140,7 @@ fn unknown_static_names_the_attribute_the_link_and_the_app_crate() {
     assert_eq!(
         artic_view::unknown_static(at, "a::m::B", Some("a")),
         diagnostic.with_help(format!(
-            "{help}\nan item defined in `a` doesn't exist yet when its build script runs: \
+            "{help}; an item defined in `a` doesn't exist yet when its build script runs: \
              move `B` to a library crate and add that crate to `[build-dependencies]`"
         ))
     );

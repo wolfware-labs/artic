@@ -39,7 +39,7 @@ pub fn unknown_static(span: Span, path: &str, app_crate: Option<&str>) -> Diagno
         .with_label("unknown static item");
     if app_crate == Some(krate) {
         let advice = app_crate_help("an item", krate, item);
-        diagnostic.with_help(format!("{help}\n{advice}"))
+        diagnostic.with_help(format!("{help}; {advice}"))
     } else {
         diagnostic.with_help(format!(
             "{help}; if it is already marked, its crate must be linked: \

@@ -380,8 +380,9 @@ fn static_item_in_the_app_crate_names_the_build_dependency() {
     );
     assert!(
         errors.ends_with(
-            "an item defined in `my_app` doesn't exist yet when its build script runs: \
-         move `WIDE` to a library crate and add that crate to `[build-dependencies]`"
+            "help: mark it `#[ui_static]`, or `#[ui_static(expose)]` for a file loaded at run \
+             time; an item defined in `my_app` doesn't exist yet when its build script runs: \
+             move `WIDE` to a library crate and add that crate to `[build-dependencies]`"
         ),
         "{errors}"
     );
