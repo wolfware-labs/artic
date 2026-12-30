@@ -166,7 +166,7 @@ A child the tree can't link is `ValueError::InvalidChild`, a second child where 
 
 ## 8. Value providers
 
-**Descriptors, null values and static items are built.** Bindings come with #94, static and dynamic resources with #112 and #113, template bindings with #85, and type references with #62.
+**Descriptors, null values and static items are built.** Bindings come with #94, static and dynamic resources with #112 and #113, template bindings with #85, and type references with #84's markup part.
 
 In XAML, write `ToolTip="{x:Null}"` to set a local `None`. The extension takes no arguments and must fill the attribute value. To display the literal text `{x:Null}`, write `ToolTip="{}{x:Null}"`.
 
@@ -239,7 +239,7 @@ Each construct [spec §4](technical_spec.md#supported) supports, and the section
 | Event, `Click="on_click"` | [7](#7-events) |
 | `x:Name`, `x:Key`, `x:Class`, `x:DataType`, primitives | [9](#9-language-features) |
 | `{x:Static my_controls::sizes::WIDE}` | [8](#8-value-providers), a clone of the registered item |
-| `x:Type`, `x:Null` | [8](#8-value-providers), a type reference or null |
+| `x:Type`, `x:Null` | [8](#8-value-providers), a type reference (planned with #84) or null |
 | `x:Uid`, `x:FieldModifier` | [9](#9-language-features), field visibility |
 | XML comments, CDATA, `xml:space` | [6](#6-content-and-children) for whitespace; the rest is XAML syntax with nothing to map |
 

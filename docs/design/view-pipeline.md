@@ -158,7 +158,7 @@ pub struct Problem {
 - `module` keeps the module a document named, as XAML's `using:` does, so generated code names the type there. Without one, the type is reached at its crate's root, the [convention](xaml-compiler.md#naming-types-in-generated-code) every artic crate follows.
 - `Content::Text` carries both forms because blank text written between two elements of a type whose whitespace is significant (`Whitespace::Significant`) counts as one space, which `raw` tells apart from no text at all; the rules that make `text` are the language's own.
 - The front end keeps the elements of a property member in written order. It records a problem
-  for unsupported value providers (#94, #112, #113, #85, #62) and resource keys (#111) where the
+  for unsupported value providers (#94, #112, #113, #85, #84) and resource keys (#111) where the
   checker can reach it.
 - The types are `artic_view::document::Element` and the like; code that also uses `artic_element::Element` names the module.
 
