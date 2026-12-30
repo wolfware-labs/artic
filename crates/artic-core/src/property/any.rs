@@ -134,7 +134,8 @@ impl<'a> AnyProperty<'a> {
         self.0.as_any().downcast_ref()
     }
 
-    /// Whether the property's kind inherits from logical ancestors.
+    /// Whether the property's kind inherits along
+    /// [`UiTree::inheritance_parent`](crate::tree::UiTree::inheritance_parent).
     pub(crate) fn inherits(self) -> bool {
         self.0.inherits()
     }
@@ -165,7 +166,8 @@ impl<'a> AnyProperty<'a> {
     }
 
     /// Makes the property's `Inherited` level follow `source`, a property of the same kind on a
-    /// logical ancestor, or stop following anything when `source` is `None`. The tree calls it when
+    /// ancestor along [`UiTree::inheritance_parent`](crate::tree::UiTree::inheritance_parent), or
+    /// stop following anything when `source` is `None`. The tree calls it when
     /// the node moves; a property of another kind is ignored.
     pub(crate) fn inherit_from(self, source: Option<AnyProperty<'_>>) {
         self.0.inherit_from(source);

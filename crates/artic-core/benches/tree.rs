@@ -24,6 +24,22 @@
 // by one, tree/add_handler/pruning/{1,32,256} replaces disposed cells with one live handler,
 // tree/handlers/32 reads all 32 saved handlers, and tree/free_with_handlers/8 empties the tree
 // and invalidates all eight saved handlers.
+// tree/handle and tree/typed check each handle's id before timing lookup directly and through a
+// typed node, respectively.
+// The template benches allocate and free nodes whose enabled flag selects a template, then time
+// marking and taking the template queue separately. Both check the nodes before timing.
+// tree/build_owned checks the number of ids the scope lists before timing each batch.
+// tree/alloc_owned allocates nodes owned by a live node, and tree/free_owner frees an owner whose
+// owned nodes are linked nowhere; both check the node count before timing.
+// The adopted benches free nodes while owners hold adopted builds. tree/free_instance_node frees a
+// part of an adopted build, which removes the build and marks its owner. tree/free_subtree_adopted
+// and tree/free_owner_adopted run tree/free_subtree's and tree/free_owner's frees with an adopted
+// build in the tree, so each freed node pays its owner chain. tree/free_later_built frees a node
+// built later for a part, whose chain passes two adopted owners; tree/free_later_built/unadopted
+// is the same shape with no build adopted. Each checks, before timing, what the free left.
+// tree/adopt_chain/{100,1000,10000} adopts a build of that many nodes, each in a nested scope the
+// node before it owns, and checks once that the build was adopted: the check of each node reads
+// its owner and two stamps, so the count should grow in step with the length.
 
 #[path = "common/mod.rs"]
 mod common;
@@ -34,7 +50,7 @@ use artic_core::property::{
     Affects, AttachedKey, Inheritance, Property, PropertyKey, PropertyVisitor, inherit,
 };
 use artic_core::reactive::Scope;
-use artic_core::tree::{NodeId, TreeKind, UiTree};
+use artic_core::tree::{Handle, NodeId, Owned, TreeKind, UiTree};
 use common::SCALES;
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
@@ -50,7 +66,10 @@ static ROW: AttachedKey<usize> = AttachedKey::new("Row", Affects::LAYOUT, Inheri
 static SIZE: AttachedKey<usize> =
     AttachedKey::new("Size", Affects::LAYOUT, Inheritance::Replace, || 14);
 
-/// A node whose enabled flag combines with its ancestors', as an element's does.
+static TEMPLATE_ENABLED: PropertyKey<bool> =
+    PropertyKey::new("Enabled", Affects::TEMPLATE, Inheritance::None);
+
+/// A node with an enabled flag that either inherits or selects a template.
 #[derive(Debug)]
 struct Toggle {
     enabled: Property<bool>,
@@ -83,9 +102,9 @@ fn build(tree: &mut UiTree, count: usize) -> (Property<bool>, Vec<NodeId>) {
     (enabled, nodes)
 }
 
-// Mark every child and drain the given parent queue under a single root.
-fn parent_queue(c: &mut Criterion, group: &str, stage: Affects) {
-    let mut group = c.benchmark_group(group);
+// Mark every child and drain the given stage's queue under a single root.
+fn stage_queue(c: &mut Criterion, name: &str, stage: Affects) {
+    let mut group = c.benchmark_group(name);
     for count in [100, 1000] {
         let mut tree = UiTree::new();
         let (_, nodes) = build(&mut tree, count);
@@ -100,16 +119,122 @@ fn parent_queue(c: &mut Criterion, group: &str, stage: Affects) {
             }
             tree.take_dirty(stage, TreeKind::Visual, root)
         };
-        assert_eq!(pass().len(), count);
+        let taken = pass();
+        assert_eq!(taken.len(), count);
+        assert!(children.iter().all(|child| taken.contains(child)));
         group.bench_function(BenchmarkId::from_parameter(count), |b| b.iter(&mut pass));
     }
     group.finish();
 }
 
-// Compare the two parent queues on the same tree shape.
-fn parent_queues(c: &mut Criterion) {
-    parent_queue(c, "tree/parent_layout_queue", Affects::PARENT_LAYOUT);
-    parent_queue(c, "tree/parent_arrange_queue", Affects::PARENT_ARRANGE);
+// Compare three stage queues on the same tree shape.
+fn stage_queues(c: &mut Criterion) {
+    stage_queue(c, "tree/parent_layout_queue", Affects::PARENT_LAYOUT);
+    stage_queue(c, "tree/parent_arrange_queue", Affects::PARENT_ARRANGE);
+    stage_queue(c, "tree/template_queue", Affects::TEMPLATE);
+}
+
+// Allocate and free nodes whose enabled flag selects their template.
+fn alloc_templated(c: &mut Criterion) {
+    let mut group = c.benchmark_group("tree/alloc_templated");
+    for count in [100, 1000] {
+        let allocate = || {
+            let mut tree = UiTree::new();
+            let nodes: Vec<_> = (0..count)
+                .map(|_| {
+                    tree.alloc(Box::new(Toggle {
+                        enabled: Property::new(&TEMPLATE_ENABLED, true),
+                    }))
+                })
+                .collect();
+            (tree, nodes)
+        };
+        let (tree, nodes) = allocate();
+        assert_eq!(tree.len(), count);
+        assert!(
+            nodes
+                .iter()
+                .all(|&node| tree.dirty(node).contains(Affects::TEMPLATE))
+        );
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter(|| {
+                let (mut tree, nodes) = allocate();
+                for node in nodes {
+                    tree.free(node);
+                }
+            });
+        });
+    }
+    group.finish();
+}
+
+// Open an owned build scope around the allocations of one factory call.
+fn build_owned(c: &mut Criterion) {
+    let mut group = c.benchmark_group("tree/build_owned");
+    for count in [100, 1000] {
+        let allocate = || {
+            let mut tree = UiTree::new();
+            let (result, owned) = tree.build_owned(None, |tree| {
+                for _ in 0..count {
+                    let _ = tree.alloc(Box::new(Part));
+                }
+            });
+            result.unwrap();
+            owned
+        };
+        assert_eq!(allocate().len(), count);
+        group.bench_function(BenchmarkId::from_parameter(count), |b| b.iter(allocate));
+    }
+    group.finish();
+}
+
+/// A tree with one owner and `count` nodes it owns, none of them linked to it.
+fn owner_with(count: usize) -> (UiTree, NodeId) {
+    owner_built(count, false)
+}
+
+/// [`owner_with`], where the owner also adopts the build of its `count` nodes when `adopt` is set.
+fn owner_built(count: usize, adopt: bool) -> (UiTree, NodeId) {
+    let mut tree = UiTree::new();
+    let owner = tree.alloc(Box::new(Part));
+    let (result, owned) = tree.build_owned(Some(owner), |tree| {
+        for _ in 0..count {
+            let _ = tree.alloc(Box::new(Part));
+        }
+    });
+    result.unwrap();
+    if adopt {
+        tree.adopt_build(owner, owned, Scope::new_root());
+    }
+    (tree, owner)
+}
+
+// Allocate nodes owned by a live node, each of which joins its owner's list.
+fn alloc_owned(c: &mut Criterion) {
+    let mut group = c.benchmark_group("tree/alloc_owned");
+    for count in SCALES {
+        assert_eq!(owner_with(count).0.len(), count + 1);
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter(|| owner_with(count))
+        });
+    }
+    group.finish();
+}
+
+// Free an owner, which finds the nodes it owns through its list although none is linked to it.
+fn free_owner(c: &mut Criterion) {
+    let mut group = c.benchmark_group("tree/free_owner");
+    for count in [100, 1000] {
+        let free = |(mut tree, owner): (UiTree, NodeId)| {
+            tree.free(black_box(owner));
+            tree
+        };
+        assert!(free(owner_with(count)).is_empty());
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter_batched(|| owner_with(count), free, BatchSize::LargeInput)
+        });
+    }
+    group.finish();
 }
 
 // A write to the root's flag, which every node inherits: each is marked render-dirty.
@@ -155,6 +280,32 @@ fn build_tree(c: &mut Criterion) {
     group.finish();
 }
 
+// Link an instance root, built for a control, under it and cut it again: each change relinks the
+// instance's inheriting nodes to the control, or away from it.
+fn template_root(c: &mut Criterion) {
+    let mut group = c.benchmark_group("inherit/template_root");
+    for count in [100, 1000] {
+        let mut tree = UiTree::new();
+        let enabled = Property::new(&ENABLED, true);
+        let control = tree.alloc(Box::new(Toggle { enabled }));
+        enabled.set(false);
+        let (built, _) = tree.build_owned(Some(control), |tree| build(tree, count));
+        let (_, nodes) = built.unwrap();
+        let (root, deepest) = (nodes[0], nodes[count]);
+        tree.add_child(TreeKind::Visual, control, root);
+        assert!(!tree.get_as::<Toggle>(deepest).unwrap().enabled.get());
+        tree.detach(TreeKind::Visual, root);
+        assert!(tree.get_as::<Toggle>(deepest).unwrap().enabled.get());
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter(|| {
+                tree.add_child(TreeKind::Visual, control, root);
+                tree.detach(TreeKind::Visual, root);
+            });
+        });
+    }
+    group.finish();
+}
+
 // Read and format every field and attached value in a tree of inheriting nodes.
 fn visit_properties(c: &mut Criterion) {
     let mut group = c.benchmark_group("tree/visit_properties");
@@ -188,27 +339,38 @@ fn visit_properties(c: &mut Criterion) {
     group.finish();
 }
 
-// A typed handle to each node of a built tree, checked against the node's type.
-fn handle(c: &mut Criterion) {
-    let mut group = c.benchmark_group("tree/handle");
+// Check each lookup against the node it started from before timing the same walk.
+fn handle_lookup(
+    c: &mut Criterion,
+    name: &str,
+    lookup: impl Fn(&UiTree, NodeId) -> Option<Handle<Toggle>>,
+) {
+    let mut group = c.benchmark_group(name);
     for count in [100, 1000] {
         let mut tree = UiTree::new();
         let (_, nodes) = build(&mut tree, count);
-        assert!(
-            nodes
-                .iter()
-                .all(|node| tree.handle::<Toggle>(*node).is_some()),
-            "a node gave no handle"
-        );
+        for &node in &nodes {
+            assert_eq!(lookup(&tree, node).map(Handle::id), Some(node));
+        }
         group.bench_function(BenchmarkId::from_parameter(count), |b| {
             b.iter(|| {
-                for node in &nodes {
-                    black_box(tree.handle::<Toggle>(black_box(*node)));
+                for &node in &nodes {
+                    black_box(lookup(&tree, black_box(node)));
                 }
             });
         });
     }
     group.finish();
+}
+
+fn handle(c: &mut Criterion) {
+    handle_lookup(c, "tree/handle", UiTree::handle::<Toggle>);
+}
+
+fn typed(c: &mut Criterion) {
+    handle_lookup(c, "tree/typed", |tree, id| {
+        tree.typed(id)?.handle::<Toggle>()
+    });
 }
 
 /// The tree [`build`] makes, with parts linked under three of its nodes in the visual tree only,
@@ -244,6 +406,189 @@ fn free_subtree(c: &mut Criterion) {
                 },
                 BatchSize::SmallInput,
             );
+        });
+    }
+    group.finish();
+}
+
+/// Adds to `tree` an owner that adopted the build of two nodes it made, linked nowhere, and returns
+/// the owner.
+fn adopt_pair(tree: &mut UiTree) -> NodeId {
+    let owner = tree.alloc(Box::new(Part));
+    let (result, owned) = tree.build_owned(Some(owner), |tree| {
+        for _ in 0..2 {
+            let _ = tree.alloc(Box::new(Part));
+        }
+    });
+    result.unwrap();
+    tree.adopt_build(owner, owned, Scope::new_root());
+    owner
+}
+
+/// [`mixed`] beside one owner that adopted a build of two nodes. Returns the tree, the root of the
+/// mixed tree and the owner.
+fn mixed_adopted(count: usize) -> (UiTree, NodeId, NodeId) {
+    let (mut tree, root) = mixed(count);
+    let owner = adopt_pair(&mut tree);
+    (tree, root, owner)
+}
+
+// Freeing the root of the mixed tree while an unrelated build is adopted: each freed node reads its
+// owner, finds none, and the build stays.
+fn free_subtree_adopted(c: &mut Criterion) {
+    let mut group = c.benchmark_group("tree/free_subtree_adopted");
+    for count in [100, 1000] {
+        let free = |(mut tree, root, owner): (UiTree, NodeId, NodeId)| {
+            tree.free(black_box(root));
+            (tree, owner)
+        };
+        let (tree, owner) = free(mixed_adopted(count));
+        assert!(tree.has_build(owner));
+        assert!(!tree.dirty(owner).contains(Affects::TEMPLATE));
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter_batched(|| mixed_adopted(count), free, BatchSize::SmallInput);
+        });
+    }
+    group.finish();
+}
+
+// Freeing an owner that also adopted the build of the nodes it owns: each node's walk stops at the
+// owner, which goes in the same call, and the build's scope is disposed once everything is freed.
+fn free_owner_adopted(c: &mut Criterion) {
+    let mut group = c.benchmark_group("tree/free_owner_adopted");
+    for count in [100, 1000] {
+        let free = |(mut tree, owner): (UiTree, NodeId)| {
+            tree.free(black_box(owner));
+            tree
+        };
+        assert!(free(owner_built(count, true)).is_empty());
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter_batched(|| owner_built(count, true), free, BatchSize::LargeInput)
+        });
+    }
+    group.finish();
+}
+
+/// An outer owner whose build holds an inner owner, whose build holds a part, with a node built
+/// later for the part and linked under it. Returns the tree, both owners and the later node. With
+/// `adopt` unset the builds are not adopted and their scopes are disposed at once, so both shapes
+/// create and dispose the same scopes.
+fn later_built(adopt: bool) -> (UiTree, [NodeId; 2], NodeId) {
+    let settle = |tree: &mut UiTree, owner: NodeId, owned: Owned| {
+        let scope = Scope::new_root();
+        if adopt {
+            tree.adopt_build(owner, owned, scope);
+        } else {
+            scope.dispose();
+        }
+    };
+    let mut tree = UiTree::new();
+    let outer = tree.alloc(Box::new(Part));
+    let (inner, owned) = tree.build_owned(Some(outer), |tree| tree.alloc(Box::new(Part)));
+    let inner = inner.unwrap();
+    settle(&mut tree, outer, owned);
+    let (part, owned) = tree.build_owned(Some(inner), |tree| tree.alloc(Box::new(Part)));
+    let part = part.unwrap();
+    settle(&mut tree, inner, owned);
+    let (later, _) = tree.build_owned(Some(part), |tree| tree.alloc(Box::new(Part)));
+    let later = later.unwrap();
+    tree.add_child(TreeKind::Visual, outer, inner);
+    tree.add_child(TreeKind::Visual, inner, part);
+    tree.add_child(TreeKind::Visual, part, later);
+    (tree, [outer, inner], later)
+}
+
+// Freeing a node built later for a part of an adopted build, inside another adopted build: its
+// owner chain passes the part and both owners, none of whose builds made it, so nothing goes. The
+// second id is the same free with no build adopted.
+fn free_later_built(c: &mut Criterion) {
+    let free = |(mut tree, owners, later): (UiTree, [NodeId; 2], NodeId)| {
+        tree.free(black_box(later));
+        (tree, owners)
+    };
+    let (tree, owners) = free(later_built(true));
+    assert!(owners.iter().all(|&owner| tree.has_build(owner)));
+    assert!(
+        !owners
+            .iter()
+            .any(|&owner| tree.dirty(owner).contains(Affects::TEMPLATE))
+    );
+    let (tree, owners) = free(later_built(false));
+    assert!(owners.iter().all(|&owner| !tree.has_build(owner)));
+    assert!(
+        !owners
+            .iter()
+            .any(|&owner| tree.dirty(owner).contains(Affects::TEMPLATE))
+    );
+    c.bench_function("tree/free_later_built", |b| {
+        b.iter_batched(|| later_built(true), free, BatchSize::SmallInput);
+    });
+    c.bench_function("tree/free_later_built/unadopted", |b| {
+        b.iter_batched(|| later_built(false), free, BatchSize::SmallInput);
+    });
+}
+
+/// A control with an adopted build of a root over one part, linked under the control. Returns the
+/// tree, the control and the part.
+fn adopted_two_level() -> (UiTree, NodeId, NodeId) {
+    let mut tree = UiTree::new();
+    let control = tree.alloc(Box::new(Part));
+    let (result, owned) = tree.build_owned(Some(control), |tree| {
+        let root = tree.alloc(Box::new(Part));
+        let part = tree.alloc(Box::new(Part));
+        (root, part)
+    });
+    let (root, part) = result.unwrap();
+    tree.adopt_build(control, owned, Scope::new_root());
+    tree.add_child(TreeKind::Visual, control, root);
+    tree.add_child(TreeKind::Visual, root, part);
+    (tree, control, part)
+}
+
+// Freeing a part of an adopted build, which removes the whole build in the same call and marks its
+// control.
+fn free_instance_node(c: &mut Criterion) {
+    let free = |(mut tree, control, part): (UiTree, NodeId, NodeId)| {
+        tree.free(black_box(part));
+        (tree, control)
+    };
+    let (tree, control) = free(adopted_two_level());
+    assert!(!tree.has_build(control));
+    assert!(tree.dirty(control).contains(Affects::TEMPLATE));
+    c.bench_function("tree/free_instance_node", |b| {
+        b.iter_batched(adopted_two_level, free, BatchSize::SmallInput);
+    });
+}
+
+/// A tree whose owner has an unadopted build of `length` nodes, each made in a scope the node
+/// before it owns, opened one after another from the outer scope. Returns the tree, the owner and
+/// the build.
+fn chain_build(length: usize) -> (UiTree, NodeId, Owned) {
+    let mut tree = UiTree::new();
+    let owner = tree.alloc(Box::new(Part));
+    let (result, owned) = tree.build_owned(Some(owner), |tree| {
+        let mut last = tree.alloc(Box::new(Part));
+        for _ in 1..length {
+            let (next, _) = tree.build_owned(Some(last), |tree| tree.alloc(Box::new(Part)));
+            last = next.unwrap();
+        }
+    });
+    result.unwrap();
+    (tree, owner, owned)
+}
+
+// Adopting a build whose nodes each own the nested scope of the next.
+fn adopt_chain(c: &mut Criterion) {
+    let mut group = c.benchmark_group("tree/adopt_chain");
+    for length in [100, 1000, 10_000] {
+        let adopt = |(mut tree, owner, owned): (UiTree, NodeId, Owned)| {
+            tree.adopt_build(black_box(owner), owned, Scope::new_root());
+            (tree, owner)
+        };
+        let (tree, owner) = adopt(chain_build(length));
+        assert!(tree.has_build(owner));
+        group.bench_function(BenchmarkId::from_parameter(length), |b| {
+            b.iter_batched(|| chain_build(length), adopt, BatchSize::LargeInput);
         });
     }
     group.finish();
@@ -630,11 +975,22 @@ fn read_default(c: &mut Criterion) {
 criterion_group!(
     tree,
     root_write,
-    parent_queues,
+    stage_queues,
+    alloc_templated,
+    build_owned,
+    alloc_owned,
+    free_owner,
     build_tree,
+    template_root,
     handle,
+    typed,
     visit_properties,
     free_subtree,
+    free_subtree_adopted,
+    free_owner_adopted,
+    free_later_built,
+    free_instance_node,
+    adopt_chain,
     add_handler,
     handlers,
     free_with_handlers,

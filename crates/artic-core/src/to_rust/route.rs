@@ -44,7 +44,7 @@ use std::str::FromStr;
     note = "derive `UiType` or `UiEnum`; a node type implementing `UiType` by hand adds `artic::core::node_type_value!({Self})`, a hand-written value type writes the impl with `TakesObject`, and a type set from text implements `FromStr` and `ToRust` and adds `artic::core::text_value!({Self})` (`artic_core::` without the `artic` crate)"
 )]
 pub trait Written {
-    /// How the value is written: [`AsText`], [`AsObject`] or [`AsChild`].
+    /// How the value is written: [`AsText`], [`AsObject`], [`AsChild`] or [`AsTemplate`].
     type As;
     /// [`TakesObject`] when a staged object becomes this value, else [`RefusesObject`].
     type FromObject;
@@ -71,6 +71,10 @@ pub enum AsObject {}
 /// The value is a child element, filled in by the element written inside.
 #[derive(Debug)]
 pub enum AsChild {}
+
+/// The value is a control template, written as a template element.
+#[derive(Debug)]
+pub enum AsTemplate {}
 
 /// A staged object becomes the value.
 #[derive(Debug)]

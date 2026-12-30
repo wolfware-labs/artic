@@ -22,6 +22,7 @@ thiserror.workspace = true
 [dev-dependencies]
 accesskit_consumer.workspace = true
 artic-core = { path = "../artic-core", features = ["testing"] }
+artic-element = { path = "../artic-element", features = ["testing"] }
 artic-text = { path = "../artic-text" }
 artic-test-fonts.workspace = true
 criterion.workspace = true

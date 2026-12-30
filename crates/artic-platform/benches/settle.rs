@@ -25,6 +25,12 @@
 // The bench checks once, before it's timed, that a settle runs the hook once and asks for no frame,
 // and that each frame runs the hook once and renders only when it redraws.
 //
+// `size_to_content_templated` times a settle of a window sized to a templated control, whose
+// reconcile applies the templates under the surface and measures it again before it finds the
+// window's size unchanged. Nothing is queued for the pass, so the row is what the pass costs
+// when it has no work. It checks before timing that the host was never asked to resize the window
+// after it opened.
+//
 // Before timing, `idle` checks that the runner returns the pending timer's deadline.
 // `idle_background` checks that two jobs take two turns. The first requests another turn
 // immediately and the second leaves no deadline. `started` checks that the runner starts
@@ -36,16 +42,17 @@ mod common;
 use artic_core::dispatcher::{Dispatcher, Priority};
 use artic_core::testing::ManualClock;
 use artic_core::tree::{NodeId, UiTree};
-use artic_element::Handled;
 use artic_element::events::{KEY_DOWN, POINTER_ENTERED, POINTER_EXITED, POINTER_MOVED};
+use artic_element::testing::TemplateHost;
+use artic_element::{Desktop, Handled, SizeToContent};
 use artic_platform::{
     AppHandler, HostEvent, Modifiers, PhysicalPoint, Pointer, PointerButtons, PointerId,
     PointerKind, PointerPhase, Runner, SurfaceLoss, Waker,
 };
 use artic_render::SurfaceId;
 use common::{
-    Context, Counter, count_after_drain, info, key_a, one_window, one_window_with, pixels, target,
-    windows_with,
+    Context, Counter, application, count_after_drain, engine, info, key_a, leaf, one_window,
+    one_window_with, pixels, target, windows_with,
 };
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use std::cell::Cell;
@@ -431,6 +438,28 @@ fn started(c: &mut Criterion) {
     });
 }
 
+/// A settle of a window that sizes to a templated control.
+fn size_to_content_templated(c: &mut Criterion) {
+    let mut tree = UiTree::new();
+    let host = tree.alloc_typed(TemplateHost::new(|tree| leaf(tree, 20.0).id));
+    let (app, surfaces) = application(&mut tree, &[("main", host.id())]);
+    Desktop::set_size_to_content(&mut tree, surfaces[0], SizeToContent::WidthAndHeight);
+    let mut runner = Runner::new(tree, Counter::default(), Box::new(engine()), app);
+    let mut cx = Context::default();
+    let mut buffer = pixels();
+    runner.started(&mut cx, Waker::new(|| {}));
+    runner.surface_changed(&mut cx, FIRST, info(10, 20, 1.0));
+    runner.frame(&mut cx, FIRST, target(&mut buffer), Duration::ZERO);
+    assert!(
+        cx.updated.is_empty(),
+        "the window never resized after it opened"
+    );
+
+    c.bench_function("settle/size_to_content_templated", |b| {
+        b.iter(|| runner.woken(&mut cx))
+    });
+}
+
 criterion_group!(
     settle,
     after_drain,
@@ -443,6 +472,7 @@ criterion_group!(
     frame_suspended,
     idle,
     idle_background,
-    started
+    started,
+    size_to_content_templated
 );
 criterion_main!(settle);

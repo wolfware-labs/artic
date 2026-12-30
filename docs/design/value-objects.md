@@ -18,7 +18,7 @@ A type is a **node** if it lives in the tree: it has a parent, takes part in lay
 | `DoubleTransition` and other transitions | §8 | Value | Animation parameters held by `Transitions` |
 | Converters declared as resources | §6 | Value | Stateless helpers referenced by bindings |
 | `Run`, `Bold`, `Italic` | §7 | Node | Inline text has a parent `TextBlock`, takes part in text layout and selection, and can carry `x:Name` |
-| `ControlTemplate`, `DataTemplate` | §8 | Neither | Deferred markup ([loader values](loader-values.md#resources-and-templates-deferred-markup)): kept as infoset and instantiated per use |
+| `ControlTemplate`, `DataTemplate` | §8 | Neither | The [template pass](templates.md) instantiates a `ControlTemplate` per control. Reading [deferred markup](loader-values.md#resources-and-templates-deferred-markup) for control templates follows in #84. A `DataTemplate` keeps deferred content for each use. |
 
 Values are immutable Rust data (`Clone`, usually `PartialEq`). Unlike WPF's `Freezable` objects, they are never shared or mutated in place, so they need no freezing rules.
 

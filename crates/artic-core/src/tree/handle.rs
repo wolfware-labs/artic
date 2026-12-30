@@ -1,5 +1,6 @@
 use crate::Object;
 use crate::tree::{NodeId, UiTree};
+use std::any::TypeId;
 use std::fmt::{self, Debug, Formatter};
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
@@ -90,5 +91,41 @@ impl<T> Debug for Handle<T> {
 impl<T> From<Handle<T>> for NodeId {
     fn from(handle: Handle<T>) -> NodeId {
         handle.id
+    }
+}
+
+/// A node's id and concrete type, recorded together by [`UiTree::typed`].
+///
+/// Only the tree creates these tokens. A token can give out a [`Handle`] while the tree is
+/// borrowed elsewhere. It does not keep the node alive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TypedNode {
+    id: NodeId,
+    type_id: TypeId,
+}
+
+impl TypedNode {
+    pub(super) const fn new(id: NodeId, type_id: TypeId) -> Self {
+        Self { id, type_id }
+    }
+
+    /// The node's id.
+    #[must_use]
+    pub const fn id(self) -> NodeId {
+        self.id
+    }
+
+    /// The concrete type of the object the tree found at this id.
+    #[must_use]
+    pub fn type_id(self) -> TypeId {
+        self.type_id
+    }
+
+    /// A handle to the node if its recorded type is `T`, or `None` otherwise.
+    ///
+    /// Use [`Handle::try_get`] if the node may have been freed since the lookup.
+    #[must_use]
+    pub fn handle<T: Object>(self) -> Option<Handle<T>> {
+        (self.type_id == TypeId::of::<T>()).then(|| Handle::new(self.id))
     }
 }

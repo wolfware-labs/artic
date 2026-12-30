@@ -41,14 +41,16 @@
 //!
 //! # Inheritance
 //!
-//! A property whose key inherits follows the nearest logical ancestor that has a property of the
-//! same kind. Under [`Inheritance::Replace`] it takes that ancestor's value when nothing above the
-//! [`Precedence::Inherited`] level is set. Under [`Inheritance::Combine`] its effective value is
-//! the key's function of its own value and the ancestor's, such as [`inherit::and`], so a
+//! A property whose key inherits follows the nearest ancestor along
+//! [`UiTree::inheritance_parent`](crate::tree::UiTree::inheritance_parent) that has a property of
+//! the same kind. Under [`Inheritance::Replace`] it takes that ancestor's value when nothing above
+//! the [`Precedence::Inherited`] level is set. Under [`Inheritance::Combine`] its effective value
+//! is the key's function of its own value and the ancestor's, such as [`inherit::and`], so a
 //! disabled panel disables a child that enables itself; [`own`](Property::own) reads the child's
-//! own value. The link is to that ancestor's property rather than a copy, so the inherited value
-//! is never stale, and a change on the ancestor marks the nodes that depend on it dirty. The tree
-//! sets the link when a node moves in the logical tree; the visual tree plays no part.
+//! own value. The link is to that ancestor's property rather than a copy, so the inherited value is
+//! never stale, and a change on the ancestor marks the nodes that depend on it dirty. The tree sets
+//! the link when a node moves in the logical tree or gains or loses a template bridge; no other
+//! visual link plays a part.
 //!
 //! A property has two owners: the [`Scope`](crate::reactive::Scope) that was active when it was
 //! created, and the node it ends up on. Whichever lets go first disposes it: disposing the scope,
@@ -95,7 +97,8 @@ use state::PropertyState;
 pub enum Precedence {
     /// The value a property has when no other level is set.
     Default,
-    /// The value of the same kind of property on the nearest logical ancestor that has one. The
+    /// The value of the same kind of property on the nearest ancestor along
+    /// [`UiTree::inheritance_parent`](crate::tree::UiTree::inheritance_parent) that has one. The
     /// tree sets this level; [`Property::set_at`] and [`Property::clear`] refuse it.
     Inherited,
     /// A value a type gives its own instances over what they inherit, such as the weight `Bold`
@@ -114,11 +117,12 @@ pub enum Precedence {
 /// A reactive value that several sources can write at once, each at its own [`Precedence`] level.
 ///
 /// Every level holds its own value, or none; the `Inherited` level instead follows the same kind of
-/// property on a logical ancestor, which the tree sets. The property's *effective* value comes from
-/// the highest level that holds one; `Default` always does. Writing a level only replaces that
-/// level's value, and [`clear`](Property::clear) empties it so the next level down shows through. A
-/// style that stops matching or an animation that ends clears its level, and nobody has to remember
-/// what the value was before.
+/// property on an ancestor along
+/// [`UiTree::inheritance_parent`](crate::tree::UiTree::inheritance_parent), which the tree sets.
+/// The property's *effective* value comes from the highest level that holds one; `Default` always
+/// does. Writing a level only replaces that level's value, and [`clear`](Property::clear) empties
+/// it so the next level down shows through. A style that stops matching or an animation that ends
+/// clears its level, and nobody has to remember what the value was before.
 ///
 /// Reading the property through [`get`](Property::get) or [`with`](Property::with) subscribes the
 /// running observer. Readers are marked dirty only when what they can see changes: the effective
