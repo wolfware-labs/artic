@@ -30,6 +30,7 @@ pub fn app_crate_help(kind: &str, krate: &str, item: &str) -> String {
 
 /// An unavailable item, with the same diagnosis for a hidden item as for an unknown path.
 /// A compiled view can only reach crates already built when `app_crate`'s build script runs.
+/// Outside `app_crate`, the help also explains how to link the item's crate.
 #[must_use]
 pub fn unknown_static(span: Span, path: &str, app_crate: Option<&str>) -> Diagnostic {
     let (krate, item) = crate_and_item(path);
@@ -40,7 +41,10 @@ pub fn unknown_static(span: Span, path: &str, app_crate: Option<&str>) -> Diagno
         let advice = app_crate_help("an item", krate, item);
         diagnostic.with_help(format!("{help}\n{advice}"))
     } else {
-        diagnostic.with_help(help)
+        diagnostic.with_help(format!(
+            "{help}; if it is already marked, its crate must be linked: \
+             name the crate once with `use <crate> as _;`"
+        ))
     }
 }
 

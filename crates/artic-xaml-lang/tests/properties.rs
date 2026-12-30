@@ -352,9 +352,14 @@ fn static_items_require_the_defining_path() {
         let message = format!("no `#[ui_static]` item `{path}`");
         assert_eq!(messages(&errors), [message.as_str()]);
         assert!(errors.contains("unknown static item"), "{errors}");
-        assert!(errors.ends_with(
-            "help: mark it `#[ui_static]`, or `#[ui_static(expose)]` for a file loaded at run time"
-        ), "{errors}");
+        assert!(
+            errors.ends_with(
+                "help: mark it `#[ui_static]`, or `#[ui_static(expose)]` for a file loaded at run \
+                 time; if it is already marked, its crate must be linked: name the crate once \
+                 with `use <crate> as _;`"
+            ),
+            "{errors}"
+        );
     }
 }
 

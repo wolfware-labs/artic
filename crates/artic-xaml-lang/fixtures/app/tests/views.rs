@@ -436,6 +436,10 @@ fn only_exposed_static_items_load_at_run_time() {
     assert_eq!(hidden.replace("PRIVATE", "MISSING"), unknown);
     assert!(unknown.contains("unknown static item"), "{unknown}");
     assert!(unknown.contains("`#[ui_static(expose)]`"), "{unknown}");
+    assert!(
+        unknown.contains("its crate must be linked: name the crate once with `use <crate> as _;`"),
+        "{unknown}"
+    );
 }
 
 // Clearing a local static value restores the grouped property's style value.

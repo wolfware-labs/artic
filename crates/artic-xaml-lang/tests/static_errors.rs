@@ -31,11 +31,13 @@ fn errors(package: &str, path: &str) -> String {
     stderr
 }
 
-// A missing item names the attribute that makes it available to the build script.
+// A missing item names the attribute to add and how to link the crate.
 #[test]
-fn unregistered_item_gets_the_attribute_hint() {
+fn unregistered_item_gets_the_attribute_and_link_hints() {
     let stderr = errors("static-unknown", "controls::WIDE");
-    let help = "mark it `#[ui_static]`, or `#[ui_static(expose)]` for a file loaded at run time";
+    let help = "mark it `#[ui_static]`, or `#[ui_static(expose)]` for a file loaded at run time; \
+                if it is already marked, its crate must be linked: name the crate once with \
+                `use <crate> as _;`";
     assert!(stderr.contains(help), "{stderr}");
     assert!(!stderr.contains("build-dependencies"), "{stderr}");
 }

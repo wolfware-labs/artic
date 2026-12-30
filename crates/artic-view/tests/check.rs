@@ -121,9 +121,9 @@ fn app_crate_help_names_the_kind_crate_and_definition() {
     }
 }
 
-// Missing items share one diagnostic, with an extra hint for the crate being built.
+// Missing items get a linking hint or, for the crate being built, a build-dependency hint.
 #[test]
-fn unknown_static_names_the_attribute_and_explains_the_app_crate() {
+fn unknown_static_names_the_attribute_the_link_and_the_app_crate() {
     let at = span(file(), 8, 24);
     let diagnostic =
         Diagnostic::error(at, "no `#[ui_static]` item `a::m::B`").with_label("unknown static item");
@@ -131,7 +131,10 @@ fn unknown_static_names_the_attribute_and_explains_the_app_crate() {
     for app in [None, Some("another")] {
         assert_eq!(
             artic_view::unknown_static(at, "a::m::B", app),
-            diagnostic.clone().with_help(help)
+            diagnostic.clone().with_help(format!(
+                "{help}; if it is already marked, its crate must be linked: \
+                 name the crate once with `use <crate> as _;`"
+            ))
         );
     }
     assert_eq!(

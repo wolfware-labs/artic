@@ -143,7 +143,7 @@ The block above is a view without a code type. The builder design's sample is a 
 | An attached property set twice | the parser's "this member is set twice on the same element" when both are written alike; when two spellings resolve to one owner, "`Rack.Slot` is set twice", at the second value, pointing at the first |
 | An unsupported markup extension | "`{StaticResource}` comes with #112" (`{Binding}` #94, `{DynamicResource}` #113, `{TemplateBinding}` #85, `{x:Type}` #62). Other names give "unknown value provider". |
 | `{x:Static WIDE}`, a named argument or a malformed path | "`{x:Static}` takes the Rust path of a `#[ui_static]` item" at the extension, with an example path |
-| `{x:Static sizes::WIDE}` when the item is unknown | "no `#[ui_static]` item `sizes::WIDE`", with the attribute to add. An app-crate path also gets a hint to move the item into a build dependency. |
+| `{x:Static sizes::WIDE}` when the item is unknown | "no `#[ui_static]` item `sizes::WIDE`", with the attribute to add and, outside the app crate, a hint to link the item's crate with `use <crate> as _;`. An app-crate path also gets a hint to move the item into a build dependency. |
 | `ZIndex="{x:Static sizes::WIDE}"` where `WIDE` is an `f32` | "`sizes::WIDE` is a `f32`, not the `i32` `ZIndex` takes", labeled "for `ZIndex`" |
 | A static item on a property with no `value_type_id` | "`ZIndex` registers no value type identity" for a property named `ZIndex` |
 | `ZIndex="{x:Null}"` | "`ZIndex` can't be null", labeled "for `ZIndex`" with the help "only a property whose type is an `Option` takes null" |
