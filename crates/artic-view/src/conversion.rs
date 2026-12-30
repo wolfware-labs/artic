@@ -42,8 +42,10 @@ pub fn unknown_static(span: Span, path: &str, app_crate: Option<&str>) -> Diagno
         diagnostic.with_help(format!("{help}; {advice}"))
     } else {
         diagnostic.with_help(format!(
-            "{help}; if it is already marked, its crate must be linked: \
-             name the crate once with `use <crate> as _;`"
+            "{help}; if it is already marked, its crate must be linked where the view is read: \
+             name the crate once with `use <crate> as _;` in the app for a file it loads, \
+             or in `build.rs` for a compiled view, which also needs the crate in \
+             `[build-dependencies]`"
         ))
     }
 }

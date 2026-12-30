@@ -355,8 +355,10 @@ fn static_items_require_the_defining_path() {
         assert!(
             errors.ends_with(
                 "help: mark it `#[ui_static]`, or `#[ui_static(expose)]` for a file loaded at run \
-                 time; if it is already marked, its crate must be linked: name the crate once \
-                 with `use <crate> as _;`"
+                 time; if it is already marked, its crate must be linked where the view is read: \
+                 name the crate once with `use <crate> as _;` in the app for a file it loads, \
+                 or in `build.rs` for a compiled view, which also needs the crate in \
+                 `[build-dependencies]`"
             ),
             "{errors}"
         );

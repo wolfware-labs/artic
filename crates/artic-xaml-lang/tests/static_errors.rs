@@ -36,10 +36,15 @@ fn errors(package: &str, path: &str) -> String {
 fn unregistered_item_gets_the_attribute_and_link_hints() {
     let stderr = errors("static-unknown", "controls::WIDE");
     let help = "mark it `#[ui_static]`, or `#[ui_static(expose)]` for a file loaded at run time; \
-                if it is already marked, its crate must be linked: name the crate once with \
-                `use <crate> as _;`";
+                if it is already marked, its crate must be linked where the view is read: \
+                name the crate once with `use <crate> as _;` in the app for a file it loads, \
+                or in `build.rs` for a compiled view, which also needs the crate in \
+                `[build-dependencies]`";
     assert!(stderr.contains(help), "{stderr}");
-    assert!(!stderr.contains("build-dependencies"), "{stderr}");
+    assert!(
+        !stderr.contains("doesn't exist yet when its build script runs"),
+        "{stderr}"
+    );
 }
 
 // An app's own registered item is unavailable when that app's build script runs.
@@ -49,4 +54,5 @@ fn app_item_gets_the_build_dependency_hint() {
     let help = "an item defined in `static_app` doesn't exist yet when its build script runs: \
                 move `WIDE` to a library crate and add that crate to `[build-dependencies]`";
     assert!(stderr.contains(help), "{stderr}");
+    assert!(!stderr.contains("where the view is read"), "{stderr}");
 }
