@@ -4,6 +4,7 @@
 use artic_core::Object;
 use artic_core::property::PropertyVisitor;
 use artic_core::tree::{NodeId, TreeKind};
+use artic_element::testing::TemplateHost;
 use artic_element::{AccessCx, Element, ElementTypes, RenderCx};
 use artic_layout::geometry::{Rect, Size};
 use artic_layout::{ArrangeCx, LayoutManager, Layoutable, MeasureCx};
@@ -17,6 +18,24 @@ use proptest::test_runner::TestRunner;
 use std::cell::Cell;
 
 const WINDOW: Size = Size::new(400.0, 300.0);
+
+// The control asks for its template child's size on the first layout.
+#[test]
+fn headless_applies_templates_before_layout() {
+    let mut layout = Headless::new();
+    let host = TemplateHost::new(|tree| tree.alloc_typed(Fixed::new(80.0, 30.0)).id());
+    let root = layout.add("host", host);
+
+    layout.run(root, WINDOW, 1.0);
+
+    layout.assert_desired(root, Size::new(80.0, 30.0));
+    let child = layout
+        .tree()
+        .children(TreeKind::Visual, root)
+        .next()
+        .unwrap();
+    assert!(layout.tree().get_as::<Fixed>(child).is_some());
+}
 
 // A stack places its children top to bottom at its own width and asks for the widest child and
 // the sum of the heights.

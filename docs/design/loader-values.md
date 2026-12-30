@@ -27,7 +27,7 @@ The runtime loader (spec §5, hot reload and `xaml-runtime`) reads XAML text and
 | Style `Setter` | `<Setter Property="Padding" Value="4"/>` | Text or an object, at precedence `StyleSetter` |
 | Other markup extensions | `{x:Static …}`, `{Binding …}` | One of the four inputs (see the contract below) |
 | Attached property | `Grid.Row="1"` on a `Button` | Text, usually |
-| Template content | `<ControlTemplate>…</ControlTemplate>` | Deferred markup, materialized per templated control |
+| Template content | `<ControlTemplate>…</ControlTemplate>` | The template pass builds an instance per control. Reading the markup follows in #84. |
 
 Everything reduces to four inputs: **text**, **a child node**, **an object**, or **null**.
 
@@ -171,7 +171,7 @@ A resource dictionary maps each key to the resource's **infoset node and span, u
 
 Each use gets its own value; there is no shared instance. For immutable values (brushes, thicknesses, numbers) that is indistinguishable from sharing. The compiled path must behave the same way (emit the value per use, or clone it), so both back ends agree.
 
-Template content is deferred markup too: a `ControlTemplate` keeps its infoset and is materialized once per templated control (#84), each instance going through the same rules.
+A `ControlTemplate` holds a target type and a factory. The [template pass](templates.md) calls that factory for each control before layout. A later change under #84 will let the loader read template content as deferred markup and supply the factory.
 
 `{DynamicResource}` (#113) re-runs the same conversion when the key's signal changes.
 

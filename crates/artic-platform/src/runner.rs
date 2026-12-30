@@ -9,7 +9,7 @@ use artic_core::dispatcher::{Dispatcher, WakeTaken};
 use artic_core::reactive::flush_effects;
 use artic_core::time::Clock;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
-use artic_element::{Chrome, Desktop, ElementTypes, InputRouter, Surface};
+use artic_element::{Chrome, Desktop, ElementTypes, InputRouter, Surface, TemplateLimits};
 use artic_layout::geometry::Size;
 use artic_layout::text::TextEngine;
 use artic_render::{RenderError, Renderer, SurfaceId, Target, TargetKind};
@@ -388,6 +388,7 @@ impl<R: Renderer> Runner<R> {
             let desired = settings
                 .available(None, LogicalSize::default())
                 .map(|available| {
+                    self.apply_templates(node);
                     pipeline.measure(&mut self.tree, node, available, &mut self.services.borrow())
                 });
             let desc = settings.desc(self.title(node), desired);
@@ -428,8 +429,8 @@ impl<R: Renderer> Runner<R> {
         };
         let node = self.bound[index].node;
         let title = self.title(node);
-        let bound = &mut self.bound[index];
-        let Presentation::Window { applied } = &mut bound.presentation else {
+        let bound = &self.bound[index];
+        let Presentation::Window { applied } = &bound.presentation else {
             return;
         };
         let host = bound.info.map(|info| {
@@ -438,7 +439,15 @@ impl<R: Renderer> Runner<R> {
                 info.size.height as f32 / info.scale,
             )
         });
-        let desired = settings.available(host, applied.size).map(|available| {
+        let available = settings.available(host, applied.size);
+        if available.is_some() {
+            self.apply_templates(node);
+        }
+        let bound = &mut self.bound[index];
+        let Presentation::Window { applied } = &mut bound.presentation else {
+            return;
+        };
+        let desired = available.map(|available| {
             bound
                 .pipeline
                 .measure(&mut self.tree, node, available, &mut self.services.borrow())
@@ -462,10 +471,25 @@ impl<R: Renderer> Runner<R> {
         for hook in &mut self.hooks.before_layout {
             hook(&mut self.tree, root, info, time);
         }
+        self.apply_templates(root);
         Self::drain();
         if self.tree.take_pending() {
             self.mark_all(cx, Some(surface));
         }
+    }
+
+    /// Applies the templates under `root`, which the runner does before anything measures a
+    /// surface, for a frame and to size a window to its content; the style pass will join here
+    /// (#110). It does not drain: it also runs inside the reconcile, which walks the surfaces by
+    /// index, so the effects it queues run in the next drain and its marks set the pending flag
+    /// that already asks for a frame.
+    fn apply_templates(&mut self, root: NodeId) {
+        artic_element::apply_templates(
+            &mut self.tree,
+            &self.services.types,
+            root,
+            TemplateLimits::default(),
+        );
     }
 
     fn draw(

@@ -15,6 +15,7 @@ mod collection;
 mod defaults;
 mod descriptors;
 mod registry;
+mod template;
 mod value;
 mod value_error;
 mod view_error;
@@ -23,7 +24,7 @@ mod with_children;
 pub use access::PropertyAccess;
 /// How a UI language writes a property's value type, re-exported beside [`ToRust`] for a value
 /// type of an app's own.
-pub use artic_core::{AsChild, AsObject, AsText, RefusesObject, TakesObject, Written};
+pub use artic_core::{AsChild, AsObject, AsTemplate, AsText, RefusesObject, TakesObject, Written};
 /// What [`PropertyInfo::literal`] writes with, re-exported so a code generator needs only this
 /// crate.
 pub use artic_core::{RustExpr, ToRust};
@@ -35,6 +36,7 @@ pub use descriptors::{
     TypeKind, UiType, ValueProviderInfo, Whitespace, WriteLiteral, crate_and_item, crate_of,
 };
 pub use registry::{Duplicate, Lookup, Registry, RegistryError};
+pub use template::{ControlTemplate, TemplateError, TemplateInstance};
 pub use value::{ANOTHER_OBJECT, FromUiObject, UiValue};
 pub use value_error::ValueError;
 pub use view_error::ViewError;

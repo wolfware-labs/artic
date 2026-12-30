@@ -19,6 +19,9 @@
 //! - [`Application`] and its [`Surface`]s are the roots a host presents; [`Desktop`] holds the
 //!   desktop settings, attached to them.
 //!
+//! The `testing` feature adds a templated control for tests only, outside the stable API. This
+//! crate's own unit tests build it too.
+//!
 //! The design is `docs/design/element.md`.
 
 extern crate self as artic_element;
@@ -35,14 +38,18 @@ mod nodes;
 mod properties;
 mod routed;
 mod surface;
+mod template;
+#[cfg(any(test, feature = "testing"))]
+#[doc(hidden)]
+pub mod testing;
 mod types;
 mod visibility;
 
-pub use artic_registry::OverrideDefaults;
+pub use artic_registry::{ControlTemplate, OverrideDefaults, TemplateError, TemplateInstance};
 pub use children::{Child, Children};
 pub use classes::Classes;
 pub use context::{AccessCx, EventCx, Handled, HitTestCx, HitTestResult, RenderCx};
-pub use element::{Element, ElementImpl, ElementKind, HasState};
+pub use element::{Element, ElementImpl, ElementKind, HasState, state_mut};
 pub use events::InputEvent;
 pub use hit::{HitCache, HitTarget};
 pub use input::InputRouter;
@@ -53,6 +60,9 @@ pub use properties::{
 };
 pub use routed::{RouteCx, RoutedEvent, RoutingStrategy};
 pub use surface::{Application, Chrome, Desktop, SizeToContent, Surface};
+pub use template::{
+    TemplateCx, TemplateLimits, TemplateState, Templated, apply_templates, templated_parent,
+};
 pub use types::{ELEMENT_TYPES, ElementType, ElementTypes};
 pub use visibility::{Cursor, Visibility};
 
@@ -64,7 +74,7 @@ pub mod __private {
     pub use crate::{
         AccessCx, Appearance, Child, ELEMENT_TYPES, Element, ElementImpl, ElementKind, ElementType,
         EventCx, Handled, HasState, HitTestCx, HitTestResult, Identity, InputEvent, Interaction,
-        Layout, RenderCx, Visibility, element_type,
+        Layout, RenderCx, TemplateCx, Visibility, element_type,
     };
     pub use accesskit;
     pub use artic_layout::geometry::{Point, Rect, Size};

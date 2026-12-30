@@ -1,10 +1,12 @@
 //! Which frame stages each node needs redone.
 //!
-//! A new node starts with [`Affects::LAYOUT`] and [`Affects::RENDER`]. A property change adds
+//! A new node starts with [`Affects::LAYOUT`] and [`Affects::RENDER`]. If a listed property affects
+//! [`Affects::TEMPLATE`], the node also starts queued for the template pass. A property change adds
 //! the stages its key affects through the node's property sink. An edit to its visual children
-//! adds layout. Before draining the layout queue, the layout pass takes requests for each node's
-//! current visual parent to lay out its children ([`Affects::PARENT_LAYOUT`]) or just arrange
-//! them ([`Affects::PARENT_ARRANGE`]). Rendering clears its own stage.
+//! adds layout. The template pass drains the template queue. Before draining the layout queue,
+//! the layout pass takes requests for each node's current visual parent to lay out its children
+//! ([`Affects::PARENT_LAYOUT`]) or just arrange them ([`Affects::PARENT_ARRANGE`]). Rendering
+//! clears its own stage.
 //! A mark sets the pending flag, which [`UiTree::take_pending`](super::UiTree::take_pending)
 //! reads and clears. A mark that adds a queued stage to a node also queues the node for that stage,
 //! so the stage finds its nodes through [`UiTree::take_dirty`](super::UiTree::take_dirty) without
@@ -22,25 +24,53 @@ use crate::tree::NodeId;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
-/// Separate queues keep parent layout and arrange requests apart from the nodes to measure.
-const QUEUED: [Affects; 3] = [
-    Affects::LAYOUT,
-    Affects::PARENT_LAYOUT,
-    Affects::PARENT_ARRANGE,
-];
+/// The stages that have a queue. Each pass drains only the stages it handles.
+const QUEUED: Affects = Affects::LAYOUT
+    .union(Affects::PARENT_LAYOUT)
+    .union(Affects::PARENT_ARRANGE)
+    .union(Affects::TEMPLATE);
 
 /// What every node's flags in one tree share: the pending flag, mark count and queues.
 #[derive(Debug, Default)]
 struct Shared {
     pending: Cell<bool>,
     marks: Cell<u64>,
-    queues: [RefCell<Vec<NodeId>>; QUEUED.len()],
+    /// One queue for each stage in `QUEUED`, lowest stage first.
+    queues: [RefCell<Vec<NodeId>>; QUEUED.bits().count_ones() as usize],
+}
+
+/// The queue index of each bit position: the queued stages in order, lowest first, and
+/// `u8::MAX` for every position without a queue.
+const SLOTS: [u8; 8] = slots();
+
+/// Builds `SLOTS` from `QUEUED`.
+const fn slots() -> [u8; 8] {
+    let mut table = [u8::MAX; 8];
+    let mut next = 0;
+    let mut position = 0;
+    while position < 8 {
+        if QUEUED.bits() & (1 << position) != 0 {
+            table[position] = next;
+            next += 1;
+        }
+        position += 1;
+    }
+    table
+}
+
+/// The index of the queue of the stage whose bit is `bit`. The caller passes a single bit that
+/// is in `QUEUED`; a stage outside it maps to no queue, an index past every queue.
+const fn slot(bit: u8) -> usize {
+    SLOTS[bit.trailing_zeros() as usize] as usize
 }
 
 impl Shared {
     fn queue(&self, stage: Affects) -> &RefCell<Vec<NodeId>> {
-        let index = QUEUED.iter().position(|queued| *queued == stage);
-        &self.queues[index.expect("only a queued stage has a queue")]
+        assert!(
+            stage.bits().is_power_of_two() && QUEUED.contains(stage),
+            "only a queued stage has a queue"
+        );
+        &self.queues[slot(stage.bits())]
     }
 }
 
@@ -83,8 +113,11 @@ impl DirtyHandle {
         self.marks.stages.set(self.marks.stages.get() | stages);
         self.shared.pending.set(true);
         self.shared.marks.set(self.shared.marks.get() + 1);
-        for stage in QUEUED.into_iter().filter(|stage| added.contains(*stage)) {
-            self.shared.queue(stage).borrow_mut().push(self.node);
+        let mut queued = added.bits() & QUEUED.bits();
+        while queued != 0 {
+            let bit = queued.isolate_lowest_one();
+            queued &= !bit;
+            self.shared.queues[slot(bit)].borrow_mut().push(self.node);
         }
     }
 
@@ -220,5 +253,28 @@ impl DirtyFlags {
         if let Some(shared) = self.shared.get() {
             shared.queue(stage).borrow_mut().retain(|node| keep(*node));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{QUEUED, SLOTS, slots};
+    use pretty_assertions::assert_eq;
+
+    // The table maps each queued bit position to the next dense slot and every other one to MAX.
+    #[test]
+    fn the_slot_table_numbers_queued_stages_densely() {
+        let mut expected = [u8::MAX; 8];
+        let mut next = 0;
+        for (position, entry) in expected.iter_mut().enumerate() {
+            if QUEUED.bits() >> position & 1 == 1 {
+                *entry = next;
+                next += 1;
+            }
+        }
+
+        assert_eq!(slots(), expected);
+        assert_eq!(SLOTS, expected);
+        assert_eq!(usize::from(next), QUEUED.bits().count_ones() as usize);
     }
 }

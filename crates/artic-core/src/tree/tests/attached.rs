@@ -108,7 +108,7 @@ fn chain(tree: &mut UiTree) -> [NodeId; 3] {
     nodes
 }
 
-// A node that holds an inheriting attached property follows the nearest logical ancestor that
+// A node that holds an inheriting attached property follows the nearest inheritance ancestor that
 // holds it, and its own local value replaces what it inherits.
 #[test]
 fn attached_property_inherits() {

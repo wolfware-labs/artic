@@ -1,7 +1,7 @@
 use std::ops::{BitOr, BitOrAssign};
 
-/// The work a change triggers on the node (layout or rendering) or its visual parent (layout or
-/// arrange only).
+/// The work a change triggers on the node (template application, layout or rendering) or its
+/// visual parent (layout or arrange only).
 /// [`Affects::NONE`] requests no work.
 ///
 /// A [`PropertyKey`](crate::property::PropertyKey) declares what a change to its property affects,
@@ -32,6 +32,8 @@ impl Affects {
     pub const PARENT_LAYOUT: Affects = Affects(1 << 2);
     /// The visual parent must arrange its children again without measuring them.
     pub const PARENT_ARRANGE: Affects = Affects(1 << 3);
+    /// The node's template has to be applied again.
+    pub const TEMPLATE: Affects = Affects(1 << 4);
 
     /// Returns `true` if every stage in `other` is also in `self`.
     #[must_use]
@@ -49,6 +51,13 @@ impl Affects {
     #[must_use]
     pub const fn without(self, other: Affects) -> Affects {
         Affects(self.0 & !other.0)
+    }
+
+    /// The stages as bits, one per stage, lowest first. The dirty queues find the queue of each
+    /// queued stage from its bit.
+    #[must_use]
+    pub(crate) const fn bits(self) -> u8 {
+        self.0
     }
 
     /// Returns `true` if no stage is set.

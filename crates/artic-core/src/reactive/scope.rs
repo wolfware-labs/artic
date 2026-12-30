@@ -72,6 +72,16 @@ impl Scope {
         Runtime::dispose_scope(self.0);
     }
 
+    /// Disposes this scope as [`dispose`](Self::dispose) does unless the thread has started
+    /// dropping its reactive runtime.
+    ///
+    /// Use this in the [`Drop`] implementation of a value that owns a scope. During thread
+    /// teardown that value may drop after the runtime is gone. Elsewhere use
+    /// [`dispose`](Self::dispose).
+    pub fn dispose_if_reachable(&self) {
+        Runtime::dispose_scope_if_reachable(self.0);
+    }
+
     fn ensure_alive(&self) {
         if !Runtime::contains_scope(self.0) {
             self.1.panic("scope used after it was disposed");

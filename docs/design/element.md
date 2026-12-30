@@ -1,6 +1,6 @@
 # Design: elements
 
-Issue: #42. Implemented by pull requests under #42, in order: A (`artic-element`), B (the common properties), B2 (the property groups), C (`#[element]`), D (accessibility and composition). Related: #41 (layout), #33 (scene composition), #84 (`ContentState`, `TemplateState`), #241 (`linkme` on wasm).
+Issue: #42. Implemented by pull requests under #42, in order: A (`artic-element`), B (the common properties), B2 (the property groups), C (`#[element]`), D (accessibility and composition). Related: #41 (layout), #33 (scene composition), #84 ([templates](templates.md)), #86 (`ContentState`), #241 (`linkme` on wasm).
 
 Every control has the same body: a size, a margin, an alignment, a visibility, an opacity. WPF gives it to them through a base class, `FrameworkElement`. Rust has no class inheritance, so artic gives it through composition: a control is marked `#[element]`, which gives it four property groups and writes the code that connects them to the control. This document fixes the traits, the groups and what `#[element]` writes.
 
@@ -32,6 +32,8 @@ pub trait Element: Object + Layoutable {
     /// The node's layers in composition for its arranged `size`: transform, opacity, visibility,
     /// z-index. The clip comes from `clip`.
     fn layers(&self, size: Size) -> Layers { Layers::default() }
+    fn on_apply_template(&mut self, cx: &mut TemplateCx<'_>) {}
+    fn state_dyn_mut(&mut self, state: TypeId) -> Option<&mut dyn Any> { None }
     /// The clip of the node's descendants for its arranged `size`.
     fn clip(&self, size: Size) -> Option<Shape> { None }
 }
@@ -54,11 +56,11 @@ pub trait ElementImpl {
     fn accessibility(&self, cx: &AccessCx<'_>, node: &mut accesskit::Node) {}
     /// Clips the element and its descendants, in its own coordinates, for its arranged `size`.
     fn clip(&self, size: Size) -> Option<Shape> { None }
-    // #84 adds, with TemplateCx: fn on_apply_template(&mut self, cx: &mut TemplateCx<'_>) {}
+    fn on_apply_template(&mut self, cx: &mut TemplateCx<'_>) {}
 }
 ```
 
-`ElementImpl` is also where every per-control hook goes, each with a default: `on_apply_template` joins it rather than living on `Templated`, because state traits come from blanket impls (section 3), which a control can't override. #84 adds the hook together with `TemplateCx`, since nothing applies templates before it; PR A has no placeholder for either.
+Each control can override `ElementImpl::on_apply_template` to find named parts through `TemplateCx` after the [template pass](templates.md) links its new visual child. The hook belongs on `ElementImpl` because the blanket implementation of `Templated` gives every control the same methods (section 3).
 
 - The supertrait is `Object`, the trait in `artic-core`; spec §7's `XamlObject` is renamed to match. Not every node comes from a UI language: builder-made and test nodes implement `Object` too.
 - `Layoutable` (#41) brings `measure` and `arrange`, so `Element` adds only what layout doesn't need.
@@ -80,6 +82,8 @@ pub trait ElementImpl {
 | `is_hit_test_visible` | Reads `interaction.is_hit_test_visible` to decide whether to visit the subtree | |
 | `hit_test` | Calls `cx.bounds_test(point)` when `appearance.visibility` is `Visible` and `interaction.is_hit_test_visible` is true. Otherwise returns `HitTestResult::Miss` | |
 | `on_event` | `interaction.is_enabled` false (own AND ancestors'): `Handled::No`, the control isn't called | `ElementImpl::on_event`, which runs first at its node on the main phase of an input event while it is unhandled, before the node's own handlers ([input events](input-events.md) section 3) |
+| `on_apply_template` | | `ElementImpl::on_apply_template` inside the new instance's scope |
+| `state_dyn_mut` | Finds the state field with the requested `TypeId`, or returns `None` | |
 | `accessibility` | builds the default node (section 7) | `ElementImpl::accessibility`, which adds to it |
 | `layers` | `appearance`: `Opacity` (as set), `RenderTransform`, `Visibility` and `ZIndex` as a `Layers` (section 7) | |
 | `clip` | | `ElementImpl::clip`, for the clip layer, which wraps only the descendants |
@@ -109,7 +113,7 @@ pub struct Button {
 
 impl ElementImpl for Button { /* measure_override, render, on_event, … */ }
 
-// next to ContentState, in artic-controls (#84):
+// next to ContentState, in artic-controls (#86):
 pub trait HasContent: Element + HasState<ContentState> {
     fn content(&self) -> &Property<Content> {
         &HasState::<ContentState>::state(self).content
@@ -117,6 +121,8 @@ pub trait HasContent: Element + HasState<ContentState> {
 }
 impl<T: Element + HasState<ContentState>> HasContent for T {}
 ```
+
+The macro also writes `Element::state_dyn_mut`. It matches the requested `TypeId` against each marked field's type. This lets the template pass borrow a control's `TemplateState` through `state_mut::<TemplateState>` on a `dyn Element`. Both `TemplateState` and `Templated` live in `artic-element`.
 
 The rule, as documented on `#[element]`: for each `#[element(state)]` field of type `S`, it implements `HasState<S>` for the struct, and the traits built on a state are implemented through `HasState<S>` by a blanket impl. A state trait therefore holds only methods its state fully determines, each with a default that reads the state; it names the state type (`HasState::<ContentState>::state(self)`) because a struct can have several. A blanket impl can't be overridden for one type, so anything a control customizes is an `ElementImpl` hook instead (section 2). A state struct that holds properties, such as `ContentState`'s `Property<Content>`, is also a property group: it derives `UiProperties`, and its field is marked `#[ui(flatten)]` too, so its properties are registered and visited like the groups'. The two attributes are read by different macros: `element(state)` by `#[element]`, which removes it, `ui(flatten)` by `UiType`. A struct has at most one field per state type, since two would mean two `impl HasState<S>` for the same `S`. `#[element]` reports two fields whose types are written the same way, naming both; two names for one type, such as an alias, reach rustc's conflicting-implementations error (E0119) instead, which the rule's rustdoc explains. There is no table of type names in the macro, so aliases work, and any crate, apps included, can add a state struct and its trait without changing `artic-macros`.
 
@@ -127,6 +133,7 @@ The rule, as documented on `#[element]`: for each `#[element(state)]` field of t
 ```rust,ignore
 pub struct ElementType {
     pub type_id: fn() -> TypeId,
+    pub type_name: fn() -> &'static str,
     pub cast: fn(&dyn Object) -> Option<&dyn Element>,
     pub cast_mut: fn(&mut dyn Object) -> Option<&mut dyn Element>,
 }
@@ -142,7 +149,7 @@ cast: |object| (object as &dyn ::core::any::Any).downcast_ref::<Border>().map(|b
 cast_mut: |object| (object as &mut dyn ::core::any::Any).downcast_mut::<Border>().map(|border| border as &mut dyn __artic::Element),
 ```
 
-The pipeline builds a `TypeId → ElementType` map once. `cast` answers `LayoutNodes` and the render `Nodes`; `cast_mut` serves input dispatch, which calls `on_event(&mut self)`. A hand-written `Element` registers with `element_type!(TestElement)`, the line `#[element]` emits. App controls need no registration call, as spec §7 requires. `linkme` doesn't support wasm yet; the registry has the same limit, and #241 decides the wasm mechanism and #459 implements it.
+The pipeline builds a `TypeId → ElementType` map once. `cast` answers `LayoutNodes` and the render `Nodes`; `cast_mut` serves input dispatch and template application. Template diagnostics use `type_name` to identify a control or a part. A hand-written `Element` registers with `element_type!(TestElement)`, the line `#[element]` emits. App controls need no registration call, as spec §7 requires. `linkme` doesn't support wasm yet; the registry has the same limit, and #241 decides the wasm mechanism and #459 implements it.
 
 ## 5. The property groups
 
@@ -159,7 +166,7 @@ The properties every control has come in four groups, each in the field `#[eleme
 | `appearance` | `Opacity` | `f32`; the property keeps any value, and the renderer makes it drawable (section 7) | `1` | render | |
 | `appearance` | `RenderTransform` | `Option<Transform>` | `None` | render | |
 | `appearance` | `ZIndex` | `i32`: draw and hit-test order among siblings | `0` | render | |
-| `interaction` | `IsEnabled` | `bool` | `true` | render | yes, ANDed with its ancestors' (`inherits = and`) |
+| `interaction` | `IsEnabled` | `bool` | `true` | render | yes, ANDed with its inheritance ancestors' (`inherits = and`): logical ancestors, and the control of a template instance for the instance's root |
 | `interaction` | `Cursor` | `Cursor` | `Arrow` | | |
 | `interaction` | `Focusable` | `bool` | `false` | render (clears cached hit tests: touch inflates focusable targets, §12) | |
 | `interaction` | `IsHitTestVisible` | `bool` | `true` | render (clears cached hit tests, §12) | |
@@ -254,7 +261,7 @@ At each node the walk undoes the layout offset and then the centered render tran
 
 `HitCache::hit_test` saves the last hit or miss for one tree and layout manager. It reuses that answer only for the same root and point while `UiTree::structure_generation`, `UiTree::dirty_generation` and `LayoutManager::arrange_generation` all match. Even a resize without a dirty mark can move a node. Use the uncached walk if a custom test reads state that can change without a dirty mark or a layout change.
 
-A disabled element is different: it gets no input, but it still blocks it. Hit testing finds it as usual, so a click on a disabled button lands on the button and doesn't fall through to what's behind it, as with HTML's `<button disabled>`. `#[element]`'s `on_event` then returns `Handled::No` without calling `ElementImpl::on_event` when `IsEnabled` is false, so no control has to check it. `IsEnabled` combines with its ancestors through `inherit::and`, so a disabled panel disables everything inside it, for pointer, keyboard and every other input. A child's own `true`, from a UI language or a binding, can't re-enable it: its effective value is its own AND its parent's, and `Property::own` still reads what it asks for. Focus navigation (#78) skips disabled elements. Tooltips come from the pipeline's hover tracking rather than `on_event`, so a disabled control can still show one.
+A disabled element is different: it gets no input, but it still blocks it. Hit testing finds it as usual, so a click on a disabled button lands on the button and doesn't fall through to what's behind it, as with HTML's `<button disabled>`. `#[element]`'s `on_event` then returns `Handled::No` without calling `ElementImpl::on_event` when `IsEnabled` is false, so no control has to check it. `IsEnabled` combines with its inheritance ancestors through `inherit::and` (the logical ancestors, and for a template instance's root the control it was built for), so a disabled panel or control disables everything inside it, for pointer, keyboard and every other input. A child's own `true`, from a UI language or a binding, can't re-enable it: its effective value is its own AND its parent's, and `Property::own` still reads what it asks for. Focus navigation (#78) skips disabled elements. Tooltips come from the pipeline's hover tracking rather than `on_event`, so a disabled control can still show one.
 
 ## 8. Pull requests
 

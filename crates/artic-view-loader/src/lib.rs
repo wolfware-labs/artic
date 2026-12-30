@@ -25,5 +25,6 @@
 mod load;
 mod loaded;
 
+pub use artic_core::tree::Names;
 pub use load::{Checked, UnknownCodeType, check, load};
-pub use loaded::{LoadedView, Names};
+pub use loaded::LoadedView;
