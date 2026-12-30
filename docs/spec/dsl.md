@@ -172,7 +172,12 @@ In XAML, write `ToolTip="{x:Null}"` to set a local `None`. The extension takes n
 
 To reuse a number from a control library, mark a public module-level `const` or immutable `static` with `#[artic::ui_static]`. For example, if `my_controls::sizes` declares `#[artic::ui_static] pub const WIDE: f32 = 36.0;`, write `Width="{x:Static my_controls::sizes::WIDE}"`. The compiler must be able to name each module from the app crate. Put items used by compiled views in a library linked by both the build script and the app. An item in the app itself does not exist when its build script runs.
 
-The compiler and hot reload can use every registered item. To let a file read by `artic::xaml::Loader` name one, use `#[artic::ui_static(expose)]` instead. This also works for an item in the app itself. A hidden item gives the same error as an unknown path. Only expose items that a file may ask the app to clone.
+The compiler and hot reload can use every registered item. To let a file read by `artic::xaml::Loader` name one, use `#[artic::ui_static(expose)]` instead. This also works for an item in the app itself. A hidden item gives the same error as an unknown path. Only expose items that a file may ask the app to clone. Exposing an item
+does not link its crate. Items register in a link-time slice (`UI_STATICS`), and rustc drops a
+dependency the app never names before the linker runs, so the item is unknown to `Loader` even
+when it is exposed. A runtime path such as `my_controls::sizes::WIDE` is text, not a Rust
+reference. Name the crate once in the app, for example `use my_controls as _;`, as
+[Finding types](#2-finding-types) shows for types.
 
 Each use clones the item. Its type must be `Clone + 'static` and implement `Written` as text or an object. The checker compares Rust type identities. A property of type `V` or `Option<V>` takes an item of type `V`. The optional property receives `Some(value)`. For example, `pub const EMPTY: String = String::new();` can supply a `String` property. A `&'static str` item cannot. There is no parsing or conversion to another type.
 
