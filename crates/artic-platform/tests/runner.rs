@@ -8,7 +8,8 @@ use artic_core::reactive::{Signal, effect};
 use artic_core::testing::{ManualClock, scripted, wake_turn};
 use artic_core::tree::{Handle, NodeId, TreeKind, UiTree};
 use artic_element::events::{
-    KEY_DOWN, POINTER_ENTERED, POINTER_EXITED, POINTER_PRESSED, POINTER_WHEEL, TEXT_INPUT,
+    ATTACHED_TO_VISUAL_TREE, DETACHED_FROM_VISUAL_TREE, KEY_DOWN, POINTER_ENTERED, POINTER_EXITED,
+    POINTER_PRESSED, POINTER_WHEEL, TEXT_INPUT,
 };
 use artic_element::testing::TemplateHost;
 use artic_element::{ControlTemplate, Desktop, Handled, SizeToContent, Templated};
@@ -3159,4 +3160,195 @@ fn an_exit_handler_effect_write_during_a_gone_loss_asks_for_a_frame() {
     runner.surface_lost(&mut cx, FIRST, SurfaceLoss::Gone);
 
     assert_eq!(cx.frames, [SECOND]);
+}
+
+// A suspended surface ends its hovers in the first pass of the settle, after the drain and the
+// after-drain hooks, so what an exit handler writes marks the surfaces that stay in the same call.
+#[test]
+fn a_suspended_loss_ends_its_hovers_in_the_settle_pass() {
+    let _turn = wake_turn();
+    let order = Rc::new(RefCell::new(Vec::new()));
+    let exits = Rc::clone(&order);
+    let (mut runner, mut cx) = windows_started(2, |tree, _, leaves| {
+        let color = leaves[1].color;
+        POINTER_EXITED.subscribe(tree, leaves[0].id, move |_, _| {
+            exits.borrow_mut().push("exit");
+            common::set_color(color, 0x00ff00);
+            Handled::No
+        });
+    });
+    hover_window(&mut runner, &mut cx, 1);
+    cx.clear();
+    let drained = Rc::clone(&order);
+    runner
+        .hooks()
+        .after_drain(move |_| drained.borrow_mut().push("drain"));
+
+    runner.surface_lost(&mut cx, FIRST, SurfaceLoss::Suspended);
+
+    assert_eq!(*order.borrow(), ["drain", "exit"]);
+    assert_eq!(cx.frames, [SECOND]);
+}
+
+/// Two windows started and drawn, with a flag that makes an after-drain hook take the second
+/// window out of the application on the next settle, and a log of what its elements are told:
+/// `Detached` for the window's surface and its leaf.
+struct Removable {
+    runner: Runner<Counter>,
+    cx: Context,
+    remove: Rc<Cell<bool>>,
+    log: Rc<RefCell<Vec<&'static str>>>,
+}
+
+fn removable_second_window() -> Removable {
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let (surface_log, leaf_log) = (Rc::clone(&log), Rc::clone(&log));
+    let (mut runner, cx) = windows_started(2, |tree, surfaces, leaves| {
+        DETACHED_FROM_VISUAL_TREE.subscribe(tree, surfaces[1], move |_, _| {
+            surface_log.borrow_mut().push("surface");
+            Handled::No
+        });
+        DETACHED_FROM_VISUAL_TREE.subscribe(tree, leaves[1].id, move |_, _| {
+            leaf_log.borrow_mut().push("leaf");
+            Handled::No
+        });
+    });
+    let remove = Rc::new(Cell::new(false));
+    let (application, flag) = (runner.application(), Rc::clone(&remove));
+    runner.hooks().after_drain(move |tree| {
+        if flag.replace(false) {
+            let second = tree
+                .children(TreeKind::Logical, application)
+                .nth(1)
+                .expect("the second window");
+            tree.unlink_both(application, second)
+                .expect("a window of the application");
+        }
+    });
+    Removable {
+        runner,
+        cx,
+        remove,
+        log,
+    }
+}
+
+// A window taken out of the application is detached, deepest first, in the settle that closes
+// its host window.
+#[test]
+fn a_window_removed_from_the_application_is_detached() {
+    let _turn = wake_turn();
+    let Removable {
+        mut runner,
+        mut cx,
+        remove,
+        log,
+    } = removable_second_window();
+    log.borrow_mut().clear();
+
+    remove.set(true);
+    runner.woken(&mut cx);
+
+    assert_eq!(cx.closed, [SECOND]);
+    assert_eq!(*log.borrow(), ["leaf", "surface"]);
+}
+
+// A window that is closed but still in the application stays attached.
+#[test]
+fn a_closed_window_stays_attached() {
+    let _turn = wake_turn();
+    let Removable {
+        mut runner,
+        mut cx,
+        log,
+        ..
+    } = removable_second_window();
+    log.borrow_mut().clear();
+
+    runner.event(&mut cx, HostEvent::CloseRequested { surface: SECOND });
+
+    assert_eq!(cx.closed, [SECOND]);
+    assert_eq!(*log.borrow(), Vec::<&str>::new());
+}
+
+// A node linked after the drain, once a posted task asked for it, is attached in that same
+// settle.
+#[test]
+fn nodes_linked_by_a_task_are_attached_in_the_same_settle() {
+    let _turn = wake_turn();
+    let attached = Rc::new(Cell::new(0));
+    let (mut runner, mut cx) = windows_started(1, |_, _, _| {});
+    let asked = Rc::new(Cell::new(false));
+    let (application, wanted, counted) = (
+        runner.application(),
+        Rc::clone(&asked),
+        Rc::clone(&attached),
+    );
+    runner.hooks().after_drain(move |tree| {
+        if wanted.replace(false) {
+            let surface = tree
+                .children(TreeKind::Visual, application)
+                .next()
+                .expect("the window");
+            let content = tree
+                .children(TreeKind::Visual, surface)
+                .next()
+                .expect("its content");
+            let node = leaf(tree, 10.0).id;
+            let counted = Rc::clone(&counted);
+            ATTACHED_TO_VISUAL_TREE.subscribe(tree, node, move |_, _| {
+                counted.set(counted.get() + 1);
+                Handled::No
+            });
+            tree.add_child(TreeKind::Visual, content, node);
+        }
+    });
+
+    Dispatcher::post_local(move || asked.set(true));
+    runner.woken(&mut cx);
+
+    assert_eq!(attached.get(), 1);
+}
+
+/// Makes `node` link a new leaf under itself for each time it is attached, and the new leaf do
+/// the same, so each settle pass attaches one more node. `attached` counts the attaches.
+fn grow(tree: &mut UiTree, node: NodeId, attached: &Rc<Cell<usize>>) {
+    let attached = Rc::clone(attached);
+    ATTACHED_TO_VISUAL_TREE.subscribe(tree, node, move |route, _| {
+        attached.set(attached.get() + 1);
+        let parent = route.node();
+        let tree = route.tree_mut();
+        let child = leaf(tree, 1.0).id;
+        tree.add_child(TreeKind::Visual, parent, child);
+        grow(tree, child, &attached);
+        Handled::No
+    });
+}
+
+// Handlers that link a node on every attach never settle: the loop stops at its cap and reports
+// it once for the call, and the next call raises what is left, as far as its own cap.
+#[test]
+fn a_settle_that_reaches_the_cap_reports_unsettled() {
+    let _turn = wake_turn();
+    let attached = Rc::new(Cell::new(0));
+    let mut runner = windows_with(Counter::default(), 1, |tree, _, leaves| {
+        grow(tree, leaves[0].id, &attached);
+    });
+    let reports = Rc::new(RefCell::new(Vec::new()));
+    let heard = Rc::clone(&reports);
+    runner
+        .hooks()
+        .on_error(move |error| heard.borrow_mut().push(error.to_string()));
+    let mut cx = Context::default();
+
+    runner.started(&mut cx, Waker::new(|| {}));
+
+    let message = "lifecycle events did not settle within 64 passes";
+    assert_eq!(*reports.borrow(), [message]);
+    assert_eq!(attached.get(), 64);
+
+    runner.woken(&mut cx);
+
+    assert_eq!(*reports.borrow(), [message, message]);
+    assert_eq!(attached.get(), 128);
 }

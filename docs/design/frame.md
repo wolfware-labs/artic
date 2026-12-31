@@ -22,10 +22,10 @@ All in `artic-platform`, which depends on `artic-element` to drive the tree as `
 | `Pipeline` | One surface, no host: `prepare` runs layout, the accessibility pass ([accessibility design](accessibility.md), #54) and composition for the surface's root and returns a `Frame`; `present` hands it to the renderer. Owns the surface's `LayoutManager`, `Compositor` and `AccessTree`, and the last `Scene` it presented |
 | `Frame` | The surface's `SurfaceId`, size and scale, the owned `Scene`, the host's `Clock` and the stats so far. `Send` |
 | `FrameStats` | `{ measured: u32, arranged: u32, recorded: u32, rendered: bool, times: StageTimes }`, `Copy + Eq + Default` |
-| `Hooks` | Lists of boxed closures: per frame stage `before_layout`, `after_present`, `wants_frame`, and `on_error` for a frame that failed; and `after_drain`, which every host call runs when it settles |
+| `Hooks` | Lists of boxed closures: per frame stage `before_layout`, `after_present`, `wants_frame`, and `on_error` for each error the runner reports, a frame that failed or a loop of lifecycle events that did not settle; and `after_drain`, which every host call runs when it settles |
 | `Runner<R: Renderer>` | `impl AppHandler`. Owns the `UiTree`, the renderer, the text engine, the `Hooks` and the `ElementTypes` cast table, built once and lent with the engine to every pipeline as `FrameServices`, and per surface its root, latest `SurfaceInfo`, a `needs_frame` mark, and its `Pipeline` |
 | `run(host, runner) -> Result<(), Error>` | Checks `renderer.accepts(host.targets())`, then `host.run(runner)`; returns the first error a frame failed with, if any, or else the host's own error, when the host's `run` returns |
-| `Error` | `Unsupported(TargetKind)`: the renderer can't draw on what the host offers; `Render(RenderError)`: a frame failed; `Host(Box<dyn Error + Send + Sync>)`: the host's loop failed |
+| `Error` | `#[non_exhaustive]`: `Unsupported(TargetKind)`: the renderer can't draw on what the host offers; `Render(RenderError)`: a frame failed; `Host(Box<dyn Error + Send + Sync>)`: the host's loop failed; `Unsettled { passes }`: lifecycle handlers kept changing the tree for that many passes, a report that is no failure |
 
 ```rust,ignore
 impl<R: Renderer> Runner<R> {

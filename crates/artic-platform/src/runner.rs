@@ -9,13 +9,21 @@ use artic_core::dispatcher::{Dispatcher, WakeTaken};
 use artic_core::reactive::flush_effects;
 use artic_core::time::Clock;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
-use artic_element::{Chrome, Desktop, ElementTypes, InputRouter, Surface, TemplateLimits};
+use artic_element::{
+    Chrome, Desktop, ElementTypes, InputRouter, Lifecycle, Surface, TemplateLimits,
+};
 use artic_layout::geometry::Size;
 use artic_layout::text::TextEngine;
 use artic_render::{RenderError, Renderer, SurfaceId, Target, TargetKind};
 use std::collections::HashSet;
 use std::fmt::{self, Debug, Formatter};
 use std::time::Duration;
+
+/// The most passes one settle runs. Each pass drains, reconciles the surfaces and raises what the
+/// pass before it caused, so reaching the cap means app code keeps changing the tree in reply to
+/// its own changes. The runner then reports [`Error::Unsettled`] and leaves what is left to the
+/// next host call. It is the value of the control templates' pass limit.
+const PASSES: u32 = 64;
 
 /// Drives a tree's frames from a host: it presents the open [`Surface`]s of the tree's
 /// [`Application`](artic_element::Application), asks for a frame when something changed, and runs
@@ -37,6 +45,7 @@ pub struct Runner<R> {
     spare: Vec<Spare>,
     lost: HashSet<NodeId>,
     departing: Vec<Bound>,
+    lifecycle: Lifecycle,
     wake: Option<WakeClaim>,
 }
 
@@ -222,6 +231,7 @@ impl<R: Renderer> Runner<R> {
             spare: Vec::new(),
             lost: HashSet::new(),
             departing: Vec::new(),
+            lifecycle: Lifecycle::new(application),
             wake: None,
         }
     }
@@ -270,16 +280,6 @@ impl<R: Renderer> Runner<R> {
         }
     }
 
-    /// Ends the hovers of the suspended surface at `index`, raising `PointerExited` on the
-    /// elements its pointers are over. Only the suspended loss calls it, before its settle: it
-    /// runs before the settle's drain, where app code may run. A surface that goes is queued
-    /// instead (`unbind`), and its exits run in the settle loop.
-    fn end_input(&mut self, index: usize) {
-        let bound = &mut self.bound[index];
-        let nodes = bound.pipeline.nodes(&self.services.types);
-        let _ = bound.input.end_hovers(&mut self.tree, &nodes);
-    }
-
     /// Takes the bound surface at `index` out of the list and queues it in `departing`, with its
     /// router and pipeline, which its exits need. It raises nothing: the settle loop runs the
     /// exits of the surfaces that went (`end_departing`). Every removal of a bound surface goes
@@ -289,13 +289,21 @@ impl<R: Renderer> Runner<R> {
         self.departing.push(bound);
     }
 
-    /// Ends the hovers of the queued surfaces that went, raising `PointerExited` on the elements
-    /// their pointers were over, and drops them. The queue is taken first, so a handler that
-    /// removes a surface lands in the next pass. Returns whether any router held a hover, that is
-    /// whether app code may have run.
-    fn end_departing(&mut self) -> bool {
+    /// Ends the hovers of the surfaces that stopped taking input, raising `PointerExited` on the
+    /// elements their pointers were over: the queued surfaces that went, which it drops, and the
+    /// suspended ones. The queue is taken first, so a handler that removes a surface lands in the
+    /// next pass. Returns whether any router held a hover, that is whether app code may have run.
+    fn end_inputs(&mut self) -> bool {
         let mut ended = false;
         for mut bound in std::mem::take(&mut self.departing) {
+            let nodes = bound.pipeline.nodes(&self.services.types);
+            ended |= bound.input.end_hovers(&mut self.tree, &nodes);
+        }
+        for bound in self
+            .bound
+            .iter_mut()
+            .filter(|bound| bound.suspended && bound.input.is_hovering())
+        {
             let nodes = bound.pipeline.nodes(&self.services.types);
             ended |= bound.input.end_hovers(&mut self.tree, &nodes);
         }
@@ -304,22 +312,16 @@ impl<R: Renderer> Runner<R> {
 
     /// Settles what the host call changed: drains the dispatcher, runs the after-drain hooks,
     /// marks every surface for a pending write, and reconciles the surfaces with the host, then
-    /// runs the exits of the surfaces that went. App code runs in those exits, so the loop goes
-    /// round again, to drain what they did and reconcile what they changed, as long as a pass
-    /// ended a router that held a hover. The hooks run in the first pass only.
+    /// ends the hovers of the surfaces that stopped taking input and raises the lifecycle events
+    /// of the links made. App code runs in those last two steps, so the loop goes round again, to
+    /// drain what it did and reconcile what it changed, as long as a pass raised anything. The
+    /// hooks run in the first pass only.
     ///
-    /// The loop ends: a router gains hovers from input only, and no input is routed in a settle,
-    /// so each hovering router ends once. With `N` the surfaces, bound or queued, whose routers
-    /// hold a hover when the settle begins, it runs at most `N + 1` passes, the last of which
-    /// finds nothing.
+    /// The loop runs at most [`PASSES`] passes. When the last one still raised something, the
+    /// runner reports [`Error::Unsettled`] once and returns, asking for no frame and posting no
+    /// wake for what is left: the links it logged are raised by the next host call.
     fn settle(&mut self, cx: &mut dyn HostContext) {
-        let hovering = self
-            .bound
-            .iter()
-            .chain(&self.departing)
-            .filter(|bound| bound.input.is_hovering())
-            .count();
-        for pass in 0..=hovering {
+        for pass in 0..PASSES {
             Self::drain();
             if pass == 0 {
                 for hook in &mut self.hooks.after_drain {
@@ -331,10 +333,13 @@ impl<R: Renderer> Runner<R> {
                 self.mark_all(cx, None);
             }
             self.reconcile(cx);
-            if !self.end_departing() {
-                break;
+            let ended = self.end_inputs();
+            let linked = self.lifecycle.structural(&mut self.tree);
+            if !(ended || linked) {
+                return;
             }
         }
+        self.report(&Error::Unsettled { passes: PASSES });
     }
 
     fn reconcile(&mut self, cx: &mut dyn HostContext) {
@@ -716,10 +721,7 @@ impl<R: Renderer> AppHandler for Runner<R> {
         self.renderer.surface_lost(surface);
         let index = self.bound.iter().position(|bound| bound.id == surface);
         match (index, loss) {
-            (Some(index), SurfaceLoss::Suspended) => {
-                self.end_input(index);
-                self.bound[index].suspended = true;
-            }
+            (Some(index), SurfaceLoss::Suspended) => self.bound[index].suspended = true,
             (Some(index), SurfaceLoss::Gone) => {
                 self.lost.insert(self.bound[index].node);
                 self.unbind(index);
