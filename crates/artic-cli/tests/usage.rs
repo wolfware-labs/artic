@@ -1,16 +1,13 @@
 mod common;
 
-use common::{stderr, stdout};
+use common::{cargo_artic, stderr, stdout};
 use std::ffi::OsStr;
-use std::process::{Command, Output};
+use std::process::Output;
 
 const USAGE_HEAD: &str = "Usage: cargo artic <command>";
 
 fn run(args: &[&OsStr]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_cargo-artic"))
-        .args(args)
-        .output()
-        .expect("the binary runs")
+    cargo_artic().args(args).output().expect("the binary runs")
 }
 
 fn run_text(args: &[&str]) -> Output {
@@ -173,13 +170,8 @@ fn an_extra_argument_is_shown_escaped() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_usage_that_cannot_be_printed_is_an_error() {
-    let full = std::fs::File::options()
-        .write(true)
-        .open("/dev/full")
-        .expect("/dev/full opens");
-
-    let output = Command::new(env!("CARGO_BIN_EXE_cargo-artic"))
-        .stdout(full)
+    let output = cargo_artic()
+        .stdout(common::full())
         .output()
         .expect("the binary runs");
 

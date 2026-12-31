@@ -2,13 +2,13 @@ mod common;
 
 use artic_test::workspace;
 use common::files::names;
-use common::{stderr, stdout};
+use common::{cargo_artic, stderr, stdout};
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 fn run_in(folder: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_cargo-artic"))
+    cargo_artic()
         .args(args)
         .current_dir(folder)
         .output()
@@ -208,15 +208,11 @@ fn a_folder_that_cannot_be_created_is_refused_with_its_reason() {
 #[test]
 fn next_steps_that_cannot_be_printed_are_an_error_after_the_project_is_written() {
     let folder = tempfile::tempdir().expect("a temporary folder");
-    let full = fs::File::options()
-        .write(true)
-        .open("/dev/full")
-        .expect("/dev/full opens");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_cargo-artic"))
+    let output = cargo_artic()
         .args(["new", "demo"])
         .current_dir(folder.path())
-        .stdout(full)
+        .stdout(common::full())
         .output()
         .expect("the binary runs");
 
