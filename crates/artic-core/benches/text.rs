@@ -287,7 +287,8 @@ fn long_shapes(c: &mut Criterion) {
     );
 }
 
-/// Keys the shortcut tables name, plus a Dvorak miss and a Cyrillic fallback hit, each on its own physical key.
+/// Keys the shortcut tables name, plus a Dvorak miss and a Cyrillic fallback hit, each on its own
+/// physical key.
 fn shortcut_keys() -> Vec<(KeyValue, Code)> {
     let character = |text: &str, code| (KeyValue::Character(text.into()), code);
     vec![
@@ -339,7 +340,8 @@ fn mapped(grid: &[Key], style: Style) -> usize {
         .count()
 }
 
-/// Times the shortcut map over hits and misses of each style; the counts come from the committed tables.
+/// Times the shortcut map over hits and misses of each style; the counts come from the committed
+/// tables.
 fn keymap(c: &mut Criterion) {
     const APPLE_HITS: usize = 36;
     const STANDARD_HITS: usize = 31;

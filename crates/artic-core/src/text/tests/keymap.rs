@@ -13,7 +13,7 @@ type Pressed = (KeyValue, Code);
 struct Case {
     style: ShortcutStyle,
     key: Pressed,
-    held: &'static str,
+    held: Modifiers,
     expect: Option<EditAction>,
 }
 
@@ -22,12 +22,23 @@ struct Case {
 struct Table(Vec<Case>);
 
 impl Table {
-    /// Adds one row.
+    /// Adds one row for the chord written as `ctrl+shift` and the like.
     fn row(
         &mut self,
         style: ShortcutStyle,
         key: &Pressed,
-        held: &'static str,
+        chord: &str,
+        expect: Option<EditAction>,
+    ) {
+        self.push(style, key, held(chord), expect);
+    }
+
+    /// Adds one row for modifiers already read.
+    fn push(
+        &mut self,
+        style: ShortcutStyle,
+        key: &Pressed,
+        held: Modifiers,
         expect: Option<EditAction>,
     ) {
         self.0.push(Case {
@@ -39,37 +50,35 @@ impl Table {
     }
 
     /// Adds a row that both styles share.
-    fn both(&mut self, key: &Pressed, held: &'static str, expect: Option<EditAction>) {
-        self.row(APPLE, key, held, expect.clone());
-        self.row(STANDARD, key, held, expect);
+    fn both(&mut self, key: &Pressed, chord: &str, expect: Option<EditAction>) {
+        self.row(APPLE, key, chord, expect.clone());
+        self.row(STANDARD, key, chord, expect);
     }
 
     /// Adds a motion row twice: without Shift it moves, with Shift it extends.
-    fn motion(&mut self, style: ShortcutStyle, key: &Pressed, held: &'static str, to: Motion) {
-        let shifted = if held.is_empty() {
-            "shift"
-        } else {
-            match held {
-                "ctrl" => "ctrl+shift",
-                "alt" => "alt+shift",
-                "cmd" => "cmd+shift",
-                other => panic!("no shifted spelling of {other}"),
-            }
+    fn motion(&mut self, style: ShortcutStyle, key: &Pressed, chord: &str, to: Motion) {
+        let held = held(chord);
+        let shifted = Modifiers {
+            shift: true,
+            ..held
         };
-        self.row(style, key, held, Some(go(to, false)));
-        self.row(style, key, shifted, Some(go(to, true)));
+        self.push(style, key, held, Some(move_action(to, false)));
+        self.push(style, key, shifted, Some(move_action(to, true)));
     }
 }
 
+/// A key with a character value on a physical key.
 fn ch(text: &str, code: Code) -> Pressed {
     (KeyValue::Character(text.into()), code)
 }
 
+/// A key with a standard name on a physical key.
 fn named(key: NamedKey, code: Code) -> Pressed {
     (KeyValue::Named(key), code)
 }
 
-fn go(to: Motion, extend: bool) -> EditAction {
+/// The action of a motion, extending the selection or not.
+fn move_action(to: Motion, extend: bool) -> EditAction {
     EditAction::Move { to, extend }
 }
 
@@ -88,16 +97,23 @@ fn held(chord: &str) -> Modifiers {
     modifiers
 }
 
+/// A key event for a chord such as `ctrl+shift`.
 fn key(pressed: &Pressed, chord: &str, state: KeyState, repeat: bool) -> Key {
+    key_with(pressed, held(chord), state, repeat)
+}
+
+/// A key event holding the given modifiers.
+fn key_with(pressed: &Pressed, modifiers: Modifiers, state: KeyState, repeat: bool) -> Key {
     Key {
         logical: pressed.0.clone(),
         physical: pressed.1,
         state,
         repeat,
-        modifiers: held(chord),
+        modifiers,
     }
 }
 
+/// Every row of the shortcut table, both styles, and the keys that must map to nothing.
 fn the_table() -> Table {
     let left = named(NamedKey::ArrowLeft, Code::ArrowLeft);
     let right = named(NamedKey::ArrowRight, Code::ArrowRight);
@@ -208,6 +224,14 @@ fn the_table() -> Table {
     t.both(&named(NamedKey::Enter, Code::Enter), "", None);
     t.both(&named(NamedKey::Tab, Code::Tab), "", None);
     t.both(&named(NamedKey::PageUp, Code::PageUp), "", None);
+    for page in [
+        named(NamedKey::PageDown, Code::PageDown),
+        ch(" ", Code::Space),
+    ] {
+        t.both(&page, "", None);
+        t.row(APPLE, &page, "cmd", None);
+        t.row(STANDARD, &page, "ctrl", None);
+    }
     t.both(&(KeyValue::Dead, Code::KeyA), "ctrl", None);
     t.both(&(KeyValue::Unidentified, Code::KeyZ), "ctrl", None);
 
@@ -272,16 +296,16 @@ fn the_table() -> Table {
     t
 }
 
-// Every cell of the shortcut table holds for both styles, and a chord with an extra modifier or a key
-// outside the table maps to nothing.
+// Every cell of the shortcut table holds for both styles, and a chord with an extra modifier or a
+// key outside the table maps to nothing.
 #[test]
 fn shortcut_map_for_both_platforms() {
     for case in the_table().0 {
-        let pressed = key(&case.key, case.held, KeyState::Down, false);
+        let pressed = key_with(&case.key, case.held, KeyState::Down, false);
         assert_eq!(
             EditAction::for_key(&pressed, case.style),
             case.expect,
-            "{:?} {:?} holding [{}]",
+            "{:?} {:?} holding {:?}",
             case.style,
             case.key,
             case.held,
@@ -307,7 +331,7 @@ fn repeat_maps_like_a_press() {
         let repeated = key(&left, "", KeyState::Down, true);
         assert_eq!(
             EditAction::for_key(&repeated, style),
-            Some(go(Motion::GraphemeBackward, false)),
+            Some(move_action(Motion::GraphemeBackward, false)),
             "{style:?}",
         );
     }

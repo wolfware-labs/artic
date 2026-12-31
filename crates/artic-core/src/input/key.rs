@@ -13,6 +13,16 @@ pub struct Modifiers {
     pub meta: bool,
 }
 
+impl Modifiers {
+    /// No modifier held, as a constant for tables; `Default` gives the same value.
+    pub(crate) const NONE: Self = Self {
+        shift: false,
+        control: false,
+        alt: false,
+        meta: false,
+    };
+}
+
 /// The platform's convention for keyboard shortcuts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ShortcutStyle {
@@ -42,16 +52,12 @@ impl ShortcutStyle {
     pub const fn shortcut_modifier(self) -> Modifiers {
         match self {
             Self::Apple => Modifiers {
-                shift: false,
-                control: false,
-                alt: false,
                 meta: true,
+                ..Modifiers::NONE
             },
             Self::Standard => Modifiers {
-                shift: false,
                 control: true,
-                alt: false,
-                meta: false,
+                ..Modifiers::NONE
             },
         }
     }
@@ -220,7 +226,14 @@ mod tests {
         );
     }
 
-    // The native style is Apple on macOS and iOS only, and each style names its own shortcut modifier.
+    // The shared empty modifiers hold no modifier, the same value as the default.
+    #[test]
+    fn the_empty_modifiers_equal_the_default() {
+        assert_eq!(Modifiers::NONE, Modifiers::default());
+    }
+
+    // The native style is Apple on macOS and iOS only, and each style names its own
+    // shortcut modifier.
     #[test]
     fn native_style_follows_the_build_target() {
         let apple = cfg!(any(target_os = "macos", target_os = "ios"));

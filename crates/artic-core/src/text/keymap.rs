@@ -3,10 +3,11 @@ use crate::input::{Code, Key, KeyState, KeyValue, Modifiers, NamedKey, ShortcutS
 
 /// The key a row names.
 #[derive(Clone, Copy)]
-enum Target {
+enum RowKey {
     /// A key with a standard name.
     Named(NamedKey),
-    /// An ASCII letter in lower case, and the physical key a layout without ASCII letters types it on.
+    /// An ASCII letter in lower case, and the physical key a single non-ASCII character falls back
+    /// to.
     Letter(char, Code),
 }
 
@@ -41,39 +42,45 @@ impl Act {
 /// One shortcut: a key, the modifiers held exactly, and the action.
 #[derive(Clone, Copy)]
 struct Row {
-    target: Target,
+    key: RowKey,
     modifiers: Modifiers,
     act: Act,
 }
 
-const NONE: Modifiers = Modifiers {
-    shift: false,
-    control: false,
-    alt: false,
-    meta: false,
-};
+/// Shift alone.
 const SHIFT: Modifiers = Modifiers {
     shift: true,
-    ..NONE
+    ..Modifiers::NONE
 };
+/// Control alone.
 const CONTROL: Modifiers = Modifiers {
     control: true,
-    ..NONE
+    ..Modifiers::NONE
 };
-const ALT: Modifiers = Modifiers { alt: true, ..NONE };
-const COMMAND: Modifiers = Modifiers { meta: true, ..NONE };
+/// Alt or Option alone.
+const ALT: Modifiers = Modifiers {
+    alt: true,
+    ..Modifiers::NONE
+};
+/// Command alone, the Windows key elsewhere.
+const COMMAND: Modifiers = Modifiers {
+    meta: true,
+    ..Modifiers::NONE
+};
 
+/// A row for a named key.
 const fn row(key: NamedKey, modifiers: Modifiers, act: Act) -> Row {
     Row {
-        target: Target::Named(key),
+        key: RowKey::Named(key),
         modifiers,
         act,
     }
 }
 
+/// A row for an ASCII letter and the physical key its fallback reads.
 const fn letter(letter: char, code: Code, modifiers: Modifiers, act: Act) -> Row {
     Row {
-        target: Target::Letter(letter, code),
+        key: RowKey::Letter(letter, code),
         modifiers,
         act,
     }
@@ -101,21 +108,37 @@ fn shared(style: ShortcutStyle) -> [Row; 3] {
 const COMMON: &[Row] = &[
     row(
         NamedKey::ArrowLeft,
-        NONE,
+        Modifiers::NONE,
         Act::Move(Motion::GraphemeBackward),
     ),
     row(
         NamedKey::ArrowRight,
-        NONE,
+        Modifiers::NONE,
         Act::Move(Motion::GraphemeForward),
     ),
-    row(NamedKey::ArrowUp, NONE, Act::Move(Motion::VisualLineUp)),
-    row(NamedKey::ArrowDown, NONE, Act::Move(Motion::VisualLineDown)),
-    row(NamedKey::Home, NONE, Act::Move(Motion::VisualLineStart)),
-    row(NamedKey::End, NONE, Act::Move(Motion::VisualLineEnd)),
+    row(
+        NamedKey::ArrowUp,
+        Modifiers::NONE,
+        Act::Move(Motion::VisualLineUp),
+    ),
+    row(
+        NamedKey::ArrowDown,
+        Modifiers::NONE,
+        Act::Move(Motion::VisualLineDown),
+    ),
+    row(
+        NamedKey::Home,
+        Modifiers::NONE,
+        Act::Move(Motion::VisualLineStart),
+    ),
+    row(
+        NamedKey::End,
+        Modifiers::NONE,
+        Act::Move(Motion::VisualLineEnd),
+    ),
     row(
         NamedKey::Backspace,
-        NONE,
+        Modifiers::NONE,
         Act::Delete(Motion::GraphemeBackward),
     ),
     row(
@@ -123,7 +146,11 @@ const COMMON: &[Row] = &[
         SHIFT,
         Act::Delete(Motion::GraphemeBackward),
     ),
-    row(NamedKey::Delete, NONE, Act::Delete(Motion::GraphemeForward)),
+    row(
+        NamedKey::Delete,
+        Modifiers::NONE,
+        Act::Delete(Motion::GraphemeForward),
+    ),
 ];
 
 /// The rows only the Apple style has.
@@ -179,8 +206,8 @@ const STANDARD: &[Row] = &[
     row(NamedKey::Delete, CONTROL, Act::Delete(Motion::WordForward)),
 ];
 
-impl Target {
-    /// Whether a key's logical value names this target.
+impl RowKey {
+    /// Whether a key's logical value names this key.
     fn names(self, key: &Key) -> bool {
         match (self, &key.logical) {
             (Self::Named(named), KeyValue::Named(pressed)) => named == *pressed,
@@ -200,7 +227,7 @@ impl Target {
 impl Row {
     /// The action this row gives a key, when the key and the modifiers held match it.
     fn action(self, key: &Key) -> Option<EditAction> {
-        if !self.target.names(key) {
+        if !self.key.names(key) {
             return None;
         }
         let mut held = key.modifiers;
@@ -212,12 +239,12 @@ impl Row {
 }
 
 impl EditAction {
-    /// The editing action a key press names under a platform's shortcut style, or `None` when the key
-    /// is not an editing shortcut and the control should let it bubble.
+    /// The editing action a key press names under a platform's shortcut style, or `None` when the
+    /// key is not an editing shortcut and the control should let it bubble.
     ///
     /// Only a press maps, a repeat included. The modifiers held must be exactly a row's; Shift held
-    /// extends a motion. Letters match the logical character ignoring case; a layout whose key types a
-    /// single non-ASCII character falls back to the physical key.
+    /// extends a motion. Letters match the logical character ignoring case; a layout whose key
+    /// types a single non-ASCII character falls back to the physical key.
     #[must_use]
     pub fn for_key(key: &Key, style: ShortcutStyle) -> Option<Self> {
         if key.state != KeyState::Down {
