@@ -9,10 +9,10 @@ use artic_core::property::PropertyVisitor;
 use artic_core::tree::{NodeId, UiTree};
 use artic_element::{
     AccessCx, Children, Element, ElementImpl, ElementNodes, ElementTypes, EventCx, Handled,
-    HitTestCx, HitTestResult, InputEvent, InputRouter, RenderCx,
+    HitTestCx, HitTestResult, InputEvent, InputRouter, Lifecycle, RenderCx,
 };
 use artic_layout::geometry::{Point, Rect, Size};
-use artic_layout::{ArrangeCx, LayoutManager, Layoutable, MeasureCx, PixelGrid};
+use artic_layout::{ArrangeCx, LayoutManager, LayoutStats, Layoutable, MeasureCx, PixelGrid};
 use artic_macros::element;
 use artic_render::{SceneBuilder, Shape};
 use std::cell::{Cell, RefCell};
@@ -173,13 +173,15 @@ pub fn mouse(phase: PointerPhase, x: f32, y: f32) -> Pointer {
     }
 }
 
-/// A visual tree, its layout and the router that sends it input.
+/// A visual tree, its layout, the router that sends it input and the lifecycle pass that raises
+/// what the links and the layout report. The root is the node the tree counts as attached.
 pub struct Fixture {
     pub tree: UiTree,
     pub root: NodeId,
     layout: LayoutManager,
     types: ElementTypes,
     router: InputRouter,
+    lifecycle: Lifecycle,
 }
 
 impl Fixture {
@@ -190,12 +192,18 @@ impl Fixture {
         node
     }
 
-    /// Lays out the current tree without snapping fractional offsets.
-    pub fn run(&mut self, size: Size) {
-        self.layout.run(
+    /// Lays out the current tree without snapping fractional offsets, then raises the lifecycle
+    /// events the layout and the links since the last pass call for.
+    pub fn run(&mut self, size: Size) -> LayoutStats {
+        self.run_under(self.root, size)
+    }
+
+    /// Lays out the tree below `root` as `run` does, as one surface of a larger tree.
+    pub fn run_under(&mut self, root: NodeId, size: Size) -> LayoutStats {
+        let stats = self.layout.run(
             &mut self.tree,
             &self.types,
-            self.root,
+            root,
             size,
             PixelGrid {
                 scale: 1.0,
@@ -203,6 +211,19 @@ impl Fixture {
             },
             &mut artic_text::Engine::without_fonts(),
         );
+        let nodes = ElementNodes {
+            types: &self.types,
+            layout: &self.layout,
+        };
+        self.lifecycle
+            .laid_out(&mut self.tree, root, &nodes, &stats.resized);
+        stats
+    }
+
+    /// Raises the attach, detach and unload events the links since the last pass call for, with no
+    /// layout, and returns whether it raised any.
+    pub fn structural(&mut self) -> bool {
+        self.lifecycle.structural(&mut self.tree)
     }
 
     /// Sends the router a mouse event of `phase` at the physical point `x`, `y`, at scale 1.
@@ -284,6 +305,7 @@ pub fn laid_out(root: impl Object, size: Size) -> Fixture {
         layout: LayoutManager::default(),
         types: ElementTypes::from_link_time(),
         router: InputRouter::default(),
+        lifecycle: Lifecycle::new(root),
     };
     fixture.run(size);
     fixture

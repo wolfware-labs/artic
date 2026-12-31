@@ -1,0 +1,218 @@
+//! Raises the lifecycle events of one tree: when elements join and leave its visual tree, when they
+//! are first laid out, and when their size changes.
+//!
+//! The tree logs each child whose visual parent changed ([`UiTree::take_visual_links`]), and layout
+//! reports the nodes it resized. [`Lifecycle`] compares the log with what it last reported, so an
+//! element that went and came back raises nothing, and raises the events of
+//! [`events`](crate::events) once for each net change. The design is
+//! `docs/design/lifecycle-events.md`.
+
+use crate::ElementNodes;
+use crate::events::{
+    ATTACHED_TO_VISUAL_TREE, DETACHED_FROM_VISUAL_TREE, LOADED, RoutedEventArgs, SIZE_CHANGED,
+    SizeChangedEventArgs, UNLOADED,
+};
+use artic_core::tree::{NodeId, NodeMap, TreeKind, UiTree};
+use artic_layout::Resized;
+use std::iter::once;
+
+/// The lifecycle state of one tree: which elements are attached to the visual tree under its root,
+/// which of them are loaded, and which wait for their first layout.
+///
+/// An element is attached while it is a visual descendant of the root, which is never attached
+/// itself. [`structural`](Self::structural) raises the attach and detach events for the links made
+/// and cut since its last call, and [`laid_out`](Self::laid_out) adds `Loaded` and `SizeChanged`
+/// for one surface's layout.
+#[derive(Debug)]
+pub struct Lifecycle {
+    root: NodeId,
+    attached: NodeMap<()>,
+    loaded: NodeMap<()>,
+    pending: NodeMap<()>,
+    joined: u64,
+    scanned: NodeMap<(u64, u64)>,
+}
+
+impl Lifecycle {
+    /// A lifecycle that counts the nodes below `root` as attached. Nothing is attached yet: the
+    /// first [`structural`](Self::structural) call attaches whatever the tree already links.
+    #[must_use]
+    pub fn new(root: NodeId) -> Self {
+        Self {
+            root,
+            attached: NodeMap::new(),
+            loaded: NodeMap::new(),
+            pending: NodeMap::new(),
+            joined: 0,
+            scanned: NodeMap::new(),
+        }
+    }
+
+    /// Raises the events for the visual links made and cut since the last call, and returns
+    /// whether it raised any.
+    ///
+    /// Each element that left the root's tree gets `DetachedFromVisualTree`, deepest first; each
+    /// of those that was loaded then gets `Unloaded`, in the same order; each element that joined
+    /// gets `AttachedToVisualTree`, outermost first. Only net changes count: an element that moved
+    /// inside the tree, or left and came back since the last call, raises nothing. An element
+    /// freed since receives nothing. The events are raised after every list is built, so what a
+    /// handler links is raised by the next call.
+    pub fn structural(&mut self, tree: &mut UiTree) -> bool {
+        let logged = tree.take_visual_links();
+        if logged.is_empty() {
+            return false;
+        }
+        let (leaving, joining) = self.tops(tree, &logged);
+        let mut leaving = self.listed(tree, &leaving, true);
+        leaving.reverse();
+        let joining = self.listed(tree, &joining, false);
+
+        for node in &leaving {
+            self.attached.remove(*node);
+        }
+        let unloaded: Vec<NodeId> = leaving
+            .iter()
+            .copied()
+            .filter(|node| self.loaded.remove(*node).is_some())
+            .collect();
+        if !leaving.is_empty() {
+            let attached = &self.attached;
+            self.pending.retain(|node, ()| attached.get(node).is_some());
+        }
+        for node in &joining {
+            self.attached.insert(*node, ());
+            self.pending.insert(*node, ());
+        }
+        if !joining.is_empty() {
+            self.joined += 1;
+        }
+
+        let args = RoutedEventArgs::default();
+        for node in &leaving {
+            DETACHED_FROM_VISUAL_TREE.raise(tree, *node, &args);
+        }
+        for node in &unloaded {
+            UNLOADED.raise(tree, *node, &args);
+        }
+        for node in &joining {
+            ATTACHED_TO_VISUAL_TREE.raise(tree, *node, &args);
+        }
+        !(leaving.is_empty() && joining.is_empty())
+    }
+
+    /// Raises the events for a layout of the surface `root` that reported `resized`, and returns
+    /// whether it raised any.
+    ///
+    /// It runs [`structural`](Self::structural) first. Then each attached element under `root` that
+    /// is waiting for its first layout gets `Loaded`, in the order they were attached, when `nodes`
+    /// holds a layout rectangle for `root`: a collapsed root lays out nothing, so its elements wait.
+    /// Last, each loaded element of `resized` gets `SizeChanged`, in the order layout listed them.
+    pub fn laid_out(
+        &mut self,
+        tree: &mut UiTree,
+        root: NodeId,
+        nodes: &ElementNodes<'_>,
+        resized: &[Resized],
+    ) -> bool {
+        let mut raised = self.structural(tree);
+        if nodes.layout.rect(root).is_some() {
+            raised |= self.load(tree, root);
+        }
+        for entry in resized {
+            if self.loaded.get(entry.node).is_some() && tree.contains(entry.node) {
+                let args = SizeChangedEventArgs::new(entry.previous, entry.size);
+                SIZE_CHANGED.raise(tree, entry.node, &args);
+                raised = true;
+            }
+        }
+        raised
+    }
+
+    /// Raises `Loaded` on each pending element under `root` and returns whether it raised any.
+    fn load(&mut self, tree: &mut UiTree, root: NodeId) -> bool {
+        let generation = tree.structure_generation();
+        if self.scanned.get(root) == Some(&(generation, self.joined)) {
+            return false;
+        }
+        let mut ready = Vec::new();
+        self.pending.retain(|node, ()| {
+            if tree.is_within(TreeKind::Visual, node, root) {
+                ready.push(node);
+                return false;
+            }
+            tree.contains(node)
+        });
+        self.scanned.insert(root, (generation, self.joined));
+        for node in &ready {
+            self.loaded.insert(*node, ());
+        }
+        let args = RoutedEventArgs::default();
+        for node in &ready {
+            LOADED.raise(tree, *node, &args);
+        }
+        !ready.is_empty()
+    }
+
+    /// Whether `node` is below the root now.
+    fn inside(&self, tree: &UiTree, node: NodeId) -> bool {
+        node != self.root && tree.is_within(TreeKind::Visual, node, self.root)
+    }
+
+    /// The topmost of the logged nodes that left the root's tree, then of those that joined it, in
+    /// the order they were logged. The highest node of a changed run was linked or cut itself, so
+    /// it is logged, and its subtree holds every node under it that changed; a changed node with
+    /// another changed node above it is left out, whatever order the log is in.
+    fn tops(&self, tree: &UiTree, logged: &[NodeId]) -> (Vec<NodeId>, Vec<NodeId>) {
+        let mut leaving = Tops::default();
+        let mut joining = Tops::default();
+        for &node in logged {
+            let inside = self.inside(tree, node);
+            if inside != self.attached.get(node).is_some() {
+                if inside { &mut joining } else { &mut leaving }.add(node);
+            }
+        }
+        (leaving.outermost(tree), joining.outermost(tree))
+    }
+
+    /// The nodes of the subtrees of `tops`, in pre-order, that were attached (`attached`) or were
+    /// not.
+    fn listed(&self, tree: &UiTree, tops: &[NodeId], attached: bool) -> Vec<NodeId> {
+        let mut list = Vec::new();
+        for &top in tops {
+            for node in once(top).chain(tree.descendants(TreeKind::Visual, top)) {
+                if self.attached.get(node).is_some() == attached {
+                    list.push(node);
+                }
+            }
+        }
+        list
+    }
+}
+
+/// The tops of one kind of change, each once, in the order they were found.
+#[derive(Debug, Default)]
+struct Tops {
+    found: Vec<NodeId>,
+    seen: NodeMap<()>,
+}
+
+impl Tops {
+    fn add(&mut self, top: NodeId) {
+        if self.seen.insert(top, ()).is_none() {
+            self.found.push(top);
+        }
+    }
+
+    /// The tops that have no other top above them.
+    fn outermost(self, tree: &UiTree) -> Vec<NodeId> {
+        let Self { found, seen } = self;
+        found
+            .into_iter()
+            .filter(|top| {
+                !tree
+                    .ancestors(TreeKind::Visual, *top)
+                    .any(|ancestor| seen.get(ancestor).is_some())
+            })
+            .collect()
+    }
+}

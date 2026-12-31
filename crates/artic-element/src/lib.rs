@@ -7,9 +7,11 @@
 //! - [`HasState`] gives a control's state structs to the traits built on them.
 //! - [`RoutedEvent`] declares an event and [`RoutingStrategy`] sets its route. Each handler
 //!   receives a [`RouteCx`].
-//! - [`events`] declares the routed events raised for input, with their arguments, and
+//! - [`events`] declares the routed events raised for input and for an element's life in the
+//!   tree, with their arguments, and
 //!   [`InputEvent`] is what [`Element::on_event`] receives. [`InputRouter`] turns the raw input of
-//!   a surface into those events on the elements they are for.
+//!   a surface into those events on the elements they are for. [`Lifecycle`] raises the events of
+//!   an element's life in the tree, from the links the tree logged and the sizes layout reports.
 //! - [`ElementTypes`] finds a node's `Element` from its `Box<dyn Object>`; each element type adds
 //!   itself with [`element_type!`].
 //! - [`Layout`], [`Appearance`], [`Interaction`] and
@@ -34,6 +36,7 @@ mod element;
 pub mod events;
 mod hit;
 mod input;
+mod lifecycle;
 mod nodes;
 mod properties;
 mod routed;
@@ -53,6 +56,7 @@ pub use element::{Element, ElementImpl, ElementKind, HasState, state_mut};
 pub use events::InputEvent;
 pub use hit::{HitCache, HitTarget};
 pub use input::InputRouter;
+pub use lifecycle::Lifecycle;
 pub use nodes::ElementNodes;
 pub use properties::{
     Appearance, AppearanceMethods, Identity, IdentityMethods, Interaction, InteractionMethods,
