@@ -133,3 +133,59 @@ fn an_argument_that_is_not_utf8_is_refused() {
         "{output:?}"
     );
 }
+
+// A command with control characters is echoed escaped, so a terminal never reads them: an escape
+// sequence, a line break and a bidirectional override all show as their `escape_debug` spelling.
+#[test]
+fn an_unknown_command_is_shown_escaped() {
+    for (argument, shown) in [
+        ("fr\u{1b}[31mob", "fr\\u{1b}[31mob"),
+        ("a\nb", "a\\nb"),
+        ("a\u{202e}b", "a\\u{202e}b"),
+    ] {
+        let output = run_text(&[argument]);
+
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let stderr = stderr(&output);
+        let first = stderr.lines().next().unwrap_or_default();
+        assert_eq!(
+            first,
+            format!("error: unknown command `{shown}`"),
+            "{stderr}"
+        );
+        assert!(!stderr.contains(argument), "{argument:?} in {stderr}");
+    }
+}
+
+// An extra argument is shown escaped the same way.
+#[test]
+fn an_extra_argument_is_shown_escaped() {
+    let output = run_text(&["new", "demo", "x\u{1b}[0m\u{202e}\n"]);
+
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        stderr(&output).lines().next().unwrap_or_default(),
+        "error: unexpected argument `x\\u{1b}[0m\\u{202e}\\n`"
+    );
+}
+
+// A usage that cannot be written to a full disk is an error with its cause, not a panic.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_usage_that_cannot_be_printed_is_an_error() {
+    let full = std::fs::File::options()
+        .write(true)
+        .open("/dev/full")
+        .expect("/dev/full opens");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_cargo-artic"))
+        .stdout(full)
+        .output()
+        .expect("the binary runs");
+
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        stderr(&output),
+        "error: could not print the usage: No space left on device (os error 28)\n"
+    );
+}

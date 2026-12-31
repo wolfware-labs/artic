@@ -177,3 +177,54 @@ fn the_generated_project_builds_without_warnings() {
         );
     }
 }
+
+// A folder that cannot be created is refused with the reason from the system, which only the cause
+// chain shows. The test needs a folder the user cannot write to, which root can.
+#[cfg(unix)]
+#[test]
+fn a_folder_that_cannot_be_created_is_refused_with_its_reason() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    fs::set_permissions(folder.path(), fs::Permissions::from_mode(0o555)).unwrap();
+    if fs::write(folder.path().join("probe"), "").is_ok() {
+        println!("skipped: the user can write to a folder of mode 555");
+        return;
+    }
+
+    let output = run_in(folder.path(), &["new", "demo"]);
+
+    fs::set_permissions(folder.path(), fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        stderr(&output),
+        "error: could not create `demo`: Permission denied (os error 13)\n"
+    );
+    assert!(names(folder.path()).is_empty());
+}
+
+// A project is written even when its next steps cannot be printed, and the error says so.
+#[cfg(target_os = "linux")]
+#[test]
+fn next_steps_that_cannot_be_printed_are_an_error_after_the_project_is_written() {
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    let full = fs::File::options()
+        .write(true)
+        .open("/dev/full")
+        .expect("/dev/full opens");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_cargo-artic"))
+        .args(["new", "demo"])
+        .current_dir(folder.path())
+        .stdout(full)
+        .output()
+        .expect("the binary runs");
+
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        stderr(&output),
+        "error: `demo` was created, but its next steps could not be printed: \
+         No space left on device (os error 28)\n"
+    );
+    assert!(folder.path().join("demo/Cargo.toml").is_file());
+}

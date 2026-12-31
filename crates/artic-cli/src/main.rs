@@ -4,6 +4,7 @@ mod new;
 
 use artic_core::error::Chain;
 use std::ffi::OsString;
+use std::io::{self, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -25,12 +26,24 @@ enum Command {
 enum ArgumentError {
     #[error("an argument is not valid UTF-8")]
     NotUtf8,
-    #[error("unknown command `{0}`")]
+    #[error("unknown command `{}`", .0.escape_debug())]
     UnknownCommand(String),
     #[error("`new` needs a project name")]
     MissingName,
-    #[error("unexpected argument `{0}`")]
+    #[error("unexpected argument `{}`", .0.escape_debug())]
     Unexpected(String),
+}
+
+#[derive(Debug, thiserror::Error)]
+enum OutputError {
+    #[error("could not print the usage")]
+    Usage(#[source] io::Error),
+    #[error("`{name}` was created, but its next steps could not be printed")]
+    NextSteps {
+        name: String,
+        #[source]
+        source: io::Error,
+    },
 }
 
 /// Reads the arguments after the program's name. Cargo runs `cargo artic new demo` as
@@ -58,24 +71,37 @@ fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, ArgumentError>
     }
 }
 
+/// Writes `text` to the standard output and flushes it, so a failure shows here.
+fn print(text: &str) -> io::Result<()> {
+    let mut stdout = io::stdout();
+    stdout.write_all(text.as_bytes())?;
+    stdout.flush()
+}
+
+/// Shows each error on its own line, with its causes, and fails.
+fn fail(errors: &[&(dyn std::error::Error + 'static)]) -> ExitCode {
+    for error in errors {
+        eprintln!("error: {}", Chain(*error));
+    }
+    ExitCode::FAILURE
+}
+
 fn main() -> ExitCode {
     match parse(std::env::args_os().skip(1)) {
-        Ok(Command::Usage) => {
-            print!("{USAGE}");
-            ExitCode::SUCCESS
-        }
+        Ok(Command::Usage) => match print(USAGE) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => fail(&[&OutputError::Usage(error)]),
+        },
         Ok(Command::New(name)) => {
             match new::create(Path::new("."), &name, env!("CARGO_PKG_VERSION")) {
-                Ok(name) => {
-                    print!("{}", new::next_steps(&name));
-                    ExitCode::SUCCESS
-                }
-                Err(error) => {
-                    for error in error.errors() {
-                        eprintln!("error: {}", Chain(error));
+                Ok(name) => match print(&new::next_steps(&name)) {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(source) => {
+                        let name = name.package().to_owned();
+                        fail(&[&OutputError::NextSteps { name, source }])
                     }
-                    ExitCode::FAILURE
-                }
+                },
+                Err(error) => fail(&error.errors()),
             }
         }
         Err(error) => {

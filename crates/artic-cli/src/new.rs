@@ -69,6 +69,8 @@ pub enum NameError {
     Reserved(String),
     #[error("the project name `{0}` is a dependency of the generated project")]
     Dependency(String),
+    #[error("the project name `{0}` starts with `artic_`, the prefix of artic's crates")]
+    Namespace(String),
 }
 
 /// Why the project could not be created.
@@ -161,6 +163,9 @@ impl ProjectName {
             .any(|dependency| dependency.replace('-', "_") == crate_name)
         {
             return Err(NameError::Dependency(text.to_owned()));
+        }
+        if crate_name.starts_with("artic_") {
+            return Err(NameError::Namespace(text.to_owned()));
         }
         Ok(name)
     }
@@ -445,6 +450,52 @@ mod tests {
     fn name_next_to_a_reserved_one_is_accepted() {
         for text in ["tests", "my-core", "com0", "com10", "lpt", "building"] {
             assert!(parse(text).is_ok(), "{text}");
+        }
+    }
+
+    // A crate name that starts with `artic_` is in the namespace of artic's own crates, and a
+    // project of that name and the version of the crate it shadows breaks the lock file.
+    #[test]
+    fn name_in_the_namespace_of_artics_crates_is_refused() {
+        for text in [
+            "artic-foo",
+            "artic_foo",
+            "artic-core",
+            "artic_core",
+            "artic-a-b",
+        ] {
+            let error = parse(text).unwrap_err();
+
+            assert!(
+                matches!(&error, NameError::Namespace(name) if name == text),
+                "{text}: {error}"
+            );
+        }
+        assert_eq!(
+            NameError::Namespace("artic-foo".into()).to_string(),
+            "the project name `artic-foo` starts with `artic_`, the prefix of artic's crates"
+        );
+    }
+
+    // `artic` alone and the launcher are the template's dependencies; a name that only contains
+    // or starts like artic is fine.
+    #[test]
+    fn name_next_to_artic_is_accepted_or_named_a_dependency() {
+        for text in [
+            "my-artic",
+            "articulate",
+            "particle",
+            "artic2",
+            "articfoo",
+            "a-artic",
+        ] {
+            assert!(parse(text).is_ok(), "{text}");
+        }
+        for text in ["artic", "artic-launch", "artic_launch"] {
+            assert!(
+                matches!(parse(text), Err(NameError::Dependency(_))),
+                "{text}"
+            );
         }
     }
 
