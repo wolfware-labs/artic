@@ -335,9 +335,17 @@ fn close_hovering(c: &mut Criterion) {
     group.finish();
 }
 
+/// A drawn window that links a subtree when its flag is set.
+struct Linking {
+    runner: Runner<Counter>,
+    cx: Context,
+    link: Rc<Cell<bool>>,
+    attached: Rc<Cell<usize>>,
+}
+
 /// A drawn window whose content gains a subtree of 32 leaves, each counting its attach, in the
-/// settle after the returned flag is set.
-fn linking_window() -> (Runner<Counter>, Context, Rc<Cell<bool>>, Rc<Cell<usize>>) {
+/// settle after the flag is set.
+fn linking_window() -> Linking {
     let attached = Rc::new(Cell::new(0));
     let place = Rc::new(Cell::new(None));
     let (counted, slot) = (Rc::clone(&attached), Rc::clone(&place));
@@ -370,12 +378,22 @@ fn linking_window() -> (Runner<Counter>, Context, Rc<Cell<bool>>, Rc<Cell<usize>
             tree.add_child(TreeKind::Visual, content, holder);
         }
     });
-    (runner, cx, link, attached)
+    Linking {
+        runner,
+        cx,
+        link,
+        attached,
+    }
 }
 
 /// A settle that raises 32 attaches for a subtree linked in an after-drain hook.
 fn attached_subtree(c: &mut Criterion) {
-    let (mut runner, mut cx, link, attached) = linking_window();
+    let Linking {
+        mut runner,
+        mut cx,
+        link,
+        attached,
+    } = linking_window();
     link.set(true);
     runner.woken(&mut cx);
     assert_eq!(attached.get(), 32, "each node of the subtree is attached");
@@ -385,7 +403,12 @@ fn attached_subtree(c: &mut Criterion) {
     group.bench_function("attached_subtree/32", |b| {
         b.iter_batched(
             linking_window,
-            |(mut runner, mut cx, link, _)| {
+            |Linking {
+                 mut runner,
+                 mut cx,
+                 link,
+                 ..
+             }| {
                 link.set(true);
                 runner.woken(&mut cx);
                 (runner, cx)
@@ -405,7 +428,14 @@ struct Told {
 
 /// Two drawn, loaded windows, with a flag that takes the second out of the application in the
 /// next settle, and a count of what its surface and leaf are told.
-fn removable_window() -> (Runner<Counter>, Context, Rc<Cell<bool>>, Told) {
+struct Removable {
+    runner: Runner<Counter>,
+    cx: Context,
+    remove: Rc<Cell<bool>>,
+    told: Told,
+}
+
+fn removable_window() -> Removable {
     let told = Told::default();
     let (detached, unloaded) = (Rc::clone(&told.detached), Rc::clone(&told.unloaded));
     let mut runner = windows_with(Counter::default(), 2, |tree, surfaces, leaves| {
@@ -442,13 +472,23 @@ fn removable_window() -> (Runner<Counter>, Context, Rc<Cell<bool>>, Told) {
         }
     });
     cx.clear();
-    (runner, cx, remove, told)
+    Removable {
+        runner,
+        cx,
+        remove,
+        told,
+    }
 }
 
 /// A settle that closes a loaded window taken out of the application, and raises the detaches and
 /// the unload of what left.
 fn removed_window_loaded(c: &mut Criterion) {
-    let (mut runner, mut cx, remove, told) = removable_window();
+    let Removable {
+        mut runner,
+        mut cx,
+        remove,
+        told,
+    } = removable_window();
     remove.set(true);
     runner.woken(&mut cx);
     assert_eq!(cx.closed, [SECOND], "the window's host window is closed");
@@ -463,7 +503,9 @@ fn removed_window_loaded(c: &mut Criterion) {
     group.bench_function("removed_window_loaded", |b| {
         b.iter_batched(
             || {
-                let (runner, cx, remove, _) = removable_window();
+                let Removable {
+                    runner, cx, remove, ..
+                } = removable_window();
                 (runner, cx, remove)
             },
             |(mut runner, mut cx, remove)| {
