@@ -20,11 +20,13 @@ script=$PWD/scripts/check-package.sh
 failed=0
 
 readme_for() {
-  printf '# %s\n\n%s\n\nPart of [artic](https://github.com/wolfware-labs/artic), a cross-platform UI framework. The [repository README](https://github.com/wolfware-labs/artic#readme) shows how the crates fit together, and the [API documentation](https://docs.rs/%s) covers this one.\n\n## License\n\nLicensed under either of the [MIT license](https://github.com/wolfware-labs/artic/blob/main/LICENSE-MIT) or the [Apache License, Version 2.0](https://github.com/wolfware-labs/artic/blob/main/LICENSE-APACHE), at your option.\n' "$1" "$2" "$1"
-}
-
-readme_bin_for() {
-  printf '# %s\n\n%s\n\nPart of [artic](https://github.com/wolfware-labs/artic), a cross-platform UI framework. The [repository README](https://github.com/wolfware-labs/artic#readme) shows how the crates fit together. Install it with `cargo install %s`.\n\n## License\n\nLicensed under either of the [MIT license](https://github.com/wolfware-labs/artic/blob/main/LICENSE-MIT) or the [Apache License, Version 2.0](https://github.com/wolfware-labs/artic/blob/main/LICENSE-APACHE), at your option.\n' "$1" "$2" "$1"
+  local ending
+  if [ "${3:-}" = bin ]; then
+    ending=$(printf '. Install it with `cargo install %s`.' "$1")
+  else
+    ending=$(printf ', and the [API documentation](https://docs.rs/%s) covers this one.' "$1")
+  fi
+  printf '# %s\n\n%s\n\nPart of [artic](https://github.com/wolfware-labs/artic), a cross-platform UI framework. The [repository README](https://github.com/wolfware-labs/artic#readme) shows how the crates fit together%s\n\n## License\n\nLicensed under either of the [MIT license](https://github.com/wolfware-labs/artic/blob/main/LICENSE-MIT) or the [Apache License, Version 2.0](https://github.com/wolfware-labs/artic/blob/main/LICENSE-APACHE), at your option.\n' "$1" "$2" "$ending"
 }
 
 case_of() {
@@ -95,7 +97,7 @@ add_bin_crate() {
   add_crate "$root" "$name"
   rm "$root/crates/$name/src/lib.rs"
   echo 'fn main() {}' >"$root/crates/$name/src/main.rs"
-  readme_bin_for "$name" "A crate of the throwaway workspace" >"$root/crates/$name/README.md"
+  readme_for "$name" "A crate of the throwaway workspace" bin >"$root/crates/$name/README.md"
 }
 
 template=$work/template
@@ -212,7 +214,7 @@ expect "a crate with a library and a binary keeps the library README" 0 "check-p
 
 dir=$(copy lib-and-bin-bin-readme)
 echo 'fn main() {}' >"$dir/crates/beta/src/main.rs"
-readme_bin_for beta "A crate of the throwaway workspace" >"$dir/crates/beta/README.md"
+readme_for beta "A crate of the throwaway workspace" bin >"$dir/crates/beta/README.md"
 run "$dir" --rules
 expect "a crate with a library and a binary does not take the binary README" 1 "check-package: beta: README.md differs from the template" ""
 

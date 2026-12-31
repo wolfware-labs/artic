@@ -19,7 +19,7 @@ artic-core.workspace = true
 artic-registry.workspace = true
 
 [dev-dependencies]
-artic-test = { path = "../artic-test" }
+artic-test.workspace = true
 serde_json.workspace = true
 
 [lints]

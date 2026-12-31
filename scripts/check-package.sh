@@ -48,11 +48,7 @@ if ! cargo metadata --locked --no-deps --format-version 1 ${manifest[@]+"${manif
 fi
 
 render_readme() {
-  printf '# %s\n\n%s\n\nPart of [artic](https://github.com/wolfware-labs/artic), a cross-platform UI framework. The [repository README](https://github.com/wolfware-labs/artic#readme) shows how the crates fit together, and the [API documentation](https://docs.rs/%s) covers this one.\n\n## License\n\nLicensed under either of the [MIT license](https://github.com/wolfware-labs/artic/blob/main/LICENSE-MIT) or the [Apache License, Version 2.0](https://github.com/wolfware-labs/artic/blob/main/LICENSE-APACHE), at your option.\n' "$1" "$2" "$1"
-}
-
-render_readme_bin() {
-  printf '# %s\n\n%s\n\nPart of [artic](https://github.com/wolfware-labs/artic), a cross-platform UI framework. The [repository README](https://github.com/wolfware-labs/artic#readme) shows how the crates fit together. Install it with `cargo install %s`.\n\n## License\n\nLicensed under either of the [MIT license](https://github.com/wolfware-labs/artic/blob/main/LICENSE-MIT) or the [Apache License, Version 2.0](https://github.com/wolfware-labs/artic/blob/main/LICENSE-APACHE), at your option.\n' "$1" "$2" "$1"
+  printf '# %s\n\n%s\n\nPart of [artic](https://github.com/wolfware-labs/artic), a cross-platform UI framework. The [repository README](https://github.com/wolfware-labs/artic#readme) shows how the crates fit together%s\n\n## License\n\nLicensed under either of the [MIT license](https://github.com/wolfware-labs/artic/blob/main/LICENSE-MIT) or the [Apache License, Version 2.0](https://github.com/wolfware-labs/artic/blob/main/LICENSE-APACHE), at your option.\n' "$1" "$2" "$3"
 }
 
 publishable='def publishable: .publish == null or ((.publish | type) == "array" and (.publish | index("crates-io")) != null);'
@@ -142,10 +138,11 @@ while IFS=$'\t' read -r name directory; do
     fi
     if [ -n "$description" ]; then
       if [ "$library" = true ]; then
-        render_readme "$name" "$description" >"$work/readme"
+        ending=$(printf ', and the [API documentation](https://docs.rs/%s) covers this one.' "$name")
       else
-        render_readme_bin "$name" "$description" >"$work/readme"
+        ending=$(printf '. Install it with `cargo install %s`.' "$name")
       fi
+      render_readme "$name" "$description" "$ending" >"$work/readme"
       cmp -s "$directory/README.md" "$work/readme"
       status=$?
       if [ "$status" -eq 1 ]; then

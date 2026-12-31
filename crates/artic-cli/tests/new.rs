@@ -1,4 +1,8 @@
+mod common;
+
 use artic_test::workspace;
+use common::files::names;
+use common::{stderr, stdout};
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -9,29 +13,6 @@ fn run_in(folder: &Path, args: &[&str]) -> Output {
         .current_dir(folder)
         .output()
         .expect("the binary runs")
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8(output.stdout.clone()).expect("UTF-8 output")
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8(output.stderr.clone()).expect("UTF-8 output")
-}
-
-fn names(folder: &Path) -> Vec<String> {
-    let mut found: Vec<_> = fs::read_dir(folder)
-        .expect("the folder reads")
-        .map(|entry| {
-            entry
-                .expect("an entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    found.sort();
-    found
 }
 
 // `new demo` writes the project and prints the commands to run it.

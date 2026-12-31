@@ -11,7 +11,7 @@ const MAX_NAME_BYTES: usize = 64;
 
 /// The dependencies the generated manifest declares, which a project of the same name would
 /// shadow.
-const RESERVED: [&str; 2] = ["artic", "artic-launch"];
+const DEPENDENCIES: [&str; 2] = ["artic", "artic-launch"];
 
 /// Names Cargo refuses or warns about for a binary, written with `_`: the build directories, the
 /// test library and the standard library's crates.
@@ -153,12 +153,12 @@ impl ProjectName {
         if is_keyword(&crate_name) {
             return Err(NameError::Keyword(text.to_owned()));
         }
-        if reserved_by_others(&crate_name) {
+        if reserved(&crate_name) {
             return Err(NameError::Reserved(text.to_owned()));
         }
-        if RESERVED
+        if DEPENDENCIES
             .iter()
-            .any(|reserved| reserved.replace('-', "_") == crate_name)
+            .any(|dependency| dependency.replace('-', "_") == crate_name)
         {
             return Err(NameError::Dependency(text.to_owned()));
         }
@@ -268,7 +268,7 @@ fn failed(name: &str, first: NewError, cleanup: io::Result<()>) -> NewError {
 }
 
 /// Whether `crate_name` is one of the names Cargo, the standard library or Windows hold.
-fn reserved_by_others(crate_name: &str) -> bool {
+fn reserved(crate_name: &str) -> bool {
     let numbered = ["com", "lpt"].iter().any(|prefix| {
         crate_name
             .strip_prefix(prefix)
@@ -278,7 +278,12 @@ fn reserved_by_others(crate_name: &str) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../tests/common/files.rs"]
+mod files;
+
+#[cfg(test)]
 mod tests {
+    use super::files::names;
     use super::*;
 
     fn parse(text: &str) -> Result<ProjectName, NameError> {
@@ -534,7 +539,7 @@ mod tests {
 
     // The dependencies the manifest declares are exactly the names a project may not take.
     #[test]
-    fn render_dependencies_are_the_reserved_names() {
+    fn render_dependencies_are_the_listed_dependencies() {
         let manifest = file("demo", "1.2.3", "Cargo.toml");
         let mut names: Vec<_> = manifest
             .lines()
@@ -545,7 +550,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
 
-        assert_eq!(names, RESERVED);
+        assert_eq!(names, DEPENDENCIES);
     }
 
     // The manifest has the hot reload feature that forwards to the facade's.
@@ -565,21 +570,6 @@ mod tests {
 
     fn pair(path: &'static str, text: &str) -> (&'static str, String) {
         (path, text.to_owned())
-    }
-
-    fn names(root: &Path) -> Vec<String> {
-        let mut found: Vec<_> = fs::read_dir(root)
-            .expect("the folder reads")
-            .map(|entry| {
-                entry
-                    .expect("an entry")
-                    .file_name()
-                    .to_string_lossy()
-                    .into_owned()
-            })
-            .collect();
-        found.sort();
-        found
     }
 
     // Every file lands under the new folder, with the folders it needs.

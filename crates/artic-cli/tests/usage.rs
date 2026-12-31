@@ -1,3 +1,6 @@
+mod common;
+
+use common::{stderr, stdout};
 use std::ffi::OsStr;
 use std::process::{Command, Output};
 
@@ -13,14 +16,6 @@ fn run(args: &[&OsStr]) -> Output {
 fn run_text(args: &[&str]) -> Output {
     let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
     run(&args)
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8(output.stdout.clone()).expect("UTF-8 output")
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8(output.stderr.clone()).expect("UTF-8 output")
 }
 
 // Run with no command, `cargo artic` prints its usage and exits successfully.

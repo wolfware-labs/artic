@@ -22,7 +22,7 @@ artic-view.workspace = true
 artic = { path = "../artic", features = ["xaml", "view-compiler"] }
 artic-core = { path = "../artic-core" }
 artic-macros = { path = "../artic-macros" }
-artic-test = { path = "../artic-test" }
+artic-test.workspace = true
 artic-view-compiler = { path = "../artic-view-compiler" }
 insta = { workspace = true, features = ["glob"] }
 pretty_assertions.workspace = true
