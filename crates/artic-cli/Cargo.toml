@@ -15,6 +15,7 @@ path = "src/main.rs"
 
 [dependencies]
 artic-core.workspace = true
+artic-ident.workspace = true
 thiserror.workspace = true
 
 [lints]

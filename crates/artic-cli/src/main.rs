@@ -1,5 +1,7 @@
 //! `cargo artic`: project tooling for artic apps.
 
+mod new;
+
 use artic_core::error::Chain;
 use std::ffi::OsString;
 use std::process::ExitCode;
@@ -61,10 +63,20 @@ fn main() -> ExitCode {
             print!("{USAGE}");
             ExitCode::SUCCESS
         }
-        Ok(Command::New(name)) => {
-            eprintln!("error: `new {name}` is not implemented yet");
-            ExitCode::FAILURE
-        }
+        Ok(Command::New(name)) => match new::ProjectName::parse(&name) {
+            Ok(name) => {
+                eprintln!(
+                    "error: `new {}` (crate `{}`) is not implemented yet",
+                    name.package(),
+                    name.crate_name()
+                );
+                ExitCode::FAILURE
+            }
+            Err(error) => {
+                eprintln!("error: {}", Chain(&error));
+                ExitCode::FAILURE
+            }
+        },
         Err(error) => {
             eprintln!("error: {}\n\n{USAGE}", Chain(&error));
             ExitCode::FAILURE

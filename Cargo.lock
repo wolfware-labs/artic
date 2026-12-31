@@ -247,6 +247,7 @@ name = "artic-cli"
 version = "0.0.0"
 dependencies = [
  "artic-core",
+ "artic-ident",
  "thiserror 2.0.21",
 ]
 
