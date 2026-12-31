@@ -494,8 +494,8 @@ impl<R: Renderer> Runner<R> {
     }
 
     /// Marks every surface for what app code wrote, when the pending flag says it wrote anything.
-    /// The surface being drawn keeps its mark as it was, so it is drawn with the writes and its next
-    /// frame is not a full one.
+    /// The surface being drawn keeps its mark as it was, so it is drawn with the writes and its
+    /// next frame is not a full one.
     fn mark_written(&mut self, cx: &mut dyn HostContext, surface: SurfaceId) {
         if self.tree.take_pending() {
             self.mark_all(cx, Some(surface));
@@ -524,10 +524,10 @@ impl<R: Renderer> Runner<R> {
     /// A layout whose events raised none, or whose handlers changed nothing, ends the rounds, so a
     /// frame whose events have no effect lays out once. After handlers that wrote, the runner
     /// drains, checks the surface again as `render` did before the rounds, applies the templates,
-    /// drains again and marks every surface for the writes. The surface drawn keeps its mark as it was, since
-    /// `draw` clears it once it composes, so what the handlers wrote is drawn now and the next
-    /// frame is not a full one. At the cap the pending flag stays set for the settle, which asks
-    /// for the frame that lays the last writes out.
+    /// drains again and marks every surface for the writes. The surface drawn keeps its mark as it
+    /// was, since `draw` clears it once it composes, so what the handlers wrote is drawn now and
+    /// the next frame is not a full one. At the cap the pending flag stays set for the settle,
+    /// which asks for the frame that lays the last writes out.
     fn lay_out(
         &mut self,
         cx: &mut dyn HostContext,
