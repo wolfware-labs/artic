@@ -1,47 +1,11 @@
 //! An app outside the workspace, built with `cargo` from a test, for what only a real build shows:
 //! a build script compiling views, rustc errors in the views it writes.
 
+use artic_test::workspace::{cargo_outside, repository, seed_lock, slashes};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 use tempfile::TempDir;
-
-/// The variables cargo sets for the package whose tests run, or that a coverage run sets for its
-/// own profiles and rustc wrapper, by name or prefix. The app is another package, so it gets none
-/// of them; the user's configuration, such as `CARGO_NET_OFFLINE` or a linker, stays.
-const OUTER_PACKAGE: [&str; 12] = [
-    "CARGO_MANIFEST_",
-    "CARGO_PKG_",
-    "CARGO_CRATE_NAME",
-    "CARGO_BIN_",
-    "CARGO_PRIMARY_PACKAGE",
-    "CARGO_TARGET_TMPDIR",
-    "CARGO_TARGET_DIR",
-    "CARGO_RUSTC_CURRENT_DIR",
-    "CARGO_LLVM_COV",
-    "OUT_DIR",
-    "LLVM_PROFILE_FILE",
-    "__CARGO_LLVM_COV",
-];
-
-/// Set when a coverage run made itself `RUSTC_WRAPPER`, to instrument the workspace's crates.
-const COVERAGE_WRAPPER: &str = "__CARGO_LLVM_COV_RUSTC_WRAPPER";
-
-/// The `RUSTC_WRAPPER` the user had before the coverage run replaced it, such as `sccache`.
-const USER_WRAPPER: &str = "__CARGO_LLVM_COV_RUSTC_WRAPPER_PRE_EXISTING";
-
-/// The repository root.
-fn repository() -> &'static Path {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(2)
-        .expect("the crate is two levels below the repository")
-}
-
-/// `path` as TOML and messages write it, with `/` separators.
-fn slashes(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
-}
 
 /// The target directory every app shares, so artic is built once for all of them.
 fn target() -> PathBuf {
@@ -78,8 +42,7 @@ impl App {
         );
         fs::write(dir.join("Cargo.toml"), manifest).expect("the manifest");
         fs::write(dir.join("build.rs"), build_script).expect("the build script");
-        fs::copy(repository().join("Cargo.lock"), dir.join("Cargo.lock"))
-            .expect("the workspace's lock file");
+        seed_lock(&dir);
         App {
             dir,
             _folder: folder,
@@ -90,25 +53,7 @@ impl App {
     /// user's own rustc wrapper in place of a coverage run's, in the `target` directory every app
     /// shares.
     pub fn cargo(&self, args: &[&str]) -> Output {
-        let mut command = Command::new(env!("CARGO"));
-        for (name, _) in std::env::vars_os() {
-            let name = name.to_string_lossy();
-            if OUTER_PACKAGE.iter().any(|prefix| name.starts_with(prefix)) {
-                command.env_remove(name.as_ref());
-            }
-        }
-        if std::env::var_os(COVERAGE_WRAPPER).is_some() {
-            match std::env::var_os(USER_WRAPPER) {
-                Some(wrapper) => command.env("RUSTC_WRAPPER", wrapper),
-                None => command.env_remove("RUSTC_WRAPPER"),
-            };
-        }
-        command
-            .args(args)
-            .current_dir(&self.dir)
-            .env("CARGO_TARGET_DIR", target())
-            .output()
-            .expect("cargo runs")
+        cargo_outside(&self.dir, &target(), args)
     }
 
     /// `output`'s stderr with `/` separators, the app's directory written `$DIR` and the shared

@@ -125,7 +125,7 @@ The graph omits edges that a lower edge already implies (for example `artic-cont
 | `artic-view` | `artic-registry`, `artic-diagnostics`, `artic-ident`, `artic-core` (feature `testing`) | none |
 | `artic-view-compiler` | `artic-core`, `artic-view`, `artic-registry`, `artic-diagnostics`, `artic-ident` | `artic-core`, `artic-view` |
 | `artic-view-loader` | `artic-core`, `artic-view`, `artic-registry`, `artic-diagnostics` | `artic-macros`, `artic-view` |
-| `artic-xaml-lang` | `artic-xaml`, `artic-view`, `artic-registry`, `artic-diagnostics`, `artic-ident` | `artic`, `artic-core`, `artic-macros`, `artic-view-compiler` |
+| `artic-xaml-lang` | `artic-xaml`, `artic-view`, `artic-registry`, `artic-diagnostics`, `artic-ident` | `artic`, `artic-core`, `artic-macros`, `artic-test`, `artic-view-compiler` |
 | `artic-element` | `artic-core`, `artic-registry`, `artic-layout`, `artic-render`, `artic-macros` | `artic-core`, `artic-registry`, `artic-text` |
 | `artic-controls` | `artic-core`, `artic-registry`, `artic-layout`, `artic-render`, `artic-element`, `artic-style` (planned #106), `artic-macros` | `artic-diagnostics`, `artic-registry`, `artic-test`, `artic-view`, `artic-view-loader` |
 | `artic-platform` | `artic-core`, `artic-layout`, `artic-render`, `artic-element` | `artic-core`, `artic-element`, `artic-test-fonts`, `artic-text` |

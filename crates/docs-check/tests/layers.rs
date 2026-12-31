@@ -3,9 +3,7 @@
 //! only where the exceptions table says so, only launchers in the layers reach adapters, no
 //! layered crate reaches a launcher, and the facade adds no seam's crate by default.
 
-mod common;
-
-use common::repository;
+use artic_test::workspace::repository;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;

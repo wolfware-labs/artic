@@ -1,9 +1,7 @@
 //! Keeps the crate's list of documents whole, so every Rust block in the repository's documents,
 //! the Markdown files outside `crates/` and `.github/`, is compiled.
 
-mod common;
-
-use common::repository;
+use artic_test::workspace::repository;
 use std::path::Path;
 use std::process::Command;
 

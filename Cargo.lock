@@ -684,6 +684,7 @@ dependencies = [
  "artic-ident",
  "artic-macros",
  "artic-registry",
+ "artic-test",
  "artic-view",
  "artic-view-compiler",
  "artic-xaml",
@@ -1362,6 +1363,7 @@ dependencies = [
  "artic-controls",
  "artic-core",
  "artic-registry",
+ "artic-test",
  "serde_json",
 ]
 
