@@ -19,7 +19,7 @@ All in `artic-platform`, which depends on `artic-element` to drive the tree as `
 
 | Type | Role |
 | --- | --- |
-| `Pipeline` | One surface, no host: `prepare` runs layout, the accessibility pass ([accessibility design](accessibility.md), #54) and composition for the surface's root and returns a `Frame`; `present` hands it to the renderer. Owns the surface's `LayoutManager`, `Compositor` and `AccessTree`, and the last `Scene` it presented |
+| `Pipeline` | One surface, no host: `prepare` runs layout, the accessibility pass ([accessibility design](accessibility.md), #54) and composition for the surface's root and returns a `Frame`; it is `layout` followed by `compose`, which the runner calls apart to raise `Loaded` and `SizeChanged` between them, and a frame that lays out more than once reports the sum of its layouts; `present` hands it to the renderer. Owns the surface's `LayoutManager`, `Compositor` and `AccessTree`, and the last `Scene` it presented |
 | `Frame` | The surface's `SurfaceId`, size and scale, the owned `Scene`, the host's `Clock` and the stats so far. `Send` |
 | `FrameStats` | `{ measured: u32, arranged: u32, recorded: u32, rendered: bool, times: StageTimes }`, `Copy + Eq + Default` |
 | `Hooks` | Lists of boxed closures: per frame stage `before_layout`, `after_present`, `wants_frame`, and `on_error` for each error the runner reports, a frame that failed or a loop of lifecycle events that did not settle; and `after_drain`, which every host call runs when it settles |
