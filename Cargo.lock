@@ -245,6 +245,10 @@ dependencies = [
 [[package]]
 name = "artic-cli"
 version = "0.0.0"
+dependencies = [
+ "artic-core",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "artic-controls"
