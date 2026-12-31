@@ -27,6 +27,7 @@
 //!   objects and the logical links.
 //! - `outside`: the queued nodes `take_dirty` and `take_relinked` found under no root, set aside so
 //!   frames stop visiting them.
+//! - `link_log`: the children whose visual parent changed, which `take_visual_links` hands out.
 //!
 //! The other parts keep their data under the same `NodeId`, in a `SlotMap` each; only `objects`
 //! knows whether an id is live, so `UiTree` checks an id there before it reaches them. `UiTree`
@@ -45,6 +46,7 @@ mod handle;
 mod handlers;
 mod hierarchy;
 mod inheritance;
+mod link_log;
 mod names;
 mod node_map;
 mod objects;
@@ -66,6 +68,7 @@ pub use handle::{Handle, TypedNode};
 pub use handlers::HandlerRef;
 use handlers::Handlers;
 use hierarchy::Tree;
+use link_log::LinkLog;
 pub use names::Names;
 pub use node_map::NodeMap;
 use objects::Objects;
@@ -163,6 +166,8 @@ pub struct UiTree {
     /// The parents each tree, logical first, made or cut a link under since a root above them last
     /// took them.
     relinked: [NodeMap<()>; 2],
+    /// The children whose visual parent changed since `take_visual_links` last took them.
+    visual_links: LinkLog,
     /// How many edits to one tree's child list alone have been made, which can make a parent's two
     /// lists differ.
     one_sided: u64,
@@ -397,6 +402,7 @@ impl UiTree {
             listed: SlotMap::new(),
             structure_generation: 0,
             relinked: [NodeMap::new(), NodeMap::new()],
+            visual_links: LinkLog::new(),
             one_sided: 0,
             paired: None,
             outside: Outside::new(),
@@ -1112,6 +1118,16 @@ impl UiTree {
         });
         self.relinked_outside.end(take);
         found
+    }
+
+    /// Takes the live nodes whose visual parent changed, by a link or a cut, since the last call,
+    /// each once however often it changed, in no order that says anything: a subtree built apart
+    /// and linked at its root lists its descendants first. A node freed since is left out. A pass
+    /// that reports what joined or left a tree compares each node's place now with what it last
+    /// reported.
+    pub fn take_visual_links(&mut self) -> Vec<NodeId> {
+        let objects = &self.objects;
+        self.visual_links.take(|node| objects.contains(node))
     }
 
     /// Returns `true` if `id` refers to a live node.
@@ -2159,6 +2175,9 @@ impl UiTree {
         self.tree_mut(tree).link(parent, index, child);
         self.structure_generation += 1;
         self.children_changed(tree, parent, sides);
+        if tree == TreeKind::Visual {
+            self.visual_links.record(child);
+        }
         if tree == TreeKind::Logical {
             self.walk().relink(child);
             self.redraw_parent(child, Some(parent), parent);
@@ -2191,6 +2210,9 @@ impl UiTree {
         let parent = self.tree_mut(tree).unlink(node)?;
         self.structure_generation += 1;
         self.children_changed(tree, parent, sides);
+        if tree == TreeKind::Visual {
+            self.visual_links.record(node);
+        }
         if tree == TreeKind::Logical {
             self.redraw_parent(node, None, parent);
         }

@@ -14,6 +14,7 @@ mod outside;
 mod pairing;
 mod property;
 mod structure;
+mod visual_links;
 mod wiring;
 
 use crate::Object;
