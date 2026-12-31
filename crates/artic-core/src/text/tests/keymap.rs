@@ -1,5 +1,6 @@
+use super::{WRAPPED, apply};
 use crate::input::{Code, Key, KeyState, KeyValue, Modifiers, NamedKey, ShortcutStyle};
-use crate::text::{EditAction, Motion};
+use crate::text::{EditAction, Motion, TextEditor};
 use pretty_assertions::assert_eq;
 
 const APPLE: ShortcutStyle = ShortcutStyle::Apple;
@@ -256,6 +257,18 @@ fn the_table() -> Table {
     t.row(STANDARD, &ch("", Code::KeyZ), "ctrl", None);
     t.row(STANDARD, &ch("яя", Code::KeyZ), "ctrl", None);
     t.row(STANDARD, &ch("я", Code::KeyW), "ctrl", None);
+    t.row(
+        STANDARD,
+        &ch("Я", Code::KeyZ),
+        "ctrl+shift",
+        Some(EditAction::Redo),
+    );
+    t.row(
+        APPLE,
+        &ch("я", Code::KeyZ),
+        "cmd+shift",
+        Some(EditAction::Redo),
+    );
     t
 }
 
@@ -298,4 +311,36 @@ fn repeat_maps_like_a_press() {
             "{style:?}",
         );
     }
+}
+
+// The Cmd+Backspace and Cmd+Delete rows delete to the ends of the visual line, not the logical one.
+#[test]
+fn command_deletes_stop_at_the_visual_line_ends() {
+    let backspace = named(NamedKey::Backspace, Code::Backspace);
+    let delete = named(NamedKey::Delete, Code::Delete);
+    for (caret, pressed, expect) in [
+        (6, &backspace, "abcdghij\nxy"),
+        (6, &delete, "abcdefij\nxy"),
+        (9, &delete, "abcdefghi\nxy"),
+        (12, &backspace, "abcdefghij\ny"),
+    ] {
+        let mut editor = TextEditor::new(WRAPPED);
+        for _ in 0..caret {
+            super::go(&mut editor, Motion::GraphemeForward);
+        }
+        let action = EditAction::for_key(&key(pressed, "cmd", KeyState::Down, false), APPLE)
+            .expect("a Cmd delete row");
+        apply(&mut editor, action);
+        assert_eq!(editor.text(), expect, "caret {caret} with {pressed:?}");
+    }
+}
+
+// A single non-ASCII letter on the physical Z key undoes even on a Latin layout such as BEPO.
+#[test]
+fn a_latin_letter_beyond_ascii_falls_back_to_the_physical_key() {
+    let pressed = key(&ch("à", Code::KeyZ), "ctrl", KeyState::Down, false);
+    assert_eq!(
+        EditAction::for_key(&pressed, STANDARD),
+        Some(EditAction::Undo)
+    );
 }
