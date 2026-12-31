@@ -25,6 +25,12 @@ use std::time::Duration;
 /// next host call. It is the value of the control templates' pass limit.
 const PASSES: u32 = 64;
 
+/// The most layouts one frame runs for the lifecycle handlers' writes. Each is an incremental
+/// layout of the surface, so a chain of handlers that each add a node whose own `Loaded` adds
+/// another shows eight levels in its first frame and the rest in the frames after. A deeper chain
+/// on every frame is a feedback loop, which the runner reports as [`Error::Unsettled`].
+const FRAME_ROUNDS: u32 = 8;
+
 /// Drives a tree's frames from a host: it presents the open [`Surface`]s of the tree's
 /// [`Application`](artic_element::Application), asks for a frame when something changed, and runs
 /// each frame's stages.
@@ -497,6 +503,85 @@ impl<R: Renderer> Runner<R> {
         );
     }
 
+    /// Lays the surface at `index` out for a frame and raises what the layout calls for, and lays
+    /// it out again while the handlers it ran changed the tree, at most [`FRAME_ROUNDS`] layouts.
+    /// Returns whether the frame goes on: when a handler closed the window, took it out of the
+    /// application or freed its root, nothing is composed.
+    ///
+    /// A layout whose events raised none, or whose handlers changed nothing, ends the rounds, so a
+    /// frame whose events have no effect lays out once. After handlers that wrote, the runner
+    /// drains, checks the surface again as `render` did before the rounds, applies the templates
+    /// and marks every surface for the writes. The surface drawn keeps its mark as it was, since
+    /// `draw` clears it once it composes, so what the handlers wrote is drawn now and the next
+    /// frame is not a full one. At the cap the pending flag stays set for the settle, which asks
+    /// for the frame that lays the last writes out.
+    fn lay_out(
+        &mut self,
+        cx: &mut dyn HostContext,
+        index: usize,
+        root: NodeId,
+        info: &SurfaceInfo,
+    ) -> bool {
+        let content = self.bound[index].presentation.content(&self.tree, root);
+        let mut round = 0;
+        loop {
+            round += 1;
+            let bound = &mut self.bound[index];
+            let stats = bound.pipeline.layout(
+                &mut self.tree,
+                root,
+                info,
+                &mut self.services.borrow(),
+                content,
+            );
+            let before = (
+                self.tree.dirty_generation(),
+                self.tree.structure_generation(),
+            );
+            let nodes = bound.pipeline.nodes(&self.services.types);
+            let raised = self
+                .lifecycle
+                .laid_out(&mut self.tree, root, &nodes, &stats.resized);
+            if !raised {
+                return true;
+            }
+            Self::drain();
+            if !self.still_shown(root) {
+                return false;
+            }
+            self.apply_templates(root);
+            let after = (
+                self.tree.dirty_generation(),
+                self.tree.structure_generation(),
+            );
+            if after == before {
+                return true;
+            }
+            if round == FRAME_ROUNDS {
+                self.report(&Error::Unsettled {
+                    passes: FRAME_ROUNDS,
+                });
+                return true;
+            }
+            if self.tree.take_pending() {
+                let surface = self.bound[index].id;
+                self.mark_all(cx, Some(surface));
+            }
+        }
+    }
+
+    /// Whether `root` is still a surface of the application and open, after app code ran: checks
+    /// the application's shape again when the structure changed, which panics on a shape that is
+    /// broken.
+    fn still_shown(&mut self, root: NodeId) -> bool {
+        self.check_surfaces();
+        let open = self
+            .tree
+            .get_as::<Surface>(root)
+            .is_some_and(|surface| surface.is_open.get());
+        self.surfaces.contains(&root) && open
+    }
+
     fn draw(
         &mut self,
         index: usize,
@@ -505,7 +590,6 @@ impl<R: Renderer> Runner<R> {
         target: Target<'_>,
         accessibility: Option<&mut dyn Accessibility>,
     ) -> Option<Result<FrameStats, RenderError>> {
-        let content = self.bound[index].presentation.content(&self.tree, root);
         let bound = &mut self.bound[index];
         if !bound.needs_frame {
             return bound
@@ -515,10 +599,9 @@ impl<R: Renderer> Runner<R> {
         bound.needs_frame = false;
         let mut services = self.services.borrow();
         services.accessibility = accessibility.map(|lent| lent as &mut dyn Accessibility);
-        let frame =
-            bound
-                .pipeline
-                .prepare(&mut self.tree, root, bound.id, info, &mut services, content);
+        let frame = bound
+            .pipeline
+            .compose(&mut self.tree, root, bound.id, info, &mut services);
         Some(bound.pipeline.present(&mut self.renderer, frame, target))
     }
 
@@ -659,12 +742,10 @@ impl<R: Renderer> Runner<R> {
         let info = self.bound[index].info?;
         let root = self.bound[index].node;
         self.run_before_layout(cx, surface, root, &info, time);
-        self.check_surfaces();
-        let open = self
-            .tree
-            .get_as::<Surface>(root)
-            .is_some_and(|surface| surface.is_open.get());
-        if !self.surfaces.contains(&root) || !open {
+        if !self.still_shown(root) {
+            return None;
+        }
+        if self.bound[index].needs_frame && !self.lay_out(cx, index, root, &info) {
             return None;
         }
         let drawn = self.draw(index, root, &info, target, cx.accessibility())?;

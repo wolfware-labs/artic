@@ -207,6 +207,51 @@ fn stage_times_exclude_the_target_wait() {
     }
 }
 
+// A frame made of two layouts and one composition counts what both laid out and their times, and
+// the next frame starts from nothing.
+#[test]
+fn compose_sums_the_stats_of_every_layout_since_the_last_compose() {
+    let ms = Duration::from_millis;
+    let mut tree = UiTree::new();
+    let child = leaf(&mut tree, 20.0);
+    let (root, _) = column(&mut tree, &[child.id]);
+    let types = ElementTypes::from_link_time();
+    let mut text = engine();
+    let clock = scripted(&[0, 2, 10, 15, 20, 27, 30, 31, 40, 44]);
+    let mut services = FrameServices::new(&types, &mut text, &clock);
+    let mut pipeline = Pipeline::new();
+    let surface = info(64, 64, 1.0);
+
+    let first = pipeline.layout(&mut tree, root, &surface, &mut services, Axes::NONE);
+    child.height.set(30.0);
+    let second = pipeline.layout(&mut tree, root, &surface, &mut services, Axes::NONE);
+    let frame = pipeline.compose(&mut tree, root, SURFACE, &surface, &mut services);
+
+    assert!(second.measured > 0 && second.arranged > 0);
+    assert_eq!(
+        (frame.stats().measured, frame.stats().arranged),
+        (
+            first.measured + second.measured,
+            first.arranged + second.arranged
+        )
+    );
+    assert_eq!(
+        frame.stats().times,
+        StageTimes {
+            layout: ms(7),
+            record: ms(7),
+            render: Duration::ZERO,
+        }
+    );
+
+    let third = pipeline.layout(&mut tree, root, &surface, &mut services, Axes::NONE);
+    let next = pipeline.compose(&mut tree, root, SURFACE, &surface, &mut services);
+
+    assert_eq!((third.measured, third.arranged), (0, 0));
+    assert_eq!((next.stats().measured, next.stats().arranged), (0, 0));
+    assert_eq!(next.stats().times.layout, ms(1));
+}
+
 // Redrawing presents the last scene again without layout or recording, and there's nothing to
 // redraw before the first frame.
 #[test]
