@@ -45,9 +45,7 @@ check_error() {
 # name the status. Its message goes to stderr, which check_error discards.
 check_git_failure() {
   local dir=$work/garbage-index output status
-  if ! { cp -R "$data/fresh" "$dir" &&
-    find "$dir" -name 'Cargo.toml.in' -exec sh -c 'for file; do mv "$file" "${file%.in}" || exit; done' _ {} + &&
-    prepare_case "$dir" && echo garbage >"$dir/.git/index"; }; then
+  if ! { copy_case fresh "$dir" && echo garbage >"$dir/.git/index"; }; then
     echo "garbage-index: setting up its fixture failed"
     failed=1
     return
@@ -64,9 +62,7 @@ check_git_failure() {
 # A folder inside the repository: a lock created under it is reported by its path from the top.
 check_subfolder() {
   local dir=$work/subfolder output status
-  if ! { cp -R "$data/fresh" "$dir" &&
-    find "$dir" -name 'Cargo.toml.in' -exec sh -c 'for file; do mv "$file" "${file%.in}" || exit; done' _ {} + &&
-    prepare_case "$dir" && mkdir "$dir/sub" && : >"$dir/sub/Cargo.lock"; }; then
+  if ! { copy_case fresh "$dir" && mkdir "$dir/sub" && : >"$dir/sub/Cargo.lock"; }; then
     echo "subfolder: setting up its fixture failed"
     failed=1
     return
