@@ -41,6 +41,46 @@ check_error() {
   fi
 }
 
+# A repository whose index is garbage: git diff fails, so the script must stop with exit 2 and
+# name the status. Its message goes to stderr, which check_error discards.
+check_git_failure() {
+  local dir=$work/garbage-index output status
+  if ! { cp -R "$data/fresh" "$dir" &&
+    find "$dir" -name 'Cargo.toml.in' -exec sh -c 'for file; do mv "$file" "${file%.in}" || exit; done' _ {} + &&
+    prepare_case "$dir" && echo garbage >"$dir/.git/index"; }; then
+    echo "garbage-index: setting up its fixture failed"
+    failed=1
+    return
+  fi
+  output=$(scripts/check-locks-unchanged.sh "$dir" 2>"$work/garbage-index.err")
+  status=$?
+  if [ "$status" -ne 2 ] || [ -n "$output" ] ||
+    ! grep -qxF 'check-locks-unchanged: git diff failed with status 128' "$work/garbage-index.err"; then
+    echo "garbage-index: expected exit 2, an empty stdout and the git diff failure on stderr, got exit $status with [$output]"
+    failed=1
+  fi
+}
+
+# A folder inside the repository: a lock created under it is reported by its path from the top.
+check_subfolder() {
+  local dir=$work/subfolder output status
+  if ! { cp -R "$data/fresh" "$dir" &&
+    find "$dir" -name 'Cargo.toml.in' -exec sh -c 'for file; do mv "$file" "${file%.in}" || exit; done' _ {} + &&
+    prepare_case "$dir" && mkdir "$dir/sub" && : >"$dir/sub/Cargo.lock"; }; then
+    echo "subfolder: setting up its fixture failed"
+    failed=1
+    return
+  fi
+  output=$(scripts/check-locks-unchanged.sh "$dir/sub")
+  status=$?
+  if [ "$status" -ne 1 ] || [ "$output" != "$heading
+sub/Cargo.lock: new" ]; then
+    echo "subfolder: expected exit 1 with sub/Cargo.lock: new, got exit $status with:"
+    echo "$output"
+    failed=1
+  fi
+}
+
 check fresh 0 ''
 check unlocked-call 1 "$heading
 Cargo.lock: modified"
@@ -56,6 +96,8 @@ Cargo.lock: deleted"
 check ignored 0 ''
 mkdir "$work/empty" || exit 2
 check_error "check-locks-unchanged: $work/empty is not a git repository" "$work/empty"
+check_git_failure
+check_subfolder
 check_error 'usage: scripts/check-locks-unchanged.sh [<repository>]' "$work" extra
 
 exit "$failed"

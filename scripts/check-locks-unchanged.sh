@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Compare Cargo.lock files with the index after a job's cargo calls. Report modified, deleted
 # and new locks outside ignored folders. Exit 1 on differences, 2 when the check cannot run.
+# The baseline is the index that actions/checkout writes. A pass does not prove that no call
+# resolved: an unlocked call against a fresh lock leaves it unchanged, `cargo install` resolves
+# outside the checkout, a lock in an ignored folder or outside the checkout is not read, and a
+# later `git add` or `git checkout` of a lock hides a rewrite.
 set -uo pipefail
 if [ "$#" -gt 1 ]; then
   echo 'usage: scripts/check-locks-unchanged.sh [<repository>]'
