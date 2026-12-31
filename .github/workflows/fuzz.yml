@@ -49,3 +49,7 @@ jobs:
       - name: Check the fuzz lock against the root lock
         if: ${{ !cancelled() }}
         run: scripts/check-fuzz-lock.sh
+      - name: Locks unchanged
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: scripts/check-locks-unchanged.sh

@@ -50,6 +50,10 @@ jobs:
           name: mutants-full-${{ matrix.shard }}
           path: ${{ runner.temp }}/mutants.out
           retention-days: 30
+      - name: Locks unchanged
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: scripts/check-locks-unchanged.sh
 
   survivors:
     name: Survivors

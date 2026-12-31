@@ -27,3 +27,7 @@ jobs:
         run: cargo deny --locked check advisories
       - name: Check the fuzz lock
         run: cargo deny --locked --manifest-path fuzz/Cargo.toml check advisories
+      - name: Locks unchanged
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: scripts/check-locks-unchanged.sh

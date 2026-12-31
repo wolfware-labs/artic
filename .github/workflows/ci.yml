@@ -90,12 +90,14 @@ jobs:
               - '.github/actions/setup-rust/**'
               - '.github/actions/setup-lavapipe/**'
               - '.github/actions/setup-display/**'
+              - 'scripts/check-locks-unchanged.sh'
             dependencies:
               - '**/Cargo.toml'
               - 'Cargo.lock'
               - 'fuzz/Cargo.lock'
               - 'deny.toml'
               - '.github/workflows/ci.yml'
+              - 'scripts/check-locks-unchanged.sh'
             docs:
               - '**/*.md'
               - '.github/workflows/ci.yml'
@@ -223,6 +225,10 @@ jobs:
           ARTIC_LAUNCH_SECONDS: "3"
           DISPLAY: ""
           WAYLAND_DISPLAY: ${{ steps.wayland.outputs.socket }}
+      - name: Locks unchanged
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: scripts/check-locks-unchanged.sh
 
   coverage:
     name: Coverage
@@ -251,6 +257,10 @@ jobs:
         with:
           name: lcov
           path: lcov.info
+      - name: Locks unchanged
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: scripts/check-locks-unchanged.sh
 
   # Uploading takes the job's OIDC token, so there's no Codecov token to store. It's a job of its
   # own so that the token is never reachable while the workspace's build scripts and tests run, and
@@ -304,6 +314,10 @@ jobs:
           ARTIC_REQUIRE_DISPLAY: "1"
         run: cargo bench --locked --workspace --bench '*' -- --test
         timeout-minutes: 10
+      - name: Locks unchanged
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: scripts/check-locks-unchanged.sh
 
   coverage-gate:
     name: Coverage gate
@@ -375,6 +389,10 @@ jobs:
         timeout-minutes: 5
         env:
           ARTIC_LAUNCH_SECONDS: "3"
+      - name: Locks unchanged
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: scripts/check-locks-unchanged.sh
 
   test-macos:
     name: Test (macos-latest)
@@ -415,6 +433,10 @@ jobs:
         timeout-minutes: 5
         env:
           ARTIC_LAUNCH_SECONDS: "3"
+      - name: Locks unchanged
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: scripts/check-locks-unchanged.sh
 
   lint:
     name: Lint
@@ -454,6 +476,9 @@ jobs:
         run: |
           scripts/test-check-cargo-locked.sh
           scripts/check-cargo-locked.sh
+      - name: Test the lock check
+        if: ${{ !cancelled() }}
+        run: scripts/test-check-locks-unchanged.sh
       # The release scripts' tests sign tags with throwaway keys and run cargo offline on throwaway
       # workspaces. The install reads the pinned lock and runs no package script.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -565,6 +590,10 @@ jobs:
       - name: Unused dependencies
         if: ${{ !cancelled() }}
         run: cargo machete
+      - name: Locks unchanged
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: scripts/check-locks-unchanged.sh
 
   # Each fuzz target runs for a minute on the seeds, with the pinned nightly; fuzz.yml runs them
   # longer every day. The fuzz crate's format and lints are checked here, not in Lint, so Lint does
@@ -599,6 +628,10 @@ jobs:
         with:
           seconds: "60"
           deadline: "1200"
+      - name: Locks unchanged
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: scripts/check-locks-unchanged.sh
 
   # The crates app code uses must stay buildable for the web host, a v1 target (D29). The ones
   # that reach `linkme` wait for #459; docs/design/web-portability.md lists both sets.
@@ -623,6 +656,10 @@ jobs:
             cargo check --locked --target wasm32-unknown-unknown -p "$crate" || failed=1
           done
           exit "$failed"
+      - name: Locks unchanged
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: scripts/check-locks-unchanged.sh
 
   docs:
     name: Docs
@@ -650,6 +687,10 @@ jobs:
         with:
           args: --offline --include-fragments --root-dir ${{ github.workspace }} --no-progress '*.md' 'docs/**/*.md'
           fail: true
+      - name: Locks unchanged
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: scripts/check-locks-unchanged.sh
 
   deny:
     name: Deny
@@ -672,3 +713,7 @@ jobs:
       # exception the fuzz lock needs.
       - name: Check the fuzz lock
         run: cargo deny --locked --manifest-path fuzz/Cargo.toml check
+      - name: Locks unchanged
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: scripts/check-locks-unchanged.sh
