@@ -238,7 +238,7 @@ jobs:
       - uses: ./.github/actions/setup-display
       - name: Install llvm-tools
         run: rustup component add llvm-tools
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           tool: cargo-llvm-cov
       # The test jobs are the gate: a test that fails here, such as trybuild's comparison of
@@ -456,7 +456,7 @@ jobs:
           scripts/check-cargo-locked.sh
       # The release scripts' tests sign tags with throwaway keys and run cargo offline on throwaway
       # workspaces. The install reads the pinned lock and runs no package script.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !cancelled() }}
         with:
           node-version: 24
@@ -556,7 +556,7 @@ jobs:
       - name: Clippy, the facade's release build with hot reload
         if: ${{ !cancelled() }}
         run: cargo clippy --locked --release -p artic --features xaml-hot-reload -- -D warnings
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         if: ${{ !cancelled() }}
         with:
           tool: cargo-machete@0.9.2
@@ -663,7 +663,7 @@ jobs:
         with:
           persist-credentials: false
       # A prebuilt binary: seconds, instead of building cargo-deny's Docker image from Docker Hub.
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           tool: cargo-deny
       - name: Check
