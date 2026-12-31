@@ -8,7 +8,7 @@ use artic::view::CratePaths;
 use artic::xaml::NamespaceMap;
 use artic_core::tree::{NodeId, UiTree};
 use artic_diagnostics::SourceMap;
-use artic_registry::{Registry, UiCollection, ValueError};
+use artic_registry::{Registry, StaticReach, UiCollection, ValueError};
 use artic_xaml_lang::Xaml;
 
 /// Reads each complete error message from a rendered diagnostic.
@@ -55,7 +55,9 @@ pub fn compile_as(
 ) -> Result<String, String> {
     let mut sources = SourceMap::new();
     let file = sources.add(path, xaml);
-    let registry = Registry::from_link_time().expect("no duplicate types");
+    let registry = Registry::from_link_time()
+        .expect("no duplicate types")
+        .with_static_reach(StaticReach::Every);
     artic_view_compiler::compile_str(&sources, file, language, &registry, paths)
         .map_err(|errors| errors.render(&sources))
 }

@@ -181,6 +181,7 @@ pub fn property_info(field: &PropertyField) -> TokenStream {
             name: #key.name(),
             field: #field_name,
             value_type: ::core::stringify!(#inner),
+            value_type_id: ::core::option::Option::Some(::core::any::TypeId::of::<#value>),
             nullable: #optional,
             affects: #key.affects(),
             inherits: #key.inherits(),
@@ -219,6 +220,7 @@ fn value_field_info(owner: &Ident, field: &ValueField) -> TokenStream {
             name: #name,
             field: #field_name,
             value_type: ::core::stringify!(#ty),
+            value_type_id: ::core::option::Option::Some(::core::any::TypeId::of::<#value>),
             nullable: #optional,
             affects: __artic::Affects::NONE,
             inherits: false,
@@ -297,6 +299,15 @@ pub fn access_tokens(access: &Access) -> TokenStream {
     let parsed = set(quote!((#ops.parse)(text, ::core::stringify!(#value))?));
     let node_value = set(quote!((#ops.node)(child, ::core::stringify!(#value))?));
     let object = set(quote!((#object_ops.take)(tree, node, object, ::core::stringify!(#value))?));
+    let item = set(quote!({
+        let getter = item.getter::<#value>().ok_or(
+            __artic::ValueError::WrongType {
+                expected: ::core::stringify!(#value),
+                found: item.rust_path,
+            }
+        )?;
+        getter()
+    }));
     let set_null = if *optional {
         let null = write(quote!(::core::option::Option::None));
         quote!(|tree, node, #level| #null)
@@ -308,6 +319,7 @@ pub fn access_tokens(access: &Access) -> TokenStream {
             set_text: |tree, node, text, #level| #parsed,
             set_node: |tree, node, child, #level| #node_value,
             set_object: |tree, node, object, #level| #object,
+            set_static: |tree, node, item, #level| #item,
             set_null: #set_null,
             clear: #clear,
         }

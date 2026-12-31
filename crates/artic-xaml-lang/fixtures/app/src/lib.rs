@@ -7,6 +7,10 @@
 mod namespaces;
 pub use namespaces::namespaces;
 
+/// A spacing available to views loaded at run time from this app.
+#[artic::ui_static(expose)]
+pub const GAP: f32 = 12.0;
+
 /// The compiled views.
 pub mod views {
     pub mod app;
@@ -26,6 +30,11 @@ pub mod views {
     /// `src/views/presets.xaml`.
     pub mod presets {
         include!(concat!(env!("OUT_DIR"), "/views/src/views/presets.rs"));
+    }
+
+    /// `src/views/statics.xaml`.
+    pub mod statics {
+        include!(concat!(env!("OUT_DIR"), "/views/src/views/statics.rs"));
     }
 
     /// `src/views/swatches.xaml`.

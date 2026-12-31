@@ -186,6 +186,7 @@ name = "artic-xaml-lang"
 version = "0.0.0"
 dependencies = [
  "artic-diagnostics",
+ "artic-ident",
  "artic-registry",
  "artic-view",
  "artic-xaml",

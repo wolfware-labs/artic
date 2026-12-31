@@ -4,11 +4,22 @@
 
 use artic::view::CratePaths;
 use artic_diagnostics::{SourceId, SourceMap};
-use artic_registry::Registry;
+use artic_registry::{Registry, StaticInfo, register_static};
 use artic_xaml_lang::Xaml;
 use proc_macro2::{TokenStream, TokenTree};
+use std::any::TypeId;
 use std::path::Path;
 use syn::visit::Visit;
+
+/// Matches the conformance fixture's exposed item in this compiler-only test binary.
+/// Update this descriptor and `WIDE` in `fixtures/controls/src/lib.rs` together.
+static WIDE: StaticInfo = StaticInfo::new(
+    "artic_xaml_compiler_fixture_controls::WIDE",
+    "f32",
+    TypeId::of::<f32>,
+)
+.with_exposed();
+register_static!(WIDE);
 
 // Each of the compiler's fixtures compiles; the snapshot is the generated Rust.
 #[test]
@@ -70,13 +81,16 @@ const REGISTRY_NAMES: [&str; 4] = ["Registry", "TypeInfo", "artic_registry", "re
 
 /// The names of a runtime loader's way in: a property's access, its thunks, a collection's
 /// `add_child` and `add_children`, and the error they return.
-const LOADER_NAMES: [&str; 9] = [
+const LOADER_NAMES: [&str; 12] = [
     "PropertyAccess",
     "access",
     "set_text",
     "set_node",
     "set_object",
     "set_null",
+    "set_static",
+    "with_getter",
+    "getter",
     "add_child",
     "add_children",
     "ValueError",
@@ -121,7 +135,8 @@ fn compiled_output_has_no_loader_values() {
 #[test]
 fn guards_see_names_in_code_only() {
     let loader = "fn f(t: T) { let _: PropertyAccess = t.access; ::m::set_text(); t.set_node(1); \
-    t.set_object(); t.set_null(); t.add_child(); t.add_children(); let _: ValueError = e; }";
+    t.set_object(); t.set_null(); t.set_static(); t.with_getter(f); t.getter(); \
+    t.add_child(); t.add_children(); let _: ValueError = e; }";
     let registry = "fn f(t: T) { ::m::Registry::new(); let _: TypeInfo = t.x; ::artic_registry::f(); t.registry; }";
     let in_macro = "fn f() { m!(f(x.set_text())); m![{ y.access }]; }";
     let quoted = "// set_text\nfn f() { let _ = \"set_text access\"; m!(\"set_text\"); }";
@@ -135,6 +150,9 @@ fn guards_see_names_in_code_only() {
             "set_node",
             "set_object",
             "set_null",
+            "set_static",
+            "with_getter",
+            "getter",
             "add_child",
             "add_children",
             "ValueError"

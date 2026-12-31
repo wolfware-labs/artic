@@ -3,6 +3,7 @@
 use crate::unsupported;
 use artic_diagnostics::Diagnostic;
 use artic_registry::{Lookup, Registry, TypeInfo, crate_of};
+use artic_view::app_crate_help;
 use artic_view::document::{Problem, TypeUse};
 use artic_xaml::infoset::{TypeRef, XamlNamespace};
 use artic_xaml::namespaces::NamespaceMap;
@@ -119,10 +120,7 @@ fn unknown<'a>(
     };
     if crates.into_iter().any(|krate| krate == app) {
         diagnostic
-            .with_help(format!(
-                "a type defined in `{app}` doesn't exist yet when its build script runs: move `{}` to a library crate and add that crate to `[build-dependencies]`",
-                ty.name
-            ))
+            .with_help(app_crate_help("a type", app, &ty.name))
             .into()
     } else {
         diagnostic.into()

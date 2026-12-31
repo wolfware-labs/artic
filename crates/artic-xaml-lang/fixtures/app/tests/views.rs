@@ -1,7 +1,4 @@
-// The compiled card builds the tree its markup describes, its handles reach the named nodes, and
-// a control crate the map names keeps its types in the registry though no view uses it. The login
-// view's code type is also built from its named nodes, and the runtime loader builds the view as
-// its compiled `create` does.
+// The fixture's compiled views, their named handles, and the trees the runtime loader builds.
 
 use artic::UiType as _;
 use artic::controls::{StackPanel, TextBlock, TextElement};
@@ -12,11 +9,12 @@ use artic::view::{SourceMap, TypeInfo};
 use artic::xaml::Loader;
 use artic_core::property::Precedence;
 use artic_core::tree::{NodeId, TreeKind};
-use artic_registry::{Registry, ViewError};
+use artic_registry::{Registry, ValueError, ViewError};
 use artic_xaml_compiler_fixture_app::views::app::FixtureApp;
 use artic_xaml_compiler_fixture_app::views::login::{LoginView, login_view};
-use artic_xaml_compiler_fixture_app::views::{card, docking, presets, swatches};
+use artic_xaml_compiler_fixture_app::views::{card, docking, presets, statics, swatches};
 use artic_xaml_compiler_fixture_app::{email, namespaces};
+use artic_xaml_compiler_fixture_controls::{Gauge, WIDE};
 use artic_xaml_compiler_fixture_docking::{Dock, Swatches};
 use std::cell::Cell;
 use std::path::Path;
@@ -101,17 +99,6 @@ fn handles_are_the_named_nodes() {
     let children = |node| tree.children(TreeKind::Logical, node).collect::<Vec<_>>();
     assert_eq!(children(view.root.id()), [view.list.id()]);
     assert_eq!(children(view.list.id()), [view.title.id(), view.body.id()]);
-}
-
-// The control crate the map names is linked through the generated `use` line alone.
-#[test]
-fn named_crate_is_linked() {
-    let registry = Registry::from_link_time().expect("no duplicate types");
-    assert!(
-        registry
-            .type_by_rust_path("artic_xaml_compiler_fixture_controls::Gauge")
-            .is_some()
-    );
 }
 
 // The build script's `compile_dir` sets `ARTIC_VIEWS_DIR` to the folder it compiled, so the app
@@ -403,6 +390,83 @@ fn load_as_with_zero_errors_reports_failure_at_the_first_location() {
     assert_eq!(note.span.start, source.find("Border").unwrap());
     assert!(errors.has_errors());
     assert!(tree.is_empty());
+}
+
+/// Loads a panel whose spacing names `path`, returning the value or every rendered diagnostic.
+fn load_spacing(loader: &Loader, path: &str) -> Result<f32, String> {
+    let mut sources = SourceMap::new();
+    let file = sources.add(
+        "panel.xaml",
+        format!(
+            r#"<StackPanel xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup"
+                Spacing="{{x:Static {path}}}"/>"#
+        ),
+    );
+    let mut tree = UiTree::new();
+    let loaded = loader
+        .load(&mut tree, &sources, file)
+        .map_err(|errors| errors.render(&sources))?;
+    let panel = tree.get_as::<StackPanel>(loaded.root).expect("the root");
+    Ok(panel.spacing.get())
+}
+
+// The facade's attribute registers an item from the app itself for files loaded at run time.
+#[test]
+fn a_static_item_from_the_app_loads_through_the_facade() {
+    let loader = Loader::new(namespaces()).expect("no duplicate types or items");
+    assert_eq!(
+        load_spacing(&loader, "artic_xaml_compiler_fixture_app::GAP"),
+        Ok(12.0)
+    );
+}
+
+// The public loader admits exposed items and reports hidden ones exactly like unknown ones.
+#[test]
+fn only_exposed_static_items_load_at_run_time() {
+    let loader = Loader::new(namespaces()).expect("no duplicate types or items");
+    let load = |name: &str| {
+        load_spacing(
+            &loader,
+            &format!("artic_xaml_compiler_fixture_controls::{name}"),
+        )
+    };
+    assert_eq!(load("WIDE"), Ok(36.0));
+    let hidden = load("PRIVATE").expect_err("no exposure");
+    let unknown = load("MISSING").expect_err("no such item");
+    assert_eq!(hidden.replace("PRIVATE", "MISSING"), unknown);
+    assert!(unknown.contains("unknown static item"), "{unknown}");
+    assert!(unknown.contains("`#[ui_static(expose)]`"), "{unknown}");
+    assert!(
+        unknown.contains(
+            "its crate must be linked where the view is read: name the crate once with \
+             `use <crate> as _;` in the app for a file it loads"
+        ),
+        "{unknown}"
+    );
+}
+
+// Clearing a local static value restores the grouped property's style value.
+#[test]
+fn clearing_a_grouped_static_value_reveals_the_style() {
+    let mut tree = UiTree::new();
+    let gauge = statics::build(&mut tree).root;
+    let minimum = Gauge::TYPE_INFO
+        .property("Minimum")
+        .unwrap()
+        .info
+        .access
+        .unwrap();
+    (minimum.set_text)(&mut tree, gauge.id(), "12", Precedence::StyleSetter).unwrap();
+    assert!(matches!(
+        (minimum.set_text)(&mut tree, gauge.id(), "wide", Precedence::Local),
+        Err(ValueError::Parse {
+            expected: "f32",
+            ..
+        })
+    ));
+    assert_eq!(gauge.get(&tree).scale.minimum.get(), WIDE);
+    (minimum.clear)(&mut tree, gauge.id(), Precedence::Local).unwrap();
+    assert_eq!(gauge.get(&tree).scale.minimum.get(), 12.0);
 }
 
 // The loader sets the root code type, its values, and the named handles of the login view.

@@ -106,6 +106,7 @@ The crates stay modules, as they are today: `controls`, `core`, `element`, `layo
 | --- | --- | --- |
 | `App`, `run`, `Error` | the facade; `Error` is `artic_platform::Error` | the app's entry and its launchers |
 | `Report` | the facade | a launcher's `main`, which prints the error message and each cause |
+| `ui_static` | `artic-macros` | public constants and immutable statics a view can name |
 | `ui_class` | `artic-macros` | code types |
 | `Signal`, `Memo`, `Property`, `effect` | `artic-core` | a code type's state |
 | `Handle`, `UiTree`, `NodeId` | `artic-core` | reaching nodes |

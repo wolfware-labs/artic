@@ -13,6 +13,7 @@ categories = ["gui", "parser-implementations"]
 
 [dependencies]
 artic-diagnostics.workspace = true
+artic-ident.workspace = true
 artic-xaml.workspace = true
 artic-registry.workspace = true
 artic-view.workspace = true

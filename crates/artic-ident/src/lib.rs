@@ -107,6 +107,66 @@ pub fn is_path_keyword(word: &str) -> bool {
     matches!(word, "self" | "Self" | "crate" | "super")
 }
 
+/// Which Rust paths a caller accepts, starting at a crate name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PathRules {
+    /// Minimum number of identifiers, including the crate name.
+    pub min_segments: usize,
+    /// Whether to accept raw identifiers such as `r#type`.
+    pub raw: bool,
+}
+
+/// The first reason a Rust path fails its [rules](PathRules).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// The path is empty.
+    Empty,
+    /// The first segment is empty or names `crate`, `self`, `super` or `Self`.
+    NoCrate,
+    /// A segment after the first is empty.
+    EmptySegment,
+    /// A segment isn't an identifier under the caller's rules.
+    NotIdentifier,
+    /// A segment names a keyword without a valid raw spelling.
+    Keyword,
+    /// The path contains fewer identifiers than the caller requires.
+    TooShort,
+}
+
+/// The first reason to refuse `path`, with the byte range of the offending segment or the
+/// whole path if it has too few segments. Each segment uses its original spelling.
+#[must_use]
+pub fn path_refusal(path: &str, rules: PathRules) -> Option<(Refusal, std::ops::Range<usize>)> {
+    if path.is_empty() {
+        return Some((Refusal::Empty, 0..0));
+    }
+    let mut start = 0;
+    let mut count = 0;
+    for segment in path.split("::") {
+        let range = start..start + segment.len();
+        start = range.end + "::".len();
+        count += 1;
+        let raw = segment.strip_prefix("r#").filter(|_| rules.raw);
+        let word = raw.unwrap_or(segment);
+        let refusal = if count == 1 && (segment.is_empty() || is_path_keyword(word)) {
+            Refusal::NoCrate
+        } else if segment.is_empty() {
+            Refusal::EmptySegment
+        } else if !is_identifier(word) {
+            Refusal::NotIdentifier
+        } else if is_path_keyword(word) || (raw.is_none() && is_keyword(word)) {
+            Refusal::Keyword
+        } else {
+            continue;
+        };
+        return Some((refusal, range));
+    }
+    if count < rules.min_segments {
+        return Some((Refusal::TooShort, 0..path.len()));
+    }
+    None
+}
+
 /// Why a text can't be written as a Rust identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IdentError {
@@ -138,6 +198,56 @@ pub fn rust_identifier(text: &str) -> Result<String, IdentError> {
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
+
+    // The first invalid segment's byte range still addresses the original path.
+    #[test]
+    fn path_refusals_name_the_first_invalid_bytes() {
+        let rules = PathRules {
+            min_segments: 1,
+            raw: false,
+        };
+        for (path, reason, range) in [
+            ("", Refusal::Empty, 0..0),
+            ("::a", Refusal::NoCrate, 0..0),
+            ("crate::a", Refusal::NoCrate, 0..5),
+            ("self", Refusal::NoCrate, 0..4),
+            ("Self", Refusal::NoCrate, 0..4),
+            ("super", Refusal::NoCrate, 0..5),
+            ("a::", Refusal::EmptySegment, 3..3),
+            ("a::::b", Refusal::EmptySegment, 3..3),
+            ("a::1", Refusal::NotIdentifier, 3..4),
+            ("é::a-b::type", Refusal::NotIdentifier, 4..7),
+            ("a::_", Refusal::NotIdentifier, 3..4),
+            ("a::self", Refusal::Keyword, 3..7),
+            ("a::type", Refusal::Keyword, 3..7),
+            ("a::r#type", Refusal::NotIdentifier, 3..9),
+        ] {
+            assert_eq!(path_refusal(path, rules), Some((reason, range)), "{path}");
+        }
+    }
+
+    // A raw spelling can escape a keyword except the four that stand for paths themselves.
+    #[test]
+    fn item_paths_require_two_segments_and_allow_raw_identifiers() {
+        let rules = PathRules {
+            min_segments: 2,
+            raw: true,
+        };
+        assert_eq!(path_refusal("a", rules), Some((Refusal::TooShort, 0..1)));
+        assert_eq!(path_refusal("a::r#type", rules), None);
+        for (path, reason, range) in [
+            ("a::type", Refusal::Keyword, 3..7),
+            ("r#self::a", Refusal::NoCrate, 0..6),
+            ("a::r#crate", Refusal::Keyword, 3..10),
+            ("a::r#super", Refusal::Keyword, 3..10),
+            ("a::r#Self", Refusal::Keyword, 3..9),
+            ("a::r#", Refusal::NotIdentifier, 3..5),
+            ("a::r#_", Refusal::NotIdentifier, 3..6),
+            ("a::r#r#x", Refusal::NotIdentifier, 3..8),
+        ] {
+            assert_eq!(path_refusal(path, rules), Some((reason, range)), "{path}");
+        }
+    }
 
     // A word starts at a capital after a lowercase letter or a digit, and at the last capital of an
     // acronym; an underscore the name already has is kept, a run of them inside the name as one.

@@ -2,14 +2,17 @@
 //! node backs, and members written at given byte offsets of a file.
 
 use crate::Language;
-use crate::document::{Content, Document, Element, Member, PropertyValue, Text, TypeUse, Value};
+use crate::document::{
+    Content, Document, Element, Member, PropertyValue, StaticUse, Text, TypeUse, Value,
+};
 use artic_core::Object;
 use artic_core::tree::{NodeId, UiTree};
 use artic_diagnostics::{Diagnostic, Diagnostics, SourceId, SourceMap, Span};
 use artic_registry::{
     AttachedPropertyInfo, AttachedTarget, ContentInfo, ContentMethod, EventInfo, PropertyGroupInfo,
-    PropertyInfo, PropertyRef, Registry, RustExpr, TypeInfo, ValueError, ViewError,
+    PropertyInfo, PropertyRef, Registry, RustExpr, StaticInfo, TypeInfo, ValueError, ViewError,
 };
+use std::any::TypeId;
 use std::cell::Cell;
 
 thread_local! {
@@ -138,10 +141,14 @@ pub static PANEL: TypeInfo = info("Panel", "test_ui::panel::Panel")
 
 /// Accepts null for an own, group, and attached property and can host a view's code type.
 pub static OPTIONS: TypeInfo = info("Options", "test_ui::Options")
-    .with_properties(&[PropertyInfo::new("Width", "width", "Option<f32>").with_nullable()])
+    .with_properties(&[PropertyInfo::new("Width", "width", "Option<f32>")
+        .with_nullable()
+        .with_value_type_id(TypeId::of::<f32>)])
     .with_groups(&[PropertyGroupInfo {
         field: "layout",
-        properties: &[PropertyInfo::new("Margin", "margin", "Option<f32>").with_nullable()],
+        properties: &[PropertyInfo::new("Margin", "margin", "Option<f32>")
+            .with_nullable()
+            .with_value_type_id(TypeId::of::<f32>)],
         methods: "test_ui::layout::LayoutMethods",
     }])
     .with_attached_properties(&[AttachedPropertyInfo::new(
@@ -149,7 +156,8 @@ pub static OPTIONS: TypeInfo = info("Options", "test_ui::Options")
         "Option<f32>",
         AttachedTarget::Any,
     )
-    .with_nullable()])
+    .with_nullable()
+    .with_value_type_id(TypeId::of::<f32>)])
     .with_code_type_root(true);
 
 /// Takes one child; has the group `layout` with `Margin`; a view's code type can take its place
@@ -215,7 +223,7 @@ pub fn unknown(file: SourceId, at: usize, members: Vec<Member>) -> Element {
 
 /// The property `name` named at `at`, set to `value` at `at + 1`.
 pub fn property(file: SourceId, name: &str, at: usize, value: &str) -> Member {
-    assignment(file, None, name, at, Some(value))
+    assignment(file, None, name, at, |span| text_value(span, value))
 }
 
 /// A property at `at` that holds elements in written order.
@@ -262,12 +270,33 @@ pub fn attached(
     at: usize,
     value: &str,
 ) -> Member {
-    assignment(file, Some(owner), name, at, Some(value))
+    assignment(file, Some(owner), name, at, |span| text_value(span, value))
 }
 
 /// An ordinary or attached property named at `at`, set to null at `at + 1`.
 pub fn null(file: SourceId, owner: Option<&'static TypeInfo>, name: &str, at: usize) -> Member {
-    assignment(file, owner, name, at, None)
+    assignment(file, owner, name, at, |span| Value::Null { span })
+}
+
+/// An ordinary or attached property named at `at`, set from the item `info`.
+pub fn static_item(
+    file: SourceId,
+    owner: Option<&'static TypeInfo>,
+    name: &str,
+    at: usize,
+    info: &'static StaticInfo,
+) -> Member {
+    assignment(file, owner, name, at, |span| {
+        Value::Static(StaticUse { info, span })
+    })
+}
+
+/// A literal assignment at `span`.
+fn text_value(span: Span, text: &str) -> Value {
+    Value::Text(Text {
+        text: text.to_owned(),
+        span,
+    })
 }
 
 /// A property assignment with its name and value at consecutive bytes.
@@ -276,17 +305,10 @@ fn assignment(
     owner: Option<&'static TypeInfo>,
     name: &str,
     at: usize,
-    text: Option<&str>,
+    build: impl FnOnce(Span) -> Value,
 ) -> Member {
     let name = name.to_owned();
-    let value_span = span(file, at + 1, at + 2);
-    let value = Ok(PropertyValue::Value(match text {
-        Some(text) => Value::Text(Text {
-            text: text.to_owned(),
-            span: value_span,
-        }),
-        None => Value::Null { span: value_span },
-    }));
+    let value = Ok(PropertyValue::Value(build(span(file, at + 1, at + 2))));
     let span = span(file, at, at + 1);
     match owner {
         Some(info) => Member::Attached {

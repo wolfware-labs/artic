@@ -4,7 +4,7 @@ use crate::CratePaths;
 use crate::compile_str;
 use artic_core::error::Chain;
 use artic_diagnostics::{Diagnostic, Diagnostics, Severity, SourceMap, Span};
-use artic_registry::{Registry, RegistryError};
+use artic_registry::{Registry, RegistryError, StaticReach};
 use artic_view::Language;
 use std::fmt::{self, Debug, Display, Formatter};
 use std::path::{Component, Path, PathBuf};
@@ -187,7 +187,8 @@ impl Extension {
 /// The compiler finds types in the registry of the build script itself, which holds the crates it
 /// links. So `build.rs` names each control crate its views use with `use <crate> as _;`, and
 /// that crate is a build-dependency as well as a dependency: the generated code compiles in the
-/// app and names it too.
+/// app and names it too. This registry reaches every registered static item, exposed or not, so a
+/// compiled view can name a hidden one.
 ///
 /// An app usually calls it through the facade, as `artic::view::compile_dir`, with the facade's
 /// `artic::view::crate_paths()`, or through its language's short form.
@@ -204,7 +205,7 @@ pub fn compile_dir(
     paths: &CratePaths,
 ) -> Result<(), CompileError> {
     let out = std::env::var_os("OUT_DIR").ok_or(CompileError::NoOutDir)?;
-    let registry = Registry::from_link_time()?;
+    let registry = Registry::from_link_time()?.with_static_reach(StaticReach::Every);
     let manifest = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
     let dir = dir.as_ref();
     let dir = manifest
@@ -247,7 +248,10 @@ pub fn compile_dir(
 ///
 /// # Errors
 ///
-/// As [`compile_dir`], except for `OUT_DIR` and the registry, which the caller provides.
+/// As [`compile_dir`], except for `OUT_DIR` and the registry, which the caller provides. The
+/// caller's registry decides which static items resolve: [`compile_dir`] passes one with
+/// [`StaticReach::Every`], and a registry that starts at [`StaticReach::Exposed`] reaches only the
+/// items marked `#[ui_static(expose)]`.
 pub fn compile_into(
     dir: &Path,
     out: &Path,

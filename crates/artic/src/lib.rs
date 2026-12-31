@@ -72,6 +72,8 @@ pub use artic_render as render;
 
 /// Makes a struct the code type of a compiled view, the element at the root of the view.
 pub use artic_macros::ui_class;
+/// Registers a public constant or immutable static for use in views.
+pub use artic_macros::ui_static;
 
 pub use app::{App, run};
 pub use artic_core::property::Property;

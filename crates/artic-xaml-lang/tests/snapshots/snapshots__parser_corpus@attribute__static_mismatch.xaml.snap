@@ -1,0 +1,8 @@
+---
+source: crates/artic-xaml-lang/tests/snapshots.rs
+expression: output
+input_file: crates/artic-xaml/tests/fixtures/valid/attribute/static_mismatch.xaml
+---
+valid/attribute/static_mismatch.xaml:3:17: error: `artic_xaml_compiler_fixture_controls::WIDE` is a `f32`, not the `i32` `ZIndex` takes
+3 |         ZIndex="{x:Static artic_xaml_compiler_fixture_controls::WIDE}"/>
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ for `ZIndex`
