@@ -93,6 +93,7 @@ describe("the workspace's members", () => {
         crates: 'publish = ["crates-io"]',
         both: 'publish = ["crates-io", "other-registry"]',
         mirror: 'publish = ["crates-io-mirror"]',
+        yes: "publish = true",
       },
       { listed: "0.3.0" },
     );
@@ -105,6 +106,7 @@ describe("the workspace's members", () => {
       { name: "listed", version: "0.3.0", publishable: false },
       { name: "mirror", version: "0.0.0", publishable: false },
       { name: "open", version: "0.0.0", publishable: true },
+      { name: "yes", version: "0.0.0", publishable: true },
     ]);
   });
 
@@ -128,6 +130,7 @@ describe("crates.mjs", () => {
       crates: 'publish = ["crates-io"]',
       both: 'publish = ["crates-io", "other-registry"]',
       mirror: 'publish = ["crates-io-mirror"]',
+      yes: "publish = true",
     });
     const metadata = execFileSync("cargo", ["metadata", "--no-deps", "--format-version", "1"], {
       cwd: root,
@@ -136,7 +139,7 @@ describe("crates.mjs", () => {
     const file = join(scratch, "cli-metadata.json");
     writeFileSync(file, metadata);
     const { stdout, stderr } = await runScript("./crates.mjs", [file]);
-    assert.equal(stdout, "both\ncrates\nopen\n");
+    assert.equal(stdout, "both\ncrates\nopen\nyes\n");
     assert.equal(stderr, "");
   });
 
