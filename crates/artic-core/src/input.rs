@@ -35,7 +35,7 @@
 mod key;
 mod pointer;
 
-pub use key::{Code, Key, KeyState, KeyValue, Modifiers, NamedKey, TextInput};
+pub use key::{Code, Key, KeyState, KeyValue, Modifiers, NamedKey, ShortcutStyle, TextInput};
 pub use pointer::{
     PhysicalPoint, Pointer, PointerButton, PointerButtons, PointerId, PointerKind, PointerPhase,
     PointerWheel, Tilt, WheelDelta,
@@ -52,6 +52,7 @@ mod tests {
     assert_impl_all!(KeyValue: Clone, Send, Sync);
     assert_impl_all!(Modifiers: Clone, Send, Sync);
     assert_impl_all!(NamedKey: Clone, Send, Sync);
+    assert_impl_all!(ShortcutStyle: Clone, Send, Sync);
     assert_impl_all!(TextInput: Clone, Send, Sync);
     assert_impl_all!(PhysicalPoint: Clone, Send, Sync);
     assert_impl_all!(Pointer: Clone, Send, Sync);
