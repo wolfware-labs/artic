@@ -200,7 +200,14 @@ impl Fixture {
 
     /// Lays out the tree below `root` as `run` does, as one surface of a larger tree.
     pub fn run_under(&mut self, root: NodeId, size: Size) -> LayoutStats {
-        let stats = self.layout.run(
+        let stats = self.lay_out_under(root, size);
+        self.raise_under(root, &stats);
+        stats
+    }
+
+    /// Lays out the tree below `root` and raises nothing, so a bench can time the events apart.
+    pub fn lay_out_under(&mut self, root: NodeId, size: Size) -> LayoutStats {
+        self.layout.run(
             &mut self.tree,
             &self.types,
             root,
@@ -210,14 +217,18 @@ impl Fixture {
                 snap: false,
             },
             &mut artic_text::Engine::without_fonts(),
-        );
+        )
+    }
+
+    /// Raises the lifecycle events that a layout of `root` which reported `stats` calls for, and
+    /// returns whether it raised any.
+    pub fn raise_under(&mut self, root: NodeId, stats: &LayoutStats) -> bool {
         let nodes = ElementNodes {
             types: &self.types,
             layout: &self.layout,
         };
         self.lifecycle
-            .laid_out(&mut self.tree, root, &nodes, &stats.resized);
-        stats
+            .laid_out(&mut self.tree, root, &nodes, &stats.resized)
     }
 
     /// Raises the attach, detach and unload events the links since the last pass call for, with no

@@ -250,7 +250,16 @@ fn one_leaf(c: &mut Criterion) {
             LayoutManager::invalidate_measure(tree, leaf);
             run(layout, tree, root)
         };
-        assert_eq!(pass(&mut layout, &mut tree).measured, 3);
+        let stats = pass(&mut layout, &mut tree);
+        assert_eq!(stats.measured, 3);
+        assert!(
+            stats.resized.iter().any(|resized| (
+                resized.node,
+                resized.previous.height,
+                resized.size.height
+            ) == (leaf, 10.0, 20.0)),
+            "the leaf is listed with the height it had and the one it has"
+        );
         group.bench_function(BenchmarkId::from_parameter(leaves), |b| {
             b.iter(|| pass(&mut layout, &mut tree));
         });
