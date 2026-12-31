@@ -122,6 +122,11 @@ jobs:
           ARTIC_REQUIRE_DISPLAY: "1"
         run: cargo test --locked --workspace
         timeout-minutes: 30
+      # The project `cargo artic new` writes, built plain and with hot reload against this
+      # workspace's crates. It builds artic twice, so this is the only job that runs it.
+      - name: Build the generated project
+        run: cargo test --locked -p artic-cli --test new -- --ignored
+        timeout-minutes: 30
       - name: Test the facade's features
         run: cargo test --locked -p artic --all-features
       - name: Test the loaded example
