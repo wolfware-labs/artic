@@ -7,6 +7,7 @@ error[E0277]: `Option<f32>` can't be written in a UI language
   = help: the trait `Written` is not implemented for `Option<f32>`
   = note: derive `UiType` or `UiEnum`; a node type implementing `UiType` by hand adds `artic::core::node_type_value!(Option<f32>)`, a hand-written value type writes the impl with `TakesObject`, and a type set from text implements `FromStr` and `ToRust` and adds `artic::core::text_value!(Option<f32>)` (`artic_core::` without the `artic` crate)
   = help: the following other types implement trait `Written`:
+            ControlTemplate
             NodeId
             NonZero<i128>
             NonZero<i16>
@@ -14,7 +15,6 @@ error[E0277]: `Option<f32>` can't be written in a UI language
             NonZero<i64>
             NonZero<i8>
             NonZero<isize>
-            NonZero<u128>
           and $N others
   = note: this error originates in the attribute macro `ui_static` (in Nightly builds, run with -Z macro-backtrace for more info)
 
