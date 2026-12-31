@@ -51,11 +51,16 @@ use artic_view::Language;
 /// doc comments show that path, escaping tabs and any character that
 /// `artic_diagnostics::shows_as_is` rejects.
 ///
+/// `registry` decides which static items the document can name. A registry starts at
+/// [`StaticReach::Exposed`](artic_registry::StaticReach::Exposed), which reaches only the items
+/// marked `#[ui_static(expose)]`; a compiler sees every registered item, as [`compile_dir`] does,
+/// so build it with `.with_static_reach(StaticReach::Every)`.
+///
 /// # Errors
 ///
 /// Returns the problems found, in source order: the language's errors and, if it reads the file
-/// as a document, every unknown type or property, every literal its type refuses and every
-/// construct the compiler doesn't support yet.
+/// as a document, every unknown type or property, every static item the registry doesn't reach,
+/// every literal its type refuses and every construct the compiler doesn't support yet.
 pub fn compile_str(
     sources: &SourceMap,
     file: SourceId,
