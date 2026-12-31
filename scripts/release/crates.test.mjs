@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 
 import { CargoMetadataError, membersOf, publishableNames, workspaceMembers } from "./crates.mjs";
+import { runScript } from "./testing.mjs";
 
 const scratch = mkdtempSync(join(tmpdir(), "artic-release-crates-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -113,5 +115,48 @@ describe("the workspace's members", () => {
       () => workspaceMembers(root),
       (error) => error instanceof CargoMetadataError && /cargo metadata failed:\n[\s\S]*Cargo\.toml/.test(error.message),
     );
+  });
+});
+
+describe("crates.mjs", () => {
+  it("prints the publishable crates of a metadata file, one a line", async () => {
+    const root = workspace("cli", {
+      open: "",
+      closed: "publish = false",
+      empty: "publish = []",
+      listed: 'publish = ["other-registry"]',
+      crates: 'publish = ["crates-io"]',
+      both: 'publish = ["crates-io", "other-registry"]',
+      mirror: 'publish = ["crates-io-mirror"]',
+    });
+    const metadata = execFileSync("cargo", ["metadata", "--no-deps", "--format-version", "1"], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    const file = join(scratch, "cli-metadata.json");
+    writeFileSync(file, metadata);
+    const { stdout, stderr } = await runScript("./crates.mjs", [file]);
+    assert.equal(stdout, "both\ncrates\nopen\n");
+    assert.equal(stderr, "");
+  });
+
+  it("exits 2 with the usage when it gets no file", async () => {
+    await assert.rejects(runScript("./crates.mjs", []), (error) => {
+      assert.equal(error.code, 2);
+      assert.equal(error.stdout, "");
+      assert.match(error.stderr, /usage: crates\.mjs <metadata\.json>/);
+      return true;
+    });
+  });
+
+  it("exits 1 with a crates: message when the file is not JSON", async () => {
+    const file = join(scratch, "cli-broken.json");
+    writeFileSync(file, "{");
+    await assert.rejects(runScript("./crates.mjs", [file]), (error) => {
+      assert.equal(error.code, 1);
+      assert.equal(error.stdout, "");
+      assert.match(error.stderr, /^crates: /);
+      return true;
+    });
   });
 });

@@ -1,4 +1,7 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+
+import { commandLine } from "./cli.mjs";
 
 const METADATA_MAX_BYTES = 64 * 1024 * 1024;
 
@@ -35,4 +38,15 @@ export function workspaceMembers(cwd, env = process.env) {
     throw new CargoMetadataError(`cargo metadata failed:\n${error.stderr ?? error.message}`, { cause: error });
   }
   return membersOf(JSON.parse(output));
+}
+
+if (import.meta.main) {
+  const { positionals } = commandLine("crates.mjs <metadata.json>", {}, 1);
+  try {
+    const names = publishableNames(membersOf(JSON.parse(readFileSync(positionals[0], "utf8"))));
+    process.stdout.write(names.map((name) => `${name}\n`).join(""));
+  } catch (error) {
+    console.error(`crates: ${error.message}`);
+    process.exit(1);
+  }
 }
