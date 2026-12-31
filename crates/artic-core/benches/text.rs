@@ -1,3 +1,4 @@
+use artic_core::input::{Code, Key, KeyState, KeyValue, Modifiers, NamedKey, ShortcutStyle};
 use artic_core::reactive::{assert_no_reactive_leaks, live_counts};
 use artic_core::testing::FixedWidth;
 use artic_core::text::{Affinity, EditAction, Motion, TextEditor, VisualLines};
@@ -286,6 +287,80 @@ fn long_shapes(c: &mut Criterion) {
     );
 }
 
+/// Keys the shortcut tables name, plus a Dvorak miss and a Cyrillic fallback hit, each on its own physical key.
+fn shortcut_keys() -> Vec<(KeyValue, Code)> {
+    let character = |text: &str, code| (KeyValue::Character(text.into()), code);
+    vec![
+        (KeyValue::Named(NamedKey::ArrowLeft), Code::ArrowLeft),
+        (KeyValue::Named(NamedKey::ArrowRight), Code::ArrowRight),
+        (KeyValue::Named(NamedKey::ArrowUp), Code::ArrowUp),
+        (KeyValue::Named(NamedKey::ArrowDown), Code::ArrowDown),
+        (KeyValue::Named(NamedKey::Home), Code::Home),
+        (KeyValue::Named(NamedKey::End), Code::End),
+        (KeyValue::Named(NamedKey::Backspace), Code::Backspace),
+        (KeyValue::Named(NamedKey::Delete), Code::Delete),
+        character("a", Code::KeyA),
+        character("z", Code::KeyZ),
+        character("y", Code::KeyY),
+        character(";", Code::KeyZ),
+        character("я", Code::KeyZ),
+    ]
+}
+
+/// Every shortcut key with each of the 16 combinations of the four modifiers.
+fn shortcut_grid() -> Vec<Key> {
+    let mut grid = Vec::new();
+    for (logical, physical) in shortcut_keys() {
+        for bits in 0..16_u8 {
+            grid.push(Key {
+                logical: logical.clone(),
+                physical,
+                state: KeyState::Down,
+                repeat: false,
+                modifiers: Modifiers {
+                    shift: bits & 1 != 0,
+                    control: bits & 2 != 0,
+                    alt: bits & 4 != 0,
+                    meta: bits & 8 != 0,
+                },
+            });
+        }
+    }
+    grid
+}
+
+/// Counts the keys of the grid that name an action under a style.
+fn mapped(grid: &[Key], style: impl Fn() -> ShortcutStyle) -> usize {
+    grid.iter()
+        .filter(|key| EditAction::for_key(black_box(key), black_box(style())).is_some())
+        .count()
+}
+
+/// Times the shortcut map over hits and misses of each style; the counts come from the committed tables.
+fn keymap(c: &mut Criterion) {
+    const APPLE_HITS: usize = 36;
+    const STANDARD_HITS: usize = 31;
+    let grid = shortcut_grid();
+    assert_eq!(grid.len(), 208);
+    let native_hits = match ShortcutStyle::native() {
+        ShortcutStyle::Apple => APPLE_HITS,
+        ShortcutStyle::Standard => STANDARD_HITS,
+    };
+    let styles: [(&str, fn() -> ShortcutStyle, usize); 3] = [
+        ("text/keymap/apple", || ShortcutStyle::Apple, APPLE_HITS),
+        (
+            "text/keymap/standard",
+            || ShortcutStyle::Standard,
+            STANDARD_HITS,
+        ),
+        ("text/keymap/native", ShortcutStyle::native, native_hits),
+    ];
+    for (name, style, hits) in styles {
+        assert_eq!(mapped(&grid, style), hits, "mapped keys of {name}");
+        c.bench_function(name, |b| b.iter(|| mapped(&grid, style)));
+    }
+}
+
 /// Runs the editor benchmarks with layout outside the timed operations.
 fn text(c: &mut Criterion) {
     let sample = SAMPLE.repeat(400);
@@ -297,6 +372,7 @@ fn text(c: &mut Criterion) {
     edits(c, &sample, &lines);
     reads(c, &sample);
     long_shapes(c);
+    keymap(c);
 }
 
 criterion_group!(benches, text);
