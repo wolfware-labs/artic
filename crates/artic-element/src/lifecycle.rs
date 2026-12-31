@@ -409,4 +409,27 @@ mod tests {
         );
         assert!(lifecycle.loaded.get(kept).is_some());
     }
+
+    // Nodes that attach and are freed one at a time under a surface that never lays out do not pile
+    // up in its list: the list is pruned when it reaches 32 entries and has doubled since, so it
+    // stays under twice that.
+    #[test]
+    fn a_surface_that_never_loads_keeps_its_waiting_list_short() {
+        let (mut tree, mut lifecycle, [_, _, second]) = surfaces();
+        for _ in 0..1000 {
+            let node = tree.alloc(Box::new(Application::default()));
+            tree.add_child(TreeKind::Visual, second, node);
+            lifecycle.structural(&mut tree);
+            tree.free(node);
+        }
+
+        let waiting = lifecycle
+            .pending
+            .get(second)
+            .map(|pending| pending.nodes.len());
+        assert!(
+            waiting.is_some_and(|len| len < 64),
+            "{waiting:?} nodes wait"
+        );
+    }
 }

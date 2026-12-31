@@ -296,6 +296,48 @@ fn moved(c: &mut Criterion) {
     group.finish();
 }
 
+/// A subtree of 256 nodes, half loaded and half still waiting, moved from one surface to another:
+/// returns the fixture and the new surface.
+fn moved_between_surfaces(calls: &Calls) -> (Fixture, NodeId) {
+    let mut ui = laid_out(Board::default(), SIZE);
+    let root = ui.root;
+    let [first, second] = [(); 2].map(|()| ui.add(root, Board::default()));
+    let top = ui.add(first, Board::default());
+    for _ in 1..128 {
+        ui.add(top, Board::default());
+    }
+    ui.run_under(first, SIZE);
+    ui.run_under(second, SIZE);
+    for _ in 0..128 {
+        let node = ui.add(top, Board::default());
+        listen(&mut ui, &[node], &LOADED, calls);
+    }
+    ui.structural();
+    Children::add(&mut ui.tree, second, top);
+    (ui, second)
+}
+
+/// Moves a subtree to another surface, whose waiting nodes move with it.
+fn move_surface(c: &mut Criterion) {
+    let calls = Calls::default();
+    let (mut ui, second) = moved_between_surfaces(&calls);
+    assert!(!ui.structural(), "a move between surfaces raises nothing");
+    ui.run_under(second, SIZE);
+    assert_eq!(calls.get(), 128, "the new surface loads the waiting nodes");
+    let mut group = c.benchmark_group("lifecycle/move_surface");
+    group.bench_function("256", |b| {
+        b.iter_batched(
+            || moved_between_surfaces(&calls).0,
+            |mut ui| {
+                ui.structural();
+                ui
+            },
+            BatchSize::PerIteration,
+        );
+    });
+    group.finish();
+}
+
 /// 32 loaded children whose width is 40, with a laid out change to 60 waiting to be raised.
 fn resizing(calls: &Calls) -> (Fixture, artic_layout::LayoutStats) {
     let mut ui = laid_out(Board::default(), SIZE);
@@ -359,6 +401,7 @@ criterion_group!(
     loaded_elsewhere,
     loaded_elsewhere_relinked,
     moved,
+    move_surface,
     size_changed
 );
 criterion_main!(benches);
