@@ -329,8 +329,11 @@ fn shortcut_grid() -> Vec<Key> {
     grid
 }
 
+/// Names the style a case reads, which `native` reads inside the timed closure.
+type Style = fn() -> ShortcutStyle;
+
 /// Counts the keys of the grid that name an action under a style.
-fn mapped(grid: &[Key], style: impl Fn() -> ShortcutStyle) -> usize {
+fn mapped(grid: &[Key], style: Style) -> usize {
     grid.iter()
         .filter(|key| EditAction::for_key(black_box(key), black_box(style())).is_some())
         .count()
@@ -346,7 +349,7 @@ fn keymap(c: &mut Criterion) {
         ShortcutStyle::Apple => APPLE_HITS,
         ShortcutStyle::Standard => STANDARD_HITS,
     };
-    let styles: [(&str, fn() -> ShortcutStyle, usize); 3] = [
+    let styles: [(&str, Style, usize); 3] = [
         ("text/keymap/apple", || ShortcutStyle::Apple, APPLE_HITS),
         (
             "text/keymap/standard",
