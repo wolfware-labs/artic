@@ -81,6 +81,11 @@ fn node(tree: &UiTree, id: NodeId) -> &Node {
     tree.get_as::<Node>(id).expect("a test node")
 }
 
+/// The nodes a run listed as resized, in its order.
+fn resized_nodes(stats: &LayoutStats) -> Vec<NodeId> {
+    stats.resized.iter().map(|resized| resized.node).collect()
+}
+
 /// How often each of `ids` was measured and arranged.
 fn counts(tree: &UiTree, ids: &[NodeId]) -> Vec<(u32, u32)> {
     ids.iter()
@@ -708,7 +713,7 @@ mod bounds {
 }
 
 mod skipped {
-    use super::{GRID, Recorder};
+    use super::{GRID, Recorder, resized_nodes};
     use crate::geometry::{Rect, Size};
     use crate::{ArrangeCx, LayoutManager, LayoutNodes, Layoutable, MeasureCx};
     use artic_core::Object;
@@ -885,7 +890,7 @@ mod skipped {
             &mut Recorder::default(),
         );
 
-        assert_eq!(stats.resized, [child]);
+        assert_eq!(resized_nodes(&stats), [child]);
     }
 
     /// A root, a middle node and a leaf, laid out once.
@@ -1069,7 +1074,37 @@ fn run_reports_resized() {
         &mut Recorder::default(),
     );
 
-    assert_eq!(stats.resized, [grows]);
+    assert_eq!(resized_nodes(&stats), [grows]);
+}
+
+// A leaf that grows is listed with the size it had and the size it has now.
+#[test]
+fn a_resized_leaf_is_listed_with_both_sizes() {
+    let mut tree = UiTree::new();
+    let grows = leaf(&mut tree, 100.0, 20.0);
+    let root = stack(&mut tree, &[grows]);
+    let mut manager = LayoutManager::default();
+    run(&mut manager, &mut tree, root, WINDOW);
+
+    node(&tree, grows).size.set(Size::new(100.0, 40.0));
+    LayoutManager::invalidate_measure(&mut tree, grows);
+    let stats = manager.run(
+        &mut tree,
+        &Nodes,
+        root,
+        WINDOW,
+        GRID,
+        &mut Recorder::default(),
+    );
+
+    assert_eq!(
+        stats.resized,
+        [Resized {
+            node: grows,
+            previous: Size::new(WINDOW.width, 20.0),
+            size: Size::new(WINDOW.width, 40.0),
+        }]
+    );
 }
 
 // A new scale arranges every node again on the new device grid and measures nothing: a desired

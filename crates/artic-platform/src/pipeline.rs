@@ -180,7 +180,8 @@ impl Pipeline {
                 &mut *services.text,
             )
         });
-        self.stale.extend(layout.resized);
+        self.stale
+            .extend(layout.resized.iter().map(|resized| resized.node));
         self.stale.extend(layout.results);
         self.stale
             .retain(|node| tree.is_within(TreeKind::Visual, *node, root));
