@@ -65,10 +65,11 @@ fn main() -> ExitCode {
         }
         Ok(Command::New(name)) => match new::ProjectName::parse(&name) {
             Ok(name) => {
+                let files = new::project_files(&name, env!("CARGO_PKG_VERSION"));
                 eprintln!(
-                    "error: `new {}` (crate `{}`) is not implemented yet",
+                    "error: `new {}` would write {} files, but writing is not implemented yet",
                     name.package(),
-                    name.crate_name()
+                    files.len()
                 );
                 ExitCode::FAILURE
             }

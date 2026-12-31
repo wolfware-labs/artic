@@ -1,0 +1,5 @@
+<!-- The main view; its code type is `MainView`, in `main_view.rs` beside it. -->
+<UserControl xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup"
+             x:Class="{{crate}}::views::main_view::MainView" Margin="16">
+  <TextBlock Text="Hello from {{package}}"/>
+</UserControl>

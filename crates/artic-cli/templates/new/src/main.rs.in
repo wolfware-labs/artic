@@ -1,0 +1,19 @@
+//! The app: one window holding the main view.
+
+mod views {
+    pub mod main_view;
+}
+
+use artic::element::{Application, Surface};
+use artic::xaml::{hot_reload, namespaces};
+use views::main_view::MainView;
+
+#[artic_launch::main]
+fn app() -> artic::App {
+    artic::App::new(|tree| {
+        hot_reload!(namespaces(), |_tree, _reload| {});
+        let view = MainView::create(tree);
+        let surface = Surface::new().title("{{package}}").child(view).build(tree);
+        Application::new().surfaces([surface]).build(tree)
+    })
+}

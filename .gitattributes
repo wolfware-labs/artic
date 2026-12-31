@@ -3,3 +3,6 @@
 
 # Snapshots compare text exactly, so they keep LF endings too.
 *.snap text eol=lf
+
+# The generated project's templates keep LF endings, which the snapshot of their output compares.
+crates/artic-cli/templates/** text eol=lf

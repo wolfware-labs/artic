@@ -1,0 +1,6 @@
+//! The code behind the main view.
+
+/// The main view.
+#[artic::ui_class("main_view.xaml")]
+#[derive(Debug)]
+pub struct MainView;

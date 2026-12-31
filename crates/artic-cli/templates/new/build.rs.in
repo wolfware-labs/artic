@@ -1,0 +1,6 @@
+//! Compiles the views under `src/views`.
+
+fn main() {
+    artic::xaml::compile_dir("src/views", &artic::xaml::namespaces())
+        .unwrap_or_else(|error| error.exit());
+}

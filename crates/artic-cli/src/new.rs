@@ -26,6 +26,24 @@ const CARGO_NAMES: [&str; 9] = [
 /// Windows' reserved file names, apart from the numbered ones.
 const WINDOWS_NAMES: [&str; 4] = ["con", "prn", "aux", "nul"];
 
+/// The generated project's files: each path and the template its text comes from.
+const FILES: [(&str, &str); 5] = [
+    ("Cargo.toml", include_str!("../templates/new/Cargo.toml.in")),
+    ("build.rs", include_str!("../templates/new/build.rs.in")),
+    (
+        "src/main.rs",
+        include_str!("../templates/new/src/main.rs.in"),
+    ),
+    (
+        "src/views/main_view.xaml",
+        include_str!("../templates/new/src/views/main_view.xaml.in"),
+    ),
+    (
+        "src/views/main_view.rs",
+        include_str!("../templates/new/src/views/main_view.rs.in"),
+    ),
+];
+
 /// Why a project name is refused.
 #[derive(Debug, thiserror::Error)]
 pub enum NameError {
@@ -114,6 +132,23 @@ impl ProjectName {
     pub fn crate_name(&self) -> String {
         self.0.replace('-', "_")
     }
+}
+
+/// Fills `template` with the project's names and `version`, the one its artic requirements ask
+/// for. A name holds only letters, digits, `-` and `_`, so nothing needs escaping.
+fn render(template: &str, name: &ProjectName, version: &str) -> String {
+    template
+        .replace("{{package}}", name.package())
+        .replace("{{crate}}", &name.crate_name())
+        .replace("{{version}}", version)
+}
+
+/// Fills every template, so a project is rendered whole before the first file is written.
+pub fn project_files(name: &ProjectName, version: &str) -> Vec<(&'static str, String)> {
+    FILES
+        .iter()
+        .map(|(path, template)| (*path, render(template, name, version)))
+        .collect()
 }
 
 /// Whether `crate_name` is one of the names Cargo, the standard library or Windows hold.
@@ -307,6 +342,102 @@ mod tests {
         assert_eq!(
             NameError::Dependency("artic".into()).to_string(),
             "the project name `artic` is a dependency of the generated project"
+        );
+    }
+
+    fn files(text: &str, version: &str) -> Vec<(&'static str, String)> {
+        project_files(&parse(text).unwrap(), version)
+    }
+
+    fn file(text: &str, version: &str, path: &str) -> String {
+        files(text, version)
+            .into_iter()
+            .find(|(candidate, _)| *candidate == path)
+            .unwrap_or_else(|| panic!("{path} is generated"))
+            .1
+    }
+
+    // The project is five files: the manifest, the build script, the entry point and the view with
+    // its code.
+    #[test]
+    fn render_lists_the_five_files() {
+        let paths: Vec<_> = files("demo", "1.2.3")
+            .iter()
+            .map(|(path, _)| *path)
+            .collect();
+
+        assert_eq!(
+            paths,
+            [
+                "Cargo.toml",
+                "build.rs",
+                "src/main.rs",
+                "src/views/main_view.xaml",
+                "src/views/main_view.rs",
+            ]
+        );
+    }
+
+    // No placeholder is left in any file.
+    #[test]
+    fn render_leaves_no_placeholder() {
+        for (path, text) in files("my-app", "1.2.3") {
+            assert!(!text.contains("{{"), "{path}: {text}");
+        }
+    }
+
+    // The package name goes to the manifest and the window's title, the crate name to the view's
+    // class.
+    #[test]
+    fn render_fills_the_package_and_the_crate_name() {
+        assert!(file("my-app", "1.2.3", "Cargo.toml").contains("name = \"my-app\"\n"));
+        assert!(file("my-app", "1.2.3", "src/main.rs").contains(".title(\"my-app\")"));
+        assert!(
+            file("my-app", "1.2.3", "src/views/main_view.xaml")
+                .contains("x:Class=\"my_app::views::main_view::MainView\"")
+        );
+    }
+
+    // The app is version 0.1.0 and each artic requirement is the version the command was built at.
+    #[test]
+    fn render_requires_the_version_of_the_command() {
+        let manifest = file("demo", "1.2.3", "Cargo.toml");
+
+        assert!(manifest.contains("version = \"0.1.0\"\n"), "{manifest}");
+        let requirements: Vec<_> = manifest
+            .lines()
+            .filter(|line| line.starts_with("artic"))
+            .collect();
+        assert_eq!(requirements.len(), 3, "{manifest}");
+        for line in requirements {
+            assert!(line.contains("version = \"1.2.3\""), "{line}");
+        }
+    }
+
+    // The dependencies the manifest declares are exactly the names a project may not take.
+    #[test]
+    fn render_dependencies_are_the_reserved_names() {
+        let manifest = file("demo", "1.2.3", "Cargo.toml");
+        let mut names: Vec<_> = manifest
+            .lines()
+            .filter(|line| line.starts_with("artic"))
+            .filter_map(|line| line.split_once(" = "))
+            .map(|(name, _)| name)
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+
+        assert_eq!(names, RESERVED);
+    }
+
+    // The manifest has the hot reload feature that forwards to the facade's.
+    #[test]
+    fn render_forwards_the_hot_reload_feature() {
+        let manifest = file("demo", "1.2.3", "Cargo.toml");
+
+        assert!(
+            manifest.contains("xaml-hot-reload = [\"artic/xaml-hot-reload\"]"),
+            "{manifest}"
         );
     }
 }
