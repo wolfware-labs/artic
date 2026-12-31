@@ -3532,6 +3532,92 @@ fn frame_rounds_stop_at_the_cap() {
     assert_eq!(*reports.borrow(), [message, message]);
 }
 
+// A chain of handlers that needs exactly the frame's cap of layouts, the last raising events that
+// change nothing, is no feedback loop: nothing is reported, and the next frame is a plain redraw.
+#[test]
+fn a_quiet_last_round_is_not_reported() {
+    let _turn = wake_turn();
+    let calls = Rc::new(Cell::new(0));
+    let reports = Rc::new(RefCell::new(Vec::new()));
+    let (counted, heard) = (Rc::clone(&calls), Rc::clone(&reports));
+    let mut fixture = Fixture::build(
+        Context::default(),
+        |tree, nodes| {
+            let top = nodes.top.height;
+            SIZE_CHANGED.subscribe(tree, nodes.top.id, move |_, _| {
+                counted.set(counted.get() + 1);
+                if counted.get() < 8 {
+                    top.set(top.get() + 1.0);
+                }
+                Handled::No
+            });
+        },
+        |runner| {
+            runner
+                .hooks()
+                .on_error(move |error| heard.borrow_mut().push(error.to_string()));
+        },
+    );
+
+    fixture.top.height.set(30.0);
+    fixture.settle();
+    fixture.cx.clear();
+    fixture.frame();
+
+    assert_eq!(calls.get(), 8);
+    assert_eq!(*reports.borrow(), Vec::<String>::new());
+    assert_eq!(fixture.cx.frames, []);
+    assert_eq!(
+        fixture.frame(),
+        FrameStats {
+            rendered: true,
+            ..FrameStats::default()
+        }
+    );
+}
+
+thread_local! {
+    /// The color a template's build writes through a task, when a test wants it to.
+    static TEMPLATE_WRITES: Cell<Option<Property<u32>>> = const { Cell::new(None) };
+}
+
+/// A template whose build posts a task that repaints the leaf `TEMPLATE_WRITES` holds.
+fn writing_template(tree: &mut UiTree) -> NodeId {
+    if let Some(color) = TEMPLATE_WRITES.get() {
+        Dispatcher::post_local(move || color.set(0x00ff00));
+    }
+    leaf(tree, 10.0).id
+}
+
+// A templated control a `Loaded` handler adds applies its template in the frame, and what the
+// template's build queued is drawn in that frame, with no second frame asked for.
+#[test]
+fn a_template_applied_in_a_round_writes_in_the_same_frame() {
+    let _turn = wake_turn();
+    let (mut fixture, link) = late_leaf(|tree, nodes, late| {
+        let (top, color, content) = (nodes.top.id, nodes.top.color, nodes.content);
+        TEMPLATE_WRITES.set(Some(color));
+        LOADED.subscribe(tree, late, move |route, _| {
+            forget_drawn(route.tree(), top);
+            let tree = route.tree_mut();
+            let host = tree.alloc_typed(TemplateHost::new(writing_template));
+            tree.add_child(TreeKind::Visual, content, host.id());
+            Handled::No
+        });
+    });
+    let top = fixture.top.id;
+    let seen = seen_after_present(&mut fixture, top);
+    link.set(true);
+    fixture.settle();
+    fixture.cx.clear();
+
+    fixture.frame();
+    TEMPLATE_WRITES.set(None);
+
+    assert_eq!(seen.get(), Some(Size::new(64.0, 20.0)));
+    assert_eq!(fixture.cx.frames, []);
+}
+
 /// The stats of the frame that shows `late`, a leaf whose `Loaded` handler runs `on_loaded`.
 fn late_leaf_frame(on_loaded: impl Fn(&Nodes) -> Box<dyn Fn()> + 'static) -> FrameStats {
     let (mut fixture, link) = late_leaf(|tree, nodes, late| {

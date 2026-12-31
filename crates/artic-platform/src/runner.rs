@@ -482,8 +482,21 @@ impl<R: Renderer> Runner<R> {
         for hook in &mut self.hooks.before_layout {
             hook(&mut self.tree, root, info, time);
         }
+        self.apply_and_drain(root);
+        self.mark_written(cx, surface);
+    }
+
+    /// Applies the templates under `root` and drains what that queued, as every stage that ran app
+    /// code does before it reads what the code wrote.
+    fn apply_and_drain(&mut self, root: NodeId) {
         self.apply_templates(root);
         Self::drain();
+    }
+
+    /// Marks every surface for what app code wrote, when the pending flag says it wrote anything.
+    /// The surface being drawn keeps its mark as it was, so it is drawn with the writes and its next
+    /// frame is not a full one.
+    fn mark_written(&mut self, cx: &mut dyn HostContext, surface: SurfaceId) {
         if self.tree.take_pending() {
             self.mark_all(cx, Some(surface));
         }
@@ -510,8 +523,8 @@ impl<R: Renderer> Runner<R> {
     ///
     /// A layout whose events raised none, or whose handlers changed nothing, ends the rounds, so a
     /// frame whose events have no effect lays out once. After handlers that wrote, the runner
-    /// drains, checks the surface again as `render` did before the rounds, applies the templates
-    /// and marks every surface for the writes. The surface drawn keeps its mark as it was, since
+    /// drains, checks the surface again as `render` did before the rounds, applies the templates,
+    /// drains again and marks every surface for the writes. The surface drawn keeps its mark as it was, since
     /// `draw` clears it once it composes, so what the handlers wrote is drawn now and the next
     /// frame is not a full one. At the cap the pending flag stays set for the settle, which asks
     /// for the frame that lays the last writes out.
@@ -523,9 +536,7 @@ impl<R: Renderer> Runner<R> {
         info: &SurfaceInfo,
     ) -> bool {
         let content = self.bound[index].presentation.content(&self.tree, root);
-        let mut round = 0;
-        loop {
-            round += 1;
+        for round in 1..=FRAME_ROUNDS {
             let bound = &mut self.bound[index];
             let stats = bound.pipeline.layout(
                 &mut self.tree,
@@ -549,7 +560,7 @@ impl<R: Renderer> Runner<R> {
             if !self.still_shown(root) {
                 return false;
             }
-            self.apply_templates(root);
+            self.apply_and_drain(root);
             let after = (
                 self.tree.dirty_generation(),
                 self.tree.structure_generation(),
@@ -557,17 +568,15 @@ impl<R: Renderer> Runner<R> {
             if after == before {
                 return true;
             }
-            if round == FRAME_ROUNDS {
-                self.report(&Error::Unsettled {
-                    passes: FRAME_ROUNDS,
-                });
-                return true;
-            }
-            if self.tree.take_pending() {
+            if round < FRAME_ROUNDS {
                 let surface = self.bound[index].id;
-                self.mark_all(cx, Some(surface));
+                self.mark_written(cx, surface);
             }
         }
+        self.report(&Error::Unsettled {
+            passes: FRAME_ROUNDS,
+        });
+        true
     }
 
     /// Whether `root` is still a surface of the application and open, after app code ran: checks
