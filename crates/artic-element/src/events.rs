@@ -1,11 +1,14 @@
-//! The routed events raised for input, and the arguments their handlers receive.
+//! The routed events raised for input and for an element's life in the tree, and the arguments
+//! their handlers receive.
 //!
 //! An input event comes as a `Preview*` event that tunnels from the surface root to the element
 //! it is for, then the event itself, which bubbles back; both run over one route
 //! ([`RoutedEvent::raise_with_preview`]), so a preview handled on the way down stops the event.
 //! [`PointerEntered`](POINTER_ENTERED) and [`PointerExited`](POINTER_EXITED) are direct: bubbling
 //! them would tell every ancestor that the pointer had just entered it. The focus events bubble,
-//! so a container can watch focus move inside it.
+//! so a container can watch focus move inside it. The lifecycle events are direct too: each one
+//! reports on one element, and an ancestor that wants to know about its descendants subscribes on
+//! them.
 //!
 //! | Event | Strategy | Args | Raised |
 //! | --- | --- | --- | --- |
@@ -27,12 +30,17 @@
 //! | `PointerExited` | Direct | [`PointerEventArgs`] | the pointer stops being over an element |
 //! | `GotFocus` | Bubble | [`RoutedEventArgs`] | an element takes focus |
 //! | `LostFocus` | Bubble | [`RoutedEventArgs`] | an element loses focus |
+//! | `AttachedToVisualTree` | Direct | [`RoutedEventArgs`] | an element joins the visual tree under the application, outermost first |
+//! | `DetachedFromVisualTree` | Direct | [`RoutedEventArgs`] | an element leaves it, deepest first |
+//! | `Loaded` | Direct | [`RoutedEventArgs`] | an attached element has its first layout, in the frame that shows it |
+//! | `Unloaded` | Direct | [`RoutedEventArgs`] | a loaded element leaves the visual tree, after its detach |
+//! | `SizeChanged` | Direct | [`SizeChangedEventArgs`] | a loaded element's arranged size changes, in the frame that shows it |
 //!
 //! The rows are the descriptors below, in the same order; a test keeps them equal.
 
 use artic_core::input::{Key, Pointer, PointerWheel, TextInput};
 use artic_core::tree::NodeId;
-use artic_layout::geometry::Point;
+use artic_layout::geometry::{Point, Size};
 
 use crate::{RoutedEvent, RoutingStrategy};
 
@@ -184,6 +192,24 @@ impl TextInputEventArgs {
     }
 }
 
+/// What the handlers of a [`SIZE_CHANGED`] receive.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct SizeChangedEventArgs {
+    /// The size the element had the last time it was arranged, in logical pixels.
+    pub previous: Size,
+    /// The size it has now, in logical pixels.
+    pub size: Size,
+}
+
+impl SizeChangedEventArgs {
+    /// Arguments for an element that went from `previous` to `size`.
+    #[must_use]
+    pub fn new(previous: Size, size: Size) -> Self {
+        Self { previous, size }
+    }
+}
+
 /// What the handlers of an event that carries no data receive.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -285,6 +311,31 @@ pub static GOT_FOCUS: RoutedEvent<RoutedEventArgs> =
 pub static LOST_FOCUS: RoutedEvent<RoutedEventArgs> =
     RoutedEvent::new("LostFocus", RoutingStrategy::Bubble);
 
+/// Raised on each element that joins the visual tree under the application, outermost first, in
+/// the runner's next settle after the link.
+pub static ATTACHED_TO_VISUAL_TREE: RoutedEvent<RoutedEventArgs> =
+    RoutedEvent::new("AttachedToVisualTree", RoutingStrategy::Direct);
+
+/// Raised on each element that leaves the visual tree under the application, deepest first, in
+/// the runner's next settle after the cut. An element that is freed receives nothing.
+pub static DETACHED_FROM_VISUAL_TREE: RoutedEvent<RoutedEventArgs> =
+    RoutedEvent::new("DetachedFromVisualTree", RoutingStrategy::Direct);
+
+/// Raised once on an attached element after layout first gives it a place, in the frame that
+/// shows it, and again each time it is attached after leaving.
+pub static LOADED: RoutedEvent<RoutedEventArgs> =
+    RoutedEvent::new("Loaded", RoutingStrategy::Direct);
+
+/// Raised on a loaded element that leaves the visual tree, after every
+/// [`DETACHED_FROM_VISUAL_TREE`] of the same settle.
+pub static UNLOADED: RoutedEvent<RoutedEventArgs> =
+    RoutedEvent::new("Unloaded", RoutingStrategy::Direct);
+
+/// Raised on a loaded element whose arranged size changed, in the frame that shows the new size.
+/// The first size an element is given raises none: [`LOADED`] follows it.
+pub static SIZE_CHANGED: RoutedEvent<SizeChangedEventArgs> =
+    RoutedEvent::new("SizeChanged", RoutingStrategy::Direct);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,6 +389,11 @@ mod tests {
             POINTER_EXITED,
             GOT_FOCUS,
             LOST_FOCUS,
+            ATTACHED_TO_VISUAL_TREE,
+            DETACHED_FROM_VISUAL_TREE,
+            LOADED,
+            UNLOADED,
+            SIZE_CHANGED,
         ];
 
         assert_eq!(documented(), declared);
