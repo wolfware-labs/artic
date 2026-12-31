@@ -288,7 +288,7 @@ impl<R: Renderer> Runner<R> {
 
     /// Takes the bound surface at `index` out of the list and queues it in `departing`, with its
     /// router and pipeline, which its exits need. It raises nothing: the settle loop runs the
-    /// exits of the surfaces that went (`end_departing`). Every removal of a bound surface goes
+    /// exits of the surfaces that went (`end_inputs`). Every removal of a bound surface goes
     /// through here.
     fn unbind(&mut self, index: usize) {
         let bound = self.bound.remove(index);
