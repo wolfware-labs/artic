@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { setTimeout as sleepFor } from "node:timers/promises";
 
 import { commandLine, isVersion, usageError } from "./cli.mjs";
-import { workspaceMembers } from "./crates.mjs";
+import { publishableNames, workspaceMembers } from "./crates.mjs";
 
 const CRATES_READ_INTERVAL_MS = 1_000;
 const CRATES_HEADERS = { "user-agent": "release-publisher/1.0" };
@@ -170,10 +170,7 @@ async function githubMissing({ env, version, fetch = globalThis.fetch }) {
 }
 
 export function publishableCrates(cwd, env = process.env) {
-  return workspaceMembers(cwd, env)
-    .filter((member) => member.publishable)
-    .map((member) => member.name)
-    .sort();
+  return publishableNames(workspaceMembers(cwd, env));
 }
 
 export function publishableCratesAt(cwd, env, ref) {

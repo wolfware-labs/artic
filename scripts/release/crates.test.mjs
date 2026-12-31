@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 
-import { CargoMetadataError, workspaceMembers } from "./crates.mjs";
+import { CargoMetadataError, membersOf, publishableNames, workspaceMembers } from "./crates.mjs";
 
 const scratch = mkdtempSync(join(tmpdir(), "artic-release-crates-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -24,6 +24,60 @@ function workspace(name, publishLines, versions = {}) {
   }
   return root;
 }
+
+describe("membersOf", () => {
+  it("reads the publish key as an allowlist: null or a list holding crates-io", () => {
+    const publishes = {
+      absent: undefined,
+      none: null,
+      empty: [],
+      crates: ["crates-io"],
+      both: ["crates-io", "other-registry"],
+      mirror: ["crates-io-mirror"],
+      other: ["other-registry"],
+      mirrorString: "crates-io-mirror",
+      cratesString: "crates-io",
+      closed: false,
+    };
+    const packages = Object.entries(publishes).map(([name, publish]) =>
+      publish === undefined ? { name, version: "1.2.3" } : { name, version: "1.2.3", publish },
+    );
+    assert.deepEqual(
+      membersOf({ packages }).map(({ name, publishable }) => [name, publishable]),
+      [
+        ["absent", true],
+        ["none", true],
+        ["empty", false],
+        ["crates", true],
+        ["both", true],
+        ["mirror", false],
+        ["other", false],
+        ["mirrorString", false],
+        ["cratesString", false],
+        ["closed", false],
+      ],
+    );
+  });
+
+  it("keeps each package's name and version", () => {
+    assert.deepEqual(membersOf({ packages: [{ name: "a", version: "0.3.0", publish: null, id: "x" }] }), [
+      { name: "a", version: "0.3.0", publishable: true },
+    ]);
+  });
+});
+
+describe("publishableNames", () => {
+  it("lists the publishable names in code-unit order", () => {
+    const members = [
+      { name: "b", version: "0.0.0", publishable: true },
+      { name: "Z", version: "0.0.0", publishable: true },
+      { name: "hidden", version: "0.0.0", publishable: false },
+      { name: "a_b", version: "0.0.0", publishable: true },
+      { name: "a-b", version: "0.0.0", publishable: true },
+    ];
+    assert.deepEqual(publishableNames(members), ["Z", "a-b", "a_b", "b"]);
+  });
+});
 
 describe("the workspace's members", () => {
   it("reads each member with its version and its publishable flag", () => {

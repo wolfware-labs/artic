@@ -6,6 +6,21 @@ export class CargoMetadataError extends Error {
   name = "CargoMetadataError";
 }
 
+export function membersOf(metadata) {
+  return metadata.packages.map(({ name, version, publish }) => ({
+    name,
+    version,
+    publishable: (publish ?? null) === null || (Array.isArray(publish) && publish.includes("crates-io")),
+  }));
+}
+
+export function publishableNames(members) {
+  return members
+    .filter((member) => member.publishable)
+    .map((member) => member.name)
+    .sort();
+}
+
 export function workspaceMembers(cwd, env = process.env) {
   let output;
   try {
@@ -19,9 +34,5 @@ export function workspaceMembers(cwd, env = process.env) {
   } catch (error) {
     throw new CargoMetadataError(`cargo metadata failed:\n${error.stderr ?? error.message}`, { cause: error });
   }
-  return JSON.parse(output).packages.map(({ name, version, publish }) => ({
-    name,
-    version,
-    publishable: publish === null || publish.includes("crates-io"),
-  }));
+  return membersOf(JSON.parse(output));
 }
