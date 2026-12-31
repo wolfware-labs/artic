@@ -237,6 +237,65 @@ fn loaded_elsewhere(c: &mut Criterion) {
     });
 }
 
+/// Lays one surface out again after a node was linked or cut under it, which changes the
+/// structure each frame, while 1,000 pending nodes wait under another surface.
+fn loaded_elsewhere_relinked(c: &mut Criterion) {
+    let calls = Calls::default();
+    let (mut ui, first) = elsewhere(1000, &calls);
+    let toggled = ui.add(first, Board::default());
+    ui.run_under(first, SIZE);
+    let mut linked = true;
+    let mut frame = move |ui: &mut Fixture| {
+        if linked {
+            Children::remove(&mut ui.tree, first, toggled);
+        } else {
+            Children::add(&mut ui.tree, first, toggled);
+        }
+        linked = !linked;
+        ui.run_under(first, SIZE)
+    };
+    frame(&mut ui);
+    assert_eq!(calls.get(), 0, "the other surface's nodes keep waiting");
+    c.bench_function("lifecycle/loaded_elsewhere_relinked/1000", |b| {
+        b.iter(|| frame(&mut ui))
+    });
+}
+
+/// A loaded subtree of 256 nodes under one parent of a surface, moved under another parent of the
+/// same surface, which the pass has to find unchanged.
+fn moved_subtree() -> Fixture {
+    let mut ui = laid_out(Board::default(), SIZE);
+    let root = ui.root;
+    let surface = ui.add(root, Board::default());
+    let [from, to] = [(); 2].map(|()| ui.add(surface, Board::default()));
+    let top = ui.add(from, Board::default());
+    for _ in 1..256 {
+        ui.add(top, Board::default());
+    }
+    ui.run(SIZE);
+    Children::add(&mut ui.tree, to, top);
+    ui
+}
+
+/// Moves a loaded subtree inside one surface, which raises nothing and has to cost nothing in
+/// proportion to the subtree.
+fn moved(c: &mut Criterion) {
+    let mut ui = moved_subtree();
+    assert!(!ui.structural(), "a move inside the tree raises nothing");
+    let mut group = c.benchmark_group("lifecycle/move");
+    group.bench_function("256", |b| {
+        b.iter_batched(
+            moved_subtree,
+            |mut ui| {
+                ui.structural();
+                ui
+            },
+            BatchSize::PerIteration,
+        );
+    });
+    group.finish();
+}
+
 /// 32 loaded children whose width is 40, with a laid out change to 60 waiting to be raised.
 fn resizing(calls: &Calls) -> (Fixture, artic_layout::LayoutStats) {
     let mut ui = laid_out(Board::default(), SIZE);
@@ -298,6 +357,8 @@ criterion_group!(
     detach,
     loaded_after_layout,
     loaded_elsewhere,
+    loaded_elsewhere_relinked,
+    moved,
     size_changed
 );
 criterion_main!(benches);
