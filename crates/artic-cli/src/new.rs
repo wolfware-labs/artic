@@ -90,13 +90,25 @@ pub enum NewError {
         #[source]
         source: io::Error,
     },
-    #[error("`{path}` is left behind, because it could not be removed: {cleanup}")]
+    #[error("`{path}` is left behind, because it could not be removed")]
     NotRemoved {
         path: String,
         #[source]
-        first: Box<NewError>,
         cleanup: io::Error,
+        first: Box<NewError>,
     },
+}
+
+impl NewError {
+    /// The errors to show a person, in order: a failure that left the new folder behind is the
+    /// error that stopped the write, then the folder that stays; any other is itself.
+    #[must_use]
+    pub fn errors(&self) -> Vec<&(dyn std::error::Error + 'static)> {
+        match self {
+            NewError::NotRemoved { first, .. } => vec![first.as_ref(), self],
+            _ => vec![self],
+        }
+    }
 }
 
 /// A package name that Cargo accepts and whose crate name is snake case.
@@ -249,8 +261,8 @@ fn failed(name: &str, first: NewError, cleanup: io::Result<()>) -> NewError {
         Ok(()) => first,
         Err(cleanup) => NewError::NotRemoved {
             path: name.to_owned(),
-            first: Box::new(first),
             cleanup,
+            first: Box::new(first),
         },
     }
 }
@@ -697,7 +709,7 @@ mod tests {
         assert!(matches!(error, NewError::Exists(_)), "{error}");
     }
 
-    // When the folder cannot be removed, the error names it and keeps the first error as its cause.
+    // When the folder cannot be removed, the error names it and its cause is why it stays.
     #[test]
     fn failed_names_a_folder_that_could_not_be_removed() {
         let first = NewError::Exists("demo".into());
@@ -706,10 +718,35 @@ mod tests {
 
         assert_eq!(
             error.to_string(),
-            "`demo` is left behind, because it could not be removed: busy"
+            "`demo` is left behind, because it could not be removed"
         );
-        let cause = std::error::Error::source(&error).expect("the first error");
-        assert_eq!(cause.to_string(), "destination `demo` already exists");
+        let cause = std::error::Error::source(&error).expect("the removal error");
+        assert_eq!(cause.to_string(), "busy");
+    }
+
+    // A failure that left the folder behind is shown as two errors: what stopped the write, then
+    // the folder that stays. Any other failure is shown alone.
+    #[test]
+    fn errors_lists_the_first_error_before_the_folder_left_behind() {
+        let left = failed(
+            "demo",
+            NewError::Exists("demo".into()),
+            Err(io::Error::other("busy")),
+        );
+        let shown: Vec<_> = left
+            .errors()
+            .iter()
+            .map(|error| error.to_string())
+            .collect();
+
+        assert_eq!(
+            shown,
+            [
+                "destination `demo` already exists",
+                "`demo` is left behind, because it could not be removed"
+            ]
+        );
+        assert_eq!(NewError::Exists("demo".into()).errors().len(), 1);
     }
 
     // Each failure's message says what failed at its own layer.

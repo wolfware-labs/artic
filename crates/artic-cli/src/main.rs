@@ -71,7 +71,9 @@ fn main() -> ExitCode {
                     ExitCode::SUCCESS
                 }
                 Err(error) => {
-                    eprintln!("error: {}", Chain(&error));
+                    for error in error.errors() {
+                        eprintln!("error: {}", Chain(error));
+                    }
                     ExitCode::FAILURE
                 }
             }
