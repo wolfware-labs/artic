@@ -20,5 +20,8 @@ artic-core.workspace = true
 artic-ident.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints]
 workspace = true

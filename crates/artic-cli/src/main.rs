@@ -4,6 +4,7 @@ mod new;
 
 use artic_core::error::Chain;
 use std::ffi::OsString;
+use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str = "\
@@ -63,21 +64,18 @@ fn main() -> ExitCode {
             print!("{USAGE}");
             ExitCode::SUCCESS
         }
-        Ok(Command::New(name)) => match new::ProjectName::parse(&name) {
-            Ok(name) => {
-                let files = new::project_files(&name, env!("CARGO_PKG_VERSION"));
-                eprintln!(
-                    "error: `new {}` would write {} files, but writing is not implemented yet",
-                    name.package(),
-                    files.len()
-                );
-                ExitCode::FAILURE
+        Ok(Command::New(name)) => {
+            match new::create(Path::new("."), &name, env!("CARGO_PKG_VERSION")) {
+                Ok(name) => {
+                    print!("{}", new::next_steps(&name));
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("error: {}", Chain(&error));
+                    ExitCode::FAILURE
+                }
             }
-            Err(error) => {
-                eprintln!("error: {}", Chain(&error));
-                ExitCode::FAILURE
-            }
-        },
+        }
         Err(error) => {
             eprintln!("error: {}\n\n{USAGE}", Chain(&error));
             ExitCode::FAILURE

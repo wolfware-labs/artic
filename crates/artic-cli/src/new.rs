@@ -1,6 +1,10 @@
-//! The `new` command: the name of the project it creates.
+//! The `new` command: the name of the project it creates, the files it renders and how they are
+//! written.
 
 use artic_ident::is_keyword;
+use std::fs::{self, File};
+use std::io::{self, Write};
+use std::path::Path;
 
 /// The longest package name crates.io takes, in bytes.
 const MAX_NAME_BYTES: usize = 64;
@@ -65,6 +69,34 @@ pub enum NameError {
     Reserved(String),
     #[error("the project name `{0}` is a dependency of the generated project")]
     Dependency(String),
+}
+
+/// Why the project could not be created.
+#[derive(Debug, thiserror::Error)]
+pub enum NewError {
+    #[error(transparent)]
+    Name(#[from] NameError),
+    #[error("destination `{0}` already exists")]
+    Exists(String),
+    #[error("could not create `{path}`")]
+    Create {
+        path: String,
+        #[source]
+        source: io::Error,
+    },
+    #[error("could not write `{path}`")]
+    Write {
+        path: String,
+        #[source]
+        source: io::Error,
+    },
+    #[error("`{path}` is left behind, because it could not be removed: {cleanup}")]
+    NotRemoved {
+        path: String,
+        #[source]
+        first: Box<NewError>,
+        cleanup: io::Error,
+    },
 }
 
 /// A package name that Cargo accepts and whose crate name is snake case.
@@ -144,11 +176,83 @@ fn render(template: &str, name: &ProjectName, version: &str) -> String {
 }
 
 /// Fills every template, so a project is rendered whole before the first file is written.
-pub fn project_files(name: &ProjectName, version: &str) -> Vec<(&'static str, String)> {
+fn project_files(name: &ProjectName, version: &str) -> Vec<(&'static str, String)> {
     FILES
         .iter()
         .map(|(path, template)| (*path, render(template, name, version)))
         .collect()
+}
+
+/// Creates the project `text` names in `parent`, rendered at `version`.
+///
+/// # Errors
+///
+/// A name that breaks a rule, a destination that exists, or a folder or file that cannot be
+/// written. Nothing is left behind, except when the folder that was made cannot be removed.
+pub fn create(parent: &Path, text: &str, version: &str) -> Result<ProjectName, NewError> {
+    let name = ProjectName::parse(text)?;
+    write_project(parent, name.package(), &project_files(&name, version))?;
+    Ok(name)
+}
+
+/// What to run in the new project.
+#[must_use]
+pub fn next_steps(name: &ProjectName) -> String {
+    let package = name.package();
+    format!(
+        "Created `{package}`\n\nNext steps:\n    cd {package}\n    cargo run\n    \
+         cargo run --features xaml-hot-reload\n"
+    )
+}
+
+/// Writes `files` into the new folder `name` of `parent`. `fs::create_dir` is the check that the
+/// destination is free and the claim on it in one call, so no file is written over another
+/// project; a failure after it removes the folder.
+fn write_project(parent: &Path, name: &str, files: &[(&str, String)]) -> Result<(), NewError> {
+    let dest = parent.join(name);
+    match fs::create_dir(&dest) {
+        Ok(()) => {}
+        Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {
+            return Err(NewError::Exists(name.to_owned()));
+        }
+        Err(source) => {
+            return Err(NewError::Create {
+                path: name.to_owned(),
+                source,
+            });
+        }
+    }
+    files
+        .iter()
+        .try_for_each(|(path, text)| write_file(&dest, name, path, text))
+        .map_err(|first| failed(name, first, fs::remove_dir_all(&dest)))
+}
+
+/// Writes `text` to `path` under `dest`, which only a file that does not exist yet can take.
+fn write_file(dest: &Path, name: &str, path: &str, text: &str) -> Result<(), NewError> {
+    let target = dest.join(path);
+    let failure = |source| NewError::Write {
+        path: format!("{name}/{path}"),
+        source,
+    };
+    if let Some(folder) = target.parent() {
+        fs::create_dir_all(folder).map_err(failure)?;
+    }
+    File::create_new(&target)
+        .and_then(|mut file| file.write_all(text.as_bytes()))
+        .map_err(failure)
+}
+
+/// The error to return when `first` stopped the write and removing the folder gave `cleanup`.
+fn failed(name: &str, first: NewError, cleanup: io::Result<()>) -> NewError {
+    match cleanup {
+        Ok(()) => first,
+        Err(cleanup) => NewError::NotRemoved {
+            path: name.to_owned(),
+            first: Box::new(first),
+            cleanup,
+        },
+    }
 }
 
 /// Whether `crate_name` is one of the names Cargo, the standard library or Windows hold.
@@ -438,6 +542,227 @@ mod tests {
         assert!(
             manifest.contains("xaml-hot-reload = [\"artic/xaml-hot-reload\"]"),
             "{manifest}"
+        );
+    }
+
+    fn folder() -> tempfile::TempDir {
+        tempfile::tempdir().expect("a temporary folder")
+    }
+
+    fn pair(path: &'static str, text: &str) -> (&'static str, String) {
+        (path, text.to_owned())
+    }
+
+    fn names(root: &Path) -> Vec<String> {
+        let mut found: Vec<_> = fs::read_dir(root)
+            .expect("the folder reads")
+            .map(|entry| {
+                entry
+                    .expect("an entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        found.sort();
+        found
+    }
+
+    // Every file lands under the new folder, with the folders it needs.
+    #[test]
+    fn write_creates_each_file_with_its_folders() {
+        let root = folder();
+
+        write_project(
+            root.path(),
+            "demo",
+            &[pair("a.txt", "one"), pair("src/views/b.txt", "two")],
+        )
+        .unwrap();
+
+        let demo = root.path().join("demo");
+        assert_eq!(fs::read_to_string(demo.join("a.txt")).unwrap(), "one");
+        assert_eq!(
+            fs::read_to_string(demo.join("src/views/b.txt")).unwrap(),
+            "two"
+        );
+    }
+
+    // A folder that exists is refused and nothing in it changes.
+    #[test]
+    fn write_refuses_an_existing_folder() {
+        let root = folder();
+        fs::create_dir(root.path().join("demo")).unwrap();
+        fs::write(root.path().join("demo/keep.txt"), "mine").unwrap();
+
+        let error = write_project(root.path(), "demo", &[pair("keep.txt", "new")]).unwrap_err();
+
+        assert!(
+            matches!(&error, NewError::Exists(name) if name == "demo"),
+            "{error}"
+        );
+        assert_eq!(names(&root.path().join("demo")), ["keep.txt"]);
+        assert_eq!(
+            fs::read_to_string(root.path().join("demo/keep.txt")).unwrap(),
+            "mine"
+        );
+    }
+
+    // A file of that name is refused too, and kept.
+    #[test]
+    fn write_refuses_an_existing_file() {
+        let root = folder();
+        fs::write(root.path().join("demo"), "mine").unwrap();
+
+        let error = write_project(root.path(), "demo", &[pair("a.txt", "new")]).unwrap_err();
+
+        assert!(matches!(error, NewError::Exists(_)), "{error}");
+        assert_eq!(
+            fs::read_to_string(root.path().join("demo")).unwrap(),
+            "mine"
+        );
+    }
+
+    // A link that points nowhere is refused as well, and left alone.
+    #[cfg(unix)]
+    #[test]
+    fn write_refuses_a_dangling_link() {
+        let root = folder();
+        std::os::unix::fs::symlink("nowhere", root.path().join("demo")).unwrap();
+
+        let error = write_project(root.path(), "demo", &[pair("a.txt", "new")]).unwrap_err();
+
+        assert!(matches!(error, NewError::Exists(_)), "{error}");
+        assert!(root.path().join("demo").is_symlink());
+        assert!(!root.path().join("nowhere").exists());
+    }
+
+    // A folder that cannot be made is reported with the reason, and nothing is left.
+    #[test]
+    fn write_reports_a_folder_it_cannot_create() {
+        let root = folder();
+
+        let error =
+            write_project(&root.path().join("absent"), "demo", &[pair("a.txt", "x")]).unwrap_err();
+
+        assert!(
+            matches!(&error, NewError::Create { path, .. } if path == "demo"),
+            "{error}"
+        );
+        assert!(std::error::Error::source(&error).is_some());
+        assert_eq!(names(root.path()), Vec::<String>::new());
+    }
+
+    // A write that fails after the folder was made removes the folder, files written included.
+    #[test]
+    fn write_removes_the_folder_it_made_when_a_write_fails() {
+        let root = folder();
+
+        let error = write_project(root.path(), "demo", &[pair("a", "one"), pair("a/b", "two")])
+            .unwrap_err();
+
+        assert!(
+            matches!(&error, NewError::Write { path, .. } if path == "demo/a/b"),
+            "{error}"
+        );
+        assert!(std::error::Error::source(&error).is_some());
+        assert_eq!(names(root.path()), Vec::<String>::new());
+    }
+
+    // A file written twice is refused, not overwritten.
+    #[test]
+    fn write_does_not_overwrite_a_file_it_wrote() {
+        let root = folder();
+
+        let error = write_project(
+            root.path(),
+            "demo",
+            &[pair("a.txt", "one"), pair("a.txt", "two")],
+        )
+        .unwrap_err();
+
+        assert!(matches!(error, NewError::Write { .. }), "{error}");
+        assert_eq!(names(root.path()), Vec::<String>::new());
+    }
+
+    // When the folder is removed, the error that stopped the write is the one returned.
+    #[test]
+    fn failed_returns_the_first_error_once_the_folder_is_removed() {
+        let first = NewError::Exists("demo".into());
+
+        let error = failed("demo", first, Ok(()));
+
+        assert!(matches!(error, NewError::Exists(_)), "{error}");
+    }
+
+    // When the folder cannot be removed, the error names it and keeps the first error as its cause.
+    #[test]
+    fn failed_names_a_folder_that_could_not_be_removed() {
+        let first = NewError::Exists("demo".into());
+
+        let error = failed("demo", first, Err(io::Error::other("busy")));
+
+        assert_eq!(
+            error.to_string(),
+            "`demo` is left behind, because it could not be removed: busy"
+        );
+        let cause = std::error::Error::source(&error).expect("the first error");
+        assert_eq!(cause.to_string(), "destination `demo` already exists");
+    }
+
+    // Each failure's message says what failed at its own layer.
+    #[test]
+    fn write_error_messages_name_the_destination_and_the_path() {
+        assert_eq!(
+            NewError::Exists("demo".into()).to_string(),
+            "destination `demo` already exists"
+        );
+        let create = NewError::Create {
+            path: "demo".into(),
+            source: io::Error::other("denied"),
+        };
+        assert_eq!(create.to_string(), "could not create `demo`");
+        let write = NewError::Write {
+            path: "demo/a.txt".into(),
+            source: io::Error::other("denied"),
+        };
+        assert_eq!(write.to_string(), "could not write `demo/a.txt`");
+    }
+
+    // A refused name shows its own message, with nothing around it.
+    #[test]
+    fn create_shows_a_refused_name_as_it_is() {
+        let root = folder();
+
+        let error = create(root.path(), "My-App", "1.2.3").unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            "the project name must start with a lowercase ASCII letter"
+        );
+        assert_eq!(names(root.path()), Vec::<String>::new());
+    }
+
+    // The project is the five rendered files under the package's name.
+    #[test]
+    fn create_writes_the_rendered_project() {
+        let root = folder();
+
+        let name = create(root.path(), "my-app", "1.2.3").unwrap();
+
+        assert_eq!(name.package(), "my-app");
+        for (path, text) in files("my-app", "1.2.3") {
+            let written = fs::read_to_string(root.path().join("my-app").join(path)).unwrap();
+            assert_eq!(written, text, "{path}");
+        }
+    }
+
+    // The next steps name the folder and both ways to run the app.
+    #[test]
+    fn next_steps_lists_the_commands() {
+        assert_eq!(
+            next_steps(&parse("my-app").unwrap()),
+            "Created `my-app`\n\nNext steps:\n    cd my-app\n    cargo run\n    cargo run --features xaml-hot-reload\n"
         );
     }
 }
