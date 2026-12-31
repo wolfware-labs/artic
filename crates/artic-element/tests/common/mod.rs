@@ -9,7 +9,7 @@ use artic_core::property::PropertyVisitor;
 use artic_core::tree::{NodeId, UiTree};
 use artic_element::{
     AccessCx, Children, Element, ElementImpl, ElementNodes, ElementTypes, EventCx, Handled,
-    HitTestCx, HitTestResult, InputEvent, InputRouter, Lifecycle, RenderCx,
+    HitTestCx, HitTestResult, InputEvent, InputRouter, Lifecycle, RenderCx, RoutedEvent,
 };
 use artic_layout::geometry::{Point, Rect, Size};
 use artic_layout::{ArrangeCx, LayoutManager, LayoutStats, Layoutable, MeasureCx, PixelGrid};
@@ -170,6 +170,40 @@ pub fn mouse(phase: PointerPhase, x: f32, y: f32) -> Pointer {
         pressure: None,
         tilt: None,
         modifiers: Modifiers::default(),
+    }
+}
+
+/// A count shared by the nodes and handlers of one case.
+pub type Calls = Rc<Cell<usize>>;
+
+/// Subscribes a handler on `node` that appends `text` to `log` and leaves the event unhandled.
+pub fn note<A: 'static>(
+    log: &Log,
+    tree: &mut UiTree,
+    event: &'static RoutedEvent<A>,
+    node: NodeId,
+    text: impl Into<String>,
+) {
+    let (log, text) = (Rc::clone(log), text.into());
+    event.subscribe(tree, node, move |_, _| {
+        log.borrow_mut().push(text.clone());
+        Handled::No
+    });
+}
+
+/// Subscribes a handler on each of `nodes` that counts the calls of `event` into `calls`.
+pub fn listen<A: 'static>(
+    ui: &mut Fixture,
+    nodes: &[NodeId],
+    event: &'static RoutedEvent<A>,
+    calls: &Calls,
+) {
+    for &node in nodes {
+        let calls = Rc::clone(calls);
+        event.subscribe(&mut ui.tree, node, move |_, _| {
+            calls.set(calls.get() + 1);
+            Handled::No
+        });
     }
 }
 

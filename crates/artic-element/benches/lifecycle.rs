@@ -18,34 +18,15 @@ use artic_core::tree::NodeId;
 use artic_element::events::{
     ATTACHED_TO_VISUAL_TREE, DETACHED_FROM_VISUAL_TREE, LOADED, SIZE_CHANGED, UNLOADED,
 };
-use artic_element::{Children, Handled, RoutedEvent};
+use artic_element::{Children, RoutedEvent};
 use artic_layout::HorizontalAlignment;
 use artic_layout::geometry::Size;
-use common::{Board, Fixture, laid_out};
+use common::{Board, Calls, Fixture, laid_out, listen};
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
-use std::cell::Cell;
 use std::hint::black_box;
-use std::rc::Rc;
 
 const SIZE: Size = Size::new(80.0, 20.0);
 const COUNTS: [usize; 3] = [1, 32, 256];
-
-/// A count shared by the handlers of one case.
-type Calls = Rc<Cell<usize>>;
-
-/// Subscribes a handler on `node` that counts the calls of `event` into `calls`.
-fn listen<A: 'static>(
-    ui: &mut Fixture,
-    node: NodeId,
-    event: &'static RoutedEvent<A>,
-    calls: &Calls,
-) {
-    let calls = Rc::clone(calls);
-    event.subscribe(&mut ui.tree, node, move |_, _| {
-        calls.set(calls.get() + 1);
-        Handled::No
-    });
-}
 
 /// A laid out tree, `count` boards linked under its root and each listening to `event`, with
 /// nothing raised for them yet.
@@ -59,7 +40,7 @@ fn linked<A: 'static>(
     let nodes = (0..count)
         .map(|_| {
             let node = ui.add(root, Board::default());
-            listen(&mut ui, node, event, calls);
+            listen(&mut ui, &[node], event, calls);
             node
         })
         .collect();
@@ -110,7 +91,7 @@ fn built<A: 'static>(event: &'static RoutedEvent<A>, calls: &Calls) -> (Fixture,
     let mut ui = laid_out(Board::default(), SIZE);
     let alloc = |ui: &mut Fixture| {
         let node = ui.tree.alloc(Box::new(Board::default()));
-        listen(ui, node, event, calls);
+        listen(ui, &[node], event, calls);
         node
     };
     let top = alloc(&mut ui);
@@ -163,8 +144,8 @@ fn cut(count: usize, calls: &Calls) -> Fixture {
     let (mut ui, nodes) = loaded(count);
     let root = ui.root;
     for node in nodes {
-        listen(&mut ui, node, &DETACHED_FROM_VISUAL_TREE, calls);
-        listen(&mut ui, node, &UNLOADED, calls);
+        listen(&mut ui, &[node], &DETACHED_FROM_VISUAL_TREE, calls);
+        listen(&mut ui, &[node], &UNLOADED, calls);
         Children::remove(&mut ui.tree, root, node);
     }
     ui
@@ -238,7 +219,7 @@ fn elsewhere(count: usize, calls: &Calls) -> (Fixture, NodeId) {
     let second = ui.add(root, Board::default());
     for _ in 0..count {
         let node = ui.add(second, Board::default());
-        listen(&mut ui, node, &LOADED, calls);
+        listen(&mut ui, &[node], &LOADED, calls);
     }
     ui.structural();
     ui.run_under(first, SIZE);
@@ -274,7 +255,7 @@ fn resizing(calls: &Calls) -> (Fixture, artic_layout::LayoutStats) {
         .collect();
     ui.run(SIZE);
     for node in nodes {
-        listen(&mut ui, node, &SIZE_CHANGED, calls);
+        listen(&mut ui, &[node], &SIZE_CHANGED, calls);
         ui.tree
             .get_as::<Board>(node)
             .expect("a board")

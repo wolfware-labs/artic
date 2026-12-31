@@ -19,12 +19,11 @@ use artic_element::events::{
 };
 use artic_element::{
     Application, Children, ElementImpl, ElementTypes, EventCx, Handled, InputEvent, InputRouter,
-    RoutedEvent,
 };
 use artic_layout::HorizontalAlignment;
 use artic_layout::geometry::{Size, Thickness};
 use artic_macros::element;
-use common::{Fixture, laid_out, mouse};
+use common::{Calls, Fixture, laid_out, listen, mouse};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use std::cell::{Cell, RefCell};
 use std::hint::black_box;
@@ -32,9 +31,6 @@ use std::rc::Rc;
 
 const SIZE: Size = Size::new(80.0, 20.0);
 const DOWN: PointerPhase = PointerPhase::Down(PointerButton::Primary);
-
-/// A count shared by the nodes and handlers of one case.
-type Calls = Rc<Cell<usize>>;
 
 /// A node that counts the input events its own `on_event` receives.
 #[element]
@@ -68,22 +64,6 @@ fn chain(depth: usize, events: &Calls) -> (Fixture, Vec<NodeId>) {
     }
     ui.run(SIZE);
     (ui, nodes)
-}
-
-/// Subscribes a handler on each of `nodes` that counts the calls of `event` into `calls`.
-fn listen<A: 'static>(
-    ui: &mut Fixture,
-    nodes: &[NodeId],
-    event: &'static RoutedEvent<A>,
-    calls: &Calls,
-) {
-    for &node in nodes {
-        let calls = Rc::clone(calls);
-        event.subscribe(&mut ui.tree, node, move |_, _| {
-            calls.set(calls.get() + 1);
-            Handled::No
-        });
-    }
 }
 
 /// Forgets what a case has counted so far.

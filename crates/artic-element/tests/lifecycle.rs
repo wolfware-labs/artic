@@ -7,29 +7,14 @@ use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_element::events::{
     ATTACHED_TO_VISUAL_TREE, DETACHED_FROM_VISUAL_TREE, LOADED, SIZE_CHANGED, UNLOADED,
 };
-use artic_element::{Children, Handled, RoutedEvent, Visibility};
+use artic_element::{Children, Handled, Visibility};
 use artic_layout::HorizontalAlignment;
 use artic_layout::geometry::Size;
-use common::{Board, Fixture, Log, laid_out};
+use common::{Board, Fixture, Log, laid_out, note};
 use pretty_assertions::assert_eq;
 use std::rc::Rc;
 
 const SIZE: Size = Size::new(80.0, 20.0);
-
-/// Subscribes a handler on `node` that appends `text` to `log` and leaves the event unhandled.
-fn note<A: 'static>(
-    log: &Log,
-    tree: &mut UiTree,
-    event: &'static RoutedEvent<A>,
-    node: NodeId,
-    text: String,
-) {
-    let log = Rc::clone(log);
-    event.subscribe(tree, node, move |_, _| {
-        log.borrow_mut().push(text.clone());
-        Handled::No
-    });
-}
 
 /// Subscribes a handler for each of the four events that carry no data on `node`, each writing
 /// "<event> <name>" to `log`.
