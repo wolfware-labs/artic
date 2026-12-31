@@ -127,10 +127,10 @@ fn tree(folder: &Path) -> String {
         .collect()
 }
 
-fn generate(folder: &Path) -> std::path::PathBuf {
-    let output = run_in(folder, &["new", "demo"]);
+fn generate(folder: &Path, name: &str) -> std::path::PathBuf {
+    let output = run_in(folder, &["new", name]);
     assert!(output.status.success(), "{output:?}");
-    folder.join("demo")
+    folder.join(name)
 }
 
 // The generated project is the same five files every time.
@@ -138,24 +138,28 @@ fn generate(folder: &Path) -> std::path::PathBuf {
 fn the_generated_project_is_these_files() {
     let folder = tempfile::tempdir().expect("a temporary folder");
 
-    insta::assert_snapshot!(tree(&generate(folder.path())));
+    insta::assert_snapshot!(tree(&generate(folder.path(), "demo")));
 }
 
-// The generated Rust code is formatted as rustfmt writes it, which no other check of the
-// repository reads.
+// The generated Rust code is formatted as rustfmt writes it, whatever the name's length, which no
+// other check of the repository reads: rustfmt breaks a chain at 60 characters, and a name of 13
+// bytes already reaches that.
 #[test]
 fn the_generated_project_is_formatted() {
-    let folder = tempfile::tempdir().expect("a temporary folder");
-    let project = generate(folder.path());
+    for name in ["demo", "my-inventory-app", &"a".repeat(64)] {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let project = generate(folder.path(), name);
 
-    let output = workspace::cargo_outside(&project, &project.join("target"), &["fmt", "--check"]);
+        let output =
+            workspace::cargo_outside(&project, &project.join("target"), &["fmt", "--check"]);
 
-    assert!(
-        output.status.success(),
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+        assert!(
+            output.status.success(),
+            "{name}: {}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
 }
 
 // The generated project builds against this workspace's crates, with and without hot reload, and
@@ -166,7 +170,7 @@ fn the_generated_project_is_formatted() {
 #[ignore = "builds the generated project, which takes minutes; CI's Ubuntu job runs it"]
 fn the_generated_project_builds_without_warnings() {
     let folder = tempfile::tempdir().expect("a temporary folder");
-    let project = generate(folder.path());
+    let project = generate(folder.path(), "demo");
     workspace::seed_lock(&project);
     let patches = ["artic", "artic-launch"].map(|name| {
         let path = workspace::repository().join("crates").join(name);

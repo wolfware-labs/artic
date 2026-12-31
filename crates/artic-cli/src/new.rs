@@ -490,12 +490,14 @@ mod tests {
         }
     }
 
-    // The package name goes to the manifest and the window's title, the crate name to the view's
-    // class.
+    // The package name goes to the manifest and the crate name to the view's class; the window's
+    // title reads the package name at build time, so main.rs holds no name.
     #[test]
     fn render_fills_the_package_and_the_crate_name() {
         assert!(file("my-app", "1.2.3", "Cargo.toml").contains("name = \"my-app\"\n"));
-        assert!(file("my-app", "1.2.3", "src/main.rs").contains(".title(\"my-app\")"));
+        assert!(
+            file("my-app", "1.2.3", "src/main.rs").contains(".title(env!(\"CARGO_PKG_NAME\"))")
+        );
         assert!(
             file("my-app", "1.2.3", "src/views/main_view.xaml")
                 .contains("x:Class=\"my_app::views::main_view::MainView\"")

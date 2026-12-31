@@ -1,6 +1,6 @@
 ---
 source: crates/artic-cli/tests/new.rs
-expression: tree(&generate(folder.path()))
+expression: "tree(&generate(folder.path(), \"demo\"))"
 ---
 === Cargo.toml
 [package]
@@ -40,7 +40,10 @@ fn app() -> artic::App {
     artic::App::new(|tree| {
         hot_reload!(namespaces(), |_tree, _reload| {});
         let view = MainView::create(tree);
-        let surface = Surface::new().title("demo").child(view).build(tree);
+        let surface = Surface::new()
+            .title(env!("CARGO_PKG_NAME"))
+            .child(view)
+            .build(tree);
         Application::new().surfaces([surface]).build(tree)
     })
 }
