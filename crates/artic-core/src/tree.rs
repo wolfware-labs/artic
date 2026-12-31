@@ -1125,6 +1125,9 @@ impl UiTree {
     /// and linked at its root lists its descendants first. A node freed since is left out. A pass
     /// that reports what joined or left a tree compares each node's place now with what it last
     /// reported.
+    ///
+    /// The log has one reader, the lifecycle pass of the tree's runner: a second caller takes
+    /// links the pass never sees, and the pass then reports a tree that differs from the real one.
     pub fn take_visual_links(&mut self) -> Vec<NodeId> {
         let objects = &self.objects;
         self.visual_links.take(|node| objects.contains(node))

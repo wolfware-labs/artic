@@ -22,20 +22,38 @@ use std::iter::once;
 /// An element is attached while it is a visual descendant of the root, which is never attached
 /// itself. [`structural`](Self::structural) raises the attach and detach events for the links made
 /// and cut since its last call, and [`laid_out`](Self::laid_out) adds `Loaded` and `SizeChanged`
-/// for one surface's layout.
+/// for one surface's layout. A surface is a child of the root.
+///
+/// A tree has one `Lifecycle`: it takes the tree's link log, so a second reader, or any other
+/// caller of [`UiTree::take_visual_links`], leaves the attached set out of step with the tree.
 #[derive(Debug)]
 pub struct Lifecycle {
     root: NodeId,
-    attached: NodeMap<()>,
+    attached: NodeMap<NodeId>,
     loaded: NodeMap<()>,
-    pending: NodeMap<()>,
+    pending: NodeMap<Pending>,
     joined: u64,
     scanned: NodeMap<(u64, u64)>,
 }
 
+/// The attached nodes of one surface that wait for their first layout, in the order they joined.
+#[derive(Debug, Default)]
+struct Pending {
+    nodes: Vec<NodeId>,
+    pruned: usize,
+}
+
+/// How a logged node's place relative to the root differs from what was last reported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Change {
+    Join,
+    Leave,
+}
+
 impl Lifecycle {
-    /// A lifecycle that counts the nodes below `root` as attached. Nothing is attached yet: the
-    /// first [`structural`](Self::structural) call attaches whatever the tree already links.
+    /// A lifecycle that counts the nodes below `root` as attached, for a tree that has no other
+    /// reader of its link log. Nothing is attached yet: the first [`structural`](Self::structural)
+    /// call attaches what the log still holds, which is every link made since the tree began.
     #[must_use]
     pub fn new(root: NodeId) -> Self {
         Self {
@@ -62,30 +80,36 @@ impl Lifecycle {
         if logged.is_empty() {
             return false;
         }
-        let (leaving, joining) = self.tops(tree, &logged);
+        let (leaving, joining, moved) = self.tops(tree, &logged);
         let mut leaving = self.listed(tree, &leaving, true);
         leaving.reverse();
-        let joining = self.listed(tree, &joining, false);
+        let joining = self.joined_nodes(tree, &joining);
 
+        let mut emptied = NodeMap::new();
         for node in &leaving {
-            self.attached.remove(*node);
+            if let Some(surface) = self.attached.remove(*node) {
+                emptied.insert(surface, ());
+            }
         }
         let unloaded: Vec<NodeId> = leaving
             .iter()
             .copied()
             .filter(|node| self.loaded.remove(*node).is_some())
             .collect();
-        if !leaving.is_empty() {
-            let attached = &self.attached;
-            self.pending.retain(|node, ()| attached.get(node).is_some());
+        let attached = &self.attached;
+        for (surface, ()) in emptied.iter_mut() {
+            if let Some(pending) = self.pending.get_mut(surface) {
+                pending.nodes.retain(|node| attached.get(*node).is_some());
+            }
         }
-        for node in &joining {
-            self.attached.insert(*node, ());
-            self.pending.insert(*node, ());
+        for &(node, surface) in &joining {
+            self.attached.insert(node, surface);
+            self.wait(tree, surface, node);
         }
         if !joining.is_empty() {
             self.joined += 1;
         }
+        self.resurface(tree, moved);
 
         let args = RoutedEventArgs::default();
         for node in &leaving {
@@ -94,19 +118,20 @@ impl Lifecycle {
         for node in &unloaded {
             UNLOADED.raise(tree, *node, &args);
         }
-        for node in &joining {
+        for (node, _) in &joining {
             ATTACHED_TO_VISUAL_TREE.raise(tree, *node, &args);
         }
         !(leaving.is_empty() && joining.is_empty())
     }
 
-    /// Raises the events for a layout of the surface `root` that reported `resized`, and returns
-    /// whether it raised any.
+    /// Raises the events for a layout of `root` that reported `resized`, and returns whether it
+    /// raised any.
     ///
-    /// It runs [`structural`](Self::structural) first. Then each attached element under `root` that
-    /// is waiting for its first layout gets `Loaded`, in the order they were attached, when `nodes`
-    /// holds a layout rectangle for `root`: a collapsed root lays out nothing, so its elements wait.
-    /// Last, each loaded element of `resized` gets `SizeChanged`, in the order layout listed them.
+    /// It runs [`structural`](Self::structural) first. Then each attached element under `root`
+    /// that is waiting for its first layout gets `Loaded`, outermost first, when `nodes` holds a
+    /// layout rectangle for `root`: a collapsed root lays out nothing, so its elements wait. Only
+    /// the elements of the surface `root` sits under are looked at. Last, each loaded element of
+    /// `resized` gets `SizeChanged`, in the order layout listed them.
     pub fn laid_out(
         &mut self,
         tree: &mut UiTree,
@@ -128,21 +153,36 @@ impl Lifecycle {
         raised
     }
 
-    /// Raises `Loaded` on each pending element under `root` and returns whether it raised any.
+    /// Raises `Loaded` on each pending element under `root`, outermost first, and returns whether
+    /// it raised any.
     fn load(&mut self, tree: &mut UiTree, root: NodeId) -> bool {
         let generation = tree.structure_generation();
         if self.scanned.get(root) == Some(&(generation, self.joined)) {
             return false;
         }
+        let surfaces: Vec<NodeId> = if root == self.root {
+            self.pending
+                .iter_mut()
+                .map(|(surface, _)| surface)
+                .collect()
+        } else {
+            self.attached.get(root).copied().into_iter().collect()
+        };
         let mut ready = Vec::new();
-        self.pending.retain(|node, ()| {
-            if tree.is_within(TreeKind::Visual, node, root) {
-                ready.push(node);
-                return false;
+        for surface in surfaces {
+            if let Some(pending) = self.pending.get_mut(surface) {
+                pending.nodes.retain(|node| {
+                    if tree.is_within(TreeKind::Visual, *node, root) {
+                        ready.push(*node);
+                        return false;
+                    }
+                    tree.contains(*node)
+                });
+                pending.pruned = pending.nodes.len();
             }
-            tree.contains(node)
-        });
+        }
         self.scanned.insert(root, (generation, self.joined));
+        ready.sort_by_cached_key(|node| tree.ancestors(TreeKind::Visual, *node).count());
         for node in &ready {
             self.loaded.insert(*node, ());
         }
@@ -158,20 +198,62 @@ impl Lifecycle {
         node != self.root && tree.is_within(TreeKind::Visual, node, self.root)
     }
 
-    /// The topmost of the logged nodes that left the root's tree, then of those that joined it, in
-    /// the order they were logged. The highest node of a changed run was linked or cut itself, so
-    /// it is logged, and its subtree holds every node under it that changed; a changed node with
-    /// another changed node above it is left out, whatever order the log is in.
-    fn tops(&self, tree: &UiTree, logged: &[NodeId]) -> (Vec<NodeId>, Vec<NodeId>) {
+    /// How `node`'s place differs from what was last reported: it joined or left the root's tree,
+    /// or neither, as for a node moved inside it and one linked and cut before a call.
+    fn change(&self, tree: &UiTree, node: NodeId) -> Option<Change> {
+        match (self.inside(tree, node), self.attached.get(node).is_some()) {
+            (true, false) => Some(Change::Join),
+            (false, true) => Some(Change::Leave),
+            _ => None,
+        }
+    }
+
+    /// The surface `node`, which is below the root, sits under: the child of the root above it, or
+    /// the node itself.
+    fn surface_of(&self, tree: &UiTree, node: NodeId) -> NodeId {
+        tree.ancestors(TreeKind::Visual, node)
+            .take_while(|ancestor| *ancestor != self.root)
+            .last()
+            .unwrap_or(node)
+    }
+
+    /// Makes `node` wait for its first layout under `surface`.
+    fn wait(&mut self, tree: &UiTree, surface: NodeId, node: NodeId) {
+        let pending = self.pending.get_or_default(surface);
+        pending.nodes.push(node);
+        if pending.nodes.len() >= 32 && pending.nodes.len() >= 2 * pending.pruned {
+            pending.nodes.retain(|node| tree.contains(*node));
+            pending.pruned = pending.nodes.len();
+        }
+    }
+
+    /// The topmost of the logged nodes that left the root's tree, then of those that joined it,
+    /// in the order they were logged, and the logged nodes that moved to another surface. The
+    /// highest node of a changed run was linked or cut itself, so it is logged, and its subtree
+    /// holds every node under it that changed; a changed node with another changed node above it
+    /// is left out, whatever order the log is in.
+    fn tops(&self, tree: &UiTree, logged: &[NodeId]) -> (Vec<NodeId>, Vec<NodeId>, Vec<NodeId>) {
         let mut leaving = Tops::default();
         let mut joining = Tops::default();
+        let mut moved = Tops::default();
         for &node in logged {
-            let inside = self.inside(tree, node);
-            if inside != self.attached.get(node).is_some() {
-                if inside { &mut joining } else { &mut leaving }.add(node);
+            match self.change(tree, node) {
+                Some(Change::Join) => joining.add(node),
+                Some(Change::Leave) => leaving.add(node),
+                None => {
+                    if let Some(surface) = self.attached.get(node)
+                        && *surface != self.surface_of(tree, node)
+                    {
+                        moved.add(node);
+                    }
+                }
             }
         }
-        (leaving.outermost(tree), joining.outermost(tree))
+        (
+            leaving.outermost(tree),
+            joining.outermost(tree),
+            moved.outermost(tree),
+        )
     }
 
     /// The nodes of the subtrees of `tops`, in pre-order, that were attached (`attached`) or were
@@ -186,6 +268,53 @@ impl Lifecycle {
             }
         }
         list
+    }
+
+    /// The nodes that joined below `tops`, in pre-order, each with the surface of its top.
+    fn joined_nodes(&self, tree: &UiTree, tops: &[NodeId]) -> Vec<(NodeId, NodeId)> {
+        let mut list = Vec::new();
+        for &top in tops {
+            let surface = self.surface_of(tree, top);
+            list.extend(
+                self.listed(tree, &[top], false)
+                    .into_iter()
+                    .map(|node| (node, surface)),
+            );
+        }
+        list
+    }
+
+    /// Moves the attached nodes below each of `tops`, which moved to another surface, into their
+    /// new surface, with the ones that wait for their first layout.
+    fn resurface(&mut self, tree: &UiTree, tops: Vec<NodeId>) {
+        let mut left = NodeMap::new();
+        for top in tops {
+            let surface = self.surface_of(tree, top);
+            for node in once(top).chain(tree.descendants(TreeKind::Visual, top)) {
+                if let Some(held) = self.attached.get_mut(node)
+                    && *held != surface
+                {
+                    left.insert(*held, ());
+                    *held = surface;
+                }
+            }
+        }
+        let mut waiting = Vec::new();
+        let attached = &self.attached;
+        for (old, ()) in left.iter_mut() {
+            if let Some(pending) = self.pending.get_mut(old) {
+                pending.nodes.retain(|node| {
+                    let stays = attached.get(*node) == Some(&old);
+                    if !stays && let Some(surface) = attached.get(*node) {
+                        waiting.push((*surface, *node));
+                    }
+                    stays
+                });
+            }
+        }
+        for (surface, node) in waiting {
+            self.wait(tree, surface, node);
+        }
     }
 }
 
@@ -214,5 +343,70 @@ impl Tops {
                     .any(|ancestor| seen.get(ancestor).is_some())
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Application;
+    use pretty_assertions::assert_eq;
+
+    /// A tree whose lifecycle root holds a surface `first` and a surface `second`, and the nodes.
+    fn surfaces() -> (UiTree, Lifecycle, [NodeId; 3]) {
+        let mut tree = UiTree::new();
+        let [root, first, second] =
+            std::array::from_fn(|_| tree.alloc(Box::new(Application::default())));
+        tree.add_child(TreeKind::Visual, root, first);
+        tree.add_child(TreeKind::Visual, root, second);
+        let mut lifecycle = Lifecycle::new(root);
+        lifecycle.structural(&mut tree);
+        (tree, lifecycle, [root, first, second])
+    }
+
+    // A change is a join or a leave of the root's tree: a node moved inside it, and one that is
+    // logged and was never in it, change nothing.
+    #[test]
+    fn a_change_is_a_join_or_a_leave() {
+        let (mut tree, mut lifecycle, [root, first, second]) = surfaces();
+        let moved = tree.alloc(Box::new(Application::default()));
+        tree.add_child(TreeKind::Visual, first, moved);
+        lifecycle.structural(&mut tree);
+        let outside = tree.alloc(Box::new(Application::default()));
+        let joining = tree.alloc(Box::new(Application::default()));
+        tree.add_child(TreeKind::Visual, root, joining);
+        tree.add_child(TreeKind::Visual, second, moved);
+
+        assert_eq!(lifecycle.change(&tree, moved), None);
+        assert_eq!(lifecycle.change(&tree, outside), None);
+        assert_eq!(lifecycle.change(&tree, joining), Some(Change::Join));
+        tree.detach(TreeKind::Visual, moved);
+        assert_eq!(lifecycle.change(&tree, moved), Some(Change::Leave));
+    }
+
+    // Pending elements wait in the bucket of their surface: another surface's layout leaves a
+    // bucket alone, so its stale entries stay until its own layout, which loads what is live.
+    #[test]
+    fn a_layout_scans_only_its_surfaces_bucket() {
+        let (mut tree, mut lifecycle, [_, first, second]) = surfaces();
+        let [gone, kept] = std::array::from_fn(|_| tree.alloc(Box::new(Application::default())));
+        tree.add_child(TreeKind::Visual, second, gone);
+        tree.add_child(TreeKind::Visual, second, kept);
+        lifecycle.structural(&mut tree);
+        tree.free(gone);
+
+        assert!(lifecycle.load(&mut tree, first));
+        assert_eq!(
+            lifecycle.pending.get(second).map(|p| p.nodes.len()),
+            Some(3)
+        );
+        assert!(lifecycle.loaded.get(kept).is_none());
+
+        assert!(lifecycle.load(&mut tree, second));
+        assert_eq!(
+            lifecycle.pending.get(second).map(|p| p.nodes.len()),
+            Some(0)
+        );
+        assert!(lifecycle.loaded.get(kept).is_some());
     }
 }

@@ -308,6 +308,150 @@ fn an_element_outside_the_root_gets_no_size_change() {
     assert_eq!(lines(&log), Vec::<String>::new());
 }
 
+// Pending elements are loaded outermost first, even when a freed node's slot puts the child ahead
+// of its parent in a map.
+#[test]
+fn loaded_outermost_first_after_slot_reuse() {
+    let log = Log::default();
+    let mut ui = laid_out(Board::default(), SIZE);
+    let root = ui.root;
+    let gone = ui.add(root, Board::default());
+    ui.structural();
+    ui.tree.free(gone);
+    let [child, parent] = std::array::from_fn(|_| ui.tree.alloc(Box::new(Board::default())));
+    watch(&log, &mut ui.tree, child, "child");
+    watch(&log, &mut ui.tree, parent, "parent");
+    Children::add(&mut ui.tree, root, parent);
+    Children::add(&mut ui.tree, parent, child);
+
+    ui.run(SIZE);
+
+    assert_eq!(
+        lines(&log),
+        [
+            "AttachedToVisualTree parent",
+            "AttachedToVisualTree child",
+            "Loaded parent",
+            "Loaded child",
+        ]
+    );
+}
+
+// A pending child moved under a parent that joined later is still loaded after it.
+#[test]
+fn a_pending_child_moved_under_a_later_parent_loads_after_it() {
+    let log = Log::default();
+    let mut ui = laid_out(Board::default(), SIZE);
+    let root = ui.root;
+    let child = board(&mut ui, &log, root, "child");
+    ui.structural();
+    let parent = board(&mut ui, &log, root, "parent");
+    Children::add(&mut ui.tree, parent, child);
+    lines(&log);
+
+    ui.run(SIZE);
+
+    assert_eq!(
+        lines(&log),
+        [
+            "AttachedToVisualTree parent",
+            "Loaded parent",
+            "Loaded child"
+        ]
+    );
+}
+
+// The same inside one surface: the child joined before the parent it moves under.
+#[test]
+fn a_pending_child_moved_under_a_later_parent_in_its_surface_loads_after_it() {
+    let log = Log::default();
+    let mut ui = laid_out(Board::default(), SIZE);
+    let root = ui.root;
+    let surface = board(&mut ui, &log, root, "surface");
+    let child = board(&mut ui, &log, surface, "child");
+    ui.structural();
+    let parent = board(&mut ui, &log, surface, "parent");
+    Children::add(&mut ui.tree, parent, child);
+    lines(&log);
+
+    ui.run(SIZE);
+
+    assert_eq!(
+        lines(&log),
+        [
+            "AttachedToVisualTree parent",
+            "Loaded surface",
+            "Loaded parent",
+            "Loaded child"
+        ]
+    );
+}
+
+// A child that an attach handler links under a laid out root loads at the next layout.
+#[test]
+fn a_child_an_attach_handler_links_loads_at_the_next_layout() {
+    let log = Log::default();
+    let mut ui = laid_out(Board::default(), SIZE);
+    let a = ui.tree.alloc(Box::new(Board::default()));
+    let outer = std::rc::Rc::clone(&log);
+    ATTACHED_TO_VISUAL_TREE.subscribe(&mut ui.tree, a, move |cx, _| {
+        let tree = cx.tree_mut();
+        let child = tree.alloc(Box::new(Board::default()));
+        Children::add(tree, a, child);
+        note(&outer, tree, &LOADED, child, "Loaded child");
+        Handled::No
+    });
+    let root = ui.root;
+    Children::add(&mut ui.tree, root, a);
+
+    ui.run(SIZE);
+    ui.run(SIZE);
+
+    assert_eq!(lines(&log), ["Loaded child"]);
+}
+
+// An element that leaves and comes back before it loads is pending once, so it loads once.
+#[test]
+fn an_element_that_leaves_and_returns_before_loading_loads_once() {
+    let log = Log::default();
+    let mut ui = laid_out(Board::default(), SIZE);
+    let root = ui.root;
+    let a = board(&mut ui, &log, root, "a");
+    ui.structural();
+    Children::remove(&mut ui.tree, root, a);
+    ui.structural();
+    Children::add(&mut ui.tree, root, a);
+    ui.structural();
+    lines(&log);
+
+    ui.run(SIZE);
+
+    assert_eq!(lines(&log), ["Loaded a"]);
+}
+
+// A subtree that moves to another surface before it loads is loaded by the surface it ends under,
+// every node of it.
+#[test]
+fn a_pending_subtree_moved_to_another_surface_loads_with_it() {
+    let log = Log::default();
+    let mut ui = laid_out(Board::default(), SIZE);
+    let root = ui.root;
+    let first = ui.add(root, Board::default());
+    let second = ui.add(root, Board::default());
+    let moved = board(&mut ui, &log, second, "moved");
+    board(&mut ui, &log, moved, "inner");
+    ui.structural();
+    ui.run_under(first, SIZE);
+    lines(&log);
+
+    Children::add(&mut ui.tree, first, moved);
+    ui.run_under(second, SIZE);
+    assert_eq!(lines(&log), Vec::<String>::new());
+    ui.run_under(first, SIZE);
+
+    assert_eq!(lines(&log), ["Loaded moved", "Loaded inner"]);
+}
+
 // A pending element that moves under a root laid out earlier loads in that root's next layout,
 // though nothing joined the pending list.
 #[test]

@@ -30,11 +30,11 @@
 //! | `PointerExited` | Direct | [`PointerEventArgs`] | the pointer stops being over an element |
 //! | `GotFocus` | Bubble | [`RoutedEventArgs`] | an element takes focus |
 //! | `LostFocus` | Bubble | [`RoutedEventArgs`] | an element loses focus |
-//! | `AttachedToVisualTree` | Direct | [`RoutedEventArgs`] | an element joins the visual tree under the application, outermost first |
-//! | `DetachedFromVisualTree` | Direct | [`RoutedEventArgs`] | an element leaves it, deepest first |
-//! | `Loaded` | Direct | [`RoutedEventArgs`] | an attached element has its first layout, in the frame that shows it |
-//! | `Unloaded` | Direct | [`RoutedEventArgs`] | a loaded element leaves the visual tree, after its detach |
-//! | `SizeChanged` | Direct | [`SizeChangedEventArgs`] | a loaded element's arranged size changes, in the frame that shows it |
+//! | `AttachedToVisualTree` | Direct | [`RoutedEventArgs`] | joins the tree, outermost first |
+//! | `DetachedFromVisualTree` | Direct | [`RoutedEventArgs`] | leaves the tree, deepest first |
+//! | `Loaded` | Direct | [`RoutedEventArgs`] | an attached element has its first layout |
+//! | `Unloaded` | Direct | [`RoutedEventArgs`] | a loaded element leaves the tree |
+//! | `SizeChanged` | Direct | [`SizeChangedEventArgs`] | a loaded element's arranged size changes |
 //!
 //! The rows are the descriptors below, in the same order; a test keeps them equal.
 
@@ -311,13 +311,15 @@ pub static GOT_FOCUS: RoutedEvent<RoutedEventArgs> =
 pub static LOST_FOCUS: RoutedEvent<RoutedEventArgs> =
     RoutedEvent::new("LostFocus", RoutingStrategy::Bubble);
 
-/// Raised on each element that joins the visual tree under the application, outermost first, in
-/// the runner's next settle after the link.
+/// Raised on each element that joins the visual tree under the application, outermost first. The
+/// runner raises it in the settle that follows the link, or in the frame's layout round when a hook
+/// or a handler made the link during the frame.
 pub static ATTACHED_TO_VISUAL_TREE: RoutedEvent<RoutedEventArgs> =
     RoutedEvent::new("AttachedToVisualTree", RoutingStrategy::Direct);
 
-/// Raised on each element that leaves the visual tree under the application, deepest first, in
-/// the runner's next settle after the cut. An element that is freed receives nothing.
+/// Raised on each element that leaves the visual tree under the application, deepest first, when
+/// the runner raises the cut as it does [`ATTACHED_TO_VISUAL_TREE`]. An element that is freed
+/// receives nothing.
 pub static DETACHED_FROM_VISUAL_TREE: RoutedEvent<RoutedEventArgs> =
     RoutedEvent::new("DetachedFromVisualTree", RoutingStrategy::Direct);
 
