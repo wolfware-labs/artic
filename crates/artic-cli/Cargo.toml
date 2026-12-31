@@ -1,13 +1,15 @@
 [package]
 name = "artic-cli"
 description = "The cargo artic command."
-publish = false
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+keywords = ["artic", "cargo", "cli", "gui", "scaffolding"]
+categories = ["command-line-utilities", "development-tools::cargo-plugins"]
 
 [[bin]]
 name = "cargo-artic"
