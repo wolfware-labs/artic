@@ -5,9 +5,11 @@
 # description, a license, a repository, a README.md as its readme (cargo's default when the file
 # exists), one to five keywords of at most 20 characters, categories, and the files README.md,
 # LICENSE-MIT and LICENSE-APACHE in its folder (a link must resolve to a file). Its README.md must
-# equal, byte for byte, the template this script renders from the crate's name and description. A
-# normal or build dependency on a workspace crate has a version and names a publishable crate; a
-# dev-dependency on a workspace crate has none, so packaging strips it.
+# equal, byte for byte, the template this script renders from the crate's name and description; a
+# crate with no library or proc-macro target gets a template with an install line in place of the
+# link to its API documentation. A normal or build dependency on a workspace crate has a version
+# and names a publishable crate; a dev-dependency on a workspace crate has none, so packaging
+# strips it.
 # `--rules` stops after those rules. Without it, `cargo package --locked --allow-dirty` then
 # packages every publishable crate with one `-p` each, which builds each package from its own
 # files, and the order cargo packaged them in is printed. Cargo's output is printed (to stderr)
@@ -47,6 +49,10 @@ fi
 
 render_readme() {
   printf '# %s\n\n%s\n\nPart of [artic](https://github.com/wolfware-labs/artic), a cross-platform UI framework. The [repository README](https://github.com/wolfware-labs/artic#readme) shows how the crates fit together, and the [API documentation](https://docs.rs/%s) covers this one.\n\n## License\n\nLicensed under either of the [MIT license](https://github.com/wolfware-labs/artic/blob/main/LICENSE-MIT) or the [Apache License, Version 2.0](https://github.com/wolfware-labs/artic/blob/main/LICENSE-APACHE), at your option.\n' "$1" "$2" "$1"
+}
+
+render_readme_bin() {
+  printf '# %s\n\n%s\n\nPart of [artic](https://github.com/wolfware-labs/artic), a cross-platform UI framework. The [repository README](https://github.com/wolfware-labs/artic#readme) shows how the crates fit together. Install it with `cargo install %s`.\n\n## License\n\nLicensed under either of the [MIT license](https://github.com/wolfware-labs/artic/blob/main/LICENSE-MIT) or the [Apache License, Version 2.0](https://github.com/wolfware-labs/artic/blob/main/LICENSE-APACHE), at your option.\n' "$1" "$2" "$1"
 }
 
 publishable='def publishable: .publish == null or ((.publish | type) == "array" and (.publish | index("crates-io")) != null);'
@@ -126,8 +132,20 @@ while IFS=$'\t' read -r name directory; do
       echo "check-package: jq failed with status $status"
       exit 2
     fi
+    library=$(jq -r --arg name "$name" \
+      '.packages[] | select(.name == $name) | any(.targets[].kind[]; . == "lib" or . == "proc-macro")' \
+      "$work/metadata.json")
+    status=$?
+    if [ "$status" -ne 0 ]; then
+      echo "check-package: jq failed with status $status"
+      exit 2
+    fi
     if [ -n "$description" ]; then
-      render_readme "$name" "$description" >"$work/readme"
+      if [ "$library" = true ]; then
+        render_readme "$name" "$description" >"$work/readme"
+      else
+        render_readme_bin "$name" "$description" >"$work/readme"
+      fi
       cmp -s "$directory/README.md" "$work/readme"
       status=$?
       if [ "$status" -eq 1 ]; then

@@ -5,9 +5,10 @@
 # A case whose setup edit changes nothing fails: a broken pattern would leave a copy that passes.
 # The cases cover the publishable allowlist, each metadata rule, each file rule (a missing file
 # and a link that dangles), each dependency rule (a dev-dependency with a version, written either
-# way, and a renamed dependency), a README that differs from the template, the order cargo
-# packaged the crates in, a package cargo refuses that `--rules` never builds, a missing workspace,
-# a workspace with no publishable crate and bad arguments.
+# way, and a renamed dependency), a README that differs from the template (the library one, or
+# the one of a crate with no library target), the order cargo packaged the crates in, a package
+# cargo refuses that `--rules` never builds, a missing workspace, a workspace with no publishable
+# crate and bad arguments.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 export CARGO_NET_OFFLINE=true
@@ -20,6 +21,10 @@ failed=0
 
 readme_for() {
   printf '# %s\n\n%s\n\nPart of [artic](https://github.com/wolfware-labs/artic), a cross-platform UI framework. The [repository README](https://github.com/wolfware-labs/artic#readme) shows how the crates fit together, and the [API documentation](https://docs.rs/%s) covers this one.\n\n## License\n\nLicensed under either of the [MIT license](https://github.com/wolfware-labs/artic/blob/main/LICENSE-MIT) or the [Apache License, Version 2.0](https://github.com/wolfware-labs/artic/blob/main/LICENSE-APACHE), at your option.\n' "$1" "$2" "$1"
+}
+
+readme_bin_for() {
+  printf '# %s\n\n%s\n\nPart of [artic](https://github.com/wolfware-labs/artic), a cross-platform UI framework. The [repository README](https://github.com/wolfware-labs/artic#readme) shows how the crates fit together. Install it with `cargo install %s`.\n\n## License\n\nLicensed under either of the [MIT license](https://github.com/wolfware-labs/artic/blob/main/LICENSE-MIT) or the [Apache License, Version 2.0](https://github.com/wolfware-labs/artic/blob/main/LICENSE-APACHE), at your option.\n' "$1" "$2" "$1"
 }
 
 case_of() {
@@ -83,6 +88,14 @@ categories = ["encoding"]
 EOF
   ln -s ../../LICENSE-MIT "$root/crates/$name/LICENSE-MIT"
   ln -s ../../LICENSE-APACHE "$root/crates/$name/LICENSE-APACHE"
+}
+
+add_bin_crate() {
+  local root=$1 name=$2
+  add_crate "$root" "$name"
+  rm "$root/crates/$name/src/lib.rs"
+  echo 'fn main() {}' >"$root/crates/$name/src/main.rs"
+  readme_bin_for "$name" "A crate of the throwaway workspace" >"$root/crates/$name/README.md"
 }
 
 template=$work/template
@@ -180,6 +193,28 @@ dir=$(copy edited-readme)
 echo 'A hand-written line.' >>"$dir/crates/beta/README.md"
 run "$dir" --rules
 expect "a hand-edited README fails" 1 "check-package: beta: README.md differs from the template" ""
+
+dir=$(copy bin-only)
+add_bin_crate "$dir" gamma
+run "$dir" --rules
+expect "a crate with only a binary target takes the README that has no API documentation link" 0 "check-package: ok" ""
+
+dir=$(copy bin-only-library-readme)
+add_bin_crate "$dir" gamma
+readme_for gamma "A crate of the throwaway workspace" >"$dir/crates/gamma/README.md"
+run "$dir" --rules
+expect "a crate with only a binary target does not take the library README" 1 "check-package: gamma: README.md differs from the template" ""
+
+dir=$(copy lib-and-bin)
+echo 'fn main() {}' >"$dir/crates/beta/src/main.rs"
+run "$dir" --rules
+expect "a crate with a library and a binary keeps the library README" 0 "check-package: ok" ""
+
+dir=$(copy lib-and-bin-bin-readme)
+echo 'fn main() {}' >"$dir/crates/beta/src/main.rs"
+readme_bin_for beta "A crate of the throwaway workspace" >"$dir/crates/beta/README.md"
+run "$dir" --rules
+expect "a crate with a library and a binary does not take the binary README" 1 "check-package: beta: README.md differs from the template" ""
 
 dir=$(copy no-description)
 edit "$dir/crates/beta/Cargo.toml" '/^description = /d'
