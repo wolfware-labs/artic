@@ -261,7 +261,7 @@ fn write_file(dest: &Path, name: &str, path: &str, text: &str) -> Result<(), New
 }
 
 /// The error to return when `first` stopped the write and removing the folder gave `cleanup`.
-fn failed(name: &str, first: NewError, cleanup: io::Result<()>) -> NewError {
+pub fn failed(name: &str, first: NewError, cleanup: io::Result<()>) -> NewError {
     match cleanup {
         Ok(()) => first,
         Err(cleanup) => NewError::NotRemoved {

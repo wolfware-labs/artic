@@ -78,12 +78,23 @@ fn print(text: &str) -> io::Result<()> {
     stdout.flush()
 }
 
-/// Shows each error on its own line, with its causes, and fails.
+/// Writes each error on its own line, with its causes.
+fn show(errors: &[&(dyn std::error::Error + 'static)], out: &mut impl Write) -> io::Result<()> {
+    errors
+        .iter()
+        .try_for_each(|error| writeln!(out, "error: {}", Chain(*error)))
+}
+
+/// Shows the errors on the standard error and fails.
 fn fail(errors: &[&(dyn std::error::Error + 'static)]) -> ExitCode {
-    for error in errors {
-        eprintln!("error: {}", Chain(*error));
-    }
+    let _ = show(errors, &mut io::stderr());
     ExitCode::FAILURE
+}
+
+/// Writes what a failed `new` shows: the error that stopped it and, when the new folder could not
+/// be removed, the folder left behind.
+fn report_new(error: &new::NewError, out: &mut impl Write) -> io::Result<()> {
+    show(&error.errors(), out)
 }
 
 fn main() -> ExitCode {
@@ -101,12 +112,54 @@ fn main() -> ExitCode {
                         fail(&[&OutputError::NextSteps { name, source }])
                     }
                 },
-                Err(error) => fail(&error.errors()),
+                Err(error) => {
+                    let _ = report_new(&error, &mut io::stderr());
+                    ExitCode::FAILURE
+                }
             }
         }
         Err(error) => {
             eprintln!("error: {}\n\n{USAGE}", Chain(&error));
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A write that failed and left its folder behind is reported as two errors in order, the write
+    // with its cause and then the folder with the reason it stays.
+    #[test]
+    fn a_new_failure_that_left_a_folder_shows_both_errors() {
+        let write = new::NewError::Write {
+            path: "demo/a".into(),
+            source: io::Error::other("denied"),
+        };
+        let error = new::failed("demo", write, Err(io::Error::other("busy")));
+        let mut shown = Vec::new();
+
+        report_new(&error, &mut shown).unwrap();
+
+        assert_eq!(
+            String::from_utf8(shown).unwrap(),
+            "error: could not write `demo/a`: denied\n\
+             error: `demo` is left behind, because it could not be removed: busy\n"
+        );
+    }
+
+    // Any other failure is one line with its causes.
+    #[test]
+    fn a_new_failure_shows_one_error() {
+        let error = new::NewError::Exists("demo".into());
+        let mut shown = Vec::new();
+
+        report_new(&error, &mut shown).unwrap();
+
+        assert_eq!(
+            String::from_utf8(shown).unwrap(),
+            "error: destination `demo` already exists\n"
+        );
     }
 }
