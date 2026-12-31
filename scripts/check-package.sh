@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Checks that the workspace's publishable crates can be packaged for crates.io. A crate is
 # publishable when its `publish` key is absent or a list that names `crates-io`; `publish = false`,
-# `publish = []` and a list naming only another registry are not. Each publishable crate needs a
-# description, a license, a repository, a README.md as its readme (cargo's default when the file
+# `publish = []` and a list naming only another registry are not. The rule lives in
+# scripts/release/crates.mjs, which this script runs (it needs Node.js 24.2 or later) on the
+# metadata it reads, and the jq here only tests a name against that list. Each publishable crate
+# needs a description, a license, a repository, a README.md as its readme (cargo's default when the file
 # exists), one to five keywords of at most 20 characters, categories, and the files README.md,
 # LICENSE-MIT and LICENSE-APACHE in its folder (a link must resolve to a file). Its README.md must
 # equal, byte for byte, the template this script renders from the crate's name and description. A
@@ -14,7 +16,7 @@
 # only on a failure; every `check-package:` message goes to stdout.
 # CHECK_PACKAGE_MANIFEST names another workspace's Cargo.toml (the self-test uses it).
 # A broken rule or a package cargo refuses exits 1. A failed `cargo metadata`, a workspace with no
-# publishable crate or a bad argument exits 2.
+# publishable crate, a failed `node` or a bad argument exits 2.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 
@@ -45,13 +47,20 @@ if ! cargo metadata --locked --no-deps --format-version 1 ${manifest[@]+"${manif
   exit 2
 fi
 
+node scripts/release/crates.mjs "$work/metadata.json" >"$work/publishable"
+status=$?
+if [ "$status" -ne 0 ]; then
+  echo "check-package: node failed with status $status"
+  exit 2
+fi
+
 render_readme() {
   printf '# %s\n\n%s\n\nPart of [artic](https://github.com/wolfware-labs/artic), a cross-platform UI framework. The [repository README](https://github.com/wolfware-labs/artic#readme) shows how the crates fit together, and the [API documentation](https://docs.rs/%s) covers this one.\n\n## License\n\nLicensed under either of the [MIT license](https://github.com/wolfware-labs/artic/blob/main/LICENSE-MIT) or the [Apache License, Version 2.0](https://github.com/wolfware-labs/artic/blob/main/LICENSE-APACHE), at your option.\n' "$1" "$2" "$1"
 }
 
-publishable='def publishable: .publish == null or ((.publish | type) == "array" and (.publish | index("crates-io")) != null);'
+publishable='($names | split("\n") | map(select(length > 0))) as $publishable | def publishable: .name | IN($publishable[]);'
 
-problems=$(jq -r "$publishable"'
+problems=$(jq -r --rawfile names "$work/publishable" "$publishable"'
   def blank: . == null or . == "";
   . as $metadata
   | ($metadata.packages | map({ key: .name, value: . }) | from_entries) as $by
@@ -95,7 +104,7 @@ if [ -n "$problems" ]; then
   fail=1
 fi
 
-listing=$(jq -r "$publishable"'
+listing=$(jq -r --rawfile names "$work/publishable" "$publishable"'
   .packages
   | sort_by(.name)[]
   | select(publishable)
