@@ -8,7 +8,7 @@ import { after, describe, it } from "node:test";
 import { runScript, sandbox } from "./testing.mjs";
 
 import { RegistryError } from "./missing.mjs";
-import { MAX_WAIT_MS, TailBuffer, publishCrates, runPublish } from "./publish.mjs";
+import { HELD_BACK, MAX_WAIT_MS, TailBuffer, publishCrates, runPublish, templateDependencies } from "./publish.mjs";
 
 const cap = 8 * 1024 * 1024;
 const pipeSize = 64 * 1024;
@@ -294,6 +294,68 @@ for (const [tool, publish] of [
     }
   }
 }
+
+describe("holding artic-cli back", () => {
+  const command = ["cargo", "publish", "--no-verify", "--locked", "--allow-dirty"];
+  const listing = (listed) => (url) => (listed.some((name) => url.includes(`/crates/${name}/`)) ? present() : absent());
+
+  it("lists the crates the template names and holds back the command that writes it", () => {
+    assert.equal(HELD_BACK, "artic-cli");
+    assert.deepEqual(templateDependencies(), ["artic", "artic-launch"]);
+  });
+
+  it("matches the dependencies the template's manifest declares", () => {
+    const manifest = readFileSync(new URL("../../crates/artic-cli/templates/new/Cargo.toml.in", import.meta.url), "utf8");
+    const declared = manifest
+      .split("\n")
+      .filter((line) => /^artic[\w-]* = /.test(line))
+      .map((line) => line.split(" = ")[0]);
+    assert.deepEqual([...new Set(declared)].sort(), templateDependencies());
+  });
+
+  it("publishes the other crates, then fails the run, while a crate the template names is missing", async () => {
+    for (const listed of [[], ["artic"], ["artic-launch"]]) {
+      const calls = [];
+      await assert.rejects(publishCrates({ names: ["artic-core", "artic-cli"], version, sleep: () => {},
+        fetch: listing(listed),
+        run: (tool, args) => calls.push([tool, ...args.slice(4)]),
+      }), /artic-cli is held back until .* listed at 0\.1\.0/, listed.join());
+      assert.deepEqual(calls, [["cargo", "-p", "artic-core"]], listed.join());
+    }
+  });
+
+  it("names every crate it waits for", async () => {
+    await assert.rejects(publishCrates({ names: ["artic-cli"], version, sleep: () => {}, fetch: listing([]),
+      run: () => assert.fail("nothing is published"),
+    }), /held back until artic, artic-launch are listed/);
+  });
+
+  it("holds artic-cli back when it is all there is to publish", async () => {
+    const calls = [];
+    await assert.rejects(publishCrates({ names: ["artic-cli"], version, sleep: () => {}, fetch: listing([]),
+      run: (tool, args) => calls.push([tool, ...args]),
+    }), /held back/);
+    assert.deepEqual(calls, []);
+  });
+
+  it("publishes artic-cli after the others once the crates its template names are listed", async () => {
+    const calls = [];
+    await publishCrates({ names: ["artic-cli", "artic-core"], version, sleep: () => {},
+      fetch: listing(["artic", "artic-launch"]),
+      run: (tool, args) => calls.push([tool, ...args.slice(4)]),
+    });
+    assert.deepEqual(calls, [["cargo", "-p", "artic-core"], ["cargo", "-p", "artic-cli"]]);
+  });
+
+  it("reads the registry for the crates, once the others are published, not before", async () => {
+    const events = [];
+    await publishCrates({ names: ["artic-cli", "artic", "artic-launch"], version, sleep: () => {},
+      fetch: (url) => { events.push("read"); return present(url); },
+      run: (tool, args) => events.push(args.slice(4).join(" ")),
+    });
+    assert.deepEqual(events, ["-p artic -p artic-launch", "read", "read", "-p artic-cli"]);
+  });
+});
 
 describe("publishCrates", () => {
   it("uploads the file list before a registry can refuse a read", async () => {

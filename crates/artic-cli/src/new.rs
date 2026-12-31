@@ -604,6 +604,17 @@ mod tests {
         assert_eq!(names, DEPENDENCIES);
     }
 
+    // The release holds artic-cli back until the crates its template names are listed, and reads
+    // that list from the file this test compares with the template's dependencies.
+    #[test]
+    fn dependencies_are_the_crates_the_release_waits_for() {
+        let file =
+            artic_test::workspace::repository().join("scripts/release/template-dependencies.txt");
+        let listed = fs::read_to_string(file).expect("the release's list reads");
+
+        assert_eq!(listed.lines().collect::<Vec<_>>(), DEPENDENCIES);
+    }
+
     // The manifest has the hot reload feature that forwards to the facade's.
     #[test]
     fn render_forwards_the_hot_reload_feature() {

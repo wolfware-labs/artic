@@ -5,6 +5,18 @@ import { setTimeout as sleepFor } from "node:timers/promises";
 import { commandLine, isVersion, usageError } from "./cli.mjs";
 import { checkOwners, crateVersionsMissing, registriesFrom } from "./missing.mjs";
 
+// `cargo artic new` writes a manifest that names these crates, which cargo does not make a
+// published crate wait for: artic-cli goes out only once they are listed at the version, so
+// nobody can take a name in the gap between runs and have the published command point at it.
+// Holding it back fails the run after the others are published, so the release is not created
+// until a later run publishes it.
+export const HELD_BACK = "artic-cli";
+
+export function templateDependencies() {
+  const file = new URL("./template-dependencies.txt", import.meta.url);
+  return readFileSync(file, "utf8").split("\n").filter(Boolean);
+}
+
 export const MAX_WAIT_MS = 11 * 60_000;
 const REREAD_TIMEOUT_MS = 30_000;
 const RETRY_GRACE_MS = 5_000;
@@ -127,7 +139,20 @@ function retryTime(stderr) {
   return new Date(time).toUTCString() === date ? time : null;
 }
 
-export async function publishCrates({ names, version, api, fetch, run = runPublish, now = Date.now, sleep = sleepFor }) {
+export async function publishCrates(options) {
+  const { names, version, api, fetch, sleep = sleepFor } = options;
+  if (!names.includes(HELD_BACK)) return publishBatch(options);
+  const others = names.filter((name) => name !== HELD_BACK);
+  if (others.length) await publishBatch({ ...options, names: others });
+  const absent = await crateVersionsMissing({ names: templateDependencies(), version, api, fetch, sleep });
+  if (absent.length) {
+    throw new Error(`${HELD_BACK} is held back until ${absent.join(", ")} ${absent.length > 1 ? "are" : "is"} listed at ${version}; ` +
+      "run the release again then, so the GitHub release waits for it");
+  }
+  await publishBatch({ ...options, names: [HELD_BACK] });
+}
+
+async function publishBatch({ names, version, api, fetch, run = runPublish, now = Date.now, sleep = sleepFor }) {
   let remaining = MAX_WAIT_MS;
   let missing = names;
   while (missing.length) {
