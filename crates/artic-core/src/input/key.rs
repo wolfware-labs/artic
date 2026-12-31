@@ -40,11 +40,12 @@ impl ShortcutStyle {
     /// itself. A control takes its style from its host or app context rather than calling this.
     #[must_use]
     pub const fn native() -> Self {
-        if cfg!(any(target_os = "macos", target_os = "ios")) {
-            Self::Apple
-        } else {
-            Self::Standard
-        }
+        Self::from_apple(cfg!(any(target_os = "macos", target_os = "ios")))
+    }
+
+    /// The style for a platform that is Apple's or is not.
+    const fn from_apple(apple: bool) -> Self {
+        if apple { Self::Apple } else { Self::Standard }
     }
 
     /// The modifier a shortcut of this style holds: Command on `Apple`, Control on `Standard`.
@@ -238,6 +239,8 @@ mod tests {
     fn native_style_follows_the_build_target() {
         let apple = cfg!(any(target_os = "macos", target_os = "ios"));
         assert_eq!(ShortcutStyle::native() == ShortcutStyle::Apple, apple);
+        assert_eq!(ShortcutStyle::from_apple(true), ShortcutStyle::Apple);
+        assert_eq!(ShortcutStyle::from_apple(false), ShortcutStyle::Standard);
         assert_eq!(
             ShortcutStyle::Apple.shortcut_modifier(),
             Modifiers {

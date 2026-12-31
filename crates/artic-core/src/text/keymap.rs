@@ -261,3 +261,17 @@ impl EditAction {
             .find_map(|row| row.action(key))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A row built at run time holds the key, modifiers and action it was given.
+    #[test]
+    fn row_keeps_its_arguments() {
+        let built = row(NamedKey::Backspace, ALT, Act::Delete(Motion::WordBackward));
+        assert!(matches!(built.key, RowKey::Named(NamedKey::Backspace)));
+        assert_eq!(built.modifiers, ALT);
+        assert!(matches!(built.act, Act::Delete(Motion::WordBackward)));
+    }
+}
