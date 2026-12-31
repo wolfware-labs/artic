@@ -59,6 +59,26 @@ check_git_failure() {
   fi
 }
 
+# One git call fails alone: a stand-in git first on PATH exits 128 for the subcommand $1 and runs
+# the real git for every other, so the script must stop at that call with exit 2 and name it.
+check_one_git_failure() {
+  local call=$1 dir=$work/fails-$1 stub=$work/stub-$1 output status
+  if ! { copy_case fresh "$dir" && mkdir "$stub" &&
+    printf '#!/bin/sh\nif [ "$1" = %s ]; then exit 128; fi\nexec %s "$@"\n' "$call" "$(command -v git)" >"$stub/git" &&
+    chmod +x "$stub/git"; }; then
+    echo "$call fails alone: setting up its fixture failed"
+    failed=1
+    return
+  fi
+  output=$(PATH=$stub:$PATH scripts/check-locks-unchanged.sh "$dir" 2>"$work/fails-$call.err")
+  status=$?
+  if [ "$status" -ne 2 ] || [ -n "$output" ] ||
+    ! grep -qxF "check-locks-unchanged: git $call failed with status 128" "$work/fails-$call.err"; then
+    echo "$call fails alone: expected exit 2, an empty stdout and the $call failure on stderr, got exit $status with [$output]"
+    failed=1
+  fi
+}
+
 # A folder inside the repository: a lock created under it is reported by its path from the top.
 check_subfolder() {
   local dir=$work/subfolder output status
@@ -93,6 +113,8 @@ check ignored 0 ''
 mkdir "$work/empty" || exit 2
 check_error "check-locks-unchanged: $work/empty is not a git repository" "$work/empty"
 check_git_failure
+check_one_git_failure diff
+check_one_git_failure ls-files
 check_subfolder
 check_error 'usage: scripts/check-locks-unchanged.sh [<repository>]' "$work" extra
 
