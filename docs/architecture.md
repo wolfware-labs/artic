@@ -104,6 +104,8 @@ flowchart TD
   xaml --> ident
   view --> ident
   i18n[artic-i18n] -. planned .-> core
+  cli --> core
+  cli --> ident
 ```
 
 The graph omits edges that a lower edge already implies (for example `artic-controls -> artic-core`). The full list of direct dependencies:
@@ -129,7 +131,7 @@ The graph omits edges that a lower edge already implies (for example `artic-cont
 | `artic-element` | `artic-core`, `artic-registry`, `artic-layout`, `artic-render`, `artic-macros` | `artic-core`, `artic-registry`, `artic-text` |
 | `artic-controls` | `artic-core`, `artic-registry`, `artic-layout`, `artic-render`, `artic-element`, `artic-style` (planned #106), `artic-macros` | `artic-diagnostics`, `artic-registry`, `artic-test`, `artic-view`, `artic-view-loader` |
 | `artic-platform` | `artic-core`, `artic-layout`, `artic-render`, `artic-element` | `artic-core`, `artic-element`, `artic-test-fonts`, `artic-text` |
-| `artic-cli` | `artic-xaml` (planned #197), `artic-xaml-lang` (planned #197), `artic-lsp` (planned #197) | none |
+| `artic-cli` | `artic-core`, `artic-ident`, `artic-xaml` (planned #197), `artic-xaml-lang` (planned #197), `artic-lsp` (planned #197) | `artic-test` |
 | `artic-lsp` | `artic-xaml` (planned #184), `artic-xaml-lang` (planned #184) | none |
 | `artic-theme` | `artic-controls` (planned #116), `artic-style` (planned #116) | none |
 | `artic-test` | `artic-core`, `artic-layout`, `artic-render`, `artic-text`, `artic-test-fonts`, `artic-element`, `artic-platform`, `artic-registry`, `artic-style` (planned) | `artic-element`, `artic-render` |
