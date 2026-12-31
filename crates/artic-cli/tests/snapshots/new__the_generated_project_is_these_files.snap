@@ -1,0 +1,59 @@
+---
+source: crates/artic-cli/tests/new.rs
+expression: tree(&generate(folder.path()))
+---
+=== Cargo.toml
+[package]
+name = "demo"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+artic = { version = "[version]", features = ["xaml"] }
+artic-launch = { version = "[version]" }
+
+[build-dependencies]
+artic = { version = "[version]", features = ["xaml-compiler"] }
+
+[features]
+xaml-hot-reload = ["artic/xaml-hot-reload"]
+=== build.rs
+//! Compiles the views under `src/views`.
+
+fn main() {
+    artic::xaml::compile_dir("src/views", &artic::xaml::namespaces())
+        .unwrap_or_else(|error| error.exit());
+}
+=== src/main.rs
+//! The app: one window holding the main view.
+
+mod views {
+    pub mod main_view;
+}
+
+use artic::element::{Application, Surface};
+use artic::xaml::{hot_reload, namespaces};
+use views::main_view::MainView;
+
+#[artic_launch::main]
+fn app() -> artic::App {
+    artic::App::new(|tree| {
+        hot_reload!(namespaces(), |_tree, _reload| {});
+        let view = MainView::create(tree);
+        let surface = Surface::new().title("demo").child(view).build(tree);
+        Application::new().surfaces([surface]).build(tree)
+    })
+}
+=== src/views/main_view.rs
+//! The code behind the main view.
+
+/// The main view.
+#[artic::ui_class("main_view.xaml")]
+#[derive(Debug)]
+pub struct MainView;
+=== src/views/main_view.xaml
+<!-- The main view; its code type is `MainView`, in `main_view.rs` beside it. -->
+<UserControl xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup"
+             x:Class="demo::views::main_view::MainView" Margin="16">
+  <TextBlock Text="Hello from demo"/>
+</UserControl>

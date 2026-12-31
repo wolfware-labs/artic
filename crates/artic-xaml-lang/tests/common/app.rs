@@ -1,7 +1,7 @@
 //! An app outside the workspace, built with `cargo` from a test, for what only a real build shows:
 //! a build script compiling views, rustc errors in the views it writes.
 
-use artic_test::workspace::{cargo_outside, repository, seed_lock, slashes};
+use artic_test::workspace::{apps_target, cargo_outside, repository, seed_lock, slashes};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -9,7 +9,7 @@ use tempfile::TempDir;
 
 /// The target directory every app shares, so artic is built once for all of them.
 fn target() -> PathBuf {
-    Path::new(env!("CARGO_TARGET_TMPDIR")).join("apps-target")
+    apps_target(Path::new(env!("CARGO_TARGET_TMPDIR")))
 }
 
 /// An app that depends on artic, whose build script compiles its views with

@@ -3,7 +3,7 @@
 //! coverage variables do not reach.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 /// The variables cargo sets for the package whose tests run, or that a coverage run sets for its
@@ -43,6 +43,14 @@ pub fn slashes(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
+/// The target folder every nested project of a test run shares, so artic is built once for all of
+/// them. `tmp` is the test's `CARGO_TARGET_TMPDIR`, which the caller reads: cargo sets it for
+/// integration tests only.
+#[must_use]
+pub fn apps_target(tmp: &Path) -> PathBuf {
+    tmp.join("apps-target")
+}
+
 /// Copies the workspace's lock file into `dir`, so a project built there resolves the third-party
 /// crates to the versions the workspace already built.
 pub fn seed_lock(dir: &Path) {
@@ -72,4 +80,30 @@ pub fn cargo_outside(dir: &Path, target: &Path, args: &[&str]) -> Output {
         .env("CARGO_TARGET_DIR", target)
         .output()
         .expect("cargo runs")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The shared target folder of nested projects is `apps-target` in the test's temporary folder.
+    #[test]
+    fn apps_target_is_beside_the_other_temporary_files() {
+        assert_eq!(
+            apps_target(Path::new("/tmp/target")),
+            Path::new("/tmp/target/apps-target")
+        );
+    }
+
+    // The repository root holds the workspace's lock file.
+    #[test]
+    fn repository_holds_the_lock_file() {
+        assert!(repository().join("Cargo.lock").is_file());
+    }
+
+    // A path is written with `/` whatever its separators were.
+    #[test]
+    fn slashes_writes_every_separator_as_a_slash() {
+        assert_eq!(slashes(Path::new(r"a\b/c")), "a/b/c");
+    }
 }

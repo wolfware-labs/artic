@@ -21,6 +21,8 @@ artic-ident.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+artic-test = { path = "../artic-test" }
+insta.workspace = true
 tempfile.workspace = true
 
 [lints]
