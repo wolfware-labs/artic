@@ -181,3 +181,32 @@ fn a_usage_that_cannot_be_printed_is_an_error() {
         "error: could not print the usage: No space left on device (os error 28)\n"
     );
 }
+
+// A refused command still exits with failure when its error and usage cannot be written, and does
+// not panic.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_argument_error_that_cannot_be_printed_still_fails() {
+    let output = cargo_artic()
+        .arg("frobnicate")
+        .stderr(common::full())
+        .output()
+        .expect("the binary runs");
+
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty(), "{}", stdout(&output));
+}
+
+// When neither the usage nor the error about it can be written, the run still fails, with no
+// panic.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_usage_and_its_error_that_cannot_be_printed_still_fail() {
+    let output = cargo_artic()
+        .stdout(common::full())
+        .stderr(common::full())
+        .output()
+        .expect("the binary runs");
+
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+}

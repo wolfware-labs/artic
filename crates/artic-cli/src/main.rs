@@ -97,6 +97,12 @@ fn report_new(error: &new::NewError, out: &mut impl Write) -> io::Result<()> {
     show(&error.errors(), out)
 }
 
+/// Writes what a refused command line shows: the error and the usage.
+fn report_arguments(error: &ArgumentError, out: &mut impl Write) -> io::Result<()> {
+    show(&[error], out)?;
+    writeln!(out, "\n{USAGE}")
+}
+
 fn main() -> ExitCode {
     match parse(std::env::args_os().skip(1)) {
         Ok(Command::Usage) => match print(USAGE) {
@@ -119,7 +125,7 @@ fn main() -> ExitCode {
             }
         }
         Err(error) => {
-            eprintln!("error: {}\n\n{USAGE}", Chain(&error));
+            let _ = report_arguments(&error, &mut io::stderr());
             ExitCode::FAILURE
         }
     }
@@ -146,6 +152,19 @@ mod tests {
             String::from_utf8(shown).unwrap(),
             "error: could not write `demo/a`: denied\n\
              error: `demo` is left behind, because it could not be removed: busy\n"
+        );
+    }
+
+    // A refused command line shows its error, a blank line and the usage.
+    #[test]
+    fn an_argument_error_shows_the_error_and_the_usage() {
+        let mut shown = Vec::new();
+
+        report_arguments(&ArgumentError::MissingName, &mut shown).unwrap();
+
+        assert_eq!(
+            String::from_utf8(shown).unwrap(),
+            format!("error: `new` needs a project name\n\n{USAGE}\n")
         );
     }
 

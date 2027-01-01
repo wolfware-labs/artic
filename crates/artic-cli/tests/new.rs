@@ -224,3 +224,21 @@ fn next_steps_that_cannot_be_printed_are_an_error_after_the_project_is_written()
     );
     assert!(folder.path().join("demo/Cargo.toml").is_file());
 }
+
+// A refused `new` still exits with failure when its error cannot be written, and does not panic.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_new_error_that_cannot_be_printed_still_fails() {
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    fs::create_dir(folder.path().join("demo")).unwrap();
+
+    let output = cargo_artic()
+        .args(["new", "demo"])
+        .current_dir(folder.path())
+        .stderr(common::full())
+        .output()
+        .expect("the binary runs");
+
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty(), "{}", stdout(&output));
+}
