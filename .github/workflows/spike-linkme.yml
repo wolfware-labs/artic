@@ -43,6 +43,10 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install && rustc --version && cargo tree --locked -p spike-registry --manifest-path spikes/linkme-registry/Cargo.toml -i linkme --depth 0
       - run: bash spikes/linkme-registry/run-desktop.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Locks unchanged
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: scripts/check-locks-unchanged.sh
 
   ios:
     name: iOS simulator
@@ -56,6 +60,10 @@ jobs:
       - run: bash spikes/linkme-registry/run-ios.sh | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Inspect the static library
         run: bash spikes/linkme-registry/diag-ios.sh
+      - name: Locks unchanged
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: scripts/check-locks-unchanged.sh
 
   android:
     name: Android
@@ -80,3 +88,7 @@ jobs:
           api-level: 26
           arch: x86_64
           script: bash spikes/linkme-registry/run-android-device.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Locks unchanged
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: scripts/check-locks-unchanged.sh
