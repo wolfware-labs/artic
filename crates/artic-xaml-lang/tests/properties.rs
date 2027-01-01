@@ -197,7 +197,7 @@ fn markup_extensions_report_their_issue() {
             "{TemplateBinding Padding}",
             "`{TemplateBinding}` comes with #85",
         ),
-        ("{x:Type Border}", "`{x:Type}` comes with #62"),
+        ("{x:Type Border}", "`{x:Type}` comes with #84"),
         ("{Localize Hello}", "unknown value provider `Localize`"),
     ] {
         let xaml = format!(

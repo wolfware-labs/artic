@@ -43,7 +43,7 @@ pub(crate) fn markup_extension(ty: &TypeRef, span: Span) -> Diagnostic {
         |issue: &str| Diagnostic::error(span, format!("`{{{ty}}}` comes with {issue}"));
     match ty.markup_type() {
         Some(kind) => match Primitive::of(kind) {
-            None => comes_with("#62"),
+            None => comes_with("#84"),
             Some(primitive) => {
                 let example = primitive.example();
                 Diagnostic::error(
