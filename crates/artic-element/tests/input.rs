@@ -16,7 +16,7 @@ use artic_element::events::{
 use artic_element::{Application, Children, ElementTypes, Handled, InputRouter, RoutedEvent};
 use artic_layout::geometry::{Point, Size, Thickness, Transform};
 use artic_layout::{HorizontalAlignment, VerticalAlignment};
-use common::{Board, Fixture, Log, Reacting, laid_out, mouse};
+use common::{Board, Fixture, Log, Reacting, laid_out, mouse, note};
 use pretty_assertions::assert_eq;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -24,21 +24,6 @@ use std::rc::Rc;
 const SIZE: Size = Size::new(80.0, 20.0);
 const DOWN: PointerPhase = PointerPhase::Down(PointerButton::Primary);
 const UP: PointerPhase = PointerPhase::Up(PointerButton::Primary);
-
-/// Subscribes a handler on `node` that appends `label` to `log` and leaves the event unhandled.
-fn note<A: 'static>(
-    log: &Log,
-    tree: &mut UiTree,
-    event: &'static RoutedEvent<A>,
-    node: NodeId,
-    label: &'static str,
-) {
-    let log = Rc::clone(log);
-    event.subscribe(tree, node, move |_, _| {
-        log.borrow_mut().push(label.to_owned());
-        Handled::No
-    });
-}
 
 /// A board with two leaves side by side, `a` over x from 0 to 40 and `b` over 40 to 80.
 fn side_by_side(log: &Log) -> (Fixture, NodeId, NodeId) {

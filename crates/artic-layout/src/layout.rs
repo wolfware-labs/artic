@@ -261,18 +261,29 @@ pub struct PixelGrid {
     pub snap: bool,
 }
 
+/// A node whose arranged size changed, as [`LayoutStats::resized`] lists it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Resized {
+    /// The node.
+    pub node: NodeId,
+    /// The size the node had the last time it was arranged.
+    pub previous: Size,
+    /// The size it has now.
+    pub size: Size,
+}
+
 /// What a [`LayoutManager::run`] did.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct LayoutStats {
     /// The nodes measured, rather than answered from their cache.
     pub measured: u32,
     /// The nodes arranged, rather than skipped as unchanged.
     pub arranged: u32,
-    /// The nodes whose arranged size differs from the last time they were arranged, in the order
-    /// their arrangement finished. A node arranged for the first time isn't listed, and neither is
-    /// one that only moved; one shown again after its parent stopped laying it out is compared with
-    /// its size from before.
-    pub resized: Vec<NodeId>,
+    /// The nodes whose arranged size differs from the last time they were arranged, with both
+    /// sizes, in the order their arrangement finished. A node arranged for the first time isn't
+    /// listed, and neither is one that only moved; one shown again after its parent stopped laying
+    /// it out is compared with its size from before.
+    pub resized: Vec<Resized>,
     /// The nodes whose layout result was set or dropped since the last run, including by a
     /// [`measure`](LayoutManager::measure) call, in the order they first changed. A node draws its
     /// result, so these are recorded again.
@@ -918,12 +929,14 @@ impl<'a> ArrangeCx<'a> {
         }
         if let Some(record) = self.pass.state.records.get_mut(child)
             && let Some(after) = record.slot.rect.map(Rect::size)
-            && record
-                .size
-                .replace(after)
-                .is_some_and(|before| before != after)
+            && let Some(before) = record.size.replace(after)
+            && before != after
         {
-            self.pass.stats.resized.push(child);
+            self.pass.stats.resized.push(Resized {
+                node: child,
+                previous: before,
+                size: after,
+            });
         }
     }
 

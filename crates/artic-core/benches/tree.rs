@@ -40,6 +40,11 @@
 // tree/adopt_chain/{100,1000,10000} adopts a build of that many nodes, each in a nested scope the
 // node before it owns, and checks once that the build was adopted: the check of each node reads
 // its owner and two stamps, so the count should grow in step with the length.
+// The visual link log keeps the children whose visual parent changed, for the lifecycle pass.
+// tree/visual_log/insert/{1,32,256} links that many fresh children, which logs each once;
+// tree/visual_log/relink/{1,32,256} moves children that are already logged to another parent,
+// which finds each entry again; tree/visual_log/take/{1,32,256} takes a log of that many live
+// nodes. Each checks before timing that the log lists every child once.
 
 #[path = "common/mod.rs"]
 mod common;
@@ -404,6 +409,73 @@ fn free_subtree(c: &mut Criterion) {
                     tree.free(black_box(root));
                     tree
                 },
+                BatchSize::SmallInput,
+            );
+        });
+    }
+    group.finish();
+}
+
+/// A tree of a root, a second parent and `count` children linked to the root in the visual tree,
+/// with the log holding all of them.
+fn logged(count: usize) -> (UiTree, [NodeId; 2], Vec<NodeId>) {
+    let mut tree = UiTree::new();
+    let parents = [toggle(&mut tree), toggle(&mut tree)];
+    let children: Vec<NodeId> = (0..count).map(|_| toggle(&mut tree)).collect();
+    for child in &children {
+        tree.add_child(TreeKind::Visual, parents[0], *child);
+    }
+    (tree, parents, children)
+}
+
+// Links, relinks and takes the visual link log: one entry for each child however often it moved.
+fn visual_log(c: &mut Criterion) {
+    let mut group = c.benchmark_group("tree/visual_log");
+    for count in [1, 32, 256] {
+        let (mut tree, parents, children) = logged(count);
+        assert_eq!(tree.take_visual_links().len(), count);
+        for child in &children {
+            tree.add_child(TreeKind::Visual, parents[1], *child);
+            tree.add_child(TreeKind::Visual, parents[0], *child);
+        }
+        assert_eq!(
+            tree.take_visual_links().len(),
+            count,
+            "a child moved twice is logged once"
+        );
+        group.bench_function(BenchmarkId::new("insert", count), |b| {
+            b.iter_batched(
+                || {
+                    let mut tree = UiTree::new();
+                    let parent = toggle(&mut tree);
+                    let children: Vec<NodeId> = (0..count).map(|_| toggle(&mut tree)).collect();
+                    (tree, parent, children)
+                },
+                |(mut tree, parent, children)| {
+                    for child in &children {
+                        tree.add_child(TreeKind::Visual, parent, black_box(*child));
+                    }
+                    tree
+                },
+                BatchSize::SmallInput,
+            );
+        });
+        group.bench_function(BenchmarkId::new("relink", count), |b| {
+            b.iter_batched(
+                || logged(count),
+                |(mut tree, parents, children)| {
+                    for child in &children {
+                        tree.add_child(TreeKind::Visual, parents[1], black_box(*child));
+                    }
+                    tree
+                },
+                BatchSize::SmallInput,
+            );
+        });
+        group.bench_function(BenchmarkId::new("take", count), |b| {
+            b.iter_batched(
+                || logged(count).0,
+                |mut tree| tree.take_visual_links(),
                 BatchSize::SmallInput,
             );
         });
@@ -995,6 +1067,7 @@ criterion_group!(
     handlers,
     free_with_handlers,
     link,
+    visual_log,
     link_both_children,
     free_children,
     link_templated_alternating,

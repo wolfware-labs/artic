@@ -202,7 +202,7 @@ fn check(renderer: impl Renderer + 'static) -> Result<(), Report> {
     });
     runner
         .hooks()
-        .on_error(|error| eprintln!("frame failed: {}", Chain(error)));
+        .on_error(|error| eprintln!("runner reported: {}", Chain(error)));
 
     let quiet = Rc::new(Cell::new(None));
     let idle = Idle {

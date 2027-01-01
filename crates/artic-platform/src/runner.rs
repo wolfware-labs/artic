@@ -9,13 +9,27 @@ use artic_core::dispatcher::{Dispatcher, WakeTaken};
 use artic_core::reactive::flush_effects;
 use artic_core::time::Clock;
 use artic_core::tree::{NodeId, TreeKind, UiTree};
-use artic_element::{Chrome, Desktop, ElementTypes, InputRouter, Surface, TemplateLimits};
+use artic_element::{
+    Chrome, Desktop, ElementTypes, InputRouter, Lifecycle, Surface, TemplateLimits,
+};
 use artic_layout::geometry::Size;
 use artic_layout::text::TextEngine;
 use artic_render::{RenderError, Renderer, SurfaceId, Target, TargetKind};
 use std::collections::HashSet;
 use std::fmt::{self, Debug, Formatter};
 use std::time::Duration;
+
+/// The most passes one settle runs. Each pass drains, reconciles the surfaces and raises what the
+/// pass before it caused, so reaching the cap means app code keeps changing the tree in reply to
+/// its own changes. The runner then reports [`Error::Unsettled`] and leaves what is left to the
+/// next host call. It is the value of the control templates' pass limit.
+const PASSES: u32 = 64;
+
+/// The most layouts one frame runs for the lifecycle handlers' writes. Each is an incremental
+/// layout of the surface, so a chain of handlers that each add a node whose own `Loaded` adds
+/// another shows eight levels in its first frame and the rest in the frames after. A deeper chain
+/// on every frame is a feedback loop, which the runner reports as [`Error::Unsettled`].
+const FRAME_ROUNDS: u32 = 8;
 
 /// Drives a tree's frames from a host: it presents the open [`Surface`]s of the tree's
 /// [`Application`](artic_element::Application), asks for a frame when something changed, and runs
@@ -37,6 +51,7 @@ pub struct Runner<R> {
     spare: Vec<Spare>,
     lost: HashSet<NodeId>,
     departing: Vec<Bound>,
+    lifecycle: Lifecycle,
     wake: Option<WakeClaim>,
 }
 
@@ -222,6 +237,7 @@ impl<R: Renderer> Runner<R> {
             spare: Vec::new(),
             lost: HashSet::new(),
             departing: Vec::new(),
+            lifecycle: Lifecycle::new(application),
             wake: None,
         }
     }
@@ -270,32 +286,30 @@ impl<R: Renderer> Runner<R> {
         }
     }
 
-    /// Ends the hovers of the suspended surface at `index`, raising `PointerExited` on the
-    /// elements its pointers are over. Only the suspended loss calls it, before its settle: it
-    /// runs before the settle's drain, where app code may run. A surface that goes is queued
-    /// instead (`unbind`), and its exits run in the settle loop.
-    fn end_input(&mut self, index: usize) {
-        let bound = &mut self.bound[index];
-        let nodes = bound.pipeline.nodes(&self.services.types);
-        let _ = bound.input.end_hovers(&mut self.tree, &nodes);
-    }
-
     /// Takes the bound surface at `index` out of the list and queues it in `departing`, with its
     /// router and pipeline, which its exits need. It raises nothing: the settle loop runs the
-    /// exits of the surfaces that went (`end_departing`). Every removal of a bound surface goes
+    /// exits of the surfaces that went (`end_inputs`). Every removal of a bound surface goes
     /// through here.
     fn unbind(&mut self, index: usize) {
         let bound = self.bound.remove(index);
         self.departing.push(bound);
     }
 
-    /// Ends the hovers of the queued surfaces that went, raising `PointerExited` on the elements
-    /// their pointers were over, and drops them. The queue is taken first, so a handler that
-    /// removes a surface lands in the next pass. Returns whether any router held a hover, that is
-    /// whether app code may have run.
-    fn end_departing(&mut self) -> bool {
+    /// Ends the hovers of the surfaces that stopped taking input, raising `PointerExited` on the
+    /// elements their pointers were over: the queued surfaces that went, which it drops, and the
+    /// suspended ones. The queue is taken first, so a handler that removes a surface lands in the
+    /// next pass. Returns whether any router held a hover, that is whether app code may have run.
+    fn end_inputs(&mut self) -> bool {
         let mut ended = false;
         for mut bound in std::mem::take(&mut self.departing) {
+            let nodes = bound.pipeline.nodes(&self.services.types);
+            ended |= bound.input.end_hovers(&mut self.tree, &nodes);
+        }
+        for bound in self
+            .bound
+            .iter_mut()
+            .filter(|bound| bound.suspended && bound.input.is_hovering())
+        {
             let nodes = bound.pipeline.nodes(&self.services.types);
             ended |= bound.input.end_hovers(&mut self.tree, &nodes);
         }
@@ -304,22 +318,16 @@ impl<R: Renderer> Runner<R> {
 
     /// Settles what the host call changed: drains the dispatcher, runs the after-drain hooks,
     /// marks every surface for a pending write, and reconciles the surfaces with the host, then
-    /// runs the exits of the surfaces that went. App code runs in those exits, so the loop goes
-    /// round again, to drain what they did and reconcile what they changed, as long as a pass
-    /// ended a router that held a hover. The hooks run in the first pass only.
+    /// ends the hovers of the surfaces that stopped taking input and raises the lifecycle events
+    /// of the links made. App code runs in those last two steps, so the loop goes round again, to
+    /// drain what it did and reconcile what it changed, as long as a pass raised anything. The
+    /// hooks run in the first pass only.
     ///
-    /// The loop ends: a router gains hovers from input only, and no input is routed in a settle,
-    /// so each hovering router ends once. With `N` the surfaces, bound or queued, whose routers
-    /// hold a hover when the settle begins, it runs at most `N + 1` passes, the last of which
-    /// finds nothing.
+    /// The loop runs at most [`PASSES`] passes. When the last one still raised something, the
+    /// runner reports [`Error::Unsettled`] once and returns, asking for no frame and posting no
+    /// wake for what is left: the links it logged are raised by the next host call.
     fn settle(&mut self, cx: &mut dyn HostContext) {
-        let hovering = self
-            .bound
-            .iter()
-            .chain(&self.departing)
-            .filter(|bound| bound.input.is_hovering())
-            .count();
-        for pass in 0..=hovering {
+        for pass in 0..PASSES {
             Self::drain();
             if pass == 0 {
                 for hook in &mut self.hooks.after_drain {
@@ -331,10 +339,13 @@ impl<R: Renderer> Runner<R> {
                 self.mark_all(cx, None);
             }
             self.reconcile(cx);
-            if !self.end_departing() {
-                break;
+            let ended = self.end_inputs();
+            let linked = self.lifecycle.structural(&mut self.tree);
+            if !(ended || linked) {
+                return;
             }
         }
+        self.report(&Error::Unsettled { passes: PASSES });
     }
 
     fn reconcile(&mut self, cx: &mut dyn HostContext) {
@@ -471,8 +482,21 @@ impl<R: Renderer> Runner<R> {
         for hook in &mut self.hooks.before_layout {
             hook(&mut self.tree, root, info, time);
         }
+        self.apply_and_drain(root);
+        self.mark_written(cx, surface);
+    }
+
+    /// Applies the templates under `root` and drains what that queued, as every stage that ran app
+    /// code does before it reads what the code wrote.
+    fn apply_and_drain(&mut self, root: NodeId) {
         self.apply_templates(root);
         Self::drain();
+    }
+
+    /// Marks every surface for what app code wrote, when the pending flag says it wrote anything.
+    /// The surface being drawn keeps its mark as it was, so it is drawn with the writes and its
+    /// next frame is not a full one.
+    fn mark_written(&mut self, cx: &mut dyn HostContext, surface: SurfaceId) {
         if self.tree.take_pending() {
             self.mark_all(cx, Some(surface));
         }
@@ -492,6 +516,81 @@ impl<R: Renderer> Runner<R> {
         );
     }
 
+    /// Lays the surface at `index` out for a frame and raises what the layout calls for, and lays
+    /// it out again while the handlers it ran changed the tree, at most [`FRAME_ROUNDS`] layouts.
+    /// Returns whether the frame goes on: when a handler closed the window, took it out of the
+    /// application or freed its root, nothing is composed.
+    ///
+    /// A layout whose events raised none, or whose handlers changed nothing, ends the rounds, so a
+    /// frame whose events have no effect lays out once. After handlers that wrote, the runner
+    /// drains, checks the surface again as `render` did before the rounds, applies the templates,
+    /// drains again and marks every surface for the writes. The surface drawn keeps its mark as it
+    /// was, since `draw` clears it once it composes, so what the handlers wrote is drawn now and
+    /// the next frame is not a full one. At the cap the pending flag stays set for the settle,
+    /// which asks for the frame that lays the last writes out.
+    fn lay_out(
+        &mut self,
+        cx: &mut dyn HostContext,
+        index: usize,
+        root: NodeId,
+        info: &SurfaceInfo,
+    ) -> bool {
+        let content = self.bound[index].presentation.content(&self.tree, root);
+        for round in 1..=FRAME_ROUNDS {
+            let bound = &mut self.bound[index];
+            let stats = bound.pipeline.layout(
+                &mut self.tree,
+                root,
+                info,
+                &mut self.services.borrow(),
+                content,
+            );
+            let before = (
+                self.tree.dirty_generation(),
+                self.tree.structure_generation(),
+            );
+            let nodes = bound.pipeline.nodes(&self.services.types);
+            let raised = self
+                .lifecycle
+                .laid_out(&mut self.tree, root, &nodes, &stats.resized);
+            if !raised {
+                return true;
+            }
+            Self::drain();
+            if !self.still_shown(root) {
+                return false;
+            }
+            self.apply_and_drain(root);
+            let after = (
+                self.tree.dirty_generation(),
+                self.tree.structure_generation(),
+            );
+            if after == before {
+                return true;
+            }
+            if round < FRAME_ROUNDS {
+                let surface = self.bound[index].id;
+                self.mark_written(cx, surface);
+            }
+        }
+        self.report(&Error::Unsettled {
+            passes: FRAME_ROUNDS,
+        });
+        true
+    }
+
+    /// Whether `root` is still a surface of the application and open, after app code ran: checks
+    /// the application's shape again when the structure changed, which panics on a shape that is
+    /// broken.
+    fn still_shown(&mut self, root: NodeId) -> bool {
+        self.check_surfaces();
+        let open = self
+            .tree
+            .get_as::<Surface>(root)
+            .is_some_and(|surface| surface.is_open.get());
+        self.surfaces.contains(&root) && open
+    }
+
     fn draw(
         &mut self,
         index: usize,
@@ -500,7 +599,6 @@ impl<R: Renderer> Runner<R> {
         target: Target<'_>,
         accessibility: Option<&mut dyn Accessibility>,
     ) -> Option<Result<FrameStats, RenderError>> {
-        let content = self.bound[index].presentation.content(&self.tree, root);
         let bound = &mut self.bound[index];
         if !bound.needs_frame {
             return bound
@@ -510,10 +608,9 @@ impl<R: Renderer> Runner<R> {
         bound.needs_frame = false;
         let mut services = self.services.borrow();
         services.accessibility = accessibility.map(|lent| lent as &mut dyn Accessibility);
-        let frame =
-            bound
-                .pipeline
-                .prepare(&mut self.tree, root, bound.id, info, &mut services, content);
+        let frame = bound
+            .pipeline
+            .compose(&mut self.tree, root, bound.id, info, &mut services);
         Some(bound.pipeline.present(&mut self.renderer, frame, target))
     }
 
@@ -654,12 +751,10 @@ impl<R: Renderer> Runner<R> {
         let info = self.bound[index].info?;
         let root = self.bound[index].node;
         self.run_before_layout(cx, surface, root, &info, time);
-        self.check_surfaces();
-        let open = self
-            .tree
-            .get_as::<Surface>(root)
-            .is_some_and(|surface| surface.is_open.get());
-        if !self.surfaces.contains(&root) || !open {
+        if !self.still_shown(root) {
+            return None;
+        }
+        if self.bound[index].needs_frame && !self.lay_out(cx, index, root, &info) {
             return None;
         }
         let drawn = self.draw(index, root, &info, target, cx.accessibility())?;
@@ -716,10 +811,7 @@ impl<R: Renderer> AppHandler for Runner<R> {
         self.renderer.surface_lost(surface);
         let index = self.bound.iter().position(|bound| bound.id == surface);
         match (index, loss) {
-            (Some(index), SurfaceLoss::Suspended) => {
-                self.end_input(index);
-                self.bound[index].suspended = true;
-            }
+            (Some(index), SurfaceLoss::Suspended) => self.bound[index].suspended = true,
             (Some(index), SurfaceLoss::Gone) => {
                 self.lost.insert(self.bound[index].node);
                 self.unbind(index);

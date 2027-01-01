@@ -31,6 +31,12 @@
 // when it has no work. It checks before timing that the host was never asked to resize the window
 // after it opened.
 //
+// `attached_subtree/32` links a subtree of 32 leaves under the window from an after-drain hook,
+// so the settle raises 32 attaches. `removed_window_loaded` takes a drawn, loaded window out of
+// the application, so the settle closes its host window and raises the detaches and the unload
+// of the elements that left. Each builds its own runner for each iteration and checks before
+// timing what it raised.
+//
 // Before timing, `idle` checks that the runner returns the pending timer's deadline.
 // `idle_background` checks that two jobs take two turns. The first requests another turn
 // immediately and the second leaves no deadline. `started` checks that the runner starts
@@ -41,8 +47,11 @@ mod common;
 
 use artic_core::dispatcher::{Dispatcher, Priority};
 use artic_core::testing::ManualClock;
-use artic_core::tree::{NodeId, UiTree};
-use artic_element::events::{KEY_DOWN, POINTER_ENTERED, POINTER_EXITED, POINTER_MOVED};
+use artic_core::tree::{NodeId, TreeKind, UiTree};
+use artic_element::events::{
+    ATTACHED_TO_VISUAL_TREE, DETACHED_FROM_VISUAL_TREE, KEY_DOWN, POINTER_ENTERED, POINTER_EXITED,
+    POINTER_MOVED, UNLOADED,
+};
 use artic_element::testing::TemplateHost;
 use artic_element::{Desktop, Handled, SizeToContent};
 use artic_platform::{
@@ -61,6 +70,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 const FIRST: SurfaceId = SurfaceId::new(1);
+const SECOND: SurfaceId = SurfaceId::new(2);
 
 /// A settle with one after-drain hook that does nothing.
 fn after_drain(c: &mut Criterion) {
@@ -325,6 +335,190 @@ fn close_hovering(c: &mut Criterion) {
     group.finish();
 }
 
+/// A drawn window that links a subtree when its flag is set.
+struct Linking {
+    runner: Runner<Counter>,
+    cx: Context,
+    link: Rc<Cell<bool>>,
+    attached: Rc<Cell<usize>>,
+}
+
+/// A drawn window whose content gains a subtree of 32 leaves, each counting its attach, in the
+/// settle after the flag is set.
+fn linking_window() -> Linking {
+    let attached = Rc::new(Cell::new(0));
+    let place = Rc::new(Cell::new(None));
+    let (counted, slot) = (Rc::clone(&attached), Rc::clone(&place));
+    let (mut runner, cx, ..) = drawn_with(|tree, surface| {
+        let holder = leaf(tree, 1.0).id;
+        let mut subtree = vec![holder];
+        for _ in 1..32 {
+            let child = leaf(tree, 1.0).id;
+            tree.add_child(TreeKind::Visual, holder, child);
+            subtree.push(child);
+        }
+        for node in subtree {
+            let counted = Rc::clone(&counted);
+            ATTACHED_TO_VISUAL_TREE.subscribe(tree, node, move |_, _| {
+                counted.set(counted.get() + 1);
+                Handled::No
+            });
+        }
+        slot.set(Some((surface, holder)));
+    });
+    let link = Rc::new(Cell::new(false));
+    let wanted = Rc::clone(&link);
+    runner.hooks().after_drain(move |tree| {
+        if wanted.replace(false) {
+            let (surface, holder) = place.get().expect("the window was prepared");
+            let content = tree
+                .children(TreeKind::Visual, surface)
+                .next()
+                .expect("the window's content");
+            tree.add_child(TreeKind::Visual, content, holder);
+        }
+    });
+    Linking {
+        runner,
+        cx,
+        link,
+        attached,
+    }
+}
+
+/// A settle that raises 32 attaches for a subtree linked in an after-drain hook.
+fn attached_subtree(c: &mut Criterion) {
+    let Linking {
+        mut runner,
+        mut cx,
+        link,
+        attached,
+    } = linking_window();
+    link.set(true);
+    runner.woken(&mut cx);
+    assert_eq!(attached.get(), 32, "each node of the subtree is attached");
+    drop(runner);
+
+    let mut group = c.benchmark_group("settle");
+    group.bench_function("attached_subtree/32", |b| {
+        b.iter_batched(
+            linking_window,
+            |Linking {
+                 mut runner,
+                 mut cx,
+                 link,
+                 ..
+             }| {
+                link.set(true);
+                runner.woken(&mut cx);
+                (runner, cx)
+            },
+            BatchSize::PerIteration,
+        )
+    });
+    group.finish();
+}
+
+/// What the second window's elements were told when it left the application.
+#[derive(Default)]
+struct Told {
+    detached: Rc<Cell<usize>>,
+    unloaded: Rc<Cell<usize>>,
+}
+
+/// Two drawn, loaded windows, with a flag that takes the second out of the application in the
+/// next settle, and a count of what its surface and leaf are told.
+struct Removable {
+    runner: Runner<Counter>,
+    cx: Context,
+    remove: Rc<Cell<bool>>,
+    told: Told,
+}
+
+fn removable_window() -> Removable {
+    let told = Told::default();
+    let (detached, unloaded) = (Rc::clone(&told.detached), Rc::clone(&told.unloaded));
+    let mut runner = windows_with(Counter::default(), 2, |tree, surfaces, leaves| {
+        for node in [surfaces[1], leaves[1].id] {
+            let detached = Rc::clone(&detached);
+            DETACHED_FROM_VISUAL_TREE.subscribe(tree, node, move |_, _| {
+                detached.set(detached.get() + 1);
+                Handled::No
+            });
+        }
+        UNLOADED.subscribe(tree, surfaces[1], move |_, _| {
+            unloaded.set(unloaded.get() + 1);
+            Handled::No
+        });
+    });
+    let mut cx = Context::default();
+    let mut buffer = pixels();
+    runner.started(&mut cx, Waker::new(|| {}));
+    for number in 1..=2 {
+        let surface = SurfaceId::new(number);
+        runner.surface_changed(&mut cx, surface, info(64, 64, 1.0));
+        runner.frame(&mut cx, surface, target(&mut buffer), Duration::ZERO);
+    }
+    let remove = Rc::new(Cell::new(false));
+    let (application, wanted) = (runner.application(), Rc::clone(&remove));
+    runner.hooks().after_drain(move |tree| {
+        if wanted.replace(false) {
+            let second = tree
+                .children(TreeKind::Logical, application)
+                .nth(1)
+                .expect("the second window");
+            tree.unlink_both(application, second)
+                .expect("a window of the application");
+        }
+    });
+    cx.clear();
+    Removable {
+        runner,
+        cx,
+        remove,
+        told,
+    }
+}
+
+/// A settle that closes a loaded window taken out of the application, and raises the detaches and
+/// the unload of what left.
+fn removed_window_loaded(c: &mut Criterion) {
+    let Removable {
+        mut runner,
+        mut cx,
+        remove,
+        told,
+    } = removable_window();
+    remove.set(true);
+    runner.woken(&mut cx);
+    assert_eq!(cx.closed, [SECOND], "the window's host window is closed");
+    assert_eq!(
+        (told.detached.get(), told.unloaded.get()),
+        (2, 1),
+        "the window's elements are detached and its surface is unloaded"
+    );
+    drop(runner);
+
+    let mut group = c.benchmark_group("settle");
+    group.bench_function("removed_window_loaded", |b| {
+        b.iter_batched(
+            || {
+                let Removable {
+                    runner, cx, remove, ..
+                } = removable_window();
+                (runner, cx, remove)
+            },
+            |(mut runner, mut cx, remove)| {
+                remove.set(true);
+                runner.woken(&mut cx);
+                (runner, cx)
+            },
+            BatchSize::PerIteration,
+        )
+    });
+    group.finish();
+}
+
 /// An OS redraw of a drawn window, which presents the last scene again and settles.
 fn frame_redraw(c: &mut Criterion) {
     let (mut runner, mut cx, renderer, runs) = drawn();
@@ -469,6 +663,8 @@ criterion_group!(
     frame_drawn_hovering,
     surface_lost_hovering,
     close_hovering,
+    attached_subtree,
+    removed_window_loaded,
     frame_suspended,
     idle,
     idle_background,

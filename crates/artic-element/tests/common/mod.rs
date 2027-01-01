@@ -9,10 +9,10 @@ use artic_core::property::PropertyVisitor;
 use artic_core::tree::{NodeId, UiTree};
 use artic_element::{
     AccessCx, Children, Element, ElementImpl, ElementNodes, ElementTypes, EventCx, Handled,
-    HitTestCx, HitTestResult, InputEvent, InputRouter, RenderCx,
+    HitTestCx, HitTestResult, InputEvent, InputRouter, Lifecycle, RenderCx, RoutedEvent,
 };
 use artic_layout::geometry::{Point, Rect, Size};
-use artic_layout::{ArrangeCx, LayoutManager, Layoutable, MeasureCx, PixelGrid};
+use artic_layout::{ArrangeCx, LayoutManager, LayoutStats, Layoutable, MeasureCx, PixelGrid};
 use artic_macros::element;
 use artic_render::{SceneBuilder, Shape};
 use std::cell::{Cell, RefCell};
@@ -173,13 +173,49 @@ pub fn mouse(phase: PointerPhase, x: f32, y: f32) -> Pointer {
     }
 }
 
-/// A visual tree, its layout and the router that sends it input.
+/// A count shared by the nodes and handlers of one case.
+pub type Calls = Rc<Cell<usize>>;
+
+/// Subscribes a handler on `node` that appends `text` to `log` and leaves the event unhandled.
+pub fn note<A: 'static>(
+    log: &Log,
+    tree: &mut UiTree,
+    event: &'static RoutedEvent<A>,
+    node: NodeId,
+    text: impl Into<String>,
+) {
+    let (log, text) = (Rc::clone(log), text.into());
+    event.subscribe(tree, node, move |_, _| {
+        log.borrow_mut().push(text.clone());
+        Handled::No
+    });
+}
+
+/// Subscribes a handler on each of `nodes` that counts the calls of `event` into `calls`.
+pub fn listen<A: 'static>(
+    ui: &mut Fixture,
+    nodes: &[NodeId],
+    event: &'static RoutedEvent<A>,
+    calls: &Calls,
+) {
+    for &node in nodes {
+        let calls = Rc::clone(calls);
+        event.subscribe(&mut ui.tree, node, move |_, _| {
+            calls.set(calls.get() + 1);
+            Handled::No
+        });
+    }
+}
+
+/// A visual tree, its layout, the router that sends it input and the lifecycle pass that raises
+/// what the links and the layout report. The root is the node the tree counts as attached.
 pub struct Fixture {
     pub tree: UiTree,
     pub root: NodeId,
     layout: LayoutManager,
     types: ElementTypes,
     router: InputRouter,
+    lifecycle: Lifecycle,
 }
 
 impl Fixture {
@@ -190,19 +226,49 @@ impl Fixture {
         node
     }
 
-    /// Lays out the current tree without snapping fractional offsets.
-    pub fn run(&mut self, size: Size) {
+    /// Lays out the current tree without snapping fractional offsets, then raises the lifecycle
+    /// events the layout and the links since the last pass call for.
+    pub fn run(&mut self, size: Size) -> LayoutStats {
+        self.run_under(self.root, size)
+    }
+
+    /// Lays out the tree below `root` as `run` does, as one surface of a larger tree.
+    pub fn run_under(&mut self, root: NodeId, size: Size) -> LayoutStats {
+        let stats = self.lay_out_under(root, size);
+        self.raise_under(root, &stats);
+        stats
+    }
+
+    /// Lays out the tree below `root` and raises nothing, so a bench can time the events apart.
+    pub fn lay_out_under(&mut self, root: NodeId, size: Size) -> LayoutStats {
         self.layout.run(
             &mut self.tree,
             &self.types,
-            self.root,
+            root,
             size,
             PixelGrid {
                 scale: 1.0,
                 snap: false,
             },
             &mut artic_text::Engine::without_fonts(),
-        );
+        )
+    }
+
+    /// Raises the lifecycle events that a layout of `root` which reported `stats` calls for, and
+    /// returns whether it raised any.
+    pub fn raise_under(&mut self, root: NodeId, stats: &LayoutStats) -> bool {
+        let nodes = ElementNodes {
+            types: &self.types,
+            layout: &self.layout,
+        };
+        self.lifecycle
+            .laid_out(&mut self.tree, root, &nodes, &stats.resized)
+    }
+
+    /// Raises the attach, detach and unload events the links since the last pass call for, with no
+    /// layout, and returns whether it raised any.
+    pub fn structural(&mut self) -> bool {
+        self.lifecycle.structural(&mut self.tree)
     }
 
     /// Sends the router a mouse event of `phase` at the physical point `x`, `y`, at scale 1.
@@ -284,6 +350,7 @@ pub fn laid_out(root: impl Object, size: Size) -> Fixture {
         layout: LayoutManager::default(),
         types: ElementTypes::from_link_time(),
         router: InputRouter::default(),
+        lifecycle: Lifecycle::new(root),
     };
     fixture.run(size);
     fixture

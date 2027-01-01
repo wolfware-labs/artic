@@ -15,7 +15,7 @@ pub use geometry::{
 };
 pub use grid_length::{GridLength, GridLengthProblem, ParseGridLengthError};
 pub use layout::{
-    ArrangeCx, LayoutManager, LayoutNodes, LayoutStats, Layoutable, MeasureCx, PixelGrid,
+    ArrangeCx, LayoutManager, LayoutNodes, LayoutStats, Layoutable, MeasureCx, PixelGrid, Resized,
 };
 pub use sizing::{
     HorizontalAlignment, Orientation, Sizing, VerticalAlignment, arrange_with, measure_with,

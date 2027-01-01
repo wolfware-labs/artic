@@ -18,8 +18,10 @@ use std::time::Duration;
 /// host whose `run` blocks until the loop ends returns, [`Error::Render`] with the first frame that
 /// failed, or else [`Error::Host`] with the host's own error; a frame's error comes first when both
 /// happen, since it ended the loop. A host whose `run` returns at once returns `Ok(())`, and frames
-/// that fail later reach only the `on_error` hooks. A caller that hands the runner to [`Host::run`]
-/// itself gets only the host's error, and frame errors, and a refused start, through `on_error`.
+/// that fail later reach only the `on_error` hooks. A report that is no failure, such as
+/// [`Error::Unsettled`], reaches only the hooks and ends nothing. A caller that hands the runner to
+/// [`Host::run`] itself gets only the host's error, and frame errors, and a refused start, through
+/// `on_error`.
 pub fn run<H: Host, R: Renderer + 'static>(host: H, mut runner: Runner<R>) -> Result<(), Error> {
     let kind = host.targets();
     if !runner.accepts(kind) {

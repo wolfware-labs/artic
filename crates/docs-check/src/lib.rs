@@ -64,6 +64,9 @@ pub mod docs_design_input_events {}
 #[doc = include_str!("../../../docs/design/layout-tests.md")]
 pub mod docs_design_layout_tests {}
 
+#[doc = include_str!("../../../docs/design/lifecycle-events.md")]
+pub mod docs_design_lifecycle_events {}
+
 #[doc = include_str!("../../../docs/design/loader-values.md")]
 pub mod docs_design_loader_values {}
 

@@ -201,7 +201,12 @@ impl Window {
             grid,
             &mut text,
         );
-        let stale: HashSet<NodeId> = stats.resized.into_iter().chain(stats.results).collect();
+        let stale: HashSet<NodeId> = stats
+            .resized
+            .iter()
+            .map(|resized| resized.node)
+            .chain(stats.results)
+            .collect();
         let nodes = ElementNodes {
             types: &self.types,
             layout: &self.layout,

@@ -46,8 +46,10 @@ impl Hooks {
         self.wants_frame.push(Box::new(hook));
     }
 
-    /// Runs `hook` when a frame fails to render. On a host whose `run` returns at once, such as a
-    /// browser's, this is how the app learns of it.
+    /// Runs `hook` for each [`Error`] the runner reports: a frame that failed to render, a refused
+    /// start, or a loop of lifecycle events that did not settle, which is no failure and leaves the
+    /// runner going. On a host whose `run` returns at once, such as a browser's, this is how the
+    /// app learns of a failure.
     pub fn on_error(&mut self, hook: impl FnMut(&Error) + 'static) {
         self.on_error.push(Box::new(hook));
     }

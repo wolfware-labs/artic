@@ -7,7 +7,7 @@ use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_element::{ElementNodes, ElementTypes};
 use artic_layout::geometry::Size;
 use artic_layout::text::TextEngine;
-use artic_layout::{LayoutManager, PixelGrid};
+use artic_layout::{LayoutManager, LayoutStats, PixelGrid};
 use artic_render::{
     Compositor, Layers, Nodes, PhysicalSize, RenderError, Renderer, Scene, SceneBuilder, SurfaceId,
     SurfaceView, Target,
@@ -125,6 +125,15 @@ pub struct Pipeline {
     access: AccessTree,
     stale: HashSet<NodeId>,
     last: Option<Scene>,
+    laid_out: Totals,
+}
+
+/// What the layouts since the last composition did, which the next frame reports.
+#[derive(Debug, Default)]
+struct Totals {
+    measured: u32,
+    arranged: u32,
+    time: Duration,
 }
 
 impl Pipeline {
@@ -135,7 +144,8 @@ impl Pipeline {
     }
 
     /// Lays out `root`'s visual subtree in the surface's logical size, hands what changed in its
-    /// accessibility tree to the host, and composes it.
+    /// accessibility tree to the host, and composes it: [`layout`](Self::layout) and then
+    /// [`compose`](Self::compose).
     ///
     /// Layout measures only what changed; composition records only render-dirty nodes, the nodes
     /// layout resized since they were last recorded, including while hidden, and those whose layout
@@ -155,6 +165,25 @@ impl Pipeline {
         services: &mut FrameServices<'_>,
         content: Axes,
     ) -> Frame {
+        self.layout(tree, root, info, services, content);
+        self.compose(tree, root, surface, info, services)
+    }
+
+    /// Lays out `root`'s visual subtree in the surface's logical size, as the first half of
+    /// [`prepare`](Self::prepare) does, and returns what the run did, so the caller can act on the
+    /// nodes it resized before the frame is composed.
+    ///
+    /// What it measured, arranged and the time it took are added to the totals the next
+    /// [`compose`](Self::compose) reports, so a frame that lays out more than once reports their
+    /// sum. The nodes it resized are kept for the composition to record again.
+    pub fn layout(
+        &mut self,
+        tree: &mut UiTree,
+        root: NodeId,
+        info: &SurfaceInfo,
+        services: &mut FrameServices<'_>,
+        content: Axes,
+    ) -> LayoutStats {
         let fit = |sizes: bool, device: u32| {
             if sizes {
                 f32::INFINITY
@@ -180,10 +209,32 @@ impl Pipeline {
                 &mut *services.text,
             )
         });
-        self.stale.extend(layout.resized);
-        self.stale.extend(layout.results);
+        self.stale
+            .extend(layout.resized.iter().map(|resized| resized.node));
+        self.stale.extend(layout.results.iter().copied());
         self.stale
             .retain(|node| tree.is_within(TreeKind::Visual, *node, root));
+        self.laid_out.measured += layout.measured;
+        self.laid_out.arranged += layout.arranged;
+        self.laid_out.time += elapsed;
+        layout
+    }
+
+    /// Hands what changed in the surface's accessibility tree to the host and composes `root`'s
+    /// scene, as the second half of [`prepare`](Self::prepare) does, from what the layouts since
+    /// the last composition left.
+    ///
+    /// The frame's `measured`, `arranged` and layout time are the sums over those layouts, which
+    /// the composition then forgets.
+    pub fn compose(
+        &mut self,
+        tree: &mut UiTree,
+        root: NodeId,
+        surface: SurfaceId,
+        info: &SurfaceInfo,
+        services: &mut FrameServices<'_>,
+    ) -> Frame {
+        let laid_out = std::mem::take(&mut self.laid_out);
         let elements = ElementNodes {
             types: services.types,
             layout: &self.layout,
@@ -211,12 +262,12 @@ impl Pipeline {
             clock: services.clock.clone(),
             stats: FrameStats {
                 times: StageTimes {
-                    layout: elapsed,
+                    layout: laid_out.time,
                     record,
                     render: Duration::ZERO,
                 },
-                measured: layout.measured,
-                arranged: layout.arranged,
+                measured: laid_out.measured,
+                arranged: laid_out.arranged,
                 recorded: self.compositor.recorded(),
                 rendered: false,
             },

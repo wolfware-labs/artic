@@ -8,10 +8,11 @@ use artic_core::reactive::{Signal, effect};
 use artic_core::testing::{ManualClock, scripted, wake_turn};
 use artic_core::tree::{Handle, NodeId, TreeKind, UiTree};
 use artic_element::events::{
-    KEY_DOWN, POINTER_ENTERED, POINTER_EXITED, POINTER_PRESSED, POINTER_WHEEL, TEXT_INPUT,
+    ATTACHED_TO_VISUAL_TREE, DETACHED_FROM_VISUAL_TREE, KEY_DOWN, LOADED, POINTER_ENTERED,
+    POINTER_EXITED, POINTER_PRESSED, POINTER_WHEEL, SIZE_CHANGED, TEXT_INPUT, UNLOADED,
 };
 use artic_element::testing::TemplateHost;
-use artic_element::{ControlTemplate, Desktop, Handled, SizeToContent, Templated};
+use artic_element::{Children, ControlTemplate, Desktop, Handled, SizeToContent, Templated};
 use artic_layout::geometry::{Point, Size};
 use artic_platform::{
     AppHandler, Axes, Chrome, FrameStats, LogicalSize, Modifiers, PhysicalPoint, Pointer,
@@ -144,6 +145,14 @@ impl Fixture {
         self.runner
             .frame(&mut self.cx, FIRST, target(&mut buffer), Duration::ZERO);
         self.stats.last(self.surface).expect("the window drew")
+    }
+
+    /// Runs a frame for the window without reading its stats, which a frame that draws nothing
+    /// leaves as the one before.
+    fn frame_unchecked(&mut self) {
+        let mut buffer = pixels();
+        self.runner
+            .frame(&mut self.cx, FIRST, target(&mut buffer), Duration::ZERO);
     }
 
     /// Settles a change made outside any call, as a host event would.
@@ -3159,4 +3168,553 @@ fn an_exit_handler_effect_write_during_a_gone_loss_asks_for_a_frame() {
     runner.surface_lost(&mut cx, FIRST, SurfaceLoss::Gone);
 
     assert_eq!(cx.frames, [SECOND]);
+}
+
+// A suspended surface ends its hovers in the first pass of the settle, after the drain and the
+// after-drain hooks, so what an exit handler writes marks the surfaces that stay in the same call.
+#[test]
+fn a_suspended_loss_ends_its_hovers_in_the_settle_pass() {
+    let _turn = wake_turn();
+    let order = Rc::new(RefCell::new(Vec::new()));
+    let exits = Rc::clone(&order);
+    let (mut runner, mut cx) = windows_started(2, |tree, _, leaves| {
+        let color = leaves[1].color;
+        POINTER_EXITED.subscribe(tree, leaves[0].id, move |_, _| {
+            exits.borrow_mut().push("exit");
+            common::set_color(color, 0x00ff00);
+            Handled::No
+        });
+    });
+    hover_window(&mut runner, &mut cx, 1);
+    cx.clear();
+    let drained = Rc::clone(&order);
+    runner
+        .hooks()
+        .after_drain(move |_| drained.borrow_mut().push("drain"));
+
+    runner.surface_lost(&mut cx, FIRST, SurfaceLoss::Suspended);
+
+    assert_eq!(*order.borrow(), ["drain", "exit"]);
+    assert_eq!(cx.frames, [SECOND]);
+}
+
+/// Two windows started and drawn, with a flag that makes an after-drain hook take the second
+/// window out of the application on the next settle, and a log of what its elements are told:
+/// `Detached` for the window's surface and its leaf, and `Unloaded` for the surface.
+struct Removable {
+    runner: Runner<Counter>,
+    cx: Context,
+    remove: Rc<Cell<bool>>,
+    log: Rc<RefCell<Vec<&'static str>>>,
+}
+
+fn removable_second_window() -> Removable {
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let (surface_log, leaf_log, unloaded_log) = (Rc::clone(&log), Rc::clone(&log), Rc::clone(&log));
+    let (mut runner, cx) = windows_started(2, |tree, surfaces, leaves| {
+        DETACHED_FROM_VISUAL_TREE.subscribe(tree, surfaces[1], move |_, _| {
+            surface_log.borrow_mut().push("surface");
+            Handled::No
+        });
+        DETACHED_FROM_VISUAL_TREE.subscribe(tree, leaves[1].id, move |_, _| {
+            leaf_log.borrow_mut().push("leaf");
+            Handled::No
+        });
+        UNLOADED.subscribe(tree, surfaces[1], move |_, _| {
+            unloaded_log.borrow_mut().push("unloaded");
+            Handled::No
+        });
+    });
+    let remove = Rc::new(Cell::new(false));
+    let (application, flag) = (runner.application(), Rc::clone(&remove));
+    runner.hooks().after_drain(move |tree| {
+        if flag.replace(false) {
+            let second = tree
+                .children(TreeKind::Logical, application)
+                .nth(1)
+                .expect("the second window");
+            tree.unlink_both(application, second)
+                .expect("a window of the application");
+        }
+    });
+    Removable {
+        runner,
+        cx,
+        remove,
+        log,
+    }
+}
+
+// A window taken out of the application is detached, deepest first, and then unloaded, in the
+// settle that closes its host window.
+#[test]
+fn a_window_removed_from_the_application_is_unloaded() {
+    let _turn = wake_turn();
+    let Removable {
+        mut runner,
+        mut cx,
+        remove,
+        log,
+    } = removable_second_window();
+    log.borrow_mut().clear();
+
+    remove.set(true);
+    runner.woken(&mut cx);
+
+    assert_eq!(cx.closed, [SECOND]);
+    assert_eq!(*log.borrow(), ["leaf", "surface", "unloaded"]);
+}
+
+// A window that is closed but still in the application stays attached and loaded.
+#[test]
+fn a_closed_window_stays_loaded() {
+    let _turn = wake_turn();
+    let Removable {
+        mut runner,
+        mut cx,
+        log,
+        ..
+    } = removable_second_window();
+    log.borrow_mut().clear();
+
+    runner.event(&mut cx, HostEvent::CloseRequested { surface: SECOND });
+
+    assert_eq!(cx.closed, [SECOND]);
+    assert_eq!(*log.borrow(), Vec::<&str>::new());
+}
+
+// A node linked after the drain, once a posted task asked for it, is attached in that same
+// settle.
+#[test]
+fn nodes_linked_by_a_task_are_attached_in_the_same_settle() {
+    let _turn = wake_turn();
+    let attached = Rc::new(Cell::new(0));
+    let (mut runner, mut cx) = windows_started(1, |_, _, _| {});
+    let asked = Rc::new(Cell::new(false));
+    let (application, wanted, counted) = (
+        runner.application(),
+        Rc::clone(&asked),
+        Rc::clone(&attached),
+    );
+    runner.hooks().after_drain(move |tree| {
+        if wanted.replace(false) {
+            let surface = tree
+                .children(TreeKind::Visual, application)
+                .next()
+                .expect("the window");
+            let content = tree
+                .children(TreeKind::Visual, surface)
+                .next()
+                .expect("its content");
+            let node = leaf(tree, 10.0).id;
+            let counted = Rc::clone(&counted);
+            ATTACHED_TO_VISUAL_TREE.subscribe(tree, node, move |_, _| {
+                counted.set(counted.get() + 1);
+                Handled::No
+            });
+            tree.add_child(TreeKind::Visual, content, node);
+        }
+    });
+
+    Dispatcher::post_local(move || asked.set(true));
+    runner.woken(&mut cx);
+
+    assert_eq!(attached.get(), 1);
+}
+
+/// Makes `node` link a new leaf under itself for each time it is attached, and the new leaf do
+/// the same, so each settle pass attaches one more node. `attached` counts the attaches.
+fn grow(tree: &mut UiTree, node: NodeId, attached: &Rc<Cell<usize>>) {
+    let attached = Rc::clone(attached);
+    ATTACHED_TO_VISUAL_TREE.subscribe(tree, node, move |route, _| {
+        attached.set(attached.get() + 1);
+        let parent = route.node();
+        let tree = route.tree_mut();
+        let child = leaf(tree, 1.0).id;
+        tree.add_child(TreeKind::Visual, parent, child);
+        grow(tree, child, &attached);
+        Handled::No
+    });
+}
+
+// Handlers that link a node on every attach never settle: the loop stops at its cap and reports
+// it once for the call, and the next call raises what is left, as far as its own cap.
+#[test]
+fn a_settle_that_reaches_the_cap_reports_unsettled() {
+    let _turn = wake_turn();
+    let attached = Rc::new(Cell::new(0));
+    let mut runner = windows_with(Counter::default(), 1, |tree, _, leaves| {
+        grow(tree, leaves[0].id, &attached);
+    });
+    let reports = Rc::new(RefCell::new(Vec::new()));
+    let heard = Rc::clone(&reports);
+    runner
+        .hooks()
+        .on_error(move |error| heard.borrow_mut().push(error.to_string()));
+    let mut cx = Context::default();
+
+    runner.started(&mut cx, Waker::new(|| {}));
+
+    let message = "lifecycle events did not settle within 64 passes";
+    assert_eq!(*reports.borrow(), [message]);
+    assert_eq!(attached.get(), 64);
+
+    runner.woken(&mut cx);
+
+    assert_eq!(*reports.borrow(), [message, message]);
+    assert_eq!(attached.get(), 128);
+}
+
+/// A started window whose content gains `late`, a leaf `subscribe` has set up, in the settle after
+/// the returned flag is set.
+fn late_leaf(subscribe: impl FnOnce(&mut UiTree, &Nodes, NodeId)) -> (Fixture, Rc<Cell<bool>>) {
+    let link = Rc::new(Cell::new(false));
+    let place = Rc::new(Cell::new(None));
+    let slot = Rc::clone(&place);
+    let mut fixture = Fixture::prepared(|tree, nodes| {
+        let late = leaf(tree, 10.0).id;
+        subscribe(tree, nodes, late);
+        slot.set(Some((nodes.content, late)));
+    });
+    let (content, late) = place.get().expect("the window was prepared");
+    let wanted = Rc::clone(&link);
+    fixture.runner.hooks().after_drain(move |tree| {
+        if wanted.replace(false) {
+            tree.add_child(TreeKind::Visual, content, late);
+        }
+    });
+    (fixture, link)
+}
+
+/// What `node`'s leaf was last drawn at, read after each frame is presented.
+fn seen_after_present(fixture: &mut Fixture, node: NodeId) -> Rc<Cell<Option<Size>>> {
+    let seen = Rc::new(Cell::new(None));
+    let read = Rc::clone(&seen);
+    fixture.runner.hooks().after_present(move |tree, _, _| {
+        read.set(tree.get_as::<Leaf>(node).expect("a leaf").seen.get());
+    });
+    seen
+}
+
+/// Forgets what `node`'s leaf was drawn at, so a later `seen` shows it was drawn again.
+fn forget_drawn(tree: &UiTree, node: NodeId) {
+    tree.get_as::<Leaf>(node).expect("a leaf").seen.set(None);
+}
+
+// What a `Loaded` handler writes is drawn in the frame that shows its element: the leaf it
+// repaints is recorded again before the frame composes.
+#[test]
+fn loaded_runs_before_the_frame_composes() {
+    let _turn = wake_turn();
+    let (mut fixture, link) = late_leaf(|tree, nodes, late| {
+        let (top, color) = (nodes.top.id, nodes.top.color);
+        LOADED.subscribe(tree, late, move |route, _| {
+            forget_drawn(route.tree(), top);
+            color.set(0xff0000);
+            Handled::No
+        });
+    });
+    let top = fixture.top.id;
+    let seen = seen_after_present(&mut fixture, top);
+
+    link.set(true);
+    fixture.settle();
+    fixture.frame();
+
+    assert_eq!(seen.get(), Some(Size::new(64.0, 20.0)));
+}
+
+// A `Loaded` handler's layout write is laid out in the same frame, which draws the new size,
+// asks for no second frame, and leaves the next frame a plain redraw.
+#[test]
+fn a_loaded_write_lays_out_again_in_the_same_frame() {
+    let _turn = wake_turn();
+    let (mut fixture, link) = late_leaf(|tree, nodes, late| {
+        let height = nodes.top.height;
+        LOADED.subscribe(tree, late, move |_, _| {
+            height.set(30.0);
+            Handled::No
+        });
+    });
+    let top = fixture.top.id;
+    let seen = seen_after_present(&mut fixture, top);
+    link.set(true);
+    fixture.settle();
+    fixture.cx.clear();
+
+    fixture.frame();
+
+    assert_eq!(seen.get(), Some(Size::new(64.0, 30.0)));
+    assert_eq!(fixture.cx.frames, []);
+    assert_eq!(
+        fixture.frame(),
+        FrameStats {
+            rendered: true,
+            ..FrameStats::default()
+        }
+    );
+}
+
+// A `SizeChanged` handler runs in the frame that resized its element, hears both sizes, and what
+// it writes is drawn in that frame.
+#[test]
+fn size_changed_runs_in_the_frame_that_resized() {
+    let _turn = wake_turn();
+    let sizes = Rc::new(RefCell::new(Vec::new()));
+    let heard = Rc::clone(&sizes);
+    let mut fixture = Fixture::prepared(|tree, nodes| {
+        let (bottom, color) = (nodes.bottom.id, nodes.bottom.color);
+        SIZE_CHANGED.subscribe(tree, nodes.top.id, move |route, args| {
+            heard.borrow_mut().push((args.previous, args.size));
+            forget_drawn(route.tree(), bottom);
+            color.set(0x0000ff);
+            Handled::No
+        });
+    });
+    let bottom = fixture.bottom.id;
+    let seen = seen_after_present(&mut fixture, bottom);
+
+    fixture.top.height.set(30.0);
+    fixture.settle();
+    fixture.frame();
+
+    assert_eq!(
+        *sizes.borrow(),
+        [(Size::new(64.0, 20.0), Size::new(64.0, 30.0))]
+    );
+    assert_eq!(seen.get(), Some(Size::new(64.0, 20.0)));
+}
+
+// Handlers that resize their elements again on every layout stop at the frame's cap: the report
+// comes once, every node the last layout resized hears its size change, and the next frame raises
+// the rest.
+#[test]
+fn frame_rounds_stop_at_the_cap() {
+    let _turn = wake_turn();
+    let (tops, bottoms) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let reports = Rc::new(RefCell::new(Vec::new()));
+    let (heard_top, heard_bottom, heard) =
+        (Rc::clone(&tops), Rc::clone(&bottoms), Rc::clone(&reports));
+    let mut fixture = Fixture::build(
+        Context::default(),
+        |tree, nodes| {
+            let (top, bottom) = (nodes.top.height, nodes.bottom.height);
+            SIZE_CHANGED.subscribe(tree, nodes.top.id, move |_, _| {
+                heard_top.set(heard_top.get() + 1);
+                top.set(top.get() + 1.0);
+                bottom.set(bottom.get() + 1.0);
+                Handled::No
+            });
+            SIZE_CHANGED.subscribe(tree, nodes.bottom.id, move |_, _| {
+                heard_bottom.set(heard_bottom.get() + 1);
+                Handled::No
+            });
+        },
+        |runner| {
+            runner
+                .hooks()
+                .on_error(move |error| heard.borrow_mut().push(error.to_string()));
+        },
+    );
+
+    fixture.top.height.set(30.0);
+    fixture.bottom.height.set(30.0);
+    fixture.settle();
+    fixture.frame();
+
+    let message = "lifecycle events did not settle within 8 passes";
+    assert_eq!((tops.get(), bottoms.get()), (8, 8));
+    assert_eq!(*reports.borrow(), [message]);
+
+    fixture.frame();
+
+    assert_eq!((tops.get(), bottoms.get()), (16, 16));
+    assert_eq!(*reports.borrow(), [message, message]);
+}
+
+// A chain of handlers that needs exactly the frame's cap of layouts, the last raising events that
+// change nothing, is no feedback loop: nothing is reported, and the next frame is a plain redraw.
+#[test]
+fn a_quiet_last_round_is_not_reported() {
+    let _turn = wake_turn();
+    let calls = Rc::new(Cell::new(0));
+    let reports = Rc::new(RefCell::new(Vec::new()));
+    let (counted, heard) = (Rc::clone(&calls), Rc::clone(&reports));
+    let mut fixture = Fixture::build(
+        Context::default(),
+        |tree, nodes| {
+            let top = nodes.top.height;
+            SIZE_CHANGED.subscribe(tree, nodes.top.id, move |_, _| {
+                counted.set(counted.get() + 1);
+                if counted.get() < 8 {
+                    top.set(top.get() + 1.0);
+                }
+                Handled::No
+            });
+        },
+        |runner| {
+            runner
+                .hooks()
+                .on_error(move |error| heard.borrow_mut().push(error.to_string()));
+        },
+    );
+
+    fixture.top.height.set(30.0);
+    fixture.settle();
+    fixture.cx.clear();
+    fixture.frame();
+
+    assert_eq!(calls.get(), 8);
+    assert_eq!(*reports.borrow(), Vec::<String>::new());
+    assert_eq!(fixture.cx.frames, []);
+    assert_eq!(
+        fixture.frame(),
+        FrameStats {
+            rendered: true,
+            ..FrameStats::default()
+        }
+    );
+}
+
+thread_local! {
+    /// The color a template's build writes through a task, when a test wants it to.
+    static TEMPLATE_WRITES: Cell<Option<Property<u32>>> = const { Cell::new(None) };
+}
+
+/// A template whose build posts a task that repaints the leaf `TEMPLATE_WRITES` holds.
+fn writing_template(tree: &mut UiTree) -> NodeId {
+    if let Some(color) = TEMPLATE_WRITES.get() {
+        Dispatcher::post_local(move || color.set(0x00ff00));
+    }
+    leaf(tree, 10.0).id
+}
+
+// A templated control a `Loaded` handler adds applies its template in the frame, and what the
+// template's build queued is drawn in that frame, with no second frame asked for.
+#[test]
+fn a_template_applied_in_a_round_writes_in_the_same_frame() {
+    let _turn = wake_turn();
+    let (mut fixture, link) = late_leaf(|tree, nodes, late| {
+        let (top, color, content) = (nodes.top.id, nodes.top.color, nodes.content);
+        TEMPLATE_WRITES.set(Some(color));
+        LOADED.subscribe(tree, late, move |route, _| {
+            forget_drawn(route.tree(), top);
+            let tree = route.tree_mut();
+            let host = tree.alloc_typed(TemplateHost::new(writing_template));
+            tree.add_child(TreeKind::Visual, content, host.id());
+            Handled::No
+        });
+    });
+    let top = fixture.top.id;
+    let seen = seen_after_present(&mut fixture, top);
+    link.set(true);
+    fixture.settle();
+    fixture.cx.clear();
+
+    fixture.frame();
+    TEMPLATE_WRITES.set(None);
+
+    assert_eq!(seen.get(), Some(Size::new(64.0, 20.0)));
+    assert_eq!(fixture.cx.frames, []);
+}
+
+/// The stats of the frame that shows `late`, a leaf whose `Loaded` handler runs `on_loaded`.
+fn late_leaf_frame(on_loaded: impl Fn(&Nodes) -> Box<dyn Fn()> + 'static) -> FrameStats {
+    let (mut fixture, link) = late_leaf(|tree, nodes, late| {
+        let handler = on_loaded(nodes);
+        LOADED.subscribe(tree, late, move |_, _| {
+            handler();
+            Handled::No
+        });
+    });
+    link.set(true);
+    fixture.settle();
+    fixture.frame()
+}
+
+// A frame of several layouts reports the sum of their measured and arranged nodes, and records
+// each node once.
+#[test]
+fn a_frame_sums_its_rounds_stats() {
+    let _turn = wake_turn();
+    let alone = late_leaf_frame(|_| Box::new(|| {}));
+
+    let resized = late_leaf_frame(|nodes| {
+        let height = nodes.top.height;
+        Box::new(move || height.set(30.0))
+    });
+
+    assert_eq!(resized.measured, alone.measured + 3);
+    assert_eq!(resized.arranged, alone.arranged + 5);
+    assert_eq!(resized.recorded, alone.recorded + 1);
+}
+
+// A `Loaded` handler that closes its own window: the frame composes and presents nothing, and the
+// settle closes the host window.
+#[test]
+fn a_loaded_handler_that_closes_its_window_presents_nothing() {
+    let _turn = wake_turn();
+    let (mut fixture, link) = late_leaf(|tree, nodes, late| {
+        let is_open = surface(tree, nodes.surface).is_open;
+        LOADED.subscribe(tree, late, move |_, _| {
+            is_open.set(false);
+            Handled::No
+        });
+    });
+    link.set(true);
+    fixture.settle();
+    fixture.cx.clear();
+    let before = fixture.renderer.rendered.get();
+
+    fixture.frame_unchecked();
+
+    assert_eq!(fixture.renderer.rendered.get(), before);
+    assert_eq!(fixture.cx.closed, [FIRST]);
+}
+
+// A `Loaded` handler that frees its window's surface: nothing is composed, nothing panics, and the
+// settle closes the host window.
+#[test]
+fn a_loaded_handler_that_frees_the_surface_root_presents_nothing() {
+    let _turn = wake_turn();
+    let (mut fixture, link) = late_leaf(|tree, nodes, late| {
+        let window = nodes.surface;
+        LOADED.subscribe(tree, late, move |route, _| {
+            route.tree_mut().free(window);
+            Handled::No
+        });
+    });
+    link.set(true);
+    fixture.settle();
+    fixture.cx.clear();
+    let before = fixture.renderer.rendered.get();
+
+    fixture.frame_unchecked();
+
+    assert_eq!(fixture.renderer.rendered.get(), before);
+    assert_eq!(fixture.cx.closed, [FIRST]);
+}
+
+// A `Loaded` handler that adds a node that is no surface to the application hits the shape check
+// before anything renders, as a `before_layout` hook that does so would.
+#[test]
+#[should_panic(expected = "isn't a Surface")]
+fn a_loaded_handler_that_breaks_the_application_shape_panics_before_rendering() {
+    let _turn = wake_turn();
+    let (mut fixture, link) = late_leaf(|tree, nodes, late| {
+        let window = nodes.surface;
+        LOADED.subscribe(tree, late, move |route, _| {
+            let tree = route.tree_mut();
+            let application = tree
+                .parent(TreeKind::Visual, window)
+                .expect("the window's application");
+            let stray = leaf(tree, 1.0).id;
+            Children::add(tree, application, stray);
+            Handled::No
+        });
+    });
+    link.set(true);
+    fixture.settle();
+
+    fixture.frame_unchecked();
 }
