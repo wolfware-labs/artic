@@ -1,0 +1,76 @@
+error[E0277]: `Option<f32>` can't be written in a UI language
+ --> tests/ui/static_types.rs:4:1
+  |
+4 | #[ui_static]
+  | ^^^^^^^^^^^^ neither text, an object nor a child element
+  |
+  = help: the trait `Written` is not implemented for `Option<f32>`
+  = note: derive `UiType` or `UiEnum`; a node type implementing `UiType` by hand adds `artic::core::node_type_value!(Option<f32>)`, a hand-written value type writes the impl with `TakesObject`, and a type set from text implements `FromStr` and `ToRust` and adds `artic::core::text_value!(Option<f32>)` (`artic_core::` without the `artic` crate)
+  = help: the following other types implement trait `Written`:
+            ControlTemplate
+            NodeId
+            NonZero<i128>
+            NonZero<i16>
+            NonZero<i32>
+            NonZero<i64>
+            NonZero<i8>
+            NonZero<isize>
+          and $N others
+  = note: this error originates in the attribute macro `ui_static` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `&'static str` can't be written in a UI language
+ --> tests/ui/static_types.rs:7:1
+  |
+7 | #[ui_static]
+  | ^^^^^^^^^^^^ neither text, an object nor a child element
+  |
+  = help: the trait `Written` is not implemented for `&'static str`
+  = note: derive `UiType` or `UiEnum`; a node type implementing `UiType` by hand adds `artic::core::node_type_value!(&'static str)`, a hand-written value type writes the impl with `TakesObject`, and a type set from text implements `FromStr` and `ToRust` and adds `artic::core::text_value!(&'static str)` (`artic_core::` without the `artic` crate)
+help: the trait `Written` is implemented for `String`
+ --> $WORKSPACE/crates/artic-core/src/to_rust/route.rs
+  |
+  |         impl $crate::Written for $ty {
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+ ::: $WORKSPACE/crates/artic-core/src/to_rust/std_impls.rs
+  |
+  | crate::text_value!(f32, f64, char, String);
+  | ------------------------------------------ in this macro invocation
+  = note: this error originates in the attribute macro `ui_static` which comes from the expansion of the macro `crate::text_value` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `#[ui_static]` needs a text or object value, not a `NodeId`
+  --> tests/ui/static_types.rs:11:18
+   |
+11 | pub static NODE: NodeId = panic!();
+   |                  ^^^^^^ a node id belongs to a single tree
+   |
+   = help: the trait `artic_registry::__private::StaticRoute<NodeId>` is not implemented for `AsChild`
+help: the following other types implement trait `artic_registry::__private::StaticRoute<V>`
+  --> $WORKSPACE/crates/artic-registry/src/__private.rs
+   |
+   | impl<V> StaticRoute<V> for AsText where AsText: Route<V> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `AsText`
+   |
+   | impl<V> StaticRoute<V> for AsObject where AsObject: Route<V> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `AsObject`
+
+error[E0080]: evaluation panicked: explicit panic
+  --> tests/ui/static_types.rs:11:27
+   |
+11 | pub static NODE: NodeId = panic!();
+   |                           ^^^^^^^^ evaluation of `NODE` failed here
+
+error[E0277]: the trait bound `Widget: Clone` is not satisfied
+  --> tests/ui/static_types.rs:17:11
+   |
+17 | pub const WIDGET: Widget = Widget;
+   |           ^^^^^^^^------
+   |           |       |
+   |           |       required by a bound introduced by this call
+   |           the trait `Clone` is not implemented for `Widget`
+   |
+help: consider annotating `Widget` with `#[derive(Clone)]`
+   |
+14 + #[derive(Clone)]
+15 | pub struct Widget;
+   |

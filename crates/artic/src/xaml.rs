@@ -127,17 +127,30 @@ pub struct Loader {
 #[cfg(feature = "xaml-runtime")]
 impl Loader {
     /// A loader over the types linked into the app, reading the URIs of `namespaces`, such as
-    /// [`namespaces()`] with the app's own aliases.
+    /// [`namespaces()`] with the app's own aliases. A file can only name static items marked
+    /// `#[ui_static(expose)]`.
     ///
     /// # Errors
     ///
-    /// Returns the types two linked crates register under one name, as
-    /// [`Registry::from_link_time`] does.
+    /// Returns any duplicate types or items reported by [`Registry::from_link_time`].
     pub fn new(namespaces: NamespaceMap) -> Result<Loader, RegistryError> {
         Ok(Loader {
             registry: Registry::from_link_time()?,
             xaml: artic_xaml_lang::Xaml::new(namespaces),
         })
+    }
+
+    /// Hot reload reads the app's own views, which can name every item the compiler can.
+    #[cfg(all(
+        feature = "xaml-hot-reload",
+        any(debug_assertions, feature = "testing")
+    ))]
+    pub(crate) fn for_hot_reload(namespaces: NamespaceMap) -> Result<Self, RegistryError> {
+        let mut loader = Self::new(namespaces)?;
+        loader.registry = loader
+            .registry
+            .with_static_reach(artic_registry::StaticReach::Every);
+        Ok(loader)
     }
 
     /// Sets the parsing limits and how many problems each load reports individually.

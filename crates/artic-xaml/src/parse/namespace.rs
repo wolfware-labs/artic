@@ -5,9 +5,14 @@ use super::{Errors, unresolved, unsupported};
 use crate::infoset::{NamespaceDecl, XamlNamespace};
 use crate::namespaces::{ARTIC_UI, MARKUP};
 use artic_diagnostics::{Diagnostic, SourceId, Span};
-use artic_ident::{is_identifier, is_keyword, is_path_keyword, snake_case};
+use artic_ident::{PathRules, Refusal, path_refusal, snake_case};
 use std::collections::HashMap;
-use std::ops::Range;
+
+/// A module path can be a crate alone and takes no raw identifiers.
+const MODULE: PathRules = PathRules {
+    min_segments: 1,
+    raw: false,
+};
 
 /// The active bindings of each prefix. The empty key represents the default namespace.
 #[derive(Default)]
@@ -141,7 +146,7 @@ struct UsingPath<'a> {
 impl UsingPath<'_> {
     /// Why the path isn't a module path from a crate name, if it isn't.
     fn problem(&self, attribute: &str) -> Option<Diagnostic> {
-        let (refusal, range) = refusal(self.path)?;
+        let (refusal, range) = path_refusal(self.path, MODULE)?;
         let span = self.span(range.start, range.end);
         let segment = &self.path[range];
         let from_crate = || {
@@ -150,7 +155,7 @@ impl UsingPath<'_> {
             )
         };
         Some(match refusal {
-            Refusal::Empty => {
+            Refusal::Empty | Refusal::TooShort => {
                 Diagnostic::error(span, "`using:` needs a Rust module path").with_help(from_crate())
             }
             Refusal::NoCrate => Diagnostic::error(span, "a `using:` path starts with a crate name")
@@ -184,50 +189,11 @@ fn rust_path(clr_namespace: &str) -> String {
         .map(snake_case)
         .collect();
     let path = segments.join("::");
-    if refusal(&path).is_none() {
+    if path_refusal(&path, MODULE).is_none() {
         path
     } else {
         "my_app::views".to_owned()
     }
-}
-
-/// Why the parser refuses a `using:` path.
-enum Refusal {
-    /// `using:` with nothing after it.
-    Empty,
-    /// The first segment isn't a crate name: empty, or `crate`, `self`, `super` or `Self`.
-    NoCrate,
-    /// A segment after the first is empty.
-    EmptySegment,
-    /// A segment has a character no Rust identifier has, such as `-`, or starts with a digit.
-    NotIdentifier,
-    /// A segment is a Rust keyword, such as `type`, which `using:` can't write raw.
-    Keyword,
-}
-
-/// The first reason the parser refuses `path` as a `using:` path, with the bytes of `path` it's at.
-fn refusal(path: &str) -> Option<(Refusal, Range<usize>)> {
-    if path.is_empty() {
-        return Some((Refusal::Empty, 0..0));
-    }
-    let mut start = 0;
-    for (index, segment) in path.split("::").enumerate() {
-        let range = start..start + segment.len();
-        start = range.end + "::".len();
-        let refusal = if index == 0 && (segment.is_empty() || is_path_keyword(segment)) {
-            Refusal::NoCrate
-        } else if segment.is_empty() {
-            Refusal::EmptySegment
-        } else if !is_identifier(segment) {
-            Refusal::NotIdentifier
-        } else if is_keyword(segment) {
-            Refusal::Keyword
-        } else {
-            continue;
-        };
-        return Some((refusal, range));
-    }
-    None
 }
 
 #[cfg(test)]

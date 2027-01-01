@@ -7,17 +7,18 @@ use artic_core::tree::{NodeId, TreeKind, UiTree};
 use artic_diagnostics::{Diagnostics, Severity, SourceId, SourceMap};
 use artic_macros::{UiProperties, UiType};
 use artic_registry::{
-    PropertyInfo, Registry, TypeInfo, TypeKind, UiCollection, UiType as _, ValueError, ViewError,
-    is_a,
+    PropertyInfo, Registry, StaticInfo, TypeInfo, TypeKind, UiCollection, UiType as _, ValueError,
+    ViewError, is_a,
 };
 use artic_view::Language;
 use artic_view::document::{Content, Document, Member};
 use artic_view::testing::{
     Built, Faulty, Silent, Ticket, Unreadable, at, attached, children, code_type, content, element,
-    name, null, property, property_elements, reported, text, unknown,
+    name, null, property, property_elements, reported, static_item, text, unknown,
 };
 use artic_view_loader::{Checked, LoadedView, UnknownCodeType, check, load};
 use pretty_assertions::assert_eq;
+use std::any::TypeId;
 use std::cell::{Cell, RefCell};
 use std::sync::LazyLock;
 
@@ -335,6 +336,65 @@ static MISSING: TypeInfo = TypeInfo::node("Missing", "app::views::Missing", is_a
 struct Optional {
     #[ui(default = Some(1.0))]
     height: Property<Option<f32>>,
+}
+
+// Ordinary and attached properties read the item's value at local precedence.
+#[test]
+fn static_items_set_local_values() {
+    static GET: fn() -> f32 = || 36.0;
+    static ITEM: StaticInfo = StaticInfo::new("a::B", "f32", TypeId::of::<f32>).with_getter(&GET);
+    let mut tree = UiTree::new();
+    let loaded = load_with(&mut tree, |file| Document {
+        root: element(
+            file,
+            Optional::TYPE_INFO,
+            0,
+            vec![
+                static_item(file, None, "Height", 10, &ITEM),
+                static_item(file, Some(Optional::TYPE_INFO), "Width", 20, &ITEM),
+            ],
+        ),
+    })
+    .expect("a matching item");
+
+    let node = tree.get_as::<Optional>(loaded.root).expect("the root");
+    assert_eq!(node.height.get(), Some(GET()));
+    assert_eq!(node.height.effective_source(), Precedence::Local);
+    assert_eq!(Optional::width(&tree, loaded.root), Some(GET()));
+    assert_eq!(
+        tree.attached_property(loaded.root, Optional::WIDTH)
+            .effective_source(),
+        Precedence::Local
+    );
+}
+
+// A matching item with no getter reaches the setter and reports its refusal at the item.
+#[test]
+fn static_item_refused_by_the_setter_keeps_its_span_and_label() {
+    static ITEM: StaticInfo = StaticInfo::new("a::B", "f32", TypeId::of::<f32>);
+    let diagnostics = load_with(&mut UiTree::new(), |file| Document {
+        root: element(
+            file,
+            Stack::TYPE_INFO,
+            0,
+            vec![static_item(file, None, "Width", 10, &ITEM)],
+        ),
+    })
+    .expect_err("the setter requires a getter");
+    let errors: Vec<_> = diagnostics.iter().collect();
+    let [error] = &errors[..] else {
+        panic!("expected one error: {diagnostics}")
+    };
+    assert_eq!((error.span.start, error.span.end), (11, 12));
+    assert_eq!(
+        error.message,
+        ValueError::WrongType {
+            expected: "f32",
+            found: "a::B",
+        }
+        .to_string()
+    );
+    assert_eq!(error.label.as_deref(), Some("for `Width`"));
 }
 
 // A null replaces both ordinary and attached defaults with a local None.

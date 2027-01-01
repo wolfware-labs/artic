@@ -5,8 +5,8 @@ use artic::{NodeId, UiTree};
 use artic_registry::Registry;
 use artic_test::serialize_tree;
 use artic_xaml_compiler_fixture_app::views::{
-    app::FixtureApp, card, docking, login::LoginView, null_root::NullRootView, presets, swatches,
-    values,
+    app::FixtureApp, card, docking, login::LoginView, null_root::NullRootView, presets, statics,
+    swatches, values,
 };
 use artic_xaml_compiler_fixture_app::{email, namespaces};
 use artic_xaml_conformance::{APP_VIEWS, Built, CASES, Case, Compiled};
@@ -72,6 +72,10 @@ const APP: &[Case] = &[
     }),
     app_view!("presets.xaml", |tree| Built {
         root: presets::build(tree).root.id(),
+        names: vec![],
+    }),
+    app_view!("statics.xaml", |tree| Built {
+        root: statics::build(tree).root.id(),
         names: vec![],
     }),
     app_view!("swatches.xaml", |tree| Built {
@@ -394,6 +398,34 @@ fn the_values_view_sets_local_nulls() {
         "ToolTip = None (Local)",
         "Width = None (Local)",
         "Width = None (Local, attached)",
+    ] {
+        assert!(
+            rendered.lines().any(|line| line.trim() == property),
+            "missing {property} in {rendered}"
+        );
+    }
+}
+
+// Static items set own, grouped and attached properties and fields of a value object.
+#[test]
+fn the_statics_view_sets_each_kind_of_property() {
+    let rendered = render_app_view("/statics.xaml");
+    for property in [
+        "Value = 36.0 (Local)",
+        "Level = 3 (Local)",
+        "Active = true (Local)",
+        "Style = Bars (Local)",
+        "Maximum = Some(36.0) (Local)",
+        "MajorTick = Tick { length: 12.0 } (Local)",
+        "MinorTick = Tick { length: 36.0 } (Local)",
+        "Minimum = 36.0 (Local)",
+        "Ticks = 3 (Local)",
+        "Marked = true (Local)",
+        "Pattern = Bars (Local)",
+        "Offset = Some(36.0) (Local, attached)",
+        "Index = 3 (Local, attached)",
+        "Pinned = true (Local, attached)",
+        "Display = Bars (Local, attached)",
     ] {
         assert!(
             rendered.lines().any(|line| line.trim() == property),

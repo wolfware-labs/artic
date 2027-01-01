@@ -1,5 +1,5 @@
 // A UI language's runtime loader writes the controls' properties through the registry's
-// property access, knowing only names and text: one value of each kind the controls hold.
+// property access, including typed values from registered static items.
 
 use artic_controls::{Border, TextBlock, TextElement};
 use artic_core::property::Precedence;
@@ -8,9 +8,12 @@ use artic_element::Desktop;
 use artic_layout::HorizontalAlignment;
 use artic_layout::geometry::{CornerRadius, Thickness};
 use artic_layout::text::TextAlignment;
-use artic_registry::{ContentInfo, PropertyAccess, Registry, TypeInfo, UiType, ValueError};
+use artic_registry::{
+    ContentInfo, PropertyAccess, Registry, StaticInfo, TypeInfo, UiType, ValueError,
+};
 use artic_render::{Brush, Color, GradientStop, LinearGradientBrush, SolidColorBrush};
 use pretty_assertions::assert_eq;
+use std::any::TypeId;
 
 /// Sets `property` of `node`, whose type `type_info` describes, from `text` as the loader does:
 /// looked up by name, with no value type in sight.
@@ -28,6 +31,76 @@ fn set_text(
 /// A control created from its descriptor, as the loader creates one.
 fn create(tree: &mut UiTree, type_info: &'static TypeInfo) -> NodeId {
     (type_info.new.expect("the control has a constructor"))(tree)
+}
+
+static NUMBER: fn() -> f32 = || 26.0;
+static SIZE: StaticInfo =
+    StaticInfo::new("app::SIZE", "f32", TypeId::of::<f32>).with_getter(&NUMBER);
+
+// A static supplies a local value and wraps it in Some for an optional property.
+#[test]
+fn a_static_item_sets_the_inner_value_at_the_requested_level() {
+    let mut tree = UiTree::new();
+    let info = TextBlock::TYPE_INFO;
+    let block = create(&mut tree, info);
+    let font = access(info, "FontSize");
+    let width = access(info, "Width");
+    (font.set_text)(&mut tree, block, "15", Precedence::StyleSetter).unwrap();
+
+    (font.set_static)(&mut tree, block, &SIZE, Precedence::Local).unwrap();
+    (width.set_static)(&mut tree, block, &SIZE, Precedence::Local).unwrap();
+
+    let text = tree.get_as::<TextBlock>(block).unwrap();
+    assert_eq!(text.format.font_size.get(), 26.0);
+    assert_eq!(text.layout.width.get(), Some(26.0));
+    (font.clear)(&mut tree, block, Precedence::Local).unwrap();
+    assert_eq!(
+        tree.get_as::<TextBlock>(block)
+            .unwrap()
+            .format
+            .font_size
+            .get(),
+        15.0
+    );
+}
+
+// A static also sets an attached value on a node with no field for the key.
+#[test]
+fn a_static_item_sets_an_attached_value() {
+    let mut tree = UiTree::new();
+    let border = create(&mut tree, Border::TYPE_INFO);
+    let font = attached_access(TextElement::TYPE_INFO, "FontSize");
+
+    (font.set_static)(&mut tree, border, &SIZE, Precedence::Local).unwrap();
+
+    assert_eq!(TextElement::font_size(&tree, border), 26.0);
+}
+
+// A missing or wrongly typed getter leaves the previous value untouched.
+#[test]
+fn a_static_item_must_have_the_right_getter() {
+    static INTEGER: fn() -> i32 = || 1;
+    static WRONG: StaticInfo =
+        StaticInfo::new("app::WRONG", "i32", TypeId::of::<i32>).with_getter(&INTEGER);
+    static MISSING: StaticInfo = StaticInfo::new("app::MISSING", "f32", TypeId::of::<f32>);
+    let mut tree = UiTree::new();
+    let border = create(&mut tree, Border::TYPE_INFO);
+    let width = access(Border::TYPE_INFO, "Width");
+    (width.set_text)(&mut tree, border, "19", Precedence::Local).unwrap();
+
+    for item in [&WRONG, &MISSING] {
+        assert_eq!(
+            (width.set_static)(&mut tree, border, item, Precedence::Local),
+            Err(ValueError::WrongType {
+                expected: "f32",
+                found: item.rust_path
+            })
+        );
+        assert_eq!(
+            tree.get_as::<Border>(border).unwrap().layout.width.get(),
+            Some(19.0)
+        );
+    }
 }
 
 // The registry the loader reads finds the controls these writes go through.

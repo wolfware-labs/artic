@@ -7,7 +7,9 @@
 # and a link that dangles), each dependency rule (a dev-dependency with a version, written either
 # way, and a renamed dependency), a README that differs from the template, the order cargo
 # packaged the crates in, a package cargo refuses that `--rules` never builds, a missing workspace,
-# a workspace with no publishable crate and bad arguments.
+# a workspace with no publishable crate, a node that fails, a node that lists none, a node that
+# names the publishable crates (the script takes them from scripts/release/crates.mjs) and bad
+# arguments.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 export CARGO_NET_OFFLINE=true
@@ -307,7 +309,31 @@ insert_after "$dir/crates/alpha/Cargo.toml" '^readme = ' 'publish = false'
 edit "$dir/crates/alpha/Cargo.toml" '/^beta = /d'
 insert_after "$dir/crates/beta/Cargo.toml" '^readme = ' 'publish = false'
 run "$dir" --rules
-expect "a workspace with no publishable crate fails" 2 "check-package: the workspace has no publishable crate" ""
+expect "a workspace with no publishable crate fails" 2 \
+  "check-package: the workspace has no publishable crate (scripts/release/crates.mjs listed none; it needs Node.js 24.2 or later)" ""
+
+stubs=$work/stubs
+mkdir -p "$stubs/failing" "$stubs/alpha-only"
+printf '#!/bin/sh\necho "stub node" >&2\nexit 3\n' >"$stubs/failing/node"
+printf '#!/bin/sh\necho alpha\n' >"$stubs/alpha-only/node"
+chmod +x "$stubs/failing/node" "$stubs/alpha-only/node"
+
+dir=$(copy node-fails)
+PATH=$stubs/failing:$PATH run "$dir" --rules
+expect "a node that fails stops the check as an error" 2 "check-package: node failed with status 3" "stub node"
+
+mkdir -p "$stubs/silent"
+printf '#!/bin/sh\nexit 0\n' >"$stubs/silent/node"
+chmod +x "$stubs/silent/node"
+
+dir=$(copy node-silent)
+PATH=$stubs/silent:$PATH run "$dir" --rules
+expect "a node that lists no crate names the Node.js floor" 2 \
+  "check-package: the workspace has no publishable crate (scripts/release/crates.mjs listed none; it needs Node.js 24.2 or later)" ""
+
+dir=$(copy node-names)
+PATH=$stubs/alpha-only:$PATH run "$dir" --rules
+expect "the script takes the publishable crates from node" 1 "check-package: alpha depends on beta, which is not published" ""
 
 status=0
 CHECK_PACKAGE_MANIFEST=$work/absent/Cargo.toml "$script" >"$work/stdout" 2>"$work/stderr" || status=$?

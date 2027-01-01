@@ -362,7 +362,7 @@ fn refusal_cases(group: &mut BenchmarkGroup<'_, WallTime>) {
         "at least 1 more problem not shown",
         "`<Border>` is never closed",
     ]);
-    let cases: [(&str, &str, Limits, &[&str]); 9] = [
+    let cases: [(&str, &str, Limits, &[&str]); 10] = [
         ("refused/too_many_problems", &problems, defaults, &expected),
         ("refused/fatal_after_cap", &unclosed, defaults, &fatal),
         (
@@ -406,6 +406,12 @@ fn refusal_cases(group: &mut BenchmarkGroup<'_, WallTime>) {
             r#"<Border xmlns="https://artic.rs/ui" xml:space="bad"><Border xml:space="bad"/></Border>"#,
             defaults.with_max_errors(1),
             &[space_error, "too many errors; parsing stopped after 1"],
+        ),
+        (
+            "refused/unsupported_provider",
+            r#"<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup" Padding="{x:Type Border}"/>"#,
+            defaults,
+            &["`{x:Type}` comes with #84"],
         ),
     ];
     let mut sources = SourceMap::new();

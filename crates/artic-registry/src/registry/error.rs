@@ -11,10 +11,16 @@ pub struct RegistryError {
 /// One clash between registered descriptors.
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd, thiserror::Error)]
 pub enum Duplicate {
-    /// Two descriptors have the same Rust path.
+    /// Two types have the same Rust path.
     #[error("two types are registered for the Rust path `{path}`")]
     RustPath {
         /// The Rust path both descriptors use.
+        path: &'static str,
+    },
+    /// Two static items have the same Rust path.
+    #[error("two static items are registered for the Rust path `{path}`")]
+    StaticPath {
+        /// The Rust path both items use.
         path: &'static str,
     },
     /// A type has two properties with one name, counting the groups it flattens.
@@ -46,6 +52,17 @@ fn lines(duplicates: &[Duplicate]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Duplicate static items name the path shared by the items.
+    #[test]
+    fn duplicate_static_path_names_the_item() {
+        let error = Duplicate::StaticPath { path: "app::WIDTH" };
+
+        assert_eq!(
+            error.to_string(),
+            "two static items are registered for the Rust path `app::WIDTH`"
+        );
+    }
 
     // The error's message lists each duplicate on a line of its own.
     #[test]

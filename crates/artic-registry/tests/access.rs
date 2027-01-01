@@ -1,14 +1,42 @@
 // `PropertyInfo::access` and `AttachedPropertyInfo::access`: with the `access` feature, each
 // derived property and attached property carries the thunks a runtime loader writes it through;
 // without it, none carries any, so an app without a loader keeps none. The same holds for the
-// `TypeInfo::from_view` and `TypeInfo::rebind_view` a code type's thunks fill. CI runs this file
-// both ways.
+// `TypeInfo::from_view` and `TypeInfo::rebind_view` a code type's thunks fill. A static item's
+// getter is also present only with the feature. CI runs this file both ways.
 
 use artic_core::Object;
 use artic_core::property::{Property, PropertyVisitor};
 use artic_core::tree::{Handle, NodeId, UiTree};
-use artic_macros::UiType;
-use artic_registry::{FromView, RebindView, UiType, ViewError};
+use artic_macros::{UiType, ui_static};
+use artic_registry::{FromView, RebindView, Registry, StaticInfo, UiType, ViewError};
+
+#[ui_static(expose)]
+pub const SPAN: f32 = 12.0;
+
+/// Looks up the exposed item by the path its defining crate registers.
+fn registered_span() -> &'static StaticInfo {
+    Registry::from_link_time()
+        .expect("no duplicate types or items")
+        .static_by_rust_path("access::SPAN")
+        .expect("access::SPAN is registered and exposed")
+}
+
+// Without access, the item remains visible but has no getter.
+#[cfg(not(feature = "access"))]
+#[test]
+fn static_item_has_no_getter_without_access() {
+    assert!(registered_span().getter::<f32>().is_none());
+}
+
+// With access, the getter returns the exposed item's value.
+#[cfg(feature = "access")]
+#[test]
+fn static_item_getter_returns_the_value_with_access() {
+    let getter = registered_span()
+        .getter::<f32>()
+        .expect("access supplies the f32 getter");
+    assert_eq!(getter(), 12.0);
+}
 
 #[derive(Debug, Clone, PartialEq, Default, UiType)]
 #[ui(value)]

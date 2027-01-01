@@ -13,7 +13,7 @@ use artic_registry::{Registry, RustExpr, ToRust};
 use artic_view::Language;
 use artic_view::document::{Member, PropertyValue};
 use artic_xaml_lang::Xaml;
-use common::{TEST_UI, compile, joined, messages};
+use common::{TEST_UI, compile, compile_as, joined, messages};
 use std::str::FromStr;
 
 /// What a test event passes its handlers.
@@ -197,8 +197,7 @@ fn markup_extensions_report_their_issue() {
             "{TemplateBinding Padding}",
             "`{TemplateBinding}` comes with #85",
         ),
-        ("{x:Static a::B}", "`{x:Static}` comes with #62"),
-        ("{x:Type Border}", "`{x:Type}` comes with #62"),
+        ("{x:Type Border}", "`{x:Type}` comes with #84"),
         ("{Localize Hello}", "unknown value provider `Localize`"),
     ] {
         let xaml = format!(
@@ -251,6 +250,193 @@ fn property_element(property: &str, content: &str) -> String {
         format!("Border.{property}")
     };
     format!(r#"<Border {NAMESPACES}><{owner}>{content}</{owner}></Border>"#)
+}
+
+mod r#type {
+    #[artic_macros::ui_static]
+    pub const WIDE: f32 = 24.0;
+}
+
+#[artic_macros::ui_static(expose)]
+pub static TALL: f32 = 36.0;
+
+/// A border with a width attribute in the markup namespace.
+fn width(value: &str) -> String {
+    format!(r#"<Border {NAMESPACES} Width="{value}"/>"#)
+}
+
+// Any markup prefix reaches the same item by its defining path, including a raw module name.
+#[test]
+fn static_items_accept_decoded_paths_in_property_attributes() {
+    for value in [
+        "{m:Static properties::r#type::WIDE}",
+        "{m:Static  properties::r#type::WIDE }",
+        "{m:Static 'properties::r#type::WIDE'}",
+        "{m:Static {}properties::r#type::WIDE}",
+        "{m:Static properties::r#type::WID&#69;}",
+    ] {
+        let rust = joined(&compile(&width(value)).expect("a valid registered item"));
+        assert!(
+            rust.replace(",)", ")")
+                .contains(".width(::core::clone::Clone::clone(&::properties::r#type::WIDE))"),
+            "{rust}"
+        );
+    }
+    let source = r#"<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup"
+        Desktop.Width="{x:Static properties::TALL}"/>"#;
+    let rust = joined(&compile(source).expect("a static on an attached property"));
+    assert!(
+        rust.contains(concat!(
+            "::core::option::Option::Some(",
+            "::core::clone::Clone::clone(&::properties::TALL)"
+        )),
+        "{rust}"
+    );
+}
+
+// An extension requires one positional text argument whose decoded value is an item path.
+#[test]
+fn static_items_reject_missing_extra_named_nested_and_malformed_arguments() {
+    for value in [
+        "{m:Static}",
+        "{m:Static a::B, c}",
+        "{m:Static a::B c}",
+        "{m:Static a :: B}",
+        "{m:Static Member=a::B}",
+        "{m:Static a::B, Member=c::D}",
+        "{m:Static {m:Null}}",
+        "{m:Static ''}",
+        "{m:Static ' a::B'}",
+        "{m:Static B}",
+        "{m:Static ::a::B}",
+        "{m:Static a::}",
+        "{m:Static crate::B}",
+        "{m:Static self::B}",
+        "{m:Static a::super::B}",
+        "{m:Static a::Self::B}",
+        "{m:Static a::r#self::B}",
+        "{m:Static a::type::B}",
+        "{m:Static a::B&lt;f32&gt;}",
+        "{m:Static a::B()}",
+        "{m:Static a:Type.Member}",
+    ] {
+        let source = width(value);
+        let errors = compile(&source).expect_err(value);
+        let column = source.find(value).unwrap() + 1;
+        assert_eq!(
+            messages(&errors),
+            ["`{m:Static}` takes the Rust path of a `#[ui_static]` item"],
+            "{value}"
+        );
+        assert!(
+            errors.starts_with(&format!("view.xaml:1:{column}: error:")),
+            "{errors}"
+        );
+        assert!(errors.contains(&"^".repeat(value.len())), "{errors}");
+        assert!(errors.contains("help: write the Rust path"), "{errors}");
+    }
+}
+
+// A path that passes the syntax check still has to match the registered spelling exactly.
+#[test]
+fn static_items_require_the_defining_path() {
+    for path in [
+        "a::B",
+        "Color::RED",
+        "properties::Alias::TALL",
+        "properties::tall",
+        "properties::WIDE",
+        "properties::r#type::wide",
+    ] {
+        let errors = compile(&width(&format!("{{m:Static {path}}}"))).expect_err(path);
+        let message = format!("no `#[ui_static]` item `{path}`");
+        assert_eq!(messages(&errors), [message.as_str()]);
+        assert!(errors.contains("unknown static item"), "{errors}");
+        assert!(
+            errors.ends_with(
+                "help: mark it `#[ui_static]`, or `#[ui_static(expose)]` for a file loaded at run \
+                 time; if it is already marked, its crate must be linked where the view is read: \
+                 name the crate once with `use <crate> as _;` in the app for a file it loads, \
+                 or in `build.rs` for a compiled view, which also needs the crate in \
+                 `[build-dependencies]`"
+            ),
+            "{errors}"
+        );
+    }
+}
+
+// An item in the crate being built gets the same build-dependency hint as a type there.
+#[test]
+fn static_item_in_the_app_crate_names_the_build_dependency() {
+    let xaml = Xaml::new(artic::xaml::namespaces()).with_app_crate("my-app");
+    let errors = compile_as(
+        &xaml,
+        &width("{m:Static my_app::sizes::WIDE}"),
+        "view.xaml",
+        &artic::view::crate_paths(),
+    )
+    .expect_err("the app hasn't been built yet");
+    assert_eq!(
+        messages(&errors),
+        ["no `#[ui_static]` item `my_app::sizes::WIDE`"]
+    );
+    assert!(
+        errors.ends_with(
+            "help: mark it `#[ui_static]`, or `#[ui_static(expose)]` for a file loaded at run \
+             time; an item defined in `my_app` doesn't exist yet when its build script runs: \
+             move `WIDE` to a library crate and add that crate to `[build-dependencies]`"
+        ),
+        "{errors}"
+    );
+}
+
+// An item of the wrong type is refused where the extension starts.
+#[test]
+fn static_item_type_mismatch_points_to_the_extension() {
+    let source = format!(r#"<TextBlock {NAMESPACES} Text="{{m:Static properties::TALL}}"/>"#);
+    let errors = compile(&source).expect_err("Text takes a String");
+    let column = source.find('{').unwrap() + 1;
+    assert!(
+        errors.starts_with(&format!("view.xaml:1:{column}: error:")),
+        "{errors}"
+    );
+    assert_eq!(
+        messages(&errors),
+        ["`properties::TALL` is a `f32`, not the `String` `Text` takes"]
+    );
+    assert!(errors.ends_with("for `Text`"), "{errors}");
+}
+
+// Neither an escape nor a property element turns literal text into a static item.
+#[test]
+fn escaped_and_content_static_spellings_stay_text() {
+    let value = "{m:Static properties::TALL}";
+    let attribute = format!(r#"<Border {NAMESPACES} ToolTip="{{}}{value}"/>"#);
+    let rust = compile(&attribute).expect("escaped text");
+    assert!(
+        rust.contains(r#"String::from("{m:Static properties::TALL}")"#),
+        "{rust}"
+    );
+    assert_eq!(compile(&property_element("ToolTip", value)), Ok(rust));
+    let errors = compile(&property_element("Width", value)).expect_err("literal text");
+    let literal = compile(&width(&format!("{{}}{value}"))).expect_err("escaped literal text");
+    assert_eq!(messages(&errors), messages(&literal));
+}
+
+// The outer extension and the parser keep their own errors.
+#[test]
+fn static_items_respect_existing_extension_syntax() {
+    for (value, message) in [
+        ("{ m:Static a::B }", "expected a markup extension name"),
+        (
+            "{Binding Path={m:Static a::B}}",
+            "`{Binding}` comes with #94",
+        ),
+        ("{m:Null {m:Static a::B}}", "`m:Null` takes no arguments"),
+    ] {
+        let errors = compile(&width(value)).expect_err(value);
+        assert_eq!(messages(&errors), [message]);
+    }
 }
 
 // Each primitive checks its own spelling and then supplies the same text as an attribute.

@@ -1,0 +1,20 @@
+<!-- Static items on ordinary, grouped and attached properties and a value object's field. -->
+<f:Gauge xmlns:f="using:artic_xaml_compiler_fixture_controls" xmlns:x="https://artic.rs/markup"
+         Value="{x:Static artic_xaml_compiler_fixture_controls::WIDE}"
+         Level="{x:Static artic_xaml_compiler_fixture_controls::LAYER}"
+         Active="{x:Static artic_xaml_compiler_fixture_controls::ENABLED}"
+         Style="{x:Static artic_xaml_compiler_fixture_controls::STYLE}"
+         Minimum="{x:Static artic_xaml_compiler_fixture_controls::WIDE}"
+         Maximum="{x:Static artic_xaml_compiler_fixture_controls::WIDE}"
+         MajorTick="{x:Static artic_xaml_compiler_fixture_controls::MAJOR}"
+         Ticks="{x:Static artic_xaml_compiler_fixture_controls::LAYER}"
+         Marked="{x:Static artic_xaml_compiler_fixture_controls::ENABLED}"
+         Pattern="{x:Static artic_xaml_compiler_fixture_controls::STYLE}"
+         f:Gauge.Offset="{x:Static artic_xaml_compiler_fixture_controls::WIDE}"
+         f:Gauge.Index="{x:Static artic_xaml_compiler_fixture_controls::LAYER}"
+         f:Gauge.Pinned="{x:Static artic_xaml_compiler_fixture_controls::ENABLED}"
+         f:Gauge.Display="{x:Static artic_xaml_compiler_fixture_controls::STYLE}">
+    <f:Gauge.MinorTick>
+        <f:Tick Length="{x:Static artic_xaml_compiler_fixture_controls::WIDE}"/>
+    </f:Gauge.MinorTick>
+</f:Gauge>

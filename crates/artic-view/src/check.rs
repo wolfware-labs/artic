@@ -3,6 +3,7 @@
 
 mod objects;
 
+use crate::conversion::static_mismatch;
 use crate::document::{Content, Element, Member, Problem, PropertyValue, Text, TypeUse, Value};
 use crate::{Document, field_name, null_error, unsupported};
 use artic_diagnostics::{CappedDiagnostics, Diagnostic, Span};
@@ -444,11 +445,13 @@ impl Check<'_> {
             info,
             value: value.clone(),
         };
-        if let Some(problem) = null(
+        if let Some(problem) = refusal(
             &checked.value,
             info.nullable,
             info.name,
             &checked.qualified_name(),
+            info.value_type,
+            info.value_type_id,
         ) {
             self.diagnostics.push(problem);
             return;
@@ -456,7 +459,7 @@ impl Check<'_> {
         members.attached.push(checked);
     }
 
-    /// Sets `property` to `value`, reporting a duplicate or a null the property cannot take.
+    /// Sets `property` to `value`, reporting a duplicate or a value the property cannot take.
     fn set(&mut self, property: PropertyRef, value: &PropertyValue, members: &mut Members) {
         match members.set.entry(property.info.field) {
             Entry::Occupied(first) => {
@@ -792,18 +795,23 @@ impl Check<'_> {
     }
 }
 
-/// The refusal of a null by a nonoptional property, named with its owner for an attached property.
-fn null(value: &Value, nullable: bool, property: &'static str, name: &str) -> Option<Diagnostic> {
-    if let Value::Null { span } = value
-        && !nullable
-    {
-        Some(null_error(
+/// A value the property refuses, named with its owner for an attached property.
+fn refusal(
+    value: &Value,
+    nullable: bool,
+    property: &'static str,
+    name: &str,
+    value_type: &str,
+    value_type_id: Option<fn() -> std::any::TypeId>,
+) -> Option<Diagnostic> {
+    match value {
+        Value::Static(item) => static_mismatch(item, name, value_type, value_type_id),
+        Value::Null { span } if !nullable => Some(null_error(
             *span,
             name,
             ValueError::NotNullable { property },
-        ))
-    } else {
-        None
+        )),
+        Value::Text(_) | Value::Null { .. } => None,
     }
 }
 

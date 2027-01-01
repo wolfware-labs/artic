@@ -124,7 +124,15 @@ pub enum PropertyValue {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
     Text(Text),
+    Static(StaticUse),
     Null { span: Span },
+}
+
+/// An item and the expression that names it.
+#[derive(Debug, Clone)]
+pub struct StaticUse {
+    pub info: &'static StaticInfo,
+    pub span: Span,
 }
 
 /// Text with the span it was written at.
@@ -144,12 +152,13 @@ pub struct Problem {
 }
 ```
 
-- The `span` of `Member::Property` or `Member::Attached` marks the attribute name or the property element's start tag. The checker underlines an unknown property there. Ordinary text takes the span of its only node or the member's span for several nodes or none. An empty property element sets `""`. A primitive keeps its trimmed text span or its type's span if empty. An explicit null keeps the span of the markup extension.
+- Two `StaticUse` values compare equal when they point to the same descriptor and carry the same source span.
+- The `span` of `Member::Property` or `Member::Attached` marks the attribute name or the property element's start tag. The checker underlines an unknown property there. Ordinary text takes the span of its only node or the member's span for several nodes or none. An empty property element sets `""`. A primitive keeps its trimmed text span or its type's span if empty. An explicit null or static item keeps the span of the markup extension.
 - `Content::span` runs from the first node to the last, the span a content property's text is set at.
 - `module` keeps the module a document named, as XAML's `using:` does, so generated code names the type there. Without one, the type is reached at its crate's root, the [convention](xaml-compiler.md#naming-types-in-generated-code) every artic crate follows.
 - `Content::Text` carries both forms because blank text written between two elements of a type whose whitespace is significant (`Whitespace::Significant`) counts as one space, which `raw` tells apart from no text at all; the rules that make `text` are the language's own.
 - The front end keeps the elements of a property member in written order. It records a problem
-  for unsupported value providers (#94, #112, #113, #85, #62) and resource keys (#111) where the
+  for unsupported value providers (#94, #112, #113, #85, #84) and resource keys (#111) where the
   checker can reach it.
 - The types are `artic_view::document::Element` and the like; code that also uses `artic_element::Element` names the module.
 
@@ -293,6 +302,8 @@ A `CheckedValue::Value` carries a scalar. The compiler parses text at build time
 loader uses the property's text setter. Each reports any conversion error. An accepted
 `Value::Null` keeps its source span. `CheckedAttached` holds the scalar directly.
 
+For `Value::Static`, the front end looks up the exact Rust path through `Registry::static_by_rust_path`. The checker compares the item's `TypeId` with the property's registered value type identity, using the inner type for an optional property. The compiler emits a clone through the mapped crate path and the original modules. The loader calls `PropertyAccess::set_static` at local precedence. Neither path builds a node for an item.
+
 A `CheckedValue::Object` points to an earlier entry in `CheckedView.elements`. The entry
 holds its own properties and any collection items. The loader stages the value when setting
 its owner. The compiler [builds the value from its default](value-objects.md#compiled-output)
@@ -380,7 +391,8 @@ pub fn compile_into(
 
 - For an object element, it looks up the type in the URI's crates or the `using:` module. It reports each undeclared URI once per view, suggests linking the app crate for a missing app type, and suggests a `using:` namespace for an ambiguous type. A misplaced primitive gives "`x:Int32` is a value: write it as a property's value". A value provider written as an element also gives an error.
 - An attribute or property element supplies `Member::Property` or `Member::Attached`. The reader
-  wraps text, primitive text and an attribute's `{x:Null}` in `PropertyValue::Value`. It keeps
+  wraps text, primitive text, `{x:Null}` and `{x:Static my_controls::sizes::WIDE}` in
+  `PropertyValue::Value`. It keeps
   elements in `PropertyValue::Elements`, ignoring blank text around them. Mixing elements
   with nonblank text is an error at the first such text. A markup extension or a provider
   written as an element keeps its own diagnostic.

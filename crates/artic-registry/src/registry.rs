@@ -1,6 +1,6 @@
 mod error;
 
-use crate::{AttachedPropertyInfo, TypeInfo, UI_TYPES};
+use crate::{AttachedPropertyInfo, StaticInfo, TypeInfo, UI_STATICS, UI_TYPES};
 pub use error::{Duplicate, RegistryError};
 use std::collections::{HashMap, HashSet};
 
@@ -26,7 +26,28 @@ impl Lookup {
     }
 }
 
-/// Lookup tables over a set of [`TypeInfo`] descriptors.
+/// Which registered items a caller may name.
+#[derive(Debug, Default, Clone, Copy, Eq, PartialEq)]
+pub enum StaticReach {
+    /// Only items their authors exposed to runtime files.
+    #[default]
+    Exposed,
+    /// All registered items, for compilation and development tools.
+    Every,
+}
+
+/// The descriptor slices that [`Registry::from_entries`] indexes.
+///
+/// Each new descriptor kind adds a field. Use `..Default::default()` to leave other slices empty.
+#[derive(Debug, Default)]
+pub struct Entries<'a> {
+    /// The types available to the view.
+    pub types: &'a [&'static TypeInfo],
+    /// The registered items, including those hidden from runtime files.
+    pub statics: &'a [&'static StaticInfo],
+}
+
+/// Lookup tables over [`TypeInfo`] and [`StaticInfo`] descriptors.
 ///
 /// Build it once, usually with [`from_link_time`](Registry::from_link_time), and keep it: every
 /// lookup returns a `&'static` descriptor, which stays valid after the registry is dropped.
@@ -34,18 +55,22 @@ impl Lookup {
 pub struct Registry {
     by_name: HashMap<&'static str, HashMap<&'static str, Vec<&'static TypeInfo>>>,
     by_rust_path: HashMap<&'static str, &'static TypeInfo>,
+    statics: HashMap<&'static str, &'static StaticInfo>,
+    reach: StaticReach,
     attached: HashMap<&'static str, HashMap<&'static str, &'static AttachedPropertyInfo>>,
 }
 
 impl Registry {
-    /// Builds a registry over every type in [`UI_TYPES`]: the types registered by the crates linked
-    /// into the binary.
+    /// Indexes every type and static item in [`UI_TYPES`] and [`UI_STATICS`].
     ///
     /// # Errors
     ///
-    /// Returns the duplicates, as [`from_types`](Registry::from_types) does.
+    /// Returns the duplicates, as [`from_entries`](Registry::from_entries) does.
     pub fn from_link_time() -> Result<Registry, RegistryError> {
-        Self::from_types(&UI_TYPES)
+        Self::from_entries(Entries {
+            types: &UI_TYPES,
+            statics: &UI_STATICS,
+        })
     }
 
     /// Builds a registry over `types`.
@@ -57,9 +82,21 @@ impl Registry {
     /// may share a name, even in one crate; a lookup by name then reports them as
     /// [`Ambiguous`](Lookup::Ambiguous).
     pub fn from_types(types: &[&'static TypeInfo]) -> Result<Registry, RegistryError> {
+        Self::from_entries(Entries {
+            types,
+            ..Default::default()
+        })
+    }
+
+    /// Indexes the supplied entries. Only exposed static items are visible by default.
+    ///
+    /// # Errors
+    ///
+    /// Reports every duplicate [`from_types`](Self::from_types) would and every repeated item path.
+    pub fn from_entries(entries: Entries<'_>) -> Result<Registry, RegistryError> {
         let mut registry = Registry::default();
         let mut duplicates = Vec::new();
-        for info in types {
+        for info in entries.types {
             registry
                 .by_name
                 .entry(info.namespace())
@@ -90,6 +127,13 @@ impl Registry {
                         name: attached.name,
                     });
                 }
+            }
+        }
+        for item in entries.statics {
+            if registry.statics.insert(item.rust_path, item).is_some() {
+                duplicates.push(Duplicate::StaticPath {
+                    path: item.rust_path,
+                });
             }
         }
         for types in registry.by_name.values_mut().flat_map(HashMap::values_mut) {
@@ -125,6 +169,22 @@ impl Registry {
     #[must_use]
     pub fn type_by_rust_path(&self, path: &str) -> Option<&'static TypeInfo> {
         self.by_rust_path.get(path).copied()
+    }
+
+    /// Sets which static items a lookup may return.
+    #[must_use]
+    pub fn with_static_reach(mut self, reach: StaticReach) -> Self {
+        self.reach = reach;
+        self
+    }
+
+    /// Looks up a visible static item by its exact defining path.
+    #[must_use]
+    pub fn static_by_rust_path(&self, path: &str) -> Option<&'static StaticInfo> {
+        self.statics
+            .get(path)
+            .copied()
+            .filter(|item| item.exposed || self.reach == StaticReach::Every)
     }
 
     /// Returns the attached property `name` declared by `owner`, such as `Row` on `Grid`.
@@ -200,6 +260,115 @@ mod tests {
 
     static HOME_PAGE: TypeInfo = info("Page", "my_app::home::Page");
     static SETTINGS_PAGE: TypeInfo = info("Page", "my_app::settings::Page");
+
+    static SHARED: StaticInfo =
+        StaticInfo::new("app::views::Gauge", "f32", std::any::TypeId::of::<f32>).with_exposed();
+    static LOCAL: StaticInfo = StaticInfo::new("app::LOCAL", "i32", std::any::TypeId::of::<i32>);
+
+    // Separate indexes let a type and an item share the same exact Rust path.
+    #[test]
+    fn static_lookup_uses_the_whole_path_and_case() {
+        let registry = Registry::from_entries(Entries {
+            types: &[&GAUGE],
+            statics: &[&SHARED, &LOCAL],
+        })
+        .unwrap();
+
+        assert!(std::ptr::eq(
+            registry.type_by_rust_path(GAUGE.rust_path).unwrap(),
+            &GAUGE
+        ));
+        assert!(std::ptr::eq(
+            registry.static_by_rust_path(GAUGE.rust_path).unwrap(),
+            &SHARED
+        ));
+        for path in ["app::views::gauge", "app::views", "app::LOCAL"] {
+            assert!(registry.static_by_rust_path(path).is_none(), "{path}");
+        }
+        let all = registry.with_static_reach(StaticReach::Every);
+        assert!(std::ptr::eq(
+            all.static_by_rust_path(LOCAL.rust_path).unwrap(),
+            &LOCAL
+        ));
+        assert!(std::ptr::eq(
+            all.static_by_rust_path(SHARED.rust_path).unwrap(),
+            &SHARED
+        ));
+    }
+
+    // Every constructor limits lookup to exposed items until the caller widens the reach.
+    #[test]
+    fn the_default_reach_is_exposed() {
+        for mut registry in [
+            Registry::default(),
+            Registry::from_types(&[&GAUGE]).unwrap(),
+            Registry::from_entries(Entries::default()).unwrap(),
+            Registry::from_link_time().unwrap(),
+        ] {
+            assert_eq!(registry.reach, StaticReach::Exposed);
+            registry.statics.insert(LOCAL.rust_path, &LOCAL);
+            registry.statics.insert(SHARED.rust_path, &SHARED);
+            assert!(registry.static_by_rust_path(LOCAL.rust_path).is_none());
+            assert!(registry.static_by_rust_path(SHARED.rust_path).is_some());
+        }
+    }
+
+    // A types-only registry indexes its types and has no items.
+    #[test]
+    fn from_types_uses_no_statics() {
+        for registry in [
+            Registry::from_types(&[&GAUGE]).unwrap(),
+            Registry::from_entries(Entries {
+                types: &[&GAUGE],
+                ..Default::default()
+            })
+            .unwrap(),
+        ] {
+            assert!(registry.type_by_rust_path(GAUGE.rust_path).is_some());
+            assert!(registry.static_by_rust_path(SHARED.rust_path).is_none());
+        }
+    }
+
+    // Duplicate item paths sort with duplicate type paths regardless of registration order.
+    #[test]
+    fn duplicate_statics_are_sorted_with_the_other_duplicates() {
+        for items in [
+            [&SHARED, &SHARED, &LOCAL, &LOCAL],
+            [&LOCAL, &LOCAL, &SHARED, &SHARED],
+        ] {
+            let error = Registry::from_entries(Entries {
+                types: &[&GAUGE, &GAUGE],
+                statics: &items,
+            })
+            .unwrap_err();
+            assert_eq!(
+                error.duplicates,
+                [
+                    Duplicate::RustPath {
+                        path: GAUGE.rust_path
+                    },
+                    Duplicate::StaticPath {
+                        path: LOCAL.rust_path
+                    },
+                    Duplicate::StaticPath {
+                        path: SHARED.rust_path
+                    },
+                ]
+            );
+        }
+    }
+
+    // The getter can only be recovered with its original return type.
+    #[test]
+    fn static_getter_checks_its_return_type() {
+        static GET: fn() -> f32 = || 42.0;
+        let item = StaticInfo::new("app::WIDTH", "f32", std::any::TypeId::of::<f32>);
+        assert!(item.getter::<f32>().is_none());
+        let item = item.with_getter(&GET);
+
+        assert_eq!(item.getter::<f32>().unwrap()(), 42.0);
+        assert!(item.getter::<i32>().is_none());
+    }
 
     // A type's namespace is the first segment of its Rust path: its crate.
     #[test]

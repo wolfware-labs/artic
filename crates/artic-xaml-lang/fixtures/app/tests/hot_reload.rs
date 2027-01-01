@@ -530,6 +530,27 @@ fn failing_lines_promote_the_next_most_recent_failure() {
     assert_eq!(lines[2], reports.borrow()[0][0]);
 }
 
+// Hot reload sees the same hidden static items as compiled views.
+#[test]
+fn a_hidden_static_item_loads_under_hot_reload() {
+    let source = LOGIN.replace(
+        r#"Spacing="8""#,
+        r#"Spacing="{x:Static artic_xaml_compiler_fixture_controls::PRIVATE}""#,
+    );
+    let (_root, views) = folder(&[("login.xaml", source)]);
+    start(&views);
+    let mut tree = UiTree::new();
+    let built = LoginView::create(&mut tree);
+    let panel = tree
+        .children(TreeKind::Logical, built.id())
+        .next()
+        .expect("the panel in the login view");
+    assert_eq!(
+        tree.get_as::<StackPanel>(panel).unwrap().spacing.get(),
+        48.0
+    );
+}
+
 // A code type builds from the file that names it, whatever the file is called: the service maps the
 // type to the file it reads at start.
 #[test]

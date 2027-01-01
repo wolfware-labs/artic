@@ -12,7 +12,7 @@ use artic_registry::{
 use artic_view::document::{Text, Value};
 use artic_view::{
     CheckedContent, CheckedElement, CheckedName, CheckedValue, CheckedView, Language,
-    conversion_error, null_error,
+    conversion_error, null_error, value_error,
 };
 use std::collections::HashSet;
 
@@ -22,7 +22,7 @@ use std::collections::HashSet;
 /// before looking up the code type or building any node.
 ///
 /// After the same checks the compiler runs, the loader creates each node before its parent.
-/// It sets the node's properties from text or objects, then its attached properties, all at
+/// It sets the node's properties from their values, then its attached properties, all at
 /// `Precedence::Local`.
 /// For a view with a code type, `registry` finds the type by its Rust path. Its descriptor's
 /// [`from_view`](TypeInfo::from_view) creates the root from the named nodes.
@@ -728,6 +728,10 @@ impl Build<'_> {
         let result = match value {
             Value::Text(text) => (access.set_text)(self.tree, node, &text.text, Precedence::Local)
                 .map_err(|error| conversion_error(text, name, error.literal_message())),
+            Value::Static(item) => {
+                (access.set_static)(self.tree, node, item.info, Precedence::Local)
+                    .map_err(|error| value_error(item.span, name, error.to_string()))
+            }
             Value::Null { span } => (access.set_null)(self.tree, node, Precedence::Local)
                 .map_err(|error| null_error(*span, name, error)),
         };

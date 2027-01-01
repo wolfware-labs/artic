@@ -1,6 +1,6 @@
 [package]
 name = "artic-xaml-compiler-fixture-controls"
-description = "A control crate the compiler's fixture app names in its namespace map and no view uses."
+description = "Controls and static items for the compiler's fixture app."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

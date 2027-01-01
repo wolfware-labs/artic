@@ -1,0 +1,3 @@
+<!-- Both back ends refuse a registered floating point item on an integer property. -->
+<Border xmlns="https://artic.rs/ui" xmlns:x="https://artic.rs/markup"
+        ZIndex="{x:Static artic_xaml_compiler_fixture_controls::WIDE}"/>

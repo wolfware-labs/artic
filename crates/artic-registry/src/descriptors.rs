@@ -3,6 +3,59 @@ use artic_core::property::{Affects, PropertyVisitor};
 use artic_core::tree::{NodeId, UiTree};
 use artic_core::{Object, RustExpr};
 
+/// A constant or immutable static registered at its defining Rust path.
+#[derive(Debug)]
+pub struct StaticInfo {
+    /// The full path including the crate, modules and item name.
+    pub rust_path: &'static str,
+    /// The item's written type, for diagnostics.
+    pub value_type: &'static str,
+    /// The exact type a property must take to accept the item.
+    pub value_type_id: fn() -> std::any::TypeId,
+    /// Whether a file loaded at run time may name the item.
+    pub exposed: bool,
+    /// The getter stored until the property supplies its expected return type.
+    getter: Option<&'static (dyn std::any::Any + Send + Sync)>,
+}
+
+impl StaticInfo {
+    /// An item hidden from runtime files, with no getter.
+    #[must_use]
+    pub const fn new(
+        rust_path: &'static str,
+        value_type: &'static str,
+        value_type_id: fn() -> std::any::TypeId,
+    ) -> Self {
+        Self {
+            rust_path,
+            value_type,
+            value_type_id,
+            exposed: false,
+            getter: None,
+        }
+    }
+
+    /// Allows a file loaded at run time to name this item.
+    #[must_use]
+    pub const fn with_exposed(mut self) -> Self {
+        self.exposed = true;
+        self
+    }
+
+    /// Gives the loader a getter for the item's value.
+    #[must_use]
+    pub const fn with_getter<V: 'static>(mut self, getter: &'static fn() -> V) -> Self {
+        self.getter = Some(getter);
+        self
+    }
+
+    /// Returns the getter only when present and its return type is exactly `V`.
+    #[must_use]
+    pub fn getter<V: 'static>(&self) -> Option<fn() -> V> {
+        self.getter?.downcast_ref::<fn() -> V>().copied()
+    }
+}
+
 /// What the registry knows about one Rust type that UI languages can name.
 ///
 /// Every field is plain data that can be built at compile time, so a descriptor is a `static` item:
@@ -275,6 +328,8 @@ pub struct PropertyInfo {
     pub field: &'static str,
     /// The Rust path of the property's value type, such as `artic_layout::Thickness`.
     pub value_type: &'static str,
+    /// The identity of `V` for `V` or `Option<V>`. Without it the property refuses static items.
+    pub value_type_id: Option<fn() -> std::any::TypeId>,
     /// Whether the property takes null: its type is an `Option`.
     pub nullable: bool,
     /// The frame stages a change to the property has to redo.
@@ -306,6 +361,7 @@ impl PropertyInfo {
             name,
             field,
             value_type,
+            value_type_id: None,
             nullable: false,
             affects: Affects::NONE,
             inherits: false,
@@ -314,6 +370,13 @@ impl PropertyInfo {
             literal: None,
             access: None,
         }
+    }
+
+    /// Allows a static item of the property's inner value type.
+    #[must_use]
+    pub const fn with_value_type_id(mut self, id: fn() -> std::any::TypeId) -> Self {
+        self.value_type_id = Some(id);
+        self
     }
 
     /// The property, allowing null as a value.
@@ -495,6 +558,8 @@ pub struct AttachedPropertyInfo {
     pub name: &'static str,
     /// The Rust path of the property's value type.
     pub value_type: &'static str,
+    /// The identity of `V` for `V` or `Option<V>`. Without it the property refuses static items.
+    pub value_type_id: Option<fn() -> std::any::TypeId>,
     /// Whether the property takes null: its type is an `Option`.
     pub nullable: bool,
     /// Which elements it may be set on.
@@ -522,11 +587,19 @@ impl AttachedPropertyInfo {
         Self {
             name,
             value_type,
+            value_type_id: None,
             nullable: false,
             target,
             literal: None,
             access: None,
         }
+    }
+
+    /// Allows a static item of the property's inner value type.
+    #[must_use]
+    pub const fn with_value_type_id(mut self, id: fn() -> std::any::TypeId) -> Self {
+        self.value_type_id = Some(id);
+        self
     }
 
     /// The property, allowing null as a value.
@@ -698,6 +771,21 @@ mod tests {
         );
         assert!(DEFAULT_ATTACHED.literal.is_none());
         assert!(DEFAULT_ATTACHED.access.is_none());
+    }
+
+    // Hand-written properties accept static items only after declaring their exact value type.
+    #[test]
+    fn property_type_identity_is_opt_in() {
+        use std::any::TypeId;
+        let own = PropertyInfo::new("Width", "width", "f32");
+        let attached = AttachedPropertyInfo::new("Row", "usize", AttachedTarget::Any);
+
+        assert!(own.value_type_id.is_none());
+        assert!(attached.value_type_id.is_none());
+        let own = own.with_value_type_id(TypeId::of::<f32>);
+        let attached = attached.with_value_type_id(TypeId::of::<usize>);
+        assert_eq!((own.value_type_id.unwrap())(), TypeId::of::<f32>());
+        assert_eq!((attached.value_type_id.unwrap())(), TypeId::of::<usize>());
     }
 
     /// Writes text as a string.

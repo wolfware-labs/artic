@@ -4,7 +4,7 @@
 //! also uses `artic_element::Element` names this one through the module.
 
 use artic_diagnostics::{Diagnostic, Span};
-use artic_registry::TypeInfo;
+use artic_registry::{StaticInfo, TypeInfo};
 use std::sync::Arc;
 
 /// A view as its language wrote it: types looked up, members not yet checked.
@@ -124,11 +124,30 @@ impl PropertyValue {
     }
 }
 
+/// A resolved static item and the span of the expression that names it.
+#[derive(Debug, Clone)]
+pub struct StaticUse {
+    /// The registered item's descriptor.
+    pub info: &'static StaticInfo,
+    /// Where the item is used.
+    pub span: Span,
+}
+
+impl PartialEq for StaticUse {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self.info, other.info) && self.span == other.span
+    }
+}
+
+impl Eq for StaticUse {}
+
 /// A scalar assigned to an ordinary or attached property.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
     /// Text that the property's declared type converts.
     Text(Text),
+    /// A clone of a registered item.
+    Static(StaticUse),
     /// An explicit null at its source span.
     Null {
         /// Where the null was written.
@@ -142,6 +161,7 @@ impl Value {
     pub fn span(&self) -> Span {
         match self {
             Self::Text(text) => text.span,
+            Self::Static(item) => item.span,
             Self::Null { span } => *span,
         }
     }

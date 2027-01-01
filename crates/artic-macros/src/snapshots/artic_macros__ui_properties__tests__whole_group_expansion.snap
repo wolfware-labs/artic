@@ -34,6 +34,7 @@ const _: () = {
             name: (&__KEY_WIDTH).name(),
             field: "width",
             value_type: ::core::stringify!(f32),
+            value_type_id: ::core::option::Option::Some(::core::any::TypeId::of::<f32>),
             nullable: false,
             affects: (&__KEY_WIDTH).affects(),
             inherits: (&__KEY_WIDTH).inherits(),
@@ -67,6 +68,18 @@ const _: () = {
                             .take)(tree, node, object, ::core::stringify!(f32))?;
                         __artic::set_property(tree, node, (&__KEY_WIDTH), level, value)
                     },
+                    set_static: |tree, node, item, level| {
+                        let value = {
+                            let getter = item
+                                .getter::<f32>()
+                                .ok_or(__artic::ValueError::WrongType {
+                                    expected: ::core::stringify!(f32),
+                                    found: item.rust_path,
+                                })?;
+                            getter()
+                        };
+                        __artic::set_property(tree, node, (&__KEY_WIDTH), level, value)
+                    },
                     set_null: |_, _, _| ::core::result::Result::Err(__artic::ValueError::NotNullable {
                         property: (&__KEY_WIDTH).name(),
                     }),
@@ -83,6 +96,9 @@ const _: () = {
             name: (&__KEY_MARGIN).name(),
             field: "margin",
             value_type: ::core::stringify!(Thickness),
+            value_type_id: ::core::option::Option::Some(
+                ::core::any::TypeId::of::<Thickness>,
+            ),
             nullable: false,
             affects: (&__KEY_MARGIN).affects(),
             inherits: (&__KEY_MARGIN).inherits(),
@@ -114,6 +130,18 @@ const _: () = {
                             Thickness,
                         >>::object_ops()
                             .take)(tree, node, object, ::core::stringify!(Thickness))?;
+                        __artic::set_property(tree, node, (&__KEY_MARGIN), level, value)
+                    },
+                    set_static: |tree, node, item, level| {
+                        let value = {
+                            let getter = item
+                                .getter::<Thickness>()
+                                .ok_or(__artic::ValueError::WrongType {
+                                    expected: ::core::stringify!(Thickness),
+                                    found: item.rust_path,
+                                })?;
+                            getter()
+                        };
                         __artic::set_property(tree, node, (&__KEY_MARGIN), level, value)
                     },
                     set_null: |_, _, _| ::core::result::Result::Err(__artic::ValueError::NotNullable {

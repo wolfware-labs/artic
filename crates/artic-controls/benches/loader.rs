@@ -48,9 +48,10 @@ use artic_diagnostics::{SourceId, SourceMap};
 use artic_element::Child;
 use artic_layout::HorizontalAlignment;
 use artic_layout::geometry::Thickness;
-use artic_macros::UiType;
+use artic_macros::{UiType, ui_static};
 use artic_registry::{
-    ContentInfo, FromUiObject, PropertyAccess, Registry, TypeInfo, UiType as _, ValueError,
+    ContentInfo, FromUiObject, PropertyAccess, Registry, StaticInfo, TypeInfo, UiType as _,
+    ValueError,
 };
 use artic_render::{Brush, Color, GradientStop, LinearGradientBrush, SolidColorBrush};
 use artic_view::document::{Document, Member, PropertyValue};
@@ -119,27 +120,27 @@ fn one(type_info: &'static TypeInfo) -> (UiTree, NodeId) {
     (tree, node)
 }
 
-/// Times `access` and `typed` in one group named `name`, each writing the two `texts` in turn.
-fn compare(
+/// Times `access` and `typed` in one group named `name`, each writing the two `values` in turn.
+fn compare<T: Copy>(
     c: &mut Criterion,
     name: &str,
     tree: &mut UiTree,
-    texts: [&str; 2],
-    mut access: impl FnMut(&mut UiTree, &str),
-    mut typed: impl FnMut(&mut UiTree, &str),
+    values: [T; 2],
+    mut access: impl FnMut(&mut UiTree, T),
+    mut typed: impl FnMut(&mut UiTree, T),
 ) {
     let mut group = c.benchmark_group(name);
     let mut turn = 0;
     group.bench_function("access", |b| {
         b.iter(|| {
             turn ^= 1;
-            access(tree, black_box(texts[turn]));
+            access(tree, black_box(values[turn]));
         });
     });
     group.bench_function("typed", |b| {
         b.iter(|| {
             turn ^= 1;
-            typed(tree, black_box(texts[turn]));
+            typed(tree, black_box(values[turn]));
         });
     });
     group.finish();
@@ -325,6 +326,42 @@ fn grid_rows_elements(c: &mut Criterion) {
         }
     }
     group.finish();
+}
+
+/// The smaller spacing for alternating item writes.
+#[ui_static(expose)]
+pub const SMALL: f32 = 4.0;
+
+/// The larger spacing for alternating item writes.
+#[ui_static(expose)]
+pub const LARGE: f32 = 12.0;
+
+/// Sets a panel's spacing from a resolved item or directly from its typed value.
+fn static_property(c: &mut Criterion) {
+    let registry = Registry::from_link_time().expect("unique item paths");
+    let item = |path| registry.static_by_rust_path(path).expect("exposed item");
+    let values = [
+        (item(concat!(module_path!(), "::SMALL")), SMALL),
+        (item(concat!(module_path!(), "::LARGE")), LARGE),
+    ];
+    let (mut tree, node) = one(StackPanel::TYPE_INFO);
+    let spacing = access(StackPanel::TYPE_INFO, "Spacing");
+    let loaded = |tree: &mut UiTree, (info, _): (&'static StaticInfo, f32)| {
+        (spacing.set_static)(tree, node, info, Precedence::Local).expect("a spacing");
+    };
+    let typed = |tree: &mut UiTree, (_, value): (&'static StaticInfo, f32)| {
+        tree.get_as::<StackPanel>(node)
+            .expect("a panel")
+            .spacing
+            .set_at(Precedence::Local, value);
+    };
+    let read = |tree: &UiTree| tree.get_as::<StackPanel>(node).unwrap().spacing.get();
+    loaded(&mut tree, values[1]);
+    assert_eq!(read(&tree), LARGE);
+    typed(&mut tree, values[0]);
+    assert_eq!(read(&tree), SMALL);
+
+    compare(c, "loader/static", &mut tree, values, loaded, typed);
 }
 
 /// `Border.Padding`, a property of the type itself.
@@ -1228,6 +1265,7 @@ fn later_copy_refused(c: &mut Criterion) {
 
 criterion_group!(
     benches,
+    static_property,
     own_property,
     bool_property,
     bool_refused,

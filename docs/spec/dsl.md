@@ -96,11 +96,12 @@ let width = border.property("Width").expect("every control has Width");
 assert_eq!(width.group, Some("layout"));
 ```
 
-A value reaches a property in one of four forms:
+Values reach properties in five forms.
 
 - **Text**, parsed through `Written::from_text`, which uses the value type's `FromStr` by default. A `bool` accepts only `true` and `false` in any ASCII letter case, without trimming. A failure is `ValueError::Parse`, carrying the type's own message.
 - **An object** of a type that is itself a `UiType`, such as a brush: built as a node, then converted into the property's type ([value objects](../design/value-objects.md)). The property's type says it is written as an object with `Written`, which `#[derive(UiType)]` implements; a node type implementing `UiType` by hand adds it with `artic_core::node_type_value!`, and a hand-written value type writes it with `TakesObject`.
 - **A child node**, for a property whose type is `NodeId`, or `Option<NodeId>`, filled in by the node written inside it.
+- **A static item** supplies a clone of a registered constant or immutable static of exactly the property's value type ([value providers](#8-value-providers)).
 - **Null** sets an `Option<T>` property to `None`. The checker reports `ValueError::NotNullable` at the value when the property's `nullable` flag is false. This rule also applies to attached properties.
 
 The derive refuses, at compile time, a property whose type takes none of these.
@@ -165,11 +166,24 @@ A child the tree can't link is `ValueError::InvalidChild`, a second child where 
 
 ## 8. Value providers
 
-**The descriptors and null values are built.** Bindings come with #94, static and dynamic resources with #112 and #113, template bindings with #85, and type references and static items with #62.
+**Descriptors, null values and static items are built.** Bindings come with #94, static and dynamic resources with #112 and #113, template bindings with #85, and type references with #84's markup part.
 
 In XAML, write `ToolTip="{x:Null}"` to set a local `None`. The extension takes no arguments and must fill the attribute value. To display the literal text `{x:Null}`, write `ToolTip="{}{x:Null}"`.
 
-A value provider computes a property's value when the UI is built: a binding, a resource lookup, a type reference, a static item, or null. Its type declares its arguments with `#[ui(value_provider(positional(...)))]`, and `TypeInfo::value_provider` holds them as `ValueProviderInfo`: `named` lists every argument, each a property of the type, and `positional` lists, in order, those that may also be given by position. A markup language writes one inline, as XAML's `{Binding Name, Mode=TwoWay}`; a code language calls it like a function. Resolving one gives one of the four forms in [Properties](#4-properties).
+To reuse a number from a control library, mark a public module-level `const` or immutable `static` with `#[artic::ui_static]`. For example, if `my_controls::sizes` declares `#[artic::ui_static] pub const WIDE: f32 = 36.0;`, write `Width="{x:Static my_controls::sizes::WIDE}"`. The compiler must be able to name each module from the app crate. Put items used by compiled views in a library linked by both the build script and the app. An item in the app itself does not exist when its build script runs.
+
+The compiler and hot reload can use every registered item. To let a file read by `artic::xaml::Loader` name one, use `#[artic::ui_static(expose)]` instead. This also works for an item in the app itself. A hidden item gives the same error as an unknown path. Only expose items that a file may ask the app to clone. Exposing an item
+does not link its crate. Items register in a link-time slice (`UI_STATICS`), and rustc drops a
+dependency the app never names before the linker runs, so the item is unknown to `Loader` even
+when it is exposed. A runtime path such as `my_controls::sizes::WIDE` is text, not a Rust
+reference. Name the crate once in the app, for example `use my_controls as _;`, as
+[Finding types](#2-finding-types) shows for types.
+
+Each use clones the item. Its type must be `Clone + 'static` and implement `Written` as text or an object. The checker compares Rust type identities. A property of type `V` or `Option<V>` takes an item of type `V`. The optional property receives `Some(value)`. For example, `pub const EMPTY: String = String::new();` can supply a `String` property. A `&'static str` item cannot. There is no parsing or conversion to another type.
+
+The extension must fill an ordinary, grouped or attached property attribute. It takes a single positional text argument. The decoded text must be the exact, case-sensitive defining path from the crate name, including any raw identifiers such as `r#type`. It needs at least two identifiers separated by `::`. Leading `::`, whitespace in the path, generic arguments, `crate`, `self`, `super` and `Self` are invalid. Namespace prefixes, re-exports and associated constants do not resolve. Braces in element text stay literal, as does an attribute starting with the `{}` escape.
+
+A value provider computes a property's value when the UI is built: a binding, a resource lookup, a type reference, a static item, or null. A provider declared on a type specifies its arguments with `#[ui(value_provider(positional(...)))]`, and `TypeInfo::value_provider` holds them as `ValueProviderInfo`: `named` lists every argument, each a property of the type, and `positional` lists, in order, those that may also be given by position. A markup language writes one inline, as XAML's `{Binding Name, Mode=TwoWay}`; a code language calls it like a function. Resolving one gives one of the five forms in [Properties](#4-properties).
 
 ## 9. Language features
 
@@ -224,7 +238,8 @@ Each construct [spec §4](technical_spec.md#supported) supports, and the section
 | Markup extension, `{Binding Path=Name}` | [8](#8-value-providers) |
 | Event, `Click="on_click"` | [7](#7-events) |
 | `x:Name`, `x:Key`, `x:Class`, `x:DataType`, primitives | [9](#9-language-features) |
-| `x:Type`, `x:Static`, `x:Null` | [8](#8-value-providers): a type reference, a `#[ui_static]` item, null |
+| `{x:Static my_controls::sizes::WIDE}` | [8](#8-value-providers), a clone of the registered item |
+| `x:Type`, `x:Null` | [8](#8-value-providers), a type reference (planned with #84) or null |
 | `x:Uid`, `x:FieldModifier` | [9](#9-language-features), field visibility |
 | XML comments, CDATA, `xml:space` | [6](#6-content-and-children) for whitespace; the rest is XAML syntax with nothing to map |
 

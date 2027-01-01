@@ -1,7 +1,7 @@
 //! How a UI language's runtime loader writes a property without naming its value type ([loader
 //! values design](https://github.com/wolfware-labs/artic/blob/main/docs/design/loader-values.md)).
 
-use crate::ValueError;
+use crate::{StaticInfo, ValueError};
 use artic_core::property::{Precedence, Property, PropertyKey};
 use artic_core::tree::{NodeId, UiTree};
 
@@ -46,6 +46,10 @@ pub struct PropertyAccess {
     /// Sets `None` at `level`, for a `Property<Option<T>>`. A property of another value type
     /// refuses it with [`ValueError::NotNullable`].
     pub set_null: fn(&mut UiTree, NodeId, Precedence) -> Result<(), ValueError>,
+    /// Clones an item's value into the property at `level`. A missing getter or one that returns
+    /// another type gives [`ValueError::WrongType`] without touching the tree.
+    pub set_static:
+        fn(&mut UiTree, NodeId, &'static StaticInfo, Precedence) -> Result<(), ValueError>,
     /// Empties `level`, when a style stops matching or a reload removes the value.
     pub clear: fn(&mut UiTree, NodeId, Precedence) -> Result<(), ValueError>,
 }
@@ -84,6 +88,7 @@ pub(crate) mod tests {
         set_text: |_, _, _, _| Err(ValueError::WrongNode),
         set_node: |_, _, _, _| Err(ValueError::WrongNode),
         set_object: |_, _, _, _| Err(ValueError::WrongNode),
+        set_static: |_, _, _, _| Err(ValueError::WrongNode),
         set_null: |_, _, _| Err(ValueError::WrongNode),
         clear: |_, _, _| Err(ValueError::WrongNode),
     };
@@ -109,6 +114,11 @@ pub(crate) mod tests {
         );
         assert_eq!(
             (UNWRITTEN.set_null)(&mut tree, node, Precedence::Local),
+            Err(ValueError::WrongNode)
+        );
+        static ITEM: StaticInfo = StaticInfo::new("app::SIZE", "f32", std::any::TypeId::of::<f32>);
+        assert_eq!(
+            (UNWRITTEN.set_static)(&mut tree, node, &ITEM, Precedence::Local),
             Err(ValueError::WrongNode)
         );
         assert_eq!(
