@@ -7,7 +7,7 @@
 //!   a visual tree, with per-node dirty flags.
 //! - [`Object`]: the trait every node type implements.
 //! - [`event`]: [`Event`](event::Event), the field type that declares a node's events.
-//! - [`input`] holds the raw input a host reports.
+//! - [`input`] holds the raw input a host reports and the platform's shortcut style.
 //! - [`text`]: [`TextEditor`](text::TextEditor), the editing state for text controls.
 //! - [`dispatcher`]: [`Dispatcher`](dispatcher::Dispatcher) queues work by
 //!   [`Priority`](dispatcher::Priority), returns a [`Task`](dispatcher::Task) for each spawned

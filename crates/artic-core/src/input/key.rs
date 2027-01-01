@@ -13,6 +13,57 @@ pub struct Modifiers {
     pub meta: bool,
 }
 
+impl Modifiers {
+    /// No modifier held, as a constant for tables; `Default` gives the same value.
+    pub(crate) const NONE: Self = Self {
+        shift: false,
+        control: false,
+        alt: false,
+        meta: false,
+    };
+}
+
+/// The platform's convention for keyboard shortcuts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ShortcutStyle {
+    /// Command shortcuts and Option word jumps, as on macOS and iOS.
+    Apple,
+    /// Control shortcuts and Control word jumps, as on Windows and Linux.
+    Standard,
+}
+
+impl ShortcutStyle {
+    /// The style of the build target: [`Apple`](Self::Apple) for macOS and iOS, otherwise
+    /// [`Standard`](Self::Standard).
+    ///
+    /// A web build returns `Standard`; a host that knows the page runs on a Mac passes `Apple`
+    /// itself. A control takes its style from its host or app context rather than calling this.
+    #[must_use]
+    pub const fn native() -> Self {
+        Self::from_apple(cfg!(any(target_os = "macos", target_os = "ios")))
+    }
+
+    /// The style for a platform that is Apple's or is not.
+    const fn from_apple(apple: bool) -> Self {
+        if apple { Self::Apple } else { Self::Standard }
+    }
+
+    /// The modifier a shortcut of this style holds: Command on `Apple`, Control on `Standard`.
+    #[must_use]
+    pub const fn shortcut_modifier(self) -> Modifiers {
+        match self {
+            Self::Apple => Modifiers {
+                meta: true,
+                ..Modifiers::NONE
+            },
+            Self::Standard => Modifiers {
+                control: true,
+                ..Modifiers::NONE
+            },
+        }
+    }
+}
+
 /// Whether a key went down or up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum KeyState {
@@ -173,6 +224,36 @@ mod tests {
         assert_eq!(
             Code::ALL.iter().collect::<HashSet<_>>().len(),
             Code::ALL.len()
+        );
+    }
+
+    // The shared empty modifiers hold no modifier, the same value as the default.
+    #[test]
+    fn the_empty_modifiers_equal_the_default() {
+        assert_eq!(Modifiers::NONE, Modifiers::default());
+    }
+
+    // The native style is Apple on macOS and iOS only, and each style names its own
+    // shortcut modifier.
+    #[test]
+    fn native_style_follows_the_build_target() {
+        let apple = cfg!(any(target_os = "macos", target_os = "ios"));
+        assert_eq!(ShortcutStyle::native() == ShortcutStyle::Apple, apple);
+        assert_eq!(ShortcutStyle::from_apple(true), ShortcutStyle::Apple);
+        assert_eq!(ShortcutStyle::from_apple(false), ShortcutStyle::Standard);
+        assert_eq!(
+            ShortcutStyle::Apple.shortcut_modifier(),
+            Modifiers {
+                meta: true,
+                ..Modifiers::default()
+            }
+        );
+        assert_eq!(
+            ShortcutStyle::Standard.shortcut_modifier(),
+            Modifiers {
+                control: true,
+                ..Modifiers::default()
+            }
         );
     }
 }

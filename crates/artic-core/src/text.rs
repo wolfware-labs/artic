@@ -6,6 +6,7 @@ use std::fmt;
 mod action;
 mod editor;
 mod history;
+mod keymap;
 mod lines;
 mod segment;
 #[cfg(test)]

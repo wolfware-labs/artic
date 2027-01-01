@@ -42,6 +42,33 @@ An undo step stores the replaced and inserted bytes, their starting offset and t
 
 Typing joins the preceding step only for adjacent inserts of one grapheme each, with an empty selection. The first nonspace after whitespace starts a new step. For example, undo after typing `hello world` leaves `hello `. Inserting several graphemes at once, replacing a selection, moving, deleting, selecting all, undoing or redoing closes the group. No timer is involved.
 
+## Shortcuts
+
+`EditAction::for_key` reads one `Key` under a `ShortcutStyle` and returns the action it names, or `None` when the key is not an editing shortcut, so the control lets it bubble. It inserts nothing: typed text arrives as `TextInput`.
+
+`ShortcutStyle` is `Apple` or `Standard`. `ShortcutStyle::native` is the build target's default, `Apple` on macOS and iOS and `Standard` elsewhere, a web build included. A control takes its style from its host or app context, so a host that knows the page runs on a Mac passes `Apple`. `ShortcutStyle::shortcut_modifier` is Command on `Apple` and Control on `Standard`: the one place that turns a written Ctrl into Cmd.
+
+- Only a press maps. A repeat maps as a press, so a held arrow or Ctrl+Z repeats. A release maps nothing.
+- The modifiers held must equal the row's exactly. Ctrl+Shift+A, Cmd+Alt+Left and the Control+Alt chord that types AltGr characters on Windows map nothing.
+- A motion row is written without Shift. Shift held extends the selection and Shift released moves the caret.
+- A letter matches the logical character, ignoring case. When the logical value is one character that is not ASCII, such as a Cyrillic letter, the physical key decides. An ASCII character never falls back: on Dvorak the physical Z key types a semicolon, and Ctrl+; does not undo. An empty value or several characters map nothing.
+- Enter, Tab, Space, Page Up, Page Down, dead keys, unidentified keys and every key outside the table map nothing. Enter belongs to the control, Tab to focus and paging to the viewport.
+- Shift+Backspace deletes like Backspace. Shift+Delete maps nothing.
+
+| Action | `Apple` | `Standard` |
+|---|---|---|
+| Select all | Cmd+A | Ctrl+A |
+| Undo | Cmd+Z | Ctrl+Z |
+| Redo | Cmd+Shift+Z | Ctrl+Y, Ctrl+Shift+Z |
+| Grapheme backward, forward (Shift extends) | Left, Right | Left, Right |
+| Word backward, forward (Shift extends) | Alt+Left, Alt+Right | Ctrl+Left, Ctrl+Right |
+| Visual line up, down (Shift extends) | Up, Down | Up, Down |
+| Visual line start, end (Shift extends) | Cmd+Left, Cmd+Right, Home, End | Home, End |
+| Document start, end (Shift extends) | Cmd+Up, Cmd+Down | Ctrl+Home, Ctrl+End |
+| Delete grapheme backward, forward | Backspace, Shift+Backspace, Delete | Backspace, Shift+Backspace, Delete |
+| Delete word backward, forward | Alt+Backspace, Alt+Delete | Ctrl+Backspace, Ctrl+Delete |
+| Delete to visual line start, end | Cmd+Backspace, Cmd+Delete | none |
+
 ## Later work
 
-The text box in #89 supplies shaped lines and needs editor actions for clicks, double-click word selection and replacing the text from a bound property. Visual left and right in bidirectional text belong to #170. Input method composition belongs to #90 and clipboard actions to #91.
+The text box in #89 supplies shaped lines and needs editor actions for clicks, double-click word selection and replacing the text from a bound property. It also delivers the shortcut style to controls at run time. Visual left and right in bidirectional text belong to #170. Input method composition belongs to #90. Clipboard actions belong to #91, which adds its rows to the shared rows of the shortcut map, and the key gesture of #99 resolves a written Ctrl through `ShortcutStyle::shortcut_modifier`.

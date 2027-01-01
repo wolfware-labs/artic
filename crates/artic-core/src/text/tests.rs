@@ -1,3 +1,4 @@
+mod keymap;
 mod property;
 
 use crate::reactive::{Scope, assert_no_reactive_leaks, effect, flush_effects, live_counts};
